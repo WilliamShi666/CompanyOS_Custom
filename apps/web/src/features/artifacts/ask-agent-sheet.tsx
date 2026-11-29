@@ -1,6 +1,6 @@
 'use client';
 
-import { createProjectSession, type ArtifactDetail, type ModelKey } from '@kortix/sdk';
+import { createProjectSession, type ArtifactDetail, type HarnessId, type ModelKey } from '@kortix/sdk';
 import { modelKeyToWire, useProjectSessions, useSession } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
 import { ButtonGroup } from '@kortix/ui/button-group';
@@ -276,7 +276,11 @@ function AskAgentStart({
 }) {
   const t = useTranslations('artifacts');
   const [starting, setStarting] = useState(false);
-  const send = async (text: string, files: unknown[] | undefined, options: { agent?: string; model?: ModelKey }) => {
+  const send = async (
+    text: string,
+    files: unknown[] | undefined,
+    options: { agent?: string; model?: ModelKey; harness?: HarnessId; harness_options?: Record<string, unknown> },
+  ) => {
     const prompt = text.trim();
     if (!prompt || starting) return;
     // A first prompt is text: the create carries no file parts. Files go in the thread once it runs.
@@ -291,6 +295,8 @@ function AskAgentStart({
         labels: [artifactLabel(artifact.artifact_id)],
         ...(options.agent ? { agent_name: options.agent } : {}),
         ...(options.model ? { model: modelKeyToWire(options.model) } : {}),
+        ...(options.harness ? { harness: options.harness } : {}),
+        ...(options.harness_options ? { harness_options: options.harness_options } : {}),
       });
       onStarted(session.session_id, prompt);
     } finally {

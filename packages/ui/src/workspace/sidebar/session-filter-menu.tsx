@@ -8,10 +8,13 @@ import type { ComponentType } from 'react';
 import { UiLink as Link } from '../../providers/ui-provider';
 
 import {
+  matchesHarnessFilters,
   matchesSourceFilters,
   matchesStatusFilters,
+  SESSION_HARNESS_FILTERS,
   SESSION_SOURCE_FILTERS,
   SESSION_STATUS_FILTERS,
+  type SessionHarnessFilter,
   type SessionSourceFilter,
   type SessionStatusFilter,
 } from '../../session/actions/session-label';
@@ -45,6 +48,7 @@ import type { UiTranslator } from '../../i18n';
 import {
   selectAccessFilters,
   selectGroupMode,
+  selectHarnessFilters,
   selectHiddenSections,
   selectLabelFilters,
   selectOrderMode,
@@ -61,6 +65,7 @@ import {
   ArrowsDownUpIcon,
   ArrowsInLineVerticalIcon,
   CircleDashedIcon,
+  CpuIcon,
   EyeIcon,
   GlobeIcon,
   ListBulletsIcon,
@@ -227,6 +232,27 @@ export function resolveSourceFacetOptions(
   );
 }
 
+/** Faceted counts for canonical harnesses under current Status and Source filters. */
+export function resolveHarnessFacetOptions(
+  sessions: ProjectSession[],
+  statusFilters: readonly SessionStatusFilter[],
+  sourceFilters: readonly SessionSourceFilter[],
+  tI18nComplete: UiTranslator,
+  harnessFilters: readonly SessionHarnessFilter[] = [],
+): SessionFilterFacetOption<SessionHarnessFilter>[] {
+  const passingOther = sessions.filter(
+    (session) =>
+      matchesStatusFilters(session, statusFilters) &&
+      matchesSourceFilters(session, sourceFilters, tI18nComplete),
+  );
+  return buildFacetOptions(
+    SESSION_HARNESS_FILTERS,
+    passingOther,
+    (session, value) => matchesHarnessFilters(session, [value]),
+    harnessFilters,
+  );
+}
+
 const SOURCE_FILTER_ICONS: Record<SessionSourceFilter, ComponentType<{ className?: string }>> = {
   shared: UsersSolid,
   ...SOURCE_ICONS,
@@ -301,6 +327,7 @@ export function SessionFilterMenu({
   const orderMode = useSessionFilterStore(selectOrderMode(projectId, surface));
   const statusFilters = useSessionFilterStore(selectStatusFilters(projectId, surface));
   const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId, surface));
+  const harnessFilters = useSessionFilterStore(selectHarnessFilters(projectId, surface));
   const hiddenSections = useSessionFilterStore(selectHiddenSections(projectId, surface));
   const ownerFilters = useSessionFilterStore(selectOwnerFilters(projectId, surface));
   const accessFilters = useSessionFilterStore(selectAccessFilters(projectId, surface));
@@ -319,6 +346,8 @@ export function SessionFilterMenu({
   const setOrderMode = useSessionFilterStore((s) => s.setOrderMode);
   const toggleStatusFilter = useSessionFilterStore((s) => s.toggleStatusFilter);
   const toggleSourceFilter = useSessionFilterStore((s) => s.toggleSourceFilter);
+  const toggleHarnessFilter = useSessionFilterStore((s) => s.toggleHarnessFilter);
+  const clearHarnessFilters = useSessionFilterStore((s) => s.clearHarnessFilters);
   const resetFilters = useSessionFilterStore((s) => s.resetFilters);
   const toggleSectionHidden = useSessionFilterStore((s) => s.toggleSectionHidden);
   const collapseAllSections = useSessionFilterStore((s) => s.collapseAllSections);
@@ -386,10 +415,19 @@ export function SessionFilterMenu({
     sourceFilters,
     tI18nComplete,
   );
+  const harnessOptions = resolveHarnessFacetOptions(
+    passingOwnerAndAccess,
+    statusFilters,
+    sourceFilters,
+    tI18nComplete,
+    harnessFilters,
+  );
+  const showHarnessFacet = harnessOptions.length > 0;
   const passingStatusAndSource = sessions.filter(
     (session) =>
       matchesStatusFilters(session, statusFilters) &&
-      matchesSourceFilters(session, sourceFilters, tI18nComplete),
+      matchesSourceFilters(session, sourceFilters, tI18nComplete) &&
+      matchesHarnessFilters(session, harnessFilters),
   );
   const ownerOptions = pageFacets
     ? resolveOwnerFacetOptions(
@@ -418,12 +456,14 @@ export function SessionFilterMenu({
   const showFiltersSection =
     statusOptions.length > 0 ||
     sourceOptions.length > 0 ||
+    showHarnessFacet ||
     labelOptions.length > 0 ||
     showOwnerFacet ||
     showAccessFacet;
   const hasActiveFacets =
     statusFilters.length > 0 ||
     sourceFilters.length > 0 ||
+    harnessFilters.length > 0 ||
     labelFilters.length > 0 ||
     activeOwners.length > 0 ||
     activeAccess.length > 0;
@@ -437,6 +477,7 @@ export function SessionFilterMenu({
   const hiddenSectionSet = new Set(hiddenSections);
   const statusFilterSet = new Set(statusFilters);
   const sourceFilterSet = new Set(sourceFilters);
+  const harnessFilterSet = new Set(harnessFilters);
 
   return (
     <DropdownMenuContent align={align} side={side} className="w-56 p-1">
@@ -578,6 +619,37 @@ export function SessionFilterMenu({
                   </FilterCheckboxItem>
                 );
               })}
+            </FilterSubmenu>
+          )}
+          {showHarnessFacet && (
+            <FilterSubmenu
+              icon={<CpuIcon />}
+              trigger={
+                <>
+                  <span className="min-w-0 flex-1 truncate">Harness</span>
+                  {harnessFilters.length > 0 && <FacetActiveDot />}
+                </>
+              }
+              className="w-48 p-1"
+            >
+              <FilterCheckboxItem
+                checked={harnessFilters.length === 0}
+                onCheckedChange={() => clearHarnessFilters(projectId, surface)}
+              >
+                <span className="min-w-0 flex-1 truncate">All</span>
+                <CountBadge count={passingOwnerAndAccess.length} className="ml-auto" />
+              </FilterCheckboxItem>
+              <DropdownMenuSeparator />
+              {harnessOptions.map((option) => (
+                <FilterCheckboxItem
+                  key={option.value}
+                  checked={harnessFilterSet.has(option.value)}
+                  onCheckedChange={() => toggleHarnessFilter(projectId, option.value, surface)}
+                >
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  <CountBadge count={option.count} className="ml-auto" />
+                </FilterCheckboxItem>
+              ))}
             </FilterSubmenu>
           )}
           {labelOptions.length > 0 && (

@@ -13,7 +13,8 @@
 - **`codex` 适配器**：托管 `codex app-server` JSON-RPC 长连接，启动时在隔离状态目录生成 `config.toml`（`wire_api = "responses"` 指向本机 `llm-proxy`），透传 `KORTIX_HARNESS_OPTIONS`（`approval_policy`、`sandbox_mode`、`reasoning_effort`）。
 - **统一隔离与规范落库**：
   - 外部子进程统一使用白名单环境变量启动（彻底清除真实密钥与控制面 `KORTIX_TOKEN`），状态目录锁定在 `KORTIX_RUNTIME_STATE_DIR/<harness>/`。
-  - 通过 `HarnessMcpBridge`（本机 Streamable HTTP MCP）注入受控平台工具；通过 `ExternalSessionLogAdapter` 将原生事件流实时规范写入 `kortix.session/2`（标注 `producer.harness`）。
+  - 通过 `HarnessMcpBridge`（本机 Streamable HTTP MCP）注入受控平台工具及**跨 Harness 云端独立沙盒团队工具组（ADR-9）**：`kortix_agent`（支持 `session: 'separate' | 'same'`、`team: true`、`harness?`、`name?`、`run_in_background?`、`fork?`）、`kortix_task_stop`、`kortix_send_message`、`kortix_list_agents`、`kortix_task_create/list/get/update`；同时在 `harness_options` 支持 `subagent_isolation?: 'separate' | 'same' | 'auto'`，让外部 Harness 既能使用原生同沙盒 SubAgent，也能按企业级需要把团队成员分散到独立云沙盒运行。
+  - 通过 `ExternalSessionLogAdapter` 将原生事件流实时规范写入 `kortix.session/2`（标注 `producer.harness`）。
   - 发生进程崩溃重启时，自动关闭遗留的 `status: 'streaming'` 悬挂工具调用块（补写合成中断结果），防止后续轮次触发上游 `tool_use` 无对应 `tool_result` 的 `400` 报错。
 
 ### 2. 工具硬超时、幂等 WAL 与 7 状态防误杀 SubAgent 活性

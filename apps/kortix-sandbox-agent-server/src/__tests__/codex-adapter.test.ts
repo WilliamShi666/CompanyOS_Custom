@@ -1,0 +1,382 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadHostConfig } from '@/lib/config/config'
+import { resetKortixEventBusForTests } from '@/services/event-bus/kortix-event-bus'
+import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
+import {
+  harnessProtectedPathSegments,
+  isHarnessInternalVariable,
+  resolveHarness,
+} from '@/harness/harness'
+import { renderCodexConfigToml } from '@/harness/codex/config-gen'
+import type { JsonRpcNotification, JsonRpcServerRequest } from '@/harness/codex/mapper'
+import type { CodexJsonRpcTransport } from '@/harness/codex/runtime'
+import { createCodexHarnessService } from '@/harness/codex/service'
+import { HarnessMcpBridge } from '@/harness/shared/mcp-bridge'
+import { resetTurnBeginRelaysForTests } from '@/harness/shared/turn-relay'
+
+const tempDirs: string[] = []
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  resetKortixEventBusForTests()
+  resetTurnBeginRelaysForTests()
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+describe('codex adapter', () => {
+  test('registers codex definition, protected path segments, and internal variables', () => {
+    const def = resolveHarness({ harness: 'codex' })
+    expect(def.id).toBe('codex')
+    expect(harnessProtectedPathSegments()).toContain('/codex/')
+    expect(isHarnessInternalVariable('CODEX_HOME')).toBe(true)
+    expect(isHarnessInternalVariable('KORTIX_CODEX_PATH')).toBe(true)
+  })
+
+  test('renders config.toml with localhost llm-proxy responses API, MCP bridge, and harness options', () => {
+    const toml = renderCodexConfigToml({
+      llmProxyPort: 4412,
+      mcpUrl: 'http://127.0.0.1:51234/mcp',
+      mcpTokenEnv: 'KORTIX_MCP_TOKEN',
+      model: 'gpt-5.3-codex',
+      approvalPolicy: 'never',
+      sandboxMode: 'danger-full-access',
+      reasoningEffort: 'high',
+    })
+
+    expect(toml).toContain('model = "gpt-5.3-codex"')
+    expect(toml).toContain('model_provider = "kortix"')
+    expect(toml).toContain('approval_policy = "never"')
+    expect(toml).toContain('sandbox_mode = "danger-full-access"')
+    expect(toml).toContain('model_reasoning_effort = "high"')
+    expect(toml).toContain('base_url = "http://127.0.0.1:4412/v1"')
+    expect(toml).toContain('wire_api = "responses"')
+    expect(toml).toContain('env_key = "OPENAI_API_KEY"')
+    expect(toml).toContain('[mcp_servers.kortix]')
+    expect(toml).toContain('url = "http://127.0.0.1:51234/mcp"')
+    expect(toml).toContain('bearer_token_env_var = "KORTIX_MCP_TOKEN"')
+  })
+
+  test('executes full mocked app-server JSON-RPC turn, approvals, collab agents, and OOM crash detection', async () => {
+    const workspace = makeTempDir('cx-ws-')
+    const stateRoot = makeTempDir('cx-state-')
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-cx-1',
+      agentName: 'default',
+      directory: workspace,
+      stateDir: join(stateRoot, 'codex'),
+      hostedTools: [],
+      cloudTeam: false,
+    })
+    const mcpInfo = await mcpBridge.start()
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'codex',
+      KORTIX_CODEX_PATH: '/usr/bin/env',
+      KORTIX_HARNESS_OPTIONS: JSON.stringify({
+        approval_policy: 'on-request',
+        sandbox_mode: 'workspace-write',
+        reasoning_effort: 'high',
+        subagent_isolation: 'auto',
+      }),
+      KORTIX_MODEL: 'openai/gpt-5.3-codex',
+      KORTIX_TOKEN: 'kortix_sbx_secret_should_strip',
+      BASH_ENV: '/dev/shm/agent-env.sh',
+      ENV: '/tmp/should-strip-env',
+      OPENAI_API_KEY: 'sk-openai-real-should-strip',
+    }
+    const cfg = loadHostConfig(env)
+
+    let spawnedEnv: Record<string, string> = {}
+    const sentRequests: Array<{ method: string; params?: Record<string, unknown> }> = []
+    const sentResponses: Array<{ id: number | string; result: unknown }> = []
+    const turnEndCalls: Array<{ status: string; messageId: string | null }> = []
+    let resolveTurnEnded!: () => void
+    const turnEnded = new Promise<void>((resolve) => {
+      resolveTurnEnded = resolve
+    })
+    let notifHandler: ((n: JsonRpcNotification) => void) | null = null
+    let reqHandler: ((r: JsonRpcServerRequest) => void) | null = null
+    const handlers: { onExit: ((info: { exitCode: number | null; signal: string | null }) => void) | null } = { onExit: null }
+
+    const service = createCodexHarnessService(cfg, undefined, {
+      sessionId: 'sess-cx-1',
+      llmProxyPort: 4412,
+      mcpBridge,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async (info) => {
+          turnEndCalls.push({ status: info.status, messageId: info.messageId })
+          resolveTurnEnded()
+          return true
+        },
+        createTransport: async ({ env: subEnv }) => {
+          spawnedEnv = subEnv
+          const transport: CodexJsonRpcTransport = {
+            pid: 4242,
+            async sendRequest(method, params) {
+              sentRequests.push({ method, params })
+              if (method === 'thread/start') {
+                notifHandler?.({ method: 'thread/started', params: { thread: { id: 'thr-codex-1' } } })
+                return { thread: { id: 'thr-codex-1' } }
+              }
+              if (method === 'turn/start') {
+                queueMicrotask(async () => {
+                  notifHandler?.({ method: 'turn/started', params: { turn: { id: 'turn-cx-1' } } })
+                  notifHandler?.({
+                    method: 'item/reasoning/delta',
+                    params: { itemId: 'rsn-1', delta: 'Planning refactor...' },
+                  })
+                  notifHandler?.({
+                    method: 'item/commandExecution/started',
+                    params: { itemId: 'cmd-1', command: 'bun test', cwd: workspace },
+                  })
+                  // Trigger approval server request and resolve via turns.replyPermission.
+                  reqHandler?.({
+                    id: 'appr-1',
+                    method: 'item/commandExecution/requestApproval',
+                    params: { itemId: 'cmd-1', command: 'bun test' },
+                  })
+                  await Bun.sleep(15)
+                  await service.turns.replyPermission('appr-1', { reply: 'once' })
+                  notifHandler?.({
+                    method: 'item/commandExecution/completed',
+                    params: { itemId: 'cmd-1', exitCode: 0, aggregatedOutput: 'All passed' },
+                  })
+                  notifHandler?.({
+                    method: 'item/started',
+                    params: {
+                      item: {
+                        type: 'collabAgentToolCall',
+                        id: 'col-1',
+                        tool: 'spawn_agent',
+                        receiverThreadIds: ['sub-thr-1'],
+                        prompt: 'Audit tests',
+                      },
+                    },
+                  })
+                  notifHandler?.({
+                    method: 'item/completed',
+                    params: {
+                      item: {
+                        type: 'collabAgentToolCall',
+                        id: 'col-1',
+                        tool: 'spawn_agent',
+                        receiverThreadIds: ['sub-thr-1'],
+                        agentsStates: { 'sub-thr-1': { status: 'completed', message: 'Tests audited' } },
+                      },
+                    },
+                  })
+                  notifHandler?.({
+                    method: 'item/agentMessage/delta',
+                    params: { itemId: 'am-1', delta: 'All checks passed.' },
+                  })
+                  notifHandler?.({
+                    method: 'turn/completed',
+                    params: { turn: { id: 'turn-cx-1', status: 'completed' } },
+                  })
+                })
+                return { turn: { id: 'turn-cx-1' } }
+              }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse(id, result) {
+              sentResponses.push({ id, result })
+            },
+            onNotification(handler) {
+              notifHandler = handler
+            },
+            onServerRequest(handler) {
+              reqHandler = handler
+            },
+            onExit(handler) {
+              handlers.onExit = handler
+            },
+            async close() {},
+          }
+          return transport
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      expect(spawnedEnv.KORTIX_TOKEN).toBeUndefined()
+      expect(spawnedEnv.BASH_ENV).toBeUndefined()
+      expect(spawnedEnv.ENV).toBeUndefined()
+      expect(spawnedEnv.OPENAI_API_KEY).toBe(LLM_PROXY_PLACEHOLDER_KEY)
+      expect(spawnedEnv.OPENAI_BASE_URL).toBe('http://127.0.0.1:4412/v1')
+      expect(spawnedEnv.KORTIX_MCP_TOKEN).toBe(mcpInfo.token)
+      expect(spawnedEnv.CODEX_HOME).toBe(join(stateRoot, 'codex'))
+
+      const writtenToml = readFileSync(join(stateRoot, 'codex', 'config.toml'), 'utf8')
+      expect(writtenToml).toContain('wire_api = "responses"')
+      expect(writtenToml).toContain(mcpInfo.url)
+
+      const promptRes = await service.turns.prompt('sess-cx-1', {
+        messageId: 'msg-cx-1',
+        parts: [{ type: 'text', text: 'Run checks' }],
+      })
+      expect(promptRes.status).toBe(202)
+
+      await turnEnded
+      await Bun.sleep(0)
+      expect(turnEndCalls).toEqual([{ status: 'idle', messageId: 'msg-cx-1' }])
+      expect(service.runtime()?.busy()).toBe(false)
+
+      expect(sentRequests.some((r) => r.method === 'initialize')).toBe(true)
+      expect(sentRequests.some((r) => r.method === 'thread/start')).toBe(true)
+      expect(sentResponses).toContainEqual({ id: 'appr-1', result: { decision: 'accept' } })
+
+      const logRes = await service.turns.readLog({ threadId: null, afterSeq: null, beforeSeq: null, limit: 20 })
+      expect(logRes.status).toBe(200)
+      const msgs = (logRes.body as { messages: Array<{ role: string; status: string; blocks: Array<{ type: string; text?: string }> }> }).messages
+      expect(msgs).toHaveLength(2)
+      expect(msgs[1]?.status).toBe('complete')
+      expect(msgs[1]?.blocks.some((b) => b.type === 'text' && b.text === 'All checks passed.')).toBe(true)
+      expect(msgs[1]?.blocks.some((b) => b.type === 'tool_call')).toBe(true)
+
+      const rt = service.runtime()!
+      const state = rt.stateDoc() as { multi_agent: { agents: Array<{ id: string; liveness: string; summary?: string }> } }
+      const collabNode = state.multi_agent.agents.find((a) => a.id === 'sub-thr-1')
+      expect(collabNode?.liveness).toBe('completed')
+      expect(collabNode?.summary).toBe('Tests audited')
+
+      // Simulate SIGKILL / exit 137 OOM crash -> liveness becomes crashed + oom_killed.
+      handlers.onExit?.({ exitCode: 137, signal: null })
+      const crashedState = rt.stateDoc() as { multi_agent: { agents: Array<{ id: string; liveness: string; error_code?: string }> } }
+      const leadNode = crashedState.multi_agent.agents.find((a) => a.id === 'sess-cx-1')
+      expect(leadNode?.liveness).toBe('crashed')
+      expect(leadNode?.error_code).toBe('oom_killed')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
+
+  test('preserves crashed/oom_killed on exit 137 during active turn, closes streaming message on abort, and enforces separate isolation', async () => {
+    const workspace = makeTempDir('cx-oom-ws-')
+    const stateRoot = makeTempDir('cx-oom-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'codex',
+      KORTIX_CODEX_PATH: '/usr/bin/env',
+      KORTIX_HARNESS_OPTIONS: JSON.stringify({ subagent_isolation: 'separate' }),
+    }
+    const cfg = loadHostConfig(env)
+
+    const handlers: {
+      onNotification: ((n: JsonRpcNotification) => void) | null
+      onExit: ((info: { exitCode: number | null; signal: string | null }) => void) | null
+    } = { onNotification: null, onExit: null }
+    let resolveTurnEnd!: () => void
+    let turnEndPromise = new Promise<void>((resolve) => {
+      resolveTurnEnd = resolve
+    })
+    const turnEndStatuses: string[] = []
+    const threadStartParams: Array<Record<string, unknown> | undefined> = []
+
+    const service = createCodexHarnessService(cfg, undefined, {
+      sessionId: 'sess-cx-oom',
+      llmProxyPort: 4412,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async (info) => {
+          turnEndStatuses.push(info.status)
+          resolveTurnEnd()
+          return true
+        },
+        createTransport: async () => ({
+          pid: 9999,
+          async sendRequest(method, params) {
+            if (method === 'thread/start') {
+              threadStartParams.push(params)
+              handlers.onNotification?.({ method: 'thread/started', params: { thread: { id: 'thr-oom' } } })
+              return { thread: { id: 'thr-oom' } }
+            }
+            if (method === 'turn/start') {
+              handlers.onNotification?.({ method: 'turn/started', params: { turn: { id: 'turn-oom' } } })
+              return { turn: { id: 'turn-oom' } }
+            }
+            return {}
+          },
+          async sendNotification() {},
+          async sendResponse() {},
+          onNotification(h) {
+            handlers.onNotification = h
+          },
+          onServerRequest() {},
+          onExit(h) {
+            handlers.onExit = h
+          },
+          async close() {},
+        }),
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      const writtenToml = readFileSync(join(stateRoot, 'codex', 'config.toml'), 'utf8')
+      expect(writtenToml).toContain('[features]\nmulti_agent = false')
+      expect(String(threadStartParams[0]?.developerInstructions ?? '')).toContain('isolated cloud sandbox')
+
+      // 1) Simulate exit code 137 while turn is actively awaiting outcomePromise.
+      await service.turns.prompt('sess-cx-oom', {
+        messageId: 'msg-oom-1',
+        parts: [{ type: 'text', text: 'Trigger OOM' }],
+      })
+      await Bun.sleep(10)
+      handlers.onExit?.({ exitCode: 137, signal: null })
+      await turnEndPromise
+      await Bun.sleep(0)
+
+      expect(service.runtime()?.busy()).toBe(false)
+      expect(turnEndStatuses).toEqual(['error'])
+      const crashedState = service.runtime()!.stateDoc() as {
+        multi_agent: { agents: Array<{ id: string; liveness: string; error_code?: string }> }
+      }
+      const leadNode = crashedState.multi_agent.agents.find((a) => a.id === 'sess-cx-oom')
+      expect(leadNode?.liveness).toBe('crashed')
+      expect(leadNode?.error_code).toBe('oom_killed')
+
+      // 2) Restart and test abort() closes still-streaming assistant message.
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-cx-oom', {
+        messageId: 'msg-abort-1',
+        parts: [{ type: 'text', text: 'Run until aborted' }],
+      })
+      await Bun.sleep(10)
+      handlers.onNotification?.({ method: 'item/agentMessage/delta', params: { itemId: 'am-a1', delta: 'Partial output' } })
+      await service.turns.abort('sess-cx-oom')
+      await turnEndPromise
+      await Bun.sleep(0)
+
+      expect(service.runtime()?.busy()).toBe(false)
+      const logRes = await service.turns.readLog({ threadId: null, afterSeq: null, beforeSeq: null, limit: 20 })
+      const msgs = (logRes.body as { messages: Array<{ role: string; status: string }> }).messages
+      const lastAssistant = msgs.filter((m) => m.role === 'assistant').at(-1)
+      expect(lastAssistant?.status).toBe('aborted')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
+})

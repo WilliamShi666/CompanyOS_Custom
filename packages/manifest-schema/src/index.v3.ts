@@ -26,6 +26,7 @@ import {
   CONTEXT_VALUES,
   EXTENSION_HARNESSES,
   HARNESS_TOOL_NAMES,
+  HARNESS_VALUES,
   KORTIX_SKILL_NAMES,
   RETIRED_KORTIX_SKILL_NAMES,
   KORTIX_SKILL_PREFIX,
@@ -85,6 +86,7 @@ import { BUILTIN_AGENT_KEYS, BUILTIN_AGENTS, LEGACY_MY_KORTIX_AGENT_NAME, type B
 
 export type CodemodeV3 = (typeof CODEMODE_VALUES)[number];
 export type ContextV3 = (typeof CONTEXT_VALUES)[number];
+export type HarnessV3 = (typeof HARNESS_VALUES)[number];
 
 /** `agents.<name>.tools`: `"*"` (default; alias `all`), `none`, a list, or `{ exclude: [...] }`. Read it with `isEveryGrant`. */
 export type AgentToolsV3 = '*' | 'all' | 'none' | string[] | { exclude: string[] };
@@ -168,6 +170,10 @@ export interface AgentBlockV3 {
   codemode?: CodemodeV3;
   /** What a full context does. Omitted: `record`, a fresh context that searches the session's full record. `summary`: pi's own compaction. */
   context?: ContextV3;
+  /** The harness runtime selected for this agent's sessions. */
+  harness?: HarnessV3;
+  /** Per-harness options passed to the runtime (validated as a plain map). */
+  harness_options?: Record<string, unknown>;
   tools?: AgentToolsV3;
   skills?: ExcludableGrantSetV3;
   subagents?: GrantSetV2;
@@ -483,6 +489,8 @@ export const AGENT_BLOCK_KEYS_V3 = [
   'enabled',
   'codemode',
   'context',
+  'harness',
+  'harness_options',
   'tools',
   'skills',
   'subagents',
@@ -905,6 +913,17 @@ function validateAgentBlockV3(
   }
   if (entry.context !== undefined && !(CONTEXT_VALUES as readonly unknown[]).includes(entry.context)) {
     issues.push({ path: `${where}.context`, message: `must be one of: ${CONTEXT_VALUES.join(', ')}.`, severity: 'error' });
+  }
+  if (entry.harness !== undefined && !(HARNESS_VALUES as readonly unknown[]).includes(entry.harness)) {
+    issues.push({ path: `${where}.harness`, message: `must be one of: ${HARNESS_VALUES.join(', ')}.`, severity: 'error' });
+  }
+  if (
+    entry.harness_options !== undefined &&
+    (!isTable(entry.harness_options) ||
+      (Object.getPrototypeOf(entry.harness_options) !== Object.prototype &&
+        Object.getPrototypeOf(entry.harness_options) !== null))
+  ) {
+    issues.push({ path: `${where}.harness_options`, message: 'must be a map of harness options.', severity: 'error' });
   }
   if (entry.sandbox !== undefined && !(typeof entry.sandbox === 'string' && SLUG_RE.test(entry.sandbox.trim()))) {
     issues.push({ path: `${where}.sandbox`, message: 'must be a sandbox template slug.', severity: 'error' });

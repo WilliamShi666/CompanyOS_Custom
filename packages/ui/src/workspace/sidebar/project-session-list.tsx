@@ -5,8 +5,11 @@ import { useTranslations } from '../../i18n';
 
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import {
+  harnessBadgeLabel,
+  matchesHarnessFilters,
   matchesSourceFilters,
   matchesStatusFilters,
+  resolveSessionHarness,
   sessionCanBeStopped,
   sessionDisplayStatus,
   type SessionDisplayStatus,
@@ -106,6 +109,7 @@ import { selectExpandedIds, useSessionExpandedStore } from '../../internal/store
 import {
   selectCollapsedSections,
   selectGroupMode,
+  selectHarnessFilters,
   selectHiddenSections,
   selectLabelFilters,
   selectOrderMode,
@@ -435,6 +439,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   const orderMode = useSessionFilterStore(selectOrderMode(projectId));
   const statusFilters = useSessionFilterStore(selectStatusFilters(projectId));
   const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId));
+  const harnessFilters = useSessionFilterStore(selectHarnessFilters(projectId));
   const hiddenSections = useSessionFilterStore(selectHiddenSections(projectId));
   const collapsedSections = useSessionFilterStore(selectCollapsedSections(projectId));
   const collapsedSectionIds = useMemo(() => new Set(collapsedSections), [collapsedSections]);
@@ -496,7 +501,8 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   // only applies the two ANDed multi-select facets from the store.
   const passesFacets = (session: ProjectSession) =>
     matchesStatusFilters(session, statusFilters) &&
-    matchesSourceFilters(session, sourceFilters, tI18nComplete);
+    matchesSourceFilters(session, sourceFilters, tI18nComplete) &&
+    matchesHarnessFilters(session, harnessFilters);
   const visiblePinned = pinnedQuery.sessions.filter(passesFacets);
   // A row filed into a group a moment ago leaves these lists before their refetch lands.
   const unpinned = (session: ProjectSession) =>
@@ -1542,7 +1548,8 @@ function ProjectSessionRow({
   // `gap-2`, so a plain chat session paid 8px of title width for nothing), and
   // the hover shift below only makes sense when there is something to shift.
   const showSharedIcon = !inSharedGroup && sessionIsShared(session);
-  const hasIndicators = showStarter || showSharedIcon;
+  const harness = resolveSessionHarness(session);
+  const hasIndicators = showStarter || showSharedIcon || harness !== null;
   // `reviewCount` is not optional here, whatever the signature's default says.
   // Omitting it does not mean "unknown", it asserts "nothing is waiting", which
   // is how the row's dot and this row's own hover card came to disagree: the dot
@@ -1626,6 +1633,15 @@ function ProjectSessionRow({
           )}
           data-session-indicators="true"
         >
+          {harness && (
+            <span
+              data-slot="session-harness-badge"
+              data-harness={harness}
+              className="text-muted-foreground shrink-0 truncate px-1 text-xs"
+            >
+              {harnessBadgeLabel(harness)}
+            </span>
+          )}
           {showStarter && (
             <span
               className="flex size-5 shrink-0 items-center justify-center"

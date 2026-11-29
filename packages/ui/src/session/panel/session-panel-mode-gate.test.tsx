@@ -16,7 +16,7 @@ import {
   useOptionalSessionPanel,
   type SessionPanelValue,
 } from './index';
-import { useSessionStateStore } from '@kortix/sdk/react';
+import { qk, useSessionStateStore } from '@kortix/sdk/react';
 
 // The cards read everything from `SessionPanelProvider`. Standing the real one
 // up here would drag in the sandbox proxy, react-query and four stores for
@@ -217,5 +217,50 @@ describe('provider handoff characterization', () => {
     } finally {
       await act(async () => { renderer?.unmount(); });
     }
+  });
+
+  test('SessionPanelProvider resolves modelLabel from sessionRow.model and gateway models', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['runtime', 'providers', 'none'], {
+      all: [
+        {
+          id: 'kortix',
+          name: 'Kortix',
+          source: 'env',
+          env: [],
+          models: {
+            'anthropic/claude-sonnet-4-6': {
+              id: 'anthropic/claude-sonnet-4-6',
+              name: 'Claude Sonnet 4.6',
+              provider: 'anthropic',
+            },
+          },
+        },
+      ],
+      connected: ['kortix'],
+      default: {},
+    });
+    client.setQueryData(qk.project.session('proj-meta', 'ps-meta'), {
+      session_id: 'ps-meta',
+      project_id: 'proj-meta',
+      harness: 'claude-code',
+      model: 'anthropic/claude-sonnet-4-6',
+      metadata: {},
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <IntlTestProvider locale="en" messages={{}} onError={() => {}}>
+          <SessionPanelProvider
+            sessionId="rt-meta"
+            projectId="proj-meta"
+            projectSessionId="ps-meta"
+          >
+            <EasyPanel />
+          </SessionPanelProvider>
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('data-testid="right-panel-harness-meta"');
+    expect(html).toContain('Claude Code · Claude Sonnet 4.6');
   });
 });

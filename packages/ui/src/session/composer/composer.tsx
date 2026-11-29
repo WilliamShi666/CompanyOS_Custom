@@ -23,7 +23,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useActiveSpace } from '../../internal/stores/active-space-store';
 import { MoonIcon, WarningIcon } from '@phosphor-icons/react';
-import { downloadDriveFile, SESSION_NOTICE, type SessionLogMessage } from '@kortix/sdk';
+import { downloadDriveFile, SESSION_NOTICE, type HarnessId, type SessionLogMessage } from '@kortix/sdk';
 import { agentDisplayName, MAX_PROMPT_ATTACHMENT_BYTES, newPastedContentId, type PastedContent, splitPastedContent, trimPastedText } from '@kortix/shared';
 import type { JSONContent } from '@tiptap/core';
 import type { RefObject } from 'react';
@@ -57,6 +57,7 @@ import {
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { type ModelDefaultControls } from '../models/model-selector';
 import { useModelConnectionGate } from '../models/use-model-connection-gate';
+import { filterModelsForHarness, type HarnessOptions } from './harness-selector';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { useComposerDropZone } from './composer-drop-zone';
 import type { DraftScope, StoredDraft } from './draft/composer-draft';
@@ -261,6 +262,12 @@ export interface SessionChatInputProps {
   models?: FlatModel[];
   selectedModel?: { providerID: string; modelID: string } | null;
   onModelChange?: (model: { providerID: string; modelID: string } | null) => void;
+  harness?: HarnessId | null;
+  onHarnessChange?: (harness: HarnessId) => void;
+  harnessOptions?: HarnessOptions;
+  onHarnessOptionsChange?: (options: HarnessOptions) => void;
+  harnessLocked?: boolean;
+  onStartNewWithHarness?: (harness: HarnessId) => void;
   modelDefaultControls?: ModelDefaultControls;
   /**
    * The model the selected agent runs on when nothing overrides it
@@ -591,6 +598,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   models = EMPTY_MODELS,
   selectedModel = null,
   onModelChange,
+  harness,
   modelDefaultControls,
   variants = EMPTY_VARIANTS,
   selectedVariant = null,
@@ -1398,8 +1406,12 @@ function ComposerImpl(props: SessionChatInputProps) {
     onTypeAhead: handleTypeAhead,
   });
 
+  const compatibleModels = useMemo(
+    () => filterModelsForHarness(models, harness),
+    [models, harness],
+  );
   const { hasSelectableModels, isSelectableModel, entitlementsPending } =
-    useModelConnectionGate(models);
+    useModelConnectionGate(compatibleModels);
   const availableSelectedModel = entitlementsPending
     ? selectedModel
     : resolveAvailableSelectedModel(selectedModel, isSelectableModel);
@@ -1438,7 +1450,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   /** The selected model cannot read an attached image: the tray under the card and Send say so. */
   const modelRejectingImages = modelRejectingAttachedImages({
     files: attachedFiles,
-    models,
+    models: compatibleModels,
     selectedModel: availableSelectedModel,
   });
   const imagesUnsupportedReason = modelRejectingImages
@@ -2344,7 +2356,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       )}
     >
       <ComposerAboveCard {...props} {...aboveProps} />
-      <ComposerCard {...props} {...cardProps} />
+      <ComposerCard {...props} {...cardProps} models={compatibleModels} />
     </div>
   );
 }

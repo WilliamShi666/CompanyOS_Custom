@@ -13,11 +13,13 @@ import type { SessionTask, SessionTaskStatus } from '@kortix/sdk';
  * teammates do not claim it until those tasks complete.
  */
 
-export const TASK_GROUPS: readonly SessionTaskStatus[] = ['pending', 'in_progress', 'completed'];
+export const TASK_GROUPS: readonly SessionTaskStatus[] = ['pending', 'in_progress', 'completed', 'failed'];
 
 export function groupTasks(tasks: readonly SessionTask[]): Record<SessionTaskStatus, SessionTask[]> {
-  const groups: Record<SessionTaskStatus, SessionTask[]> = { pending: [], in_progress: [], completed: [] };
-  for (const task of tasks) groups[task.status]?.push(task);
+  const groups = { pending: [], in_progress: [], completed: [] } as unknown as Record<SessionTaskStatus, SessionTask[]>;
+  for (const task of tasks) {
+    (groups[task.status] ??= []).push(task);
+  }
   for (const list of Object.values(groups)) list.sort((a, b) => a.seq - b.seq);
   return groups;
 }
@@ -25,9 +27,10 @@ export function groupTasks(tasks: readonly SessionTask[]): Record<SessionTaskSta
 function TaskRow({ task }: { task: SessionTask }) {
   const t = useTranslations('multiAgent.tasks');
   const done = task.status === 'completed';
+  const statusLabel = task.status === 'failed' ? 'Failed' : t(`group.${task.status}`);
   return (
     <li data-task-seq={task.seq} className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-xs">
-      <SmallGlyph status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)} label={t(`group.${task.status}`)} />
+      <SmallGlyph status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)} label={statusLabel} />
       <span className="text-muted-foreground shrink-0 tabular-nums">#{task.seq}</span>
       <span
         className={cn('min-w-0 flex-1 truncate', done ? 'text-muted-foreground line-through' : 'text-foreground')}
@@ -58,10 +61,10 @@ export function TasksPanel({ tasks, id }: { tasks: readonly SessionTask[]; id?: 
         <p className="text-muted-foreground px-2 py-1 text-xs">{t('empty')}</p>
       ) : (
         TASK_GROUPS.map((status) =>
-          groups[status].length === 0 ? null : (
+          !groups[status]?.length ? null : (
             <div key={status}>
               <div className="text-muted-foreground flex items-center gap-1.5 px-2 pt-1 text-xs font-medium">
-                {t(`group.${status}`)}
+                {status === 'failed' ? 'Failed' : t(`group.${status}`)}
                 <CountBadge count={groups[status].length} />
               </div>
               <ul>

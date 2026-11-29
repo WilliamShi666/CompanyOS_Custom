@@ -9,7 +9,7 @@
  * sessions a workflow run started are that run's agents, so they stay out of
  * the agent rows: the "Workflows" group shows the run instead.
  */
-import type { ProjectSession, SessionBoardState } from '@kortix/sdk';
+import type { AgentLivenessState, ProjectSession, SessionBoardState } from '@kortix/sdk';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 
 /** The states a row draws, Claude's agent view states. */
@@ -35,6 +35,11 @@ export interface AgentRow {
   activityMs: number;
   /** Epoch ms its current turn started, while it works and the API says when. */
   workingSinceMs: number | null;
+  /** Canonical 7-state liveness signal when provided by the control plane. */
+  liveness?: AgentLivenessState;
+  currentAction?: string | null;
+  currentTool?: string | null;
+  errorCode?: string | null;
 }
 
 /** A child older than this that has settled is no longer "recent": it leaves the line. */
@@ -107,6 +112,10 @@ export function agentRowOf(session: ProjectSession): AgentRow {
     line: excerpt ?? (name && name !== handle ? name : null),
     activityMs: Number.isFinite(activity) ? activity : 0,
     workingSinceMs: Number.isFinite(since) ? since : null,
+    ...(session.liveness ? { liveness: session.liveness } : {}),
+    ...(session.current_action !== undefined ? { currentAction: session.current_action } : {}),
+    ...(session.current_tool !== undefined ? { currentTool: session.current_tool } : {}),
+    ...(session.error_code !== undefined ? { errorCode: session.error_code } : {}),
   };
 }
 

@@ -31,6 +31,7 @@ import {
   getProjectSessionScope,
   markSessionFresh,
   setProjectSessionScope,
+  type HarnessId,
   type PendingSessionPrompt,
   type ProjectSession,
   type SessionConnectorBindingsInput,
@@ -97,6 +98,9 @@ export type NewProjectSessionOpts = {
   create?: {
     sandbox_slug?: string;
     agent_name?: string;
+    model?: string;
+    harness?: HarnessId;
+    harness_options?: Record<string, unknown>;
     /** A space to file the thread in; null: no space (the regular new-session composer). */
     space_id?: string | null;
     pending_prompt?: PendingSessionPrompt;

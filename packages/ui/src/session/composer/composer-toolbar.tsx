@@ -2,6 +2,7 @@
 
 import { useTranslations } from '../../i18n';
 import { useUiHostConfig } from '../../providers/ui-provider';
+import type { HarnessId } from '@kortix/sdk';
 import type { FlatModel, ProviderListResponse } from '@kortix/sdk/react';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 
@@ -11,6 +12,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/
 import Loading from '../../primitives/loading';
 import type { ModelDefaultControls } from '../models/model-selector';
 import { ModelSelector } from '../models/model-selector';
+import { HarnessSelector, type HarnessOptions } from './harness-selector';
 import { ReasoningEffortSelector } from './reasoning-effort-selector';
 import type { ComposerCall } from '../voice/composer-call';
 import { SendStopControl } from './send-stop-control';
@@ -106,6 +108,14 @@ export interface ComposerToolbarProps {
   /** The agent runs a program (`run`), not a model: this toolbar draws neither model nor effort. */
   noModel?: boolean;
 
+  /** Selected execution harness for new sessions, or the active session's harness when locked. */
+  harness?: HarnessId | null;
+  onHarnessChange?: (harness: HarnessId) => void;
+  harnessOptions?: HarnessOptions;
+  onHarnessOptionsChange?: (options: HarnessOptions) => void;
+  harnessLocked?: boolean;
+  onStartNewWithHarness?: (harness: HarnessId) => void;
+
   isSending: boolean;
   isBusy: boolean;
   onStop?: () => void;
@@ -163,6 +173,12 @@ export function ComposerToolbar({
   leading,
   pickersInChatInput = false,
   noModel = false,
+  harness,
+  onHarnessChange,
+  harnessOptions,
+  onHarnessOptionsChange,
+  harnessLocked = false,
+  onStartNewWithHarness,
   isSending,
   isBusy,
   onStop,
@@ -190,6 +206,8 @@ export function ComposerToolbar({
   const { modelPickerEnabled } = useUiHostConfig();
   const showModel =
     !noModel && !pickersInChatInput && modelPickerEnabled && (models.length > 0 || modelRequired) && !!onModelChange;
+  const showHarness =
+    !noModel && (harness !== undefined || onHarnessChange !== undefined || harnessLocked);
   // Either `/` palette row opens the one merged popover.
   const pickerOpen =
     modelMenuOpen === undefined && reasoningMenuOpen === undefined
@@ -206,6 +224,18 @@ export function ComposerToolbar({
     <div className={cn('kortix-composer-toolbar overflow-visible', collapsed ? 'contents' : 'flex items-center justify-between gap-1')}>
       <div className={cn('flex min-w-0 items-center gap-1 overflow-visible', collapsed && 'col-start-1 row-start-1')}>
         {leading}
+
+        {showHarness && (
+          <HarnessSelector
+            harness={harness}
+            onSelect={onHarnessChange}
+            harnessOptions={harnessOptions}
+            onHarnessOptionsChange={onHarnessOptionsChange}
+            locked={harnessLocked}
+            onStartNewWithHarness={onStartNewWithHarness}
+            disabled={disabled}
+          />
+        )}
 
         {showModel && (
           <ModelSelector

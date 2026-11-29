@@ -145,6 +145,7 @@ export {
   isModelCompatibleWithHarness,
   type HarnessId,
   type HarnessMetadata,
+  type SubagentIsolation,
   type WireDialect,
 } from './core/harness-registry';
 
@@ -526,6 +527,7 @@ export * from './core/http/runtime-errors';
 export * from './core/rest/platform-client';
 export * from './core/rest/projects-client';
 export * from './core/multi-agent/tool-data';
+export * from './core/multi-agent/projection';
 export * from './core/cache/persisted-query-cache';
 export * from './core/files/image-cache';
 export * from './core/attachments/limits';

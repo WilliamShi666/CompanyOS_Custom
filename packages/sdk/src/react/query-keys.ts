@@ -468,6 +468,8 @@ export const qk = {
       [...qk.project.sessionAgents(id, leadSessionId), 'teammates'] as const,
     sessionWorkflows: (id: string, sessionId: string) =>
       [...qk.project.sessionAgents(id, sessionId), 'workflows'] as const,
+    sessionMultiAgent: (id: string, sessionId: string) =>
+      [...qk.project.sessionAgents(id, sessionId), 'projection'] as const,
 
     /**
      * One session, by id. Nests directly under the scope-LESS

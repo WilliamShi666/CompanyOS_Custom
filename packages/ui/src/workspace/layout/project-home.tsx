@@ -30,6 +30,7 @@ import { ProjectScope } from '../../internal/project-scope';
 import { useUiComponents, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import {
   getProject,
+  isHarnessId,
   listProjectAccessRequests,
   listProjectSandboxes,
   setProjectOnboardingComplete,
@@ -134,6 +135,8 @@ function ProjectHomeView({
   // The space a new session is filed in (flag `session_groups`). A space's
   // page links here with `?space=<group_id>` to start with it picked.
   const [selectedSpace, setSelectedSpace] = useState<string | null>(() => searchParams?.get('space') || null);
+  const initialHarnessParam = searchParams?.get('harness');
+  const defaultHarness = isHarnessId(initialHarnessParam) ? initialHarnessParam : undefined;
   const defaultSend = useProjectHomeSend(projectId, { beforeSend, groupId: selectedSpace });
   const { HomeAnnouncement } = useUiComponents();
   const send = onSend ?? defaultSend.send;
@@ -431,6 +434,7 @@ function ProjectHomeView({
       onSend={handleSend}
       onCommand={handleCommand}
       projectId={projectId}
+      defaultHarness={defaultHarness}
       draftScope={draftScope}
       draftHandoffScope={onSend ? undefined : defaultSend.draftHandoffScope}
       // While the create runs, the sent message stays in the composer, locked,

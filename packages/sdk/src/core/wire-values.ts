@@ -120,6 +120,8 @@ export const SESSION_CONTROL_FRAME_TYPES = [
   'kortix.control.runtime_state',
   /** The session's title, the project's secrets version and the model pin version. */
   'kortix.control.session',
+  /** Live multi-agent projection updates (local subagents, daemon threads, team state). */
+  'kortix.control.multi_agent',
 ] as const;
 export type SessionControlFrameType = (typeof SESSION_CONTROL_FRAME_TYPES)[number];
 

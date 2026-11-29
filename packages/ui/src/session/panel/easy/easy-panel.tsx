@@ -26,6 +26,7 @@
  * went with it.
  */
 
+import { defaultHarnessDisplayName } from '@kortix/sdk';
 import { usePlanInChat } from '../../thread/plan-surface';
 import { useSessionComposerPrefillStore } from '../../composer/stores/session-composer-prefill-store';
 import { useOptionalSessionPanel } from '../session-panel-provider';
@@ -55,7 +56,13 @@ export function EasyPanel() {
   // read-only inside `legacy-subagent-chat.tsx`, which has no panel at all.
   if (!panel) return null;
 
-  const { files, context, apps, isSessionBusy, sessionId, handleOpenOutput, openDetail } = panel;
+  const { files, context, apps, isSessionBusy, sessionId, handleOpenOutput, openDetail, harness, modelLabel } = panel;
+  const headerMeta = [
+    harness ? defaultHarnessDisplayName(harness) : null,
+    modelLabel ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     // A fill-and-scroll column, not a scrolling stack.
@@ -72,6 +79,14 @@ export function EasyPanel() {
     // `min-h-0` is what lets this shrink at all — a flex container defaults to
     // its content's minimum height and would otherwise refuse.
     <div className="flex h-full min-h-0 flex-col pb-2">
+      {headerMeta && (
+        <div
+          data-testid="right-panel-harness-meta"
+          className="border-border text-muted-foreground flex shrink-0 items-center border-b px-3 py-2 text-xs"
+        >
+          <span className="truncate">{headerMeta}</span>
+        </div>
+      )}
       <OutputsCard
         fill={!changeRequests?.requests.length}
         outputs={files}

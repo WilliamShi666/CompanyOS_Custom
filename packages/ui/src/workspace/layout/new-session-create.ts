@@ -1,5 +1,5 @@
 import type { ComposerOptions } from '../../session/composer/composer-chat-input';
-import { modelKeyToWire, type SessionConnectorBindingsInput } from '@kortix/sdk';
+import { modelKeyToWire, type HarnessId, type SessionConnectorBindingsInput } from '@kortix/sdk';
 import { isMyKortixAgentName, MY_KORTIX_SANDBOX_SLUG } from '@kortix/shared';
 
 export interface NewSessionCreateInput {
@@ -7,6 +7,9 @@ export interface NewSessionCreateInput {
   agent_name?: string;
   /** The composer's launch model, gateway wire form — the create-time pin. */
   model?: string;
+  /** Execution harness for this session (`pi`, `pi-minimal`, `claude-code`, `codex`, `deepseek-harness`, `hermes`). */
+  harness?: HarnessId;
+  harness_options?: Record<string, unknown>;
   connector_bindings?: SessionConnectorBindingsInput;
   inherit_unbound?: boolean;
   provider_secret_pools?: Record<string, string[]>;
@@ -27,7 +30,7 @@ export interface NewSessionCreateInput {
  * no agent was picked), so callers can omit the create overrides entirely.
  */
 export function buildNewSessionCreateInput(
-  options: Pick<ComposerOptions, 'agent' | 'model' | 'scope' | 'providerSecretPools'> & {
+  options: Pick<ComposerOptions, 'agent' | 'model' | 'harness' | 'harness_options' | 'scope' | 'providerSecretPools'> & {
     sandbox_slug?: string;
     } = {},
 ): NewSessionCreateInput | undefined {
@@ -38,6 +41,10 @@ export function buildNewSessionCreateInput(
     input.sandbox_slug = options.sandbox_slug;
   }
   if (options.agent) input.agent_name = options.agent;
+  if (options.harness) input.harness = options.harness;
+  if (options.harness_options && Object.keys(options.harness_options).length > 0) {
+    input.harness_options = options.harness_options;
+  }
   // The launch model as the create-time pin. Only riding `pending_prompt.model`
   // it never reaches the row: the server stamps the default chain, and the
   // session's selector then shows the project default while the session starts

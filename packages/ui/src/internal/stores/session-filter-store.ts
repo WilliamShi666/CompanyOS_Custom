@@ -3,7 +3,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import type { SessionSourceFilter, SessionStatusFilter } from '../../session/actions/session-label';
+import type {
+  SessionHarnessFilter,
+  SessionSourceFilter,
+  SessionStatusFilter,
+} from '../../session/actions/session-label';
 import {
   DEFAULT_SESSION_GROUP_MODE,
   type SessionGroupMode,
@@ -96,6 +100,7 @@ interface State {
   orderByProject: Record<string, SessionOrderMode>;
   statusFiltersByProject: Record<string, SessionStatusFilter[]>;
   sourceFiltersByProject: Record<string, SessionSourceFilter[]>;
+  harnessFiltersByProject: Record<string, SessionHarnessFilter[]>;
   hiddenSectionsByProject: Record<string, string[]>;
   collapsedSectionsByProject: Record<string, string[]>;
   /** Owner facet: `created_by` ids (see `sessionOwnerKey`). Sessions page only. */
@@ -123,6 +128,12 @@ interface Actions {
     value: SessionSourceFilter,
     surface?: SessionViewSurface,
   ) => void;
+  toggleHarnessFilter: (
+    projectId: string,
+    value: SessionHarnessFilter,
+    surface?: SessionViewSurface,
+  ) => void;
+  clearHarnessFilters: (projectId: string, surface?: SessionViewSurface) => void;
   toggleOwnerFilter: (projectId: string, ownerKey: string, surface?: SessionViewSurface) => void;
   toggleLabelFilter: (projectId: string, label: string, surface?: SessionViewSurface) => void;
   toggleAccessFilter: (
@@ -172,6 +183,8 @@ export const selectStatusFilters = makeScopedSelector('statusFiltersByProject', 
 
 export const selectSourceFilters = makeScopedSelector('sourceFiltersByProject', EMPTY_LIST);
 
+export const selectHarnessFilters = makeScopedSelector('harnessFiltersByProject', EMPTY_LIST);
+
 export const selectOwnerFilters = makeScopedSelector('ownerFiltersByProject', EMPTY_LIST);
 
 export const selectAccessFilters = makeScopedSelector('accessFiltersByProject', EMPTY_LIST);
@@ -196,7 +209,7 @@ export const selectCollapsedSections = makeScopedSelector('collapsedSectionsByPr
 export const useSessionFilterStore = create<State & Actions>()(
   persist(
     (set, get) => {
-      function toggleScoped<K extends 'statusFiltersByProject' | 'sourceFiltersByProject' | 'ownerFiltersByProject' | 'accessFiltersByProject' | 'labelFiltersByProject' | 'hiddenSectionsByProject' | 'collapsedSectionsByProject'>(mapKey: K, inherit = true) {
+      function toggleScoped<K extends 'statusFiltersByProject' | 'sourceFiltersByProject' | 'harnessFiltersByProject' | 'ownerFiltersByProject' | 'accessFiltersByProject' | 'labelFiltersByProject' | 'hiddenSectionsByProject' | 'collapsedSectionsByProject'>(mapKey: K, inherit = true) {
         return (projectId: string, value: State[K][string][number], surface: SessionViewSurface = 'sidebar') => {
           const current = readScoped(get()[mapKey], projectId, surface, inherit) ?? [];
           set({ [mapKey]: { ...get()[mapKey], [scopeKey(projectId, surface)]: toggleValue(current, value) } });
@@ -234,6 +247,15 @@ export const useSessionFilterStore = create<State & Actions>()(
       sourceFiltersByProject: {},
       toggleSourceFilter: toggleScoped('sourceFiltersByProject'),
 
+      harnessFiltersByProject: {},
+      toggleHarnessFilter: toggleScoped('harnessFiltersByProject'),
+      clearHarnessFilters: (projectId, surface = 'sidebar') => {
+        const key = scopeKey(projectId, surface);
+        set({
+          harnessFiltersByProject: { ...get().harnessFiltersByProject, [key]: [] },
+        });
+      },
+
       ownerFiltersByProject: {},
       toggleOwnerFilter: toggleScoped('ownerFiltersByProject'),
 
@@ -248,6 +270,7 @@ export const useSessionFilterStore = create<State & Actions>()(
         set({
           statusFiltersByProject: { ...get().statusFiltersByProject, [key]: [] },
           sourceFiltersByProject: { ...get().sourceFiltersByProject, [key]: [] },
+          harnessFiltersByProject: { ...get().harnessFiltersByProject, [key]: [] },
           ownerFiltersByProject: { ...get().ownerFiltersByProject, [key]: [] },
           accessFiltersByProject: { ...get().accessFiltersByProject, [key]: [] },
           labelFiltersByProject: { ...get().labelFiltersByProject, [key]: [] },
@@ -295,6 +318,7 @@ export const useSessionFilterStore = create<State & Actions>()(
         orderByProject: pruneProjects(state.orderByProject),
         statusFiltersByProject: pruneProjects(state.statusFiltersByProject),
         sourceFiltersByProject: pruneProjects(state.sourceFiltersByProject),
+        harnessFiltersByProject: pruneProjects(state.harnessFiltersByProject),
         hiddenSectionsByProject: pruneProjects(state.hiddenSectionsByProject),
         collapsedSectionsByProject: pruneProjects(state.collapsedSectionsByProject),
         ownerFiltersByProject: pruneProjects(state.ownerFiltersByProject),

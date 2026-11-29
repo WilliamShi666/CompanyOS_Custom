@@ -18,6 +18,7 @@
     "./permission-rules": "./src/permission-rules.ts",
     "./kortix-tool-card": "./src/kortix-tool-card.ts",
     "./multi-agent": "./src/multi-agent.ts",
+    "./multi-agent-projection": "./src/multi-agent-projection.ts",
     "./claude-agent": "./src/claude-agent.ts",
     "./harness-registry": "./src/harness-registry.ts",
     "./wire-values": "./src/wire-values.ts"

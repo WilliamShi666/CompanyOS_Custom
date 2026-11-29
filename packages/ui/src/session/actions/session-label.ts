@@ -2,9 +2,13 @@ import { isMyKortixAgentName, stripChatMentionMarkup } from '@kortix/shared';
 import type { UiTranslator } from '../../i18n';
 
 import {
+  HARNESS_IDS,
+  HARNESS_REGISTRY,
+  isHarnessId,
   isLegacyMigratedSession,
   SESSION_LIST_STATUS,
   sessionListStatus,
+  type HarnessId,
   type ProjectSession,
   type SessionListStatus,
 } from '@kortix/sdk';
@@ -244,4 +248,45 @@ export function matchesSourceFilters(
     if (filter === 'shared') return sessionIsShared(session);
     return kind === filter;
   });
+}
+
+export type SessionHarnessFilter = HarnessId;
+
+const HARNESS_BADGE_LABELS: Record<HarnessId, string> = {
+  pi: 'Roys Alpha',
+  'pi-minimal': 'Pi',
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  'deepseek-harness': 'DeepSeek',
+  hermes: 'Hermes',
+};
+
+/** Compact meta-ink label for sidebar and session list rows. */
+export function harnessBadgeLabel(harness: HarnessId): string {
+  return HARNESS_BADGE_LABELS[harness] ?? HARNESS_REGISTRY[harness].displayName;
+}
+
+/** Read canonical harness from `session.harness` (or legacy `metadata.harness`) when explicitly set. */
+export function resolveSessionHarness(
+  session: Pick<ProjectSession, 'harness' | 'metadata'>,
+): HarnessId | null {
+  if (isHarnessId(session.harness)) return session.harness;
+  const metaHarness = (session.metadata as { harness?: unknown } | null | undefined)?.harness;
+  return isHarnessId(metaHarness) ? metaHarness : null;
+}
+
+export const SESSION_HARNESS_FILTERS: Array<{ value: SessionHarnessFilter; label: string }> =
+  HARNESS_IDS.map((value) => ({
+    value,
+    label: harnessBadgeLabel(value),
+  }));
+
+/** Selected harnesses are ORed. Empty = everything. */
+export function matchesHarnessFilters(
+  session: Pick<ProjectSession, 'harness' | 'metadata'>,
+  filters: readonly SessionHarnessFilter[],
+): boolean {
+  if (filters.length === 0) return true;
+  const harness = resolveSessionHarness(session);
+  return harness !== null && filters.includes(harness);
 }

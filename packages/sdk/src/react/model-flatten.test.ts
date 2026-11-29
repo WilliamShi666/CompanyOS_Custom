@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { flattenModels, isOfferedModel, type FlatModel } from './model-flatten';
+import { projectLlmCatalogToProviderList } from './provider-selection';
+import type { ProjectLlmCatalogResponse } from '../core/rest/projects-client';
 import type { ProviderListResponse } from './use-runtime-sessions';
 
 // Regression coverage for the "every provider shows as Kortix" picker bug:
@@ -302,5 +304,67 @@ describe('flattenModels — semantics that once diverged from the deleted host c
     const flat = flattenModels(driftList);
     expect(flat.find((m) => m.modelID === 'kortix/free-tier')?.free).toBe(true);
     expect(flat.find((m) => m.modelID === 'kortix/paid-tier')?.free).toBe(false);
+  });
+});
+
+describe('flattenModels — wire_apis preservation', () => {
+  test('preserves wire_apis from gateway catalog models and leaves absent wire_apis undefined', () => {
+    const catalog = {
+      models: {
+        'anthropic/claude-opus-4-6': {
+          name: 'Claude Opus 4.6',
+          provider: 'anthropic',
+          wire_apis: ['anthropic-messages', 'openai-chat'],
+        },
+        'codex/gpt-5.3-codex': {
+          name: 'GPT-5.3 Codex',
+          provider: 'codex',
+          wire_apis: ['openai-responses'],
+        },
+        'legacy/no-wire-apis': {
+          name: 'Legacy Model',
+          provider: 'custom',
+        },
+      },
+    } as ProjectLlmCatalogResponse;
+
+    const flat = flattenModels(projectLlmCatalogToProviderList(catalog));
+    expect(flat.find((m) => m.modelID === 'anthropic/claude-opus-4-6')?.wire_apis).toEqual([
+      'anthropic-messages',
+      'openai-chat',
+    ]);
+    expect(flat.find((m) => m.modelID === 'codex/gpt-5.3-codex')?.wire_apis).toEqual([
+      'openai-responses',
+    ]);
+    expect(flat.find((m) => m.modelID === 'legacy/no-wire-apis')?.wire_apis).toBeUndefined();
+  });
+
+  test('sets wire_apis to ["anthropic-messages"] on claudeSubscription models', () => {
+    const catalog: ProjectLlmCatalogResponse = {
+      models: {
+        'glm-5.3-flash': { name: 'GLM 5.3 Flash', wire_apis: ['openai-chat'] },
+      },
+      claudeSubscription: {
+        providerId: 'claude-agent',
+        name: 'Claude subscription',
+        connected: true,
+        models: [
+          {
+            id: 'claude-agent/opus',
+            name: 'Claude Opus',
+            description: 'Flagship',
+            limit: { context: 1_000_000, output: 64_000 },
+            efforts: ['low', 'high'],
+            requires: 'claude_subscription',
+            connected: true,
+          },
+        ],
+      },
+    };
+
+    const flat = flattenModels(projectLlmCatalogToProviderList(catalog));
+    const claude = flat.find((m) => m.providerID === 'claude-agent' && m.modelID === 'opus');
+    expect(claude?.wire_apis).toEqual(['anthropic-messages']);
+    expect(flat.find((m) => m.modelID === 'glm-5.3-flash')?.wire_apis).toEqual(['openai-chat']);
   });
 });

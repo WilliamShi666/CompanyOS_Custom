@@ -223,6 +223,12 @@ export function ComposerCard({
   call,
   inline = false,
   hideAgentPicker = false,
+  harness,
+  onHarnessChange,
+  harnessOptions,
+  onHarnessOptionsChange,
+  harnessLocked = false,
+  onStartNewWithHarness,
 }: ComposerCardProps) {
   const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
@@ -541,6 +547,12 @@ export function ComposerCard({
               ) : null
             }
             pickersInChatInput={chatInputEnabled}
+            harness={harness}
+            onHarnessChange={onHarnessChange}
+            harnessOptions={harnessOptions}
+            onHarnessOptionsChange={onHarnessOptionsChange}
+            harnessLocked={harnessLocked}
+            onStartNewWithHarness={onStartNewWithHarness}
             modelsLoading={modelsLoading}
             models={models}
             selectedModel={availableSelectedModel}

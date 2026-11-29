@@ -2,7 +2,7 @@
 
 import { stopProjectSession, type ProjectSession } from '@kortix/sdk';
 import { qk, useNow, useProjectSession, usePromptAttachments } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, SquareIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowLeftIcon, ArrowSquareOutIcon, SquareIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 
@@ -256,6 +256,9 @@ export interface SubagentPanelProps {
   failure?: string;
   /** Closes the side panel's detail. */
   onClose: () => void;
+  /** Optional breadcrumb action to return to the MultiAgentDetailPanel roster. */
+  onBackToTeam?: () => void;
+  teamBackLabel?: string;
   /** What leads the header: the panel's sidebar toggle, when the panel fills the window. */
   leading?: React.ReactNode;
 }
@@ -269,7 +272,18 @@ export interface SubagentPanelProps {
  *
  * The same reads and actions as the agent dialog, in the panel's header grammar.
  */
-export function SubagentPanel({ sessionId, title, handle, projectId: projectIdProp, task: taskProp, failure, onClose, leading }: SubagentPanelProps) {
+export function SubagentPanel({
+  sessionId,
+  title,
+  handle,
+  projectId: projectIdProp,
+  task: taskProp,
+  failure,
+  onClose,
+  onBackToTeam,
+  teamBackLabel = 'Team',
+  leading,
+}: SubagentPanelProps) {
   const tNotice = useTranslations('multiAgent.notice');
   const ids = useSessionIds();
   const projectId = projectIdProp ?? ids.projectId ?? undefined;
@@ -289,6 +303,19 @@ export function SubagentPanel({ sessionId, title, handle, projectId: projectIdPr
       {/* The shared session bar (`panel-chrome.ts`): same height and rule as the chat header beside it, so the two lines meet. */}
       <header className={cn(SESSION_BAR_CLASS, 'gap-2 px-3')}>
         {leading}
+        {onBackToTeam && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-testid="subagent-back-to-team"
+            onClick={onBackToTeam}
+            className="text-muted-foreground hover:text-foreground -ml-1 gap-1 px-1.5"
+          >
+            <ArrowLeftIcon className="size-3.5 shrink-0" aria-hidden />
+            <span>{teamBackLabel}</span>
+          </Button>
+        )}
         {/* The face and the name are one target: hover fills it, and it opens the details
             (state with its time, then the task). No status icon in the bar. */}
         <HoverCard openDelay={300} closeDelay={100}>

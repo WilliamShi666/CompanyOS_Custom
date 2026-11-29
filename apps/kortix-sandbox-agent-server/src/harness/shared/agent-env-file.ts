@@ -157,7 +157,7 @@ function renderShellEnv(
 
 export function writeAgentEnvFile(
   store: ProjectEnvStore,
-  opts: { sh?: string; bootEnv?: NodeJS.ProcessEnv } = {},
+  opts: { sh?: string; bootEnv?: NodeJS.ProcessEnv; includeKortixToken?: boolean } = {},
 ): boolean {
   const snapshot = store.snapshot()
   const bootEnv = opts.bootEnv ?? process.env
@@ -169,6 +169,7 @@ export function writeAgentEnvFile(
   // that does not inherit the daemon's env reads the same values from this file.
   const sessionCreds: Record<string, string> = {}
   for (const name of SHELL_SESSION_CREDS) {
+    if (name === 'KORTIX_TOKEN' && opts.includeKortixToken === false) continue
     const v = bootEnv[name]
     if (typeof v === 'string' && v.length > 0) sessionCreds[name] = v
   }

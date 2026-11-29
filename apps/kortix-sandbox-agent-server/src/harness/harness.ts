@@ -11,6 +11,8 @@ import type { HarnessDiagnosticsService } from './contract/diagnostics'
 import type { HarnessQueryFactory } from './contract/queries'
 import { HARNESS_REGISTRY } from '@kortix/api-contract/harness-registry'
 import type { HarnessTurnService } from './contract/turns'
+import { claudeCodeDefinition } from './claude-code/service'
+import { codexDefinition } from './codex/service'
 import { piDefinition, piMinimalDefinition } from './pi/service'
 
 import type { HarnessLifecycleService } from './contract/lifecycle-contract'
@@ -95,6 +97,8 @@ export function resolveHarness(cfg?: Pick<Config, 'harness'>, id?: string): Harn
   const selected = (id ?? cfg?.harness ?? '').trim().toLowerCase()
   if (selected === HARNESS_REGISTRY.pi.id || isOpenCodeBox(selected)) return piDefinition
   if (selected === HARNESS_REGISTRY['pi-minimal'].id) return piMinimalDefinition
+  if (selected === HARNESS_REGISTRY['claude-code'].id) return claudeCodeDefinition
+  if (selected === HARNESS_REGISTRY.codex.id) return codexDefinition
   throw new Error(`Unsupported harness: ${selected}`)
 }
 
@@ -103,7 +107,12 @@ export function resolveHarness(cfg?: Pick<Config, 'harness'>, id?: string): Harn
  * still holds OpenCode's data directory (its session database and auth).
  */
 export function harnessProtectedPathSegments(): string[] {
-  return [...piDefinition.environment.protectedPathSegments, '/.local/share/opencode/']
+  return [
+    ...piDefinition.environment.protectedPathSegments,
+    ...claudeCodeDefinition.environment.protectedPathSegments,
+    ...codexDefinition.environment.protectedPathSegments,
+    '/.local/share/opencode/',
+  ]
 }
 
 /**
@@ -111,7 +120,12 @@ export function harnessProtectedPathSegments(): string[] {
  * OpenCode booted before the sunset still carries its `OPENCODE_*` variables.
  */
 export function isHarnessInternalVariable(name: string): boolean {
-  return piDefinition.environment.isInternalVariable(name) || name.startsWith('OPENCODE_')
+  return (
+    piDefinition.environment.isInternalVariable(name) ||
+    claudeCodeDefinition.environment.isInternalVariable(name) ||
+    codexDefinition.environment.isInternalVariable(name) ||
+    name.startsWith('OPENCODE_')
+  )
 }
 
 /**

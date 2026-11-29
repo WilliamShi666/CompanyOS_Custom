@@ -16,6 +16,10 @@ export const HARNESS_IDS = [
 export const HarnessIdSchema = z.enum(HARNESS_IDS);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
+export const SUBAGENT_ISOLATION_MODES = ['separate', 'same', 'auto'] as const;
+export const SubagentIsolationSchema = z.enum(SUBAGENT_ISOLATION_MODES);
+export type SubagentIsolation = z.infer<typeof SubagentIsolationSchema>;
+
 export const WireDialectSchema = z.enum([
   'openai-chat',
   'anthropic-messages',
@@ -39,6 +43,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
       .object({
         codemode: z.enum(['on', 'only', 'off']).optional(),
         context: z.enum(['record', 'summary']).optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },
@@ -49,6 +54,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
     optionsSchema: z
       .object({
         context: z.enum(['record', 'summary']).optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },
@@ -61,6 +67,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
         permission_mode: z.enum(['default', 'acceptEdits', 'plan']).optional(),
         max_turns: z.number().int().positive().max(200).optional(),
         thinking_budget: z.number().int().nonnegative().optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },
@@ -73,6 +80,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
         approval_policy: z.enum(['on-request', 'never']).optional(),
         sandbox_mode: z.enum(['workspace-write', 'danger-full-access']).optional(),
         reasoning_effort: z.enum(['low', 'medium', 'high']).optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },
@@ -84,6 +92,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
       .object({
         mode: z.enum(['standard', 'code', 'minimal', 'creator']).optional(),
         plugins: z.array(z.enum(['dsh-agent-teams', 'billion-context'])).optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },
@@ -95,6 +104,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
       .object({
         profile: z.string().min(1).max(64).optional(),
         enabled_toolsets: z.array(z.string().min(1)).optional(),
+        subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),
   },

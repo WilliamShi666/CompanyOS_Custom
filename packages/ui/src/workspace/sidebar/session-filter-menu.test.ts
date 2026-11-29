@@ -7,6 +7,7 @@ import { testUiTranslator } from '../../test-utils/intl';
 import enMessages from '../../../../../apps/web/translations/en.json';
 import { resolveSectionLabels } from './session-section-labels';
 import {
+  resolveHarnessFacetOptions,
   resolveRenderedSectionIds,
   resolveShowOptions,
   resolveSourceFacetOptions,
@@ -303,5 +304,29 @@ describe('resolveSectionLabels', () => {
 
     const labels = resolveSectionLabels(localizedSidebarTranslator);
     expect(teamsOption && labels[teamsOption.id]).toBe(SECTION_TEAMS_SENTINEL);
+  });
+});
+
+describe('resolveHarnessFacetOptions', () => {
+  test('lists harnesses with non-zero counts and keeps active 0-count harnesses selectable', () => {
+    const sessions = [
+      makeSession({ session_id: 'h1', harness: 'pi' } as Partial<ProjectSession>),
+      makeSession({ session_id: 'h2', harness: 'codex' } as Partial<ProjectSession>),
+      makeSession({ session_id: 'h3', harness: 'codex' } as Partial<ProjectSession>),
+    ];
+    const options = resolveHarnessFacetOptions(sessions, [], [], testUiTranslator, ['claude-code']);
+    expect(options.map((o) => [o.value, o.count])).toEqual([
+      ['pi', 1],
+      ['claude-code', 0],
+      ['codex', 2],
+    ]);
+  });
+
+  test('drops 0-count harnesses when not active', () => {
+    const sessions = [
+      makeSession({ session_id: 'h1', harness: 'deepseek-harness' } as Partial<ProjectSession>),
+    ];
+    const options = resolveHarnessFacetOptions(sessions, [], [], testUiTranslator);
+    expect(options.map((o) => o.value)).toEqual(['deepseek-harness']);
   });
 });

@@ -74,6 +74,8 @@ packages/ui/src/
 │                                                                                   │
 │  [HarnessSupervisor] ◄── -pgid + 3级内存水位 + 进程存活探针                        │
 │  [HarnessMcpBridge]  ◄── 127.0.0.1:<port>/mcp (Bearer Nonce)                      │
+│       ├─► cloud-team-bridge.ts (ADR-9: kortix_agent session=separate/same,        │
+│       │     team:true 跨沙盒派生 + send_message/list_agents + task_* 共享 DAG)    │
 │       ├─► withToolHardTimeout() (2m/10m/15m/30m, 超时返回 isError:true 不杀子Agent)│
 │       └─► ToolIdempotencyWal    (sha256(session:turn:toolCallId) 本地防重放)       │
 │  [ExternalSessionLogAdapter] ──► kortix.session/2 + 崩溃重启自动关闭悬挂 streaming 块│

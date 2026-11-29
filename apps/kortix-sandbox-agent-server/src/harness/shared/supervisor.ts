@@ -34,6 +34,8 @@ export interface SupervisorSpawnOptions {
   cwd: string
   harnessId: string
   env?: Record<string, string | undefined>
+  /** When true, do not copy `process.env` before applying `opts.env` (for strict allowlisted external envs). */
+  replaceEnv?: boolean
   stdin?: 'pipe' | 'ignore' | 'inherit' | null
   stdout?: 'pipe' | 'ignore' | 'inherit' | null
   stderr?: 'pipe' | 'ignore' | 'inherit' | null
@@ -200,8 +202,10 @@ export class HarnessSupervisor {
   spawn(cmd: string[], opts: SupervisorSpawnOptions): SupervisedChild {
     const token = randomBytes(16).toString('hex')
     const mergedEnv: Record<string, string> = {}
-    for (const [k, v] of Object.entries(process.env)) {
-      if (v !== undefined) mergedEnv[k] = v
+    if (!opts.replaceEnv) {
+      for (const [k, v] of Object.entries(process.env)) {
+        if (v !== undefined) mergedEnv[k] = v
+      }
     }
     if (opts.env) {
       for (const [k, v] of Object.entries(opts.env)) {

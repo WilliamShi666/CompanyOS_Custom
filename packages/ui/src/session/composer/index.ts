@@ -30,6 +30,15 @@ export { baseExtensions } from './editor/extensions';
 export { MentionNode } from './editor/mention-node';
 export { MentionChip } from '../thread/mention-chip';
 export { baseSuggestion, type MenuController } from './editor/suggestion';
+export {
+  HarnessOptionsPopover,
+  HarnessSelector,
+  compactHarnessOptions,
+  filterModelsForHarness,
+  pickCompatibleModelForHarness,
+  type HarnessOptions,
+  type HarnessSelectorProps,
+} from './harness-selector';
 export { ReasoningEffortSelector } from './reasoning-effort-selector';
 export { SessionChatInput, type SessionChatInputProps } from './session-chat-input';
 export { useFirstPromptPreviewStore } from './stores/session-composer-handoff-store';

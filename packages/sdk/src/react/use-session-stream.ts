@@ -25,8 +25,9 @@
  * joins the same connection.
  */
 
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
+import type { RuntimeMultiAgentProjection } from '../core/multi-agent/projection';
 import {
   markInitialCheckDone,
   sandboxConnectionAccepts,
@@ -55,6 +56,7 @@ import {
 } from '../core/wire-values';
 import { sessionWorkState, type ProjectSession } from '../core/rest/projects-client/sessions';
 import { invalidateWorkspaceProviderQueries } from './provider-refresh';
+import { contract } from './query-contracts';
 import { qk } from './query-keys';
 import { applyToCachedSessionShape, updateCachedWorkspaceSessions } from './session-cache-write';
 import type { SessionTurnObservation } from './use-session-working';
@@ -82,7 +84,51 @@ export function useSessionStreamEnded(projectId: string, sessionId: string): Ses
   );
 }
 
+/** Latest `RuntimeMultiAgentProjection` pushed on the session's control stream, or null. */
+export function useSessionStreamMultiAgent(
+  projectId: string,
+  sessionId: string,
+): RuntimeMultiAgentProjection | null {
+  const query = useQuery<RuntimeMultiAgentProjection | null>({
+    queryKey: qk.project.sessionMultiAgent(projectId || '', sessionId || ''),
+    queryFn: () => null,
+    enabled: false,
+    ...contract('inventory'),
+  });
+  return projectId && sessionId ? (query.data ?? null) : null;
+}
+
 export type { SessionStreamEnd, SessionStreamEndReason } from '../core/session/control-stream';
+
+function asPlainObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function unwrapControlFrameBody(frame: SessionControlFrame): Record<string, unknown> | null {
+  const rawFrame = frame as unknown as { payload?: unknown; data?: unknown };
+  const root = asPlainObject(rawFrame.payload !== undefined ? rawFrame.payload : rawFrame.data);
+  if (!root) return null;
+  const unwrapped = asPlainObject(root.data) ?? root;
+  if (unwrapped.known === false) return null;
+  return unwrapped;
+}
+
+function extractMultiAgentFromControlFrame(frame: SessionControlFrame): RuntimeMultiAgentProjection | null {
+  const body = unwrapControlFrameBody(frame);
+  if (!body) return null;
+  const nested = asPlainObject(body.multi_agent);
+  return (nested ?? body) as RuntimeMultiAgentProjection;
+}
+
+function extractMultiAgentFromRuntimeState(frame: SessionControlFrame): RuntimeMultiAgentProjection | null {
+  const body = unwrapControlFrameBody(frame);
+  if (!body) return null;
+  const state = asPlainObject(body.state);
+  const multiAgent = asPlainObject(state?.multi_agent) ?? asPlainObject(body.multi_agent);
+  return multiAgent ? (multiAgent as RuntimeMultiAgentProjection) : null;
+}
 
 /**
  * Why the reducer does what it does with each control frame type: the appliers
@@ -180,9 +226,18 @@ const CONTROL_FRAME_APPLIERS: Record<SessionControlFrameType, ControlFrameApplie
     }
     memory.runtimeKey = runtimeKey;
   },
-  // The deprecated OpenCode `/kortix/opencode/state` projection. A pi box has
-  // none; the session log and `/kortix/runtime/pending` carry what it held.
-  'kortix.control.runtime_state': () => {},
+  'kortix.control.runtime_state': (queryClient, projectId, sessionId, frame) => {
+    const multiAgent = extractMultiAgentFromRuntimeState(frame);
+    if (multiAgent) {
+      queryClient.setQueryData(qk.project.sessionMultiAgent(projectId, sessionId), multiAgent);
+    }
+  },
+  'kortix.control.multi_agent': (queryClient, projectId, sessionId, frame) => {
+    const multiAgent = extractMultiAgentFromControlFrame(frame);
+    if (multiAgent) {
+      queryClient.setQueryData(qk.project.sessionMultiAgent(projectId, sessionId), multiAgent);
+    }
+  },
 };
 
 interface TurnPayload {

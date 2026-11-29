@@ -1,3 +1,4 @@
+import type { WireDialect } from '../harness-registry';
 import type { Model } from '../runtime/runtime-types';
 import { CLAUDE_AGENT_PROVIDER_ID, modelKeyToWire } from './model-key';
 import { GATEWAY_PROVIDER_IDS, type ProviderListResponse } from './provider-selection';
@@ -37,6 +38,7 @@ type LooseModel =
       free?: boolean;
       available?: boolean;
       availability?: 'login' | 'provider';
+      wire_apis?: readonly WireDialect[];
     };
 
 function hasCapabilities(model: LooseModel): model is Model {
@@ -111,6 +113,8 @@ export interface FlatModel {
   available?: boolean;
   /** What `available: false` needs: a ChatGPT login or the provider's key. */
   availability?: 'login' | 'provider';
+  /** Wire dialects this model supports (used for harness compatibility filtering). */
+  wire_apis?: readonly WireDialect[];
 }
 
 /**
@@ -153,6 +157,7 @@ type WithGatewayFields = {
   available?: boolean;
   availability?: 'login' | 'provider';
   attachment?: boolean;
+  wire_apis?: readonly WireDialect[];
 };
 
 export function flattenModels(
@@ -203,6 +208,12 @@ export function flattenModels(
           toolcall: model.tool_call ?? false,
         };
       }
+      const rawWireApis = (model as WithGatewayFields).wire_apis;
+      const wireApis = Array.isArray(rawWireApis)
+        ? rawWireApis
+        : p.id === CLAUDE_AGENT_PROVIDER_ID
+          ? (['anthropic-messages'] as const)
+          : undefined;
       result.push({
         id: modelKeyToWire({ providerID: p.id, modelID }),
         providerID: p.id,
@@ -232,6 +243,7 @@ export function flattenModels(
         free: (model as WithGatewayFields).free === true,
         available: (model as WithGatewayFields).available,
         availability: (model as WithGatewayFields).availability,
+        ...(wireApis !== undefined ? { wire_apis: wireApis } : {}),
       });
     }
   }

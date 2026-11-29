@@ -10,6 +10,7 @@ import { isSessionLogPage } from '../../session-log/guard';
 import { loadSessionLogPage, type SessionLogPage, type SessionLogPageQuery } from '../../session-log/source';
 import type { AuditEvent } from './audit';
 import type { HarnessId } from '../../harness-registry';
+import type { AgentLivenessState } from '../../multi-agent/projection';
 import type { SessionAttention, SessionBoardState, SessionInbound, SessionWorkState } from './multi-agent';
 import { type ConnectorSharing, unwrap } from './shared';
 
@@ -229,6 +230,14 @@ export interface ProjectSession {
   team_lead_session_id?: string | null;
   /** Who may send this session a message. Absent on an API before multi-agent. */
   inbound?: SessionInbound;
+  /** Derived 7-state anti-false-kill agent liveness. Absent on older APIs. */
+  liveness?: AgentLivenessState;
+  /** Human-readable summary of the agent's current action. */
+  current_action?: string | null;
+  /** Currently running tool name, when known. */
+  current_tool?: string | null;
+  /** Structured terminal failure code (e.g. `oom_killed`). */
+  error_code?: string | null;
   /** Harness runtime selected for this session. */
   harness?: HarnessId;
   /** Per-harness options persisted for this session. */

@@ -16,7 +16,10 @@ describe('harness ownership boundary', () => {
       expect('piStateDir' in cfg).toBe(true)
     }
     expect(resolveHarness().id).toBe('pi')
-    expect(() => loadConfig({ KORTIX_HARNESS: 'codex' })).toThrow('Unsupported harness: codex')
+    const codexCfg = loadConfig({ KORTIX_HARNESS: 'codex', KORTIX_PROJECT_AUTO_CLONE: '0' })
+    expect(codexCfg.harness).toBe('codex')
+    expect(resolveHarness(codexCfg).id).toBe('codex')
+    expect(() => loadConfig({ KORTIX_HARNESS: 'unknown-harness' })).toThrow('Unsupported harness: unknown-harness')
   })
 
   test("a box OpenCode booted keeps OpenCode's data directory and variables away from the agent", () => {

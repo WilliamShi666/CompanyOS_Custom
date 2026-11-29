@@ -283,6 +283,7 @@ export function projectLlmCatalogToProviderList(
                     availability: 'login',
                     // The project's on/off switch (Models tab). An older API sends none: on.
                     enabled: model.enabled !== false,
+                    wire_apis: model.wire_apis ?? ['anthropic-messages'],
                   },
                 ]),
               ),

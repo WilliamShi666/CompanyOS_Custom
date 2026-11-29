@@ -59,7 +59,7 @@ export interface TeamTaskRow {
 
 const PEER_STATUSES = new Set<PeerMessageStatus>(['delivered', 'held', 'refused', 'denied', 'expired', 'dropped']);
 const BOARD_STATES = new Set<SessionBoardState>(['working', 'needs_input', 'idle', 'completed', 'failed', 'stopped']);
-const TASK_STATUSES = new Set<SessionTaskStatus>(['pending', 'in_progress', 'completed']);
+const TASK_STATUSES = new Set<SessionTaskStatus>(['pending', 'in_progress', 'completed', 'failed']);
 /** A card body is a short list; a longer one is the tool's mistake, not a page to render. */
 const MAX_ROWS = 50;
 

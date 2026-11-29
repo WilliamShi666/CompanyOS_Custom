@@ -97,6 +97,16 @@ export const ADAPTERS = {
     ...PROMPT_ENVELOPES,
     ...VOICE,
   ],
+  'claude-code': [
+    ...pkg('@anthropic-ai/claude-agent-sdk'),
+    ...pkg('@modelcontextprotocol/sdk'),
+    ...SDK_WIRE_MESSAGE_ID,
+    ...PROMPT_ENVELOPES,
+  ],
+  codex: [
+    ...SDK_WIRE_MESSAGE_ID,
+    ...PROMPT_ENVELOPES,
+  ],
 }
 
 const lib = at('src/lib/**')
@@ -171,9 +181,9 @@ const independentModules = createIndependentModules({
       'harness-core',
       harnessCore,
       [...harnessCore, ...services, SHARED],
-      // The daemon-to-API wire (`@kortix/api-contract/runtime-relay`) the shared relays post, and the
-      // message-id codec the session-log boot mints its restore note with.
-      [...RUNTIME, ...API_CONTRACT, ...SDK_WIRE_MESSAGE_ID],
+      // The daemon-to-API wire (`@kortix/api-contract/runtime-relay`) the shared relays post,
+      // the localhost MCP bridge (`@modelcontextprotocol/sdk`), and the message-id codec.
+      [...RUNTIME, ...API_CONTRACT, ...SDK_WIRE_MESSAGE_ID, ...pkg('@modelcontextprotocol/sdk')],
       'Harness contract and shared code never import an adapter; only harness.ts does.',
     ),
     ...SERVICES.map((name) =>

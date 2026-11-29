@@ -41,6 +41,7 @@ import {
 import {
   selectCollapsedSections,
   selectGroupMode,
+  selectHarnessFilters,
   selectHiddenSections,
   selectOrderMode,
   selectSourceFilters,
@@ -404,6 +405,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const orderMode = useSessionFilterStore(selectOrderMode(projectId, SURFACE));
   const statusFilters = useSessionFilterStore(selectStatusFilters(projectId, SURFACE));
   const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId, SURFACE));
+  const harnessFilters = useSessionFilterStore(selectHarnessFilters(projectId, SURFACE));
   const ownerFilters = useSessionFilterStore(selectOwnerFilters(projectId, SURFACE));
   const accessFilters = useSessionFilterStore(selectAccessFilters(projectId, SURFACE));
   const hiddenSections = useSessionFilterStore(selectHiddenSections(projectId, SURFACE));
@@ -422,8 +424,9 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
       filterProjectSessions(sessions, statusFilters, sourceFilters, tI18nComplete, {
         owners: ownerFilters,
         access: accessFilters,
+        harnesses: harnessFilters,
       }),
-    [sessions, statusFilters, sourceFilters, ownerFilters, accessFilters, tI18nComplete],
+    [sessions, statusFilters, sourceFilters, harnessFilters, ownerFilters, accessFilters, tI18nComplete],
   );
 
   const grouped = useMemo(

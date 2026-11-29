@@ -86,6 +86,7 @@ const TASK_VARIANT: Record<SessionTaskStatus, BadgeVariant> = {
   pending: 'muted',
   in_progress: 'info',
   completed: 'success',
+  failed: 'destructive',
 };
 
 const STATE_KEY: Record<SessionBoardState, string> = {
@@ -97,7 +98,7 @@ const STATE_KEY: Record<SessionBoardState, string> = {
   stopped: 'stopped',
 };
 
-const TASK_KEY: Record<SessionTaskStatus, string> = {
+const TASK_KEY: Record<Exclude<SessionTaskStatus, 'failed'>, string> = {
   pending: 'pending',
   in_progress: 'inProgress',
   completed: 'completed',
@@ -367,7 +368,10 @@ function TaskLine({ task }: { task: TeamTaskRow }) {
   const done = task.status === 'completed';
   return (
     <div className={ROW_CLASS} data-task-seq={task.seq}>
-      <SmallGlyph status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)} label={t(`taskStatus.${TASK_KEY[task.status]}`)} />
+      <SmallGlyph
+        status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)}
+        label={task.status === 'failed' ? 'Failed' : t(`taskStatus.${TASK_KEY[task.status]}`)}
+      />
       <span className="text-muted-foreground shrink-0 tabular-nums">#{task.seq}</span>
       <span className={cn('min-w-0 flex-1 truncate', done ? 'text-muted-foreground' : 'text-foreground')} title={task.subject}>
         {task.subject}

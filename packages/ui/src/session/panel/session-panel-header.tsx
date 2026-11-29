@@ -1,5 +1,6 @@
 'use client';
 
+import { defaultHarnessDisplayName, type HarnessId } from '@kortix/sdk';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -8,6 +9,7 @@ import { SidebarGlyph as PanelRight } from '../../icons/sidebar-toggle';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import type { SessionPanelView } from '../../internal/stores/session-browser-store';
+import { useOptionalSessionPanel } from './session-panel-provider';
 
 /** The Advanced-mode side panel's header: the view tab strip, the "Back to
  *  Easy" button, and the detail-panel toggle. Moved verbatim out of
@@ -19,6 +21,8 @@ export function PanelHeaderSwitcher({
   onTogglePanel,
   auditBadge = 0,
   onToggleMode,
+  harness: harnessProp,
+  modelLabel: modelLabelProp,
 }: {
   view: SessionPanelView;
   onChangeView: (next: SessionPanelView) => void;
@@ -29,8 +33,19 @@ export function PanelHeaderSwitcher({
   /** Flips `preferences.panelMode` back to 'easy'. Advanced-only — Easy mode
    *  renders no header at all, so it has no button to switch with. */
   onToggleMode: () => void;
+  harness?: HarnessId | null;
+  modelLabel?: string | null;
 }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const panel = useOptionalSessionPanel();
+  const harness = harnessProp !== undefined ? harnessProp : panel?.harness;
+  const modelLabel = modelLabelProp !== undefined ? modelLabelProp : panel?.modelLabel;
+  const headerMeta = [
+    harness ? defaultHarnessDisplayName(harness) : null,
+    modelLabel ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="flex shrink-0 items-center justify-between border-b p-2">
@@ -69,7 +84,15 @@ export function PanelHeaderSwitcher({
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {headerMeta && (
+          <span
+            data-testid="right-panel-harness-meta"
+            className="text-muted-foreground hidden max-w-44 truncate text-xs xl:inline"
+          >
+            {headerMeta}
+          </span>
+        )}
         <Button
           variant="ghost"
           size="sm"

@@ -346,7 +346,8 @@ export function AgentFailure({ sentence, raw }: { sentence: string; raw?: string
 }
 
 /** A team task's status as a session-list glyph: open is a grey ring, in progress the working arc, done the done ring. */
-export function taskGlyphStatus(status: 'pending' | 'in_progress' | 'completed'): SessionDisplayStatus {
+export function taskGlyphStatus(status: 'pending' | 'in_progress' | 'completed' | 'failed'): SessionDisplayStatus {
+  if (status === 'failed') return 'failed';
   return status === 'completed' ? 'done' : status === 'in_progress' ? 'running' : 'starting';
 }
 

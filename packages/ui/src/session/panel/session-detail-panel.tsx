@@ -21,6 +21,7 @@ import { useTranslations } from '../../i18n';
  * a bottom sheet would be a maze).
  */
 
+import { defaultHarnessDisplayName } from '@kortix/sdk';
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '../../primitives/drawer';
 import { SessionTerminalPanel } from '../../terminal/session-terminal-panel';
 import { SessionBootStatus } from '../status/session-starting-loader';
@@ -36,8 +37,14 @@ export function SessionDetailPanel() {
   const panel = useOptionalSessionPanel();
   if (!panel) return null;
 
-  const { detail, closeDetail, terminalOpen, terminalSwap, closeTerminal, sessionId } = panel;
+  const { detail, closeDetail, terminalOpen, terminalSwap, closeTerminal, sessionId, harness, modelLabel } = panel;
   const { projectId, projectSessionId, booting } = panel;
+  const sessionMeta = [
+    harness ? defaultHarnessDisplayName(harness) : null,
+    modelLabel ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ') || null;
   // While the computer boots, a card wears its real chrome over the wake status,
   // and the panel with no card open shows that status alone, never blank.
 
@@ -66,7 +73,7 @@ export function SessionDetailPanel() {
   if (isMobile) {
     return (
       <div className="relative h-full w-full">
-        <DetailLayer detail={detail} onBack={closeDetail} isMobile>
+        <DetailLayer detail={detail} onBack={closeDetail} isMobile sessionMeta={sessionMeta}>
           <div className="h-full overflow-auto p-3">
             <EasyPanel />
           </div>
@@ -107,6 +114,7 @@ export function SessionDetailPanel() {
         onBack={closeDetail}
         isMobile={false}
         persistentLayer={terminalLayer}
+        sessionMeta={sessionMeta}
       >
         {/* Only while nothing covers the home: one wake status mounted at a time. */}
         {booting && !detail && !terminalOpen ? (

@@ -729,9 +729,14 @@ async function refreshProjection(args: PumpArgs, trigger: string): Promise<void>
       },
       { force: trigger !== 'attach' },
     );
-    if (!outcome.refreshed) return;
+    const shouldPublishExistingOnAttach =
+      !outcome.refreshed &&
+      trigger === 'attach' &&
+      (outcome.reason === 'not_modified' || outcome.reason === 'throttled');
+    if (!outcome.refreshed && !shouldPublishExistingOnAttach) return;
     const leg = await readRuntimeLeg(args.sessionId);
     if (args.isClosed()) return;
+    if (shouldPublishExistingOnAttach && !leg.known) return;
     publishRuntimeStateFrame(args.sessionId, leg);
   } catch {
     // A projection refresh is an optimisation. It never degrades the stream.

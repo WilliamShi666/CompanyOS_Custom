@@ -44,6 +44,7 @@ import {
   type ReachableScope,
   type SessionInbound,
 } from '@kortix/api-contract/multi-agent';
+import { HarnessIdSchema } from '@kortix/api-contract';
 import { projectSessions, sessionLifecycleCommands, sessionPeerMessages } from '@kortix/db';
 import { peerMessagePromptText, type PeerMessageKind } from '@kortix/shared';
 import { and, desc, eq, gt, gte, inArray, lte, or, sql } from 'drizzle-orm';
@@ -169,6 +170,9 @@ async function describe(self: SessionRow, rows: SessionRow[], caller: PeerCaller
   return rows.map((row) => {
     const inbound = sessionInbound(row.metadata);
     const relation = relationOf(self, row);
+    const board = boards.get(row.sessionId);
+    const rawHarness = board?.harness ?? row.harness ?? null;
+    const parsedHarness = rawHarness ? HarnessIdSchema.safeParse(rawHarness) : null;
     return {
       handle: teamHandle(row),
       session_id: row.sessionId,
@@ -177,9 +181,15 @@ async function describe(self: SessionRow, rows: SessionRow[], caller: PeerCaller
       agent_name: row.agentName,
       title: sessionTitleFromMetadata(row.metadata),
       relation,
-      state: boards.get(row.sessionId)?.board_state ?? 'idle',
+      state: board?.board_state ?? 'idle',
       inbound,
       can_receive: relation !== 'self' && inbound !== 'refuse' && promptable.has(row.sessionId),
+      liveness: board?.liveness ?? 'starting',
+      current_action: board?.current_action ?? null,
+      current_tool: board?.current_tool ?? null,
+      last_activity_at: board?.last_activity_at ?? null,
+      harness: parsedHarness?.success ? parsedHarness.data : null,
+      error_code: board?.error_code ?? null,
     };
   });
 }

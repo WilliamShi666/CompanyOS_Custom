@@ -642,17 +642,12 @@ function emit(
   reconciler.latest.set(type, publishControlEvent(sessionId, type, published));
 }
 
-/**
- * Publish a runtime-state projection frame for a session.
- *
- * Called by the stream when it has just read `/kortix/runtime/state` — the
- * frame goes through the same channel and the same cseq space as every other
- * control snapshot, so a client applies it with the same reducer and dedupes it
- * with the same cursor.
- */
-export function publishRuntimeStateFrame(sessionId: string, payload: unknown): ControlEvent | null {
+function publishDedupedControlFrame(
+  sessionId: string,
+  type: ControlEventType,
+  payload: unknown,
+): ControlEvent | null {
   const reconciler = reconcilers.get(sessionId);
-  const type: ControlEventType = 'kortix.control.runtime_state';
   if (!reconciler) return publishControlEvent(sessionId, type, payload);
   const fingerprint = JSON.stringify(payload) ?? 'null';
   if (reconciler.fingerprints.get(type) === fingerprint) {
@@ -661,6 +656,48 @@ export function publishRuntimeStateFrame(sessionId: string, payload: unknown): C
   reconciler.fingerprints.set(type, fingerprint);
   const event = publishControlEvent(sessionId, type, payload);
   reconciler.latest.set(type, event);
+  return event;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Extract `multi_agent` projection payload from a `RuntimeLeg` or runtime state document. */
+export function extractMultiAgentPayload(payload: unknown): Record<string, unknown> | null {
+  if (!isPlainRecord(payload)) return null;
+  if (isPlainRecord(payload.state) && isPlainRecord(payload.state.multi_agent)) {
+    return payload.state.multi_agent;
+  }
+  if (isPlainRecord(payload.multi_agent)) {
+    return payload.multi_agent;
+  }
+  return null;
+}
+
+/**
+ * Publish a `kortix.control.multi_agent` snapshot frame for a session,
+ * deduplicated per reconciler fingerprint just like `publishRuntimeStateFrame`.
+ */
+export function publishMultiAgentFrame(sessionId: string, payload: unknown): ControlEvent | null {
+  return publishDedupedControlFrame(sessionId, 'kortix.control.multi_agent', payload);
+}
+
+/**
+ * Publish a runtime-state projection frame for a session.
+ *
+ * Called by the stream when it has just read `/kortix/runtime/state` — the
+ * frame goes through the same channel and the same cseq space as every other
+ * control snapshot, so a client applies it with the same reducer and dedupes it
+ * with the same cursor. When the runtime state carries a `multi_agent`
+ * projection, also emits `kortix.control.multi_agent` with its payload.
+ */
+export function publishRuntimeStateFrame(sessionId: string, payload: unknown): ControlEvent | null {
+  const event = publishDedupedControlFrame(sessionId, 'kortix.control.runtime_state', payload);
+  const multiAgent = extractMultiAgentPayload(payload);
+  if (multiAgent) {
+    publishMultiAgentFrame(sessionId, multiAgent);
+  }
   return event;
 }
 

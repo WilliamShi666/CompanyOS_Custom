@@ -721,3 +721,87 @@ describe('manifestWorkspaceSetup', () => {
     expect(manifestWorkspaceSetup(null, 'dev')).toBeNull();
   });
 });
+
+describe('agents.<name>.harness & harness_options compilation', () => {
+  test('threads valid harness and harness_options (including subagent_isolation) into CompiledAgent', () => {
+    const raw = parseManifestText([
+      'default_agent: lead',
+      'agents:',
+      '  lead:',
+      '    prompt: Coordinate.',
+      '    harness: claude-code',
+      '    harness_options:',
+      '      permission_mode: acceptEdits',
+      '      max_turns: 40',
+      '      subagent_isolation: separate',
+      '  coder:',
+      '    prompt: Write code.',
+      '    harness: codex',
+      '    harness_options:',
+      '      approval_policy: never',
+      '      sandbox_mode: workspace-write',
+      '      reasoning_effort: high',
+      '      subagent_isolation: auto',
+      '  pi_worker:',
+      '    prompt: Default pi.',
+      '    harness_options:',
+      '      subagent_isolation: same',
+      '',
+    ].join('\n'));
+    const set = compileAgentConfig(raw);
+    expect(set.manifest_issues).toBeUndefined();
+    expect(set.agent.lead).toMatchObject({
+      harness: 'claude-code',
+      harness_options: {
+        permission_mode: 'acceptEdits',
+        max_turns: 40,
+        subagent_isolation: 'separate',
+      },
+    });
+    expect(set.agent.coder).toMatchObject({
+      harness: 'codex',
+      harness_options: {
+        approval_policy: 'never',
+        sandbox_mode: 'workspace-write',
+        reasoning_effort: 'high',
+        subagent_isolation: 'auto',
+      },
+    });
+    expect(set.agent.pi_worker?.harness).toBeUndefined();
+    expect(set.agent.pi_worker?.harness_options).toEqual({ subagent_isolation: 'same' });
+
+    const selected = compileSelectedAgentConfig(raw, 'coder');
+    expect(selected.agent.coder?.harness).toBe('codex');
+    expect(selected.agent.coder?.harness_options).toEqual({
+      approval_policy: 'never',
+      sandbox_mode: 'workspace-write',
+      reasoning_effort: 'high',
+      subagent_isolation: 'auto',
+    });
+  });
+
+  test('disables agent and records manifest_issue when harness_options fails validateHarnessOptions', () => {
+    const raw = parseManifestText([
+      'default_agent: lead',
+      'agents:',
+      '  lead:',
+      '    prompt: Lead.',
+      '  bad_codex:',
+      '    prompt: Bad.',
+      '    harness: codex',
+      '    harness_options:',
+      '      permission_mode: acceptEdits',
+      '',
+    ].join('\n'));
+    const set = compileAgentConfig(raw);
+    expect(set.agent.lead?.disable).toBeUndefined();
+    expect(set.agent.bad_codex).toEqual({ disable: true });
+    expect(set.manifest_issues).toEqual([
+      expect.objectContaining({
+        path: 'agents.bad_codex.harness_options',
+        severity: 'error',
+      }),
+    ]);
+    expect(() => compileSelectedAgentConfig(raw, 'bad_codex')).toThrow(CompileAgentConfigError);
+  });
+});

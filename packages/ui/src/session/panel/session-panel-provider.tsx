@@ -50,7 +50,10 @@ import {
   useSessionPanelMemoryStore,
 } from '../../internal/stores/session-panel-memory-store';
 import { useUserPreferencesStore } from '../../internal/stores/user-preferences-store';
-import { getProjectSession, SANDBOX_PORTS } from '@kortix/sdk';
+import { getProjectSession, modelRefToKey, SANDBOX_PORTS, type HarnessId } from '@kortix/sdk';
+import { flattenModels, useProjectSession, useRuntimeProviders } from '@kortix/sdk/react';
+import { resolveSessionHarness } from '../actions/session-label';
+import { MultiAgentDetailPanel, type MultiAgentPanelTab } from '../agents/multi-agent-detail-panel';
 import { FileTextIcon as FileText } from '@phosphor-icons/react';
 import {
   createContext,
@@ -92,6 +95,9 @@ export interface SessionPanelValue {
   /** The session's computer is still starting (the boot shell). Tool cards
    *  draw their chrome around a status body until it is up. */
   booting?: boolean;
+  /** Resolved session harness and model label for the right panel header. */
+  harness?: HarnessId | null;
+  modelLabel?: string | null;
 
   /** Card data — everything the floating overlay renders. */
   files: OutputItem[];
@@ -115,6 +121,7 @@ export interface SessionPanelValue {
   openAudit: () => void;
   openReminders: () => void;
   openDesktop: () => void;
+  openMultiAgent?: (tab?: MultiAgentPanelTab) => void;
 }
 
 /**
@@ -173,6 +180,61 @@ export function SessionPanelProvider({
   const { steps, calls, outputs, context, apps, files, isRunning, outcome } = usePanelDerivations({
     sessionId, projectId, projectSessionId, isSessionBusy,
   });
+  const { data: sessionRow } = useProjectSession(projectId, projectSessionId, {
+    enabled: Boolean(projectId && projectSessionId),
+  });
+  const { data: runtimeProviders } = useRuntimeProviders();
+  const harness: HarnessId | null = sessionRow
+    ? (resolveSessionHarness(sessionRow) ?? 'pi')
+    : null;
+  const modelLabel = useMemo(() => {
+    const raw =
+      sessionRow?.model ??
+      (sessionRow?.metadata as { model?: unknown } | null | undefined)?.model;
+    const flat = runtimeProviders ? flattenModels(runtimeProviders) : [];
+    const matchRef = (ref: string): string => {
+      const trimmed = ref.trim();
+      const key = modelRefToKey(trimmed);
+      const slash = trimmed.indexOf('/');
+      const rawPrefix = slash > 0 ? trimmed.slice(0, slash) : undefined;
+      const rawSuffix = slash > 0 ? trimmed.slice(slash + 1) : trimmed;
+      const matched =
+        flat.find((m) => m.id === trimmed || m.modelID === trimmed) ??
+        flat.find((m) => m.providerID === key.providerID && m.modelID === key.modelID) ??
+        flat.find((m) =>
+          rawPrefix
+            ? m.providerID === rawPrefix && m.modelID === rawSuffix
+            : m.modelID === rawSuffix,
+        ) ??
+        flat.find((m) => m.modelID === rawSuffix);
+      if (matched?.modelName) return matched.modelName;
+      const lastSlash = key.modelID.lastIndexOf('/');
+      return lastSlash > 0 ? key.modelID.slice(lastSlash + 1) : key.modelID;
+    };
+    if (typeof raw === 'string' && raw.trim()) {
+      return matchRef(raw);
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'modelID' in raw &&
+      typeof raw.modelID === 'string' &&
+      raw.modelID.trim()
+    ) {
+      const pid =
+        'providerID' in raw && typeof raw.providerID === 'string'
+          ? raw.providerID.trim()
+          : undefined;
+      if (pid) {
+        const matched =
+          flat.find((m) => m.providerID === pid && m.modelID === raw.modelID) ??
+          flat.find((m) => m.id === `${pid}/${raw.modelID}`);
+        if (matched?.modelName) return matched.modelName;
+      }
+      return matchRef(raw.modelID);
+    }
+    return null;
+  }, [sessionRow, runtimeProviders]);
 
   // The provider owns the detail because the two surfaces that need it are in
   // different subtrees — see this file's header.
@@ -572,6 +634,27 @@ export function SessionPanelProvider({
     });
   }, [openDetail, projectId, projectSessionId, tI18nComplete]);
 
+  const openMultiAgent = useCallback(
+    (tab: MultiAgentPanelTab = 'agents') => {
+      openDetail({
+        key: 'multi-agent',
+        title: 'Team',
+        hideHeader: true,
+        padded: false,
+        body: (
+          <MultiAgentDetailPanel
+            projectId={projectId}
+            sessionId={projectSessionId ?? sessionId}
+            live={isSessionBusy}
+            initialTab={tab}
+            onClose={closeDetail}
+          />
+        ),
+      });
+    },
+    [openDetail, projectId, projectSessionId, sessionId, isSessionBusy, closeDetail],
+  );
+
   // A session with more reminders than the header popover holds opens them here.
   const openReminders = useCallback(() => {
     openDetail({
@@ -789,6 +872,8 @@ export function SessionPanelProvider({
       projectId,
       projectSessionId,
       booting,
+      harness,
+      modelLabel,
       files,
       context,
       apps,
@@ -806,12 +891,15 @@ export function SessionPanelProvider({
       openAudit,
       openReminders,
       openDesktop,
+      openMultiAgent,
     }),
     [
       sessionId,
       projectId,
       projectSessionId,
       booting,
+      harness,
+      modelLabel,
       files,
       context,
       apps,
@@ -829,6 +917,7 @@ export function SessionPanelProvider({
       openAudit,
       openReminders,
       openDesktop,
+      openMultiAgent,
     ],
   );
 

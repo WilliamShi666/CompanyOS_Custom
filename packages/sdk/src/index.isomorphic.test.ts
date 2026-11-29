@@ -204,6 +204,7 @@ const SUBPATH_TIERS: Subpath[] = [
   { name: './wire-values', file: 'core/wire-values.ts', tier: 'isomorphic-core' },
   // Zero imports: framework-free mirror of @kortix/api-contract/harness-registry.
   { name: './harness-registry', file: 'core/harness-registry.ts', tier: 'isomorphic-core' },
+  { name: './multi-agent-projection', file: 'core/multi-agent/projection.ts', tier: 'isomorphic-core' },
   { name: './capture-rules', file: 'core/capture/rules.ts', tier: 'isomorphic-core' },
 ];
 

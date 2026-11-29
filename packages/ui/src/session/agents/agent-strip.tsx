@@ -14,6 +14,7 @@ import { agentDisplayName } from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
 import { AgentStateMark } from './agent-state-mark';
 import { SubagentDialog } from './subagent-view';
+import { useOptionalSessionPanel } from '../panel/session-panel-provider';
 import { ArrowUpRightIcon, CaretUpIcon, SquareIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -116,6 +117,8 @@ export interface AgentsLineViewProps {
   onOpen: (target: OpenTarget) => void;
   onStop: (row: AgentRow) => void;
   stopping: ReadonlySet<string>;
+  /** Opens the full Team panel (`MultiAgentDetailPanel` on `Agents`) when inside a session panel. */
+  onOpenTeamView?: () => void;
   /** The line shows the mark and the count only: a narrow toolbar (a channel's thread panel). */
   compact?: boolean;
   /** First render state of the popover (tests). */
@@ -153,6 +156,7 @@ export function AgentsLineView({
   onOpen,
   onStop,
   stopping,
+  onOpenTeamView,
   compact = false,
   defaultOpen = false,
 }: AgentsLineViewProps) {
@@ -226,6 +230,14 @@ export function AgentsLineView({
           }}
           onStop={onStop}
           stopping={stopping}
+          onOpenTeamView={
+            onOpenTeamView
+              ? () => {
+                  setOpen(false);
+                  onOpenTeamView();
+                }
+              : undefined
+          }
           live={open}
         />
       </PopoverContent>
@@ -239,7 +251,19 @@ export interface AgentsPanelProps extends Omit<AgentsLineViewProps, 'compact' | 
 }
 
 /** The popover body: Agents, Team, Workflows, and a Tasks tab when this session leads a team. */
-export function AgentsPanel({ projectId, sessionId, agents, team, runs, tasks, onOpen, onStop, stopping, live }: AgentsPanelProps) {
+export function AgentsPanel({
+  projectId,
+  sessionId,
+  agents,
+  team,
+  runs,
+  tasks,
+  onOpen,
+  onStop,
+  stopping,
+  onOpenTeamView,
+  live,
+}: AgentsPanelProps) {
   const t = useTranslations('multiAgent.strip');
   const anyWorking = live && [...agents, ...team].some((row) => row.state === 'working');
   const now = useNow(1_000, anyWorking);
@@ -290,6 +314,21 @@ export function AgentsPanel({ projectId, sessionId, agents, team, runs, tasks, o
         </section>
       )}
       </FadedScrollArea>
+      {onOpenTeamView && (
+        <div className="border-border mt-1 border-t px-1 pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-testid="agents-open-team-view"
+            onClick={onOpenTeamView}
+            className="text-muted-foreground hover:text-foreground w-full justify-between px-2 text-xs"
+          >
+            <span>Open team view</span>
+            <ArrowUpRightIcon className="size-3.5 shrink-0" aria-hidden />
+          </Button>
+        </div>
+      )}
     </div>
   );
 
@@ -694,6 +733,7 @@ export function AgentsLine({
   /** The session works now: its agent lists poll every 5 s instead of every 30 s. */
   live?: boolean;
 }) {
+  const panel = useOptionalSessionPanel();
   const line = useAgentsLine(projectId, sessionId, { live });
   const [open, setOpen] = useState<OpenTarget | null>(null);
   if (!line.ready) return null;
@@ -709,6 +749,7 @@ export function AgentsLine({
         onOpen={setOpen}
         onStop={line.stop}
         stopping={line.stopping}
+        onOpenTeamView={panel?.openMultiAgent ? () => panel.openMultiAgent?.('agents') : undefined}
         compact={compact}
       />
       {open && (

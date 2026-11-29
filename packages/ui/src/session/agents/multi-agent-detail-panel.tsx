@@ -1,0 +1,738 @@
+'use client';
+
+import {
+  stopProjectSession,
+  type AgentExecutionKind,
+  type AgentLivenessState,
+  type AgentNode,
+  type MultiAgentProjection,
+  type SessionLogBlock,
+  type SessionLogMessage,
+  type SessionLogThread,
+  type ToolCallBlock,
+} from '@kortix/sdk';
+import { qk, useMultiAgentProjection, useNow, useSessionLog } from '@kortix/sdk/react';
+import {
+  ArrowLeftIcon,
+  CaretDownIcon,
+  EyeIcon,
+  SquareIcon,
+  XIcon,
+} from '@phosphor-icons/react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+
+import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
+import { cn } from '../../lib/utils';
+import { Button } from '../../primitives/button';
+import { ButtonGroup } from '../../primitives/button-group';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
+import { EmptyState } from '../../primitives/empty-state';
+import Hint from '../../primitives/hint';
+import { Input } from '../../primitives/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
+import { errorToast } from '../../primitives/toast';
+import { useOptionalSessionPanel } from '../panel/session-panel-provider';
+import { AgentFace } from './agent-surface';
+import {
+  groupAgentsByUrgency,
+  LIVENESS_URGENCY_LABELS,
+  LIVENESS_URGENCY_ORDER,
+  LivenessBadge,
+  type LivenessUrgencyGroup,
+} from './liveness-badge';
+import { SubagentPanel } from './subagent-view';
+
+export type MultiAgentPanelTab = 'agents' | 'tasks' | 'activity';
+
+export interface MultiAgentExtraTab {
+  id: Exclude<MultiAgentPanelTab, 'agents'>;
+  label: string;
+  badge?: number;
+  content: ReactNode;
+}
+
+export interface MultiAgentDetailPanelProps {
+  projectId?: string;
+  sessionId?: string;
+  live?: boolean;
+  /** Optional pre-built projection (used by tests or parent wrappers). */
+  projection?: MultiAgentProjection;
+  /** Optional pre-loaded session threads (falls back to `useSessionLog` when omitted). */
+  threads?: readonly SessionLogThread[];
+  /** Conditional slots reserved for Phase 3 (`Task Graph`, `Activity`). */
+  extraTabs?: readonly MultiAgentExtraTab[];
+  initialTab?: MultiAgentPanelTab;
+  initialAgentId?: string | null;
+  leading?: ReactNode;
+  onStopAgent?: (agent: AgentNode) => void | Promise<void>;
+  onSteerAgent?: (agent: AgentNode, message: string) => void | Promise<void>;
+  onClose?: () => void;
+}
+
+type WidenedExecutionKind = AgentExecutionKind | 'cloud_team_member' | 'external_worker';
+
+const EXECUTION_KIND_LABELS: Record<WidenedExecutionKind, string> = {
+  cloud_session: 'Cloud sandbox',
+  cloud_team_member: 'Cloud teammate',
+  in_process_thread: 'In-process',
+  local_subagent: 'Local subagent',
+  external_worker: 'External worker',
+};
+
+export function executionKindLabel(kind: AgentExecutionKind | string): string {
+  return EXECUTION_KIND_LABELS[kind as WidenedExecutionKind] ?? kind;
+}
+
+function isCloudExecutionKind(kind: AgentExecutionKind | string): boolean {
+  return kind === 'cloud_session' || kind === 'cloud_team_member';
+}
+
+function isStoppableLiveness(state: AgentLivenessState): boolean {
+  return (
+    state === 'working' ||
+    state === 'starting' ||
+    state === 'waiting_approval' ||
+    state === 'stalled'
+  );
+}
+
+function parseIsoMs(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function nodeChildSessionId(node: AgentNode): string | null {
+  if (!isCloudExecutionKind(node.execution_kind)) return null;
+  const candidate = node.child_session_id ?? (node.can_open_session ? node.id : null);
+  return candidate && candidate.trim().length > 0 ? candidate : null;
+}
+
+function agentDurationMs(node: AgentNode, now: number): number | null {
+  if (node.liveness === 'stalled') {
+    const quietSince = parseIsoMs(node.last_activity_at) ?? parseIsoMs(node.working_since);
+    return quietSince !== null ? Math.max(0, now - quietSince) : null;
+  }
+  if (node.liveness === 'working' || node.liveness === 'starting') {
+    const started = parseIsoMs(node.working_since) ?? parseIsoMs(node.last_activity_at);
+    return started !== null ? Math.max(0, now - started) : null;
+  }
+  return null;
+}
+
+function summarizeMessageBlocks(blocks: readonly SessionLogBlock[]): string[] {
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (block.type === 'text' && block.text.trim()) {
+      lines.push(block.text.trim());
+    } else if (block.type === 'tool_call') {
+      const tc = block as ToolCallBlock;
+      const label = tc.title?.trim() || tc.name;
+      lines.push(`${label} (${tc.status})`);
+    }
+  }
+  return lines;
+}
+
+function messagePreviewLines(message: SessionLogMessage): string[] {
+  return summarizeMessageBlocks(message.blocks);
+}
+
+function SubagentDetailHeader({
+  agent,
+  onBack,
+  onClose,
+  leading,
+}: {
+  agent: AgentNode;
+  onBack: () => void;
+  onClose?: () => void;
+  leading?: ReactNode;
+}) {
+  return (
+    <header className={cn(SESSION_BAR_CLASS, 'gap-2 px-3')}>
+      {leading}
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        data-testid="subagent-back-to-team"
+        onClick={onBack}
+        className="text-muted-foreground hover:text-foreground -ml-1 gap-1 px-1.5"
+      >
+        <ArrowLeftIcon className="size-3.5 shrink-0" aria-hidden />
+        <span>Team</span>
+      </Button>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <AgentFace handle={agent.handle ?? agent.name} />
+        <span className="text-foreground truncate text-sm font-medium">{agent.name}</span>
+      </div>
+      {onClose && (
+        <Hint label="Close" side="bottom">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close"
+            onClick={onClose}
+            className="text-muted-foreground hover:text-foreground shrink-0"
+          >
+            <XIcon className="size-4" aria-hidden />
+          </Button>
+        </Hint>
+      )}
+    </header>
+  );
+}
+
+function LocalSubagentView({
+  agent,
+  thread,
+  now,
+  onBack,
+  onClose,
+  onSteer,
+  leading,
+}: {
+  agent: AgentNode;
+  thread: SessionLogThread | null;
+  now: number;
+  onBack: () => void;
+  onClose?: () => void;
+  onSteer?: (agent: AgentNode, message: string) => void | Promise<void>;
+  leading?: ReactNode;
+}) {
+  const duration = agentDurationMs(agent, now);
+  const [steerInput, setSteerInput] = useState('');
+  const [steering, setSteering] = useState(false);
+
+  const recentMessages = (thread?.messages ?? [])
+    .map((msg) => ({ msg, lines: messagePreviewLines(msg) }))
+    .filter((entry) => entry.lines.length > 0)
+    .slice(-12);
+
+  const submitSteer = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = steerInput.trim();
+    if (!text || !onSteer || steering) return;
+    setSteering(true);
+    try {
+      await onSteer(agent, text);
+      setSteerInput('');
+    } catch (error) {
+      errorToast(error instanceof Error ? error.message : `Failed to steer ${agent.name}`);
+    } finally {
+      setSteering(false);
+    }
+  };
+
+  return (
+    <section
+      data-testid="local-subagent-view"
+      aria-label={agent.name}
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <SubagentDetailHeader agent={agent} onBack={onBack} onClose={onClose} leading={leading} />
+      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
+        <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
+          <LivenessBadge state={agent.liveness} durationMs={duration} />
+          <span className="text-muted-foreground text-xs">
+            {executionKindLabel(agent.execution_kind)}
+          </span>
+        </div>
+        {(agent.harness || agent.model) && (
+          <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+            {agent.harness && <span>{agent.harness}</span>}
+            {agent.harness && agent.model && <span aria-hidden>·</span>}
+            {agent.model && <span className="font-mono">{agent.model}</span>}
+          </div>
+        )}
+        {agent.current_action && (
+          <div className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">Current action</span>
+            <p className="text-foreground text-sm text-pretty">{agent.current_action}</p>
+          </div>
+        )}
+        {agent.current_tool && (
+          <div className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">Current tool</span>
+            <p className="text-muted-foreground font-mono text-xs">{agent.current_tool}</p>
+          </div>
+        )}
+        {agent.summary && (
+          <div className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">Summary</span>
+            <p className="text-foreground text-sm text-pretty">{agent.summary}</p>
+          </div>
+        )}
+        {(agent.error_message || agent.error_code) && (
+          <div className="border-border flex flex-col gap-1 border-t pt-3">
+            <span className="text-muted-foreground text-xs">Error</span>
+            <p className="text-foreground text-xs text-pretty">
+              {[agent.error_code, agent.error_message].filter(Boolean).join(': ')}
+            </p>
+          </div>
+        )}
+        {recentMessages.length > 0 && (
+          <div className="border-border flex flex-col gap-2 border-t pt-3">
+            <span className="text-muted-foreground text-xs font-medium">Thread activity</span>
+            <ul className="flex flex-col gap-2">
+              {recentMessages.map(({ msg, lines }) => (
+                <li key={msg.message_id} className="flex flex-col gap-0.5 text-xs">
+                  <span className="text-muted-foreground capitalize">{msg.role}</span>
+                  <p className="text-foreground line-clamp-4 whitespace-pre-wrap text-pretty">
+                    {lines.join('\n')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="border-border mt-auto border-t pt-3">
+          {onSteer && agent.can_steer ? (
+            <form onSubmit={(e) => void submitSteer(e)} className="flex items-center gap-2">
+              <Input
+                size="xs"
+                value={steerInput}
+                disabled={steering}
+                placeholder={`Steer ${agent.name}…`}
+                aria-label={`Steer ${agent.name}`}
+                onChange={(e) => setSteerInput(e.target.value)}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                variant="secondary"
+                disabled={steering || !steerInput.trim()}
+              >
+                Steer
+              </Button>
+            </form>
+          ) : (
+            <p className="text-muted-foreground text-xs text-pretty">
+              {agent.can_steer
+                ? 'In-process subagents run inside the parent session thread. Steer them from the main chat composer.'
+                : 'This in-process subagent is no longer active.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ExternalWorkerView({
+  agent,
+  now,
+  onBack,
+  onClose,
+  leading,
+}: {
+  agent: AgentNode;
+  now: number;
+  onBack: () => void;
+  onClose?: () => void;
+  leading?: ReactNode;
+}) {
+  const duration = agentDurationMs(agent, now);
+  return (
+    <section
+      data-testid="external-worker-view"
+      aria-label={agent.name}
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <SubagentDetailHeader agent={agent} onBack={onBack} onClose={onClose} leading={leading} />
+      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
+        <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
+          <LivenessBadge state={agent.liveness} durationMs={duration} />
+          <span className="text-muted-foreground text-xs">
+            {executionKindLabel(agent.execution_kind)}
+          </span>
+        </div>
+        {agent.current_action && (
+          <div className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">Current action</span>
+            <p className="text-foreground text-sm text-pretty">{agent.current_action}</p>
+          </div>
+        )}
+        {(agent.error_message || agent.error_code) && (
+          <div className="border-border flex flex-col gap-1 border-t pt-3">
+            <span className="text-muted-foreground text-xs">Error</span>
+            <p className="text-foreground text-xs text-pretty">
+              {[agent.error_code, agent.error_message].filter(Boolean).join(': ')}
+            </p>
+          </div>
+        )}
+        <p className="text-muted-foreground text-xs text-pretty">
+          External workers run outside the workspace sandbox and report status checkpoints only.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function AgentRosterRow({
+  agent,
+  now,
+  stopping,
+  onInspect,
+  onStop,
+}: {
+  agent: AgentNode;
+  now: number;
+  stopping: boolean;
+  onInspect: () => void;
+  onStop?: () => void;
+}) {
+  const duration = agentDurationMs(agent, now);
+  const targetSessionId = nodeChildSessionId(agent);
+  const canStop =
+    Boolean(onStop) &&
+    (agent.can_stop || isStoppableLiveness(agent.liveness)) &&
+    Boolean(targetSessionId);
+
+  return (
+    <li
+      data-testid="multi-agent-row"
+      data-agent-id={agent.id}
+      data-liveness={agent.liveness}
+      className="flex items-start justify-between gap-2 px-3 py-2"
+    >
+      <button
+        type="button"
+        onClick={onInspect}
+        className="focus-visible:ring-ring hover:bg-hover duration-fast -mx-1.5 flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-1.5 py-0.5 text-left transition-colors outline-none motion-reduce:transition-none focus-visible:ring-2"
+      >
+        <span className="mt-0.5 shrink-0">
+          <AgentFace handle={agent.handle ?? agent.name} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center justify-between gap-2">
+            <span className="text-foreground truncate text-sm font-normal">{agent.name}</span>
+            <LivenessBadge state={agent.liveness} durationMs={duration} className="shrink-0" />
+          </span>
+          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+            <span className="shrink-0">{executionKindLabel(agent.execution_kind)}</span>
+            {agent.current_action ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className="min-w-0 flex-1 truncate">{agent.current_action}</span>
+              </>
+            ) : null}
+          </span>
+        </span>
+      </button>
+
+      <div className="flex shrink-0 items-center pt-0.5">
+        {canStop ? (
+          <ButtonGroup>
+            <Hint label={`Inspect ${agent.name}`} side="top">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Inspect ${agent.name}`}
+                onClick={onInspect}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <EyeIcon className="size-3.5" aria-hidden />
+              </Button>
+            </Hint>
+            <Hint label={`Stop ${agent.name}`} side="top">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={stopping}
+                aria-label={`Stop ${agent.name}`}
+                onClick={onStop}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <SquareIcon weight="fill" className="size-3" aria-hidden />
+              </Button>
+            </Hint>
+          </ButtonGroup>
+        ) : (
+          <Hint label={`Inspect ${agent.name}`} side="top">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Inspect ${agent.name}`}
+              onClick={onInspect}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <EyeIcon className="size-3.5" aria-hidden />
+            </Button>
+          </Hint>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Right-panel Team / Multi-Agent surface:
+ * - Phase 1 Tab 1: `Agents`, grouped by urgency (Needs attention -> Working -> Completed collapsible)
+ * - Reserves clean conditional slots (`extraTabs`) for Phase 3 `Task Graph` & `Activity` tabs
+ * - Click-to-drill-in into `SubagentPanel` (cloud), `LocalSubagentView` (in-process), or `ExternalWorkerView` with a `← Team` breadcrumb
+ */
+export function MultiAgentDetailPanel({
+  projectId,
+  sessionId,
+  live = false,
+  projection: projectionOverride,
+  threads: threadsOverride,
+  extraTabs = [],
+  initialTab = 'agents',
+  initialAgentId = null,
+  leading,
+  onStopAgent,
+  onSteerAgent,
+  onClose,
+}: MultiAgentDetailPanelProps) {
+  const queryClient = useQueryClient();
+  const panel = useOptionalSessionPanel();
+  const resolvedSessionId = sessionId ?? panel?.projectSessionId;
+  const sessionLog = useSessionLog({
+    projectId: projectId ?? '',
+    sessionId: (!projectionOverride ? resolvedSessionId : '') ?? '',
+    runtimeSessionId: !projectionOverride ? (panel?.sessionId ?? null) : null,
+  });
+  const threads = threadsOverride ?? sessionLog?.threads;
+  const hookResult = useMultiAgentProjection(projectId, resolvedSessionId, {
+    live,
+    enabled: !projectionOverride && Boolean(projectId && resolvedSessionId),
+    threads,
+  });
+  const projection = projectionOverride ?? hookResult.projection;
+  const [activeTab, setActiveTab] = useState<MultiAgentPanelTab>(initialTab);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(initialAgentId);
+  const [completedOpen, setCompletedOpen] = useState(false);
+  const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const anyActive = projection.agents.some(
+    (node) => node.liveness === 'working' || node.liveness === 'starting' || node.liveness === 'stalled',
+  );
+  const now = useNow(1_000, anyActive);
+
+  const selectedAgent = selectedAgentId
+    ? projection.agents.find((node) => node.id === selectedAgentId) ?? null
+    : null;
+
+  const handleStop = async (node: AgentNode) => {
+    const targetSessionId = nodeChildSessionId(node);
+    setStoppingIds((prev) => new Set(prev).add(node.id));
+    try {
+      if (onStopAgent) {
+        await onStopAgent(node);
+      } else if (projectId && targetSessionId) {
+        await stopProjectSession(projectId, targetSessionId);
+        await queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(projectId) });
+      }
+    } catch (error) {
+      errorToast(error instanceof Error ? error.message : `Failed to stop ${node.name}`);
+    } finally {
+      setStoppingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(node.id);
+        return next;
+      });
+    }
+  };
+
+  if (selectedAgent) {
+    if ((selectedAgent.execution_kind as string) === 'external_worker') {
+      return (
+        <ExternalWorkerView
+          agent={selectedAgent}
+          now={now}
+          onBack={() => setSelectedAgentId(null)}
+          onClose={onClose}
+          leading={leading}
+        />
+      );
+    }
+
+    const cloudSessionId =
+      isCloudExecutionKind(selectedAgent.execution_kind) && selectedAgent.child_session_id
+        ? selectedAgent.child_session_id
+        : null;
+
+    if (!cloudSessionId) {
+      const matchedThread =
+        threads?.find((t) => t.thread_id === (selectedAgent.thread_id ?? selectedAgent.id)) ??
+        null;
+      return (
+        <LocalSubagentView
+          agent={selectedAgent}
+          thread={matchedThread}
+          now={now}
+          onBack={() => setSelectedAgentId(null)}
+          onClose={onClose}
+          onSteer={onSteerAgent}
+          leading={leading}
+        />
+      );
+    }
+
+    return (
+      <SubagentPanel
+        sessionId={cloudSessionId}
+        projectId={projectId}
+        title={selectedAgent.name}
+        handle={selectedAgent.handle ?? selectedAgent.name}
+        task={selectedAgent.current_action ?? undefined}
+        failure={selectedAgent.error_message ?? undefined}
+        onClose={onClose ?? (() => setSelectedAgentId(null))}
+        onBackToTeam={() => setSelectedAgentId(null)}
+        teamBackLabel="Team"
+        leading={leading}
+      />
+    );
+  }
+
+  const grouped = groupAgentsByUrgency(projection.agents);
+
+  const renderGroup = (bucket: LivenessUrgencyGroup) => {
+    const items = grouped[bucket];
+    if (items.length === 0) return null;
+
+    if (bucket === 'completed') {
+      return (
+        <Disclosure key={bucket} open={completedOpen} onOpenChange={setCompletedOpen}>
+          <div className="border-border border-t">
+            <DisclosureTrigger className="w-full">
+              <div className="text-muted-foreground hover:text-foreground duration-fast flex w-full cursor-pointer items-center justify-between px-3 py-2 text-xs font-medium transition-colors motion-reduce:transition-none">
+                <span className="flex items-center gap-1.5">
+                  <CaretDownIcon
+                    className={cn(
+                      'size-3.5 shrink-0 transition-transform motion-reduce:transition-none',
+                      !completedOpen && '-rotate-90',
+                    )}
+                    aria-hidden
+                  />
+                  <span>{LIVENESS_URGENCY_LABELS[bucket]}</span>
+                </span>
+                <span className="tabular-nums">{items.length}</span>
+              </div>
+            </DisclosureTrigger>
+            <DisclosureContent>
+              <ul className="flex flex-col">
+                {items.map((agent) => (
+                  <AgentRosterRow
+                    key={agent.id}
+                    agent={agent}
+                    now={now}
+                    stopping={stoppingIds.has(agent.id)}
+                    onInspect={() => setSelectedAgentId(agent.id)}
+                  />
+                ))}
+              </ul>
+            </DisclosureContent>
+          </div>
+        </Disclosure>
+      );
+    }
+
+    return (
+      <section key={bucket} aria-label={LIVENESS_URGENCY_LABELS[bucket]} className="border-border border-b last:border-b-0">
+        <div className="text-muted-foreground flex items-center justify-between px-3 pt-3 pb-1 text-xs font-medium">
+          <span>{LIVENESS_URGENCY_LABELS[bucket]}</span>
+          <span className="tabular-nums">{items.length}</span>
+        </div>
+        <ul className="flex flex-col">
+          {items.map((agent) => (
+            <AgentRosterRow
+              key={agent.id}
+              agent={agent}
+              now={now}
+              stopping={stoppingIds.has(agent.id)}
+              onInspect={() => setSelectedAgentId(agent.id)}
+              onStop={() => void handleStop(agent)}
+            />
+          ))}
+        </ul>
+      </section>
+    );
+  };
+
+  return (
+    <section
+      data-testid="multi-agent-detail-panel"
+      aria-label="Team"
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <header className={cn(SESSION_BAR_CLASS, 'justify-between gap-2 px-3')}>
+        <div className="flex min-w-0 items-center gap-2">
+          {leading}
+          <h2 className="text-foreground truncate text-sm font-medium">Team</h2>
+        </div>
+        {onClose && (
+          <Hint label="Close" side="bottom">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close"
+              onClick={onClose}
+              className="text-muted-foreground hover:text-foreground shrink-0"
+            >
+              <XIcon className="size-4" aria-hidden />
+            </Button>
+          </Hint>
+        )}
+      </header>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as MultiAgentPanelTab)}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <div className="border-border shrink-0 border-b px-3">
+          <TabsList type="underline" underlineSize="md" className="w-full justify-start">
+            <TabsTrigger value="agents" size="sm" className="gap-1.5">
+              <span>Agents</span>
+              {projection.agents.length > 0 && (
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {projection.agents.length}
+                </span>
+              )}
+            </TabsTrigger>
+            {extraTabs.map((tab) => (
+              <TabsTrigger key={tab.id} value={tab.id} size="sm" className="gap-1.5">
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && tab.badge > 0 && (
+                  <span className="text-muted-foreground text-xs tabular-nums">{tab.badge}</span>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+
+        <TabsContent value="agents" className="mt-0 min-h-0 flex-1 overflow-y-auto">
+          {projection.agents.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                size="sm"
+                title="No agents yet"
+                description="Subagents and teammates started in this session appear here."
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col">
+              {LIVENESS_URGENCY_ORDER.map((bucket) => renderGroup(bucket))}
+            </div>
+          )}
+        </TabsContent>
+
+        {extraTabs.map((tab) => (
+          <TabsContent key={tab.id} value={tab.id} className="mt-0 min-h-0 flex-1 overflow-y-auto">
+            {tab.content}
+          </TabsContent>
+        ))}
+      </Tabs>
+    </section>
+  );
+}

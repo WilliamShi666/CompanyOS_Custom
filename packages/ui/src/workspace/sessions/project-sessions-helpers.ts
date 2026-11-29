@@ -4,9 +4,11 @@ import { qk } from '@kortix/sdk/react';
 import type { QueryClient } from '@tanstack/react-query';
 
 import {
+  matchesHarnessFilters,
   matchesSourceFilters,
   matchesStatusFilters,
   sessionSource,
+  type SessionHarnessFilter,
   type SessionSourceFilter,
   type SessionSourceKind,
   type SessionStatusFilter,
@@ -66,12 +68,17 @@ export function filterProjectSessions(
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
-  facets: { owners?: readonly string[]; access?: readonly SessionAccessFilter[] } = {},
+  facets: {
+    owners?: readonly string[];
+    access?: readonly SessionAccessFilter[];
+    harnesses?: readonly SessionHarnessFilter[];
+  } = {},
 ): ProjectSession[] {
   const matches = sessions.filter(
     (session) =>
       matchesStatusFilters(session, statusFilters) &&
       matchesSourceFilters(session, sourceFilters, tI18nComplete) &&
+      matchesHarnessFilters(session, facets.harnesses ?? []) &&
       matchesOwnerFilters(session, facets.owners ?? []) &&
       matchesAccessFilters(session, facets.access ?? []),
   );

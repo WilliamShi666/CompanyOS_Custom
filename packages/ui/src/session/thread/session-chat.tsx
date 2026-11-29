@@ -3,7 +3,7 @@
 
 import { ModelSwitchHistory } from '../panel/model-switch-event';
 import { uiRoutes } from '../../lib/routes';
-import { isQuestionTool } from '@kortix/sdk';
+import { isHarnessId, isQuestionTool, type HarnessId } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
@@ -115,6 +115,7 @@ import {
   COMPOSER_SHELL_CLASS,
   Composer as SessionChatInput,
 } from '../composer/composer';
+import type { HarnessOptions } from '../composer/harness-selector';
 import { ComposerDropZone } from '../composer/composer-drop-zone';
 import { useSessionComposerCall } from '../voice/composer-call';
 import { AgentsLine } from '../agents/agent-strip';
@@ -3995,6 +3996,20 @@ export function SessionChat({
   const handleContextClick = useCallback(() => setContextModalOpen(true), []);
   const handleCompactClick = useCallback(() => setCompactModalOpen(true), []);
 
+  const sessionHarness: HarnessId = isHarnessId(projectSessionRow?.harness)
+    ? projectSessionRow.harness
+    : isHarnessId((projectSessionRow?.metadata as { harness?: unknown } | undefined)?.harness)
+      ? (projectSessionRow?.metadata as { harness: HarnessId }).harness
+      : 'pi';
+  const sessionHarnessOptions = projectSessionRow?.harness_options as HarnessOptions | undefined;
+  const handleStartNewWithHarness = useCallback(
+    (nextHarness: HarnessId) => {
+      if (!projectId) return;
+      router.push(`${uiRoutes().project(projectId)}?harness=${encodeURIComponent(nextHarness)}`);
+    },
+    [projectId, router],
+  );
+
   const handleCustomAnswer = useCallback((text: string) => {
     questionPromptRef.current?.submitCustomAnswer(text);
   }, []);
@@ -5344,6 +5359,10 @@ export function SessionChat({
                 models={local.model.list}
                 selectedModel={local.model.currentKey ?? null}
                 onModelChange={handleModelChange}
+                harness={sessionHarness}
+                harnessOptions={sessionHarnessOptions}
+                harnessLocked={true}
+                onStartNewWithHarness={projectId && !readOnly ? handleStartNewWithHarness : undefined}
                 modelDefaultControls={chatModelDefaultControls}
                 inheritedModel={inheritedModelFor(local.model, composerAgentName)}
                 variants={local.model.variant.list}

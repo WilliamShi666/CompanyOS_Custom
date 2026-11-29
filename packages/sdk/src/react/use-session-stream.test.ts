@@ -13,7 +13,7 @@ import { __resetSessionControlStreamsForTests, openSessionStream } from '../core
 import { onSessionStopped } from '../core/http/session-stopped';
 import { sessionStartKey } from '../core/rest/projects-client';
 import { qk } from './query-keys';
-import { applySessionControlFrame, patchCachedSessionTitle, useSessionStream, useSessionStreamEnded } from './use-session-stream';
+import { applySessionControlFrame, patchCachedSessionTitle, useSessionStream, useSessionStreamEnded, useSessionStreamMultiAgent } from './use-session-stream';
 
 const P = 'p1';
 const S = 's1';
@@ -496,5 +496,132 @@ describe('applySessionControlFrame — a replayed frame keeps its age', () => {
     const replayed = { ...frame('kortix.control.turn', { known: true, turns: [], working }), receivedAtMs: 10 };
     applySessionControlFrame(client, P, S, replayed, {}, 70_000);
     expect(client.getQueryData<{ atMs: number }>(qk.project.sessionTurn(P, S))?.atMs).toBe(10);
+  });
+});
+
+describe('applySessionControlFrame — multi_agent and runtime_state projection plumbing', () => {
+  test('ingests kortix.control.multi_agent with direct payload fields and { data } envelope', () => {
+    const client = new QueryClient();
+    const direct = { agents: [{ id: 'a1', name: 'scout', liveness: 'working' }] };
+    applySessionControlFrame(client, P, S, frame('kortix.control.multi_agent', direct, 1), {});
+    expect(client.getQueryData<unknown>(qk.project.sessionMultiAgent(P, S))).toEqual(direct);
+
+    const wrappedPayload = { data: { agents: [{ id: 'a2', name: 'coder', liveness: 'completed' }] } };
+    applySessionControlFrame(client, P, S, frame('kortix.control.multi_agent', wrappedPayload, 2), {});
+    expect(client.getQueryData<unknown>(qk.project.sessionMultiAgent(P, S))).toEqual(wrappedPayload.data);
+
+    const directDataFrame = {
+      type: 'kortix.control.multi_agent',
+      cseq: 3,
+      cepoch: 'capi_a',
+      at: 3,
+      data: { agents: [{ id: 'a3', name: 'tester', liveness: 'stalled' }] },
+    } as unknown as Parameters<typeof applySessionControlFrame>[3];
+    applySessionControlFrame(client, P, S, directDataFrame, {});
+    expect(client.getQueryData<unknown>(qk.project.sessionMultiAgent(P, S))).toEqual({
+      agents: [{ id: 'a3', name: 'tester', liveness: 'stalled' }],
+    });
+  });
+
+  test('extracts multi_agent from kortix.control.runtime_state without clobbering when absent', () => {
+    const client = new QueryClient();
+    const fromLeg = {
+      known: true,
+      fresh: true,
+      source: 'daemon_push',
+      state: {
+        multi_agent: { agents: [{ id: 'rt_1', name: 'worker', liveness: 'working', current_tool: 'bash' }] },
+      },
+    };
+    applySessionControlFrame(client, P, S, frame('kortix.control.runtime_state', fromLeg, 1), {});
+    expect(client.getQueryData<unknown>(qk.project.sessionMultiAgent(P, S))).toEqual({
+      agents: [{ id: 'rt_1', name: 'worker', liveness: 'working', current_tool: 'bash' }],
+    });
+
+    // A runtime_state frame without multi_agent must not overwrite the existing projection.
+    applySessionControlFrame(
+      client,
+      P,
+      S,
+      frame('kortix.control.runtime_state', { known: true, state: { agents: [] } }, 2),
+      {},
+    );
+    expect(client.getQueryData<unknown>(qk.project.sessionMultiAgent(P, S))).toEqual({
+      agents: [{ id: 'rt_1', name: 'worker', liveness: 'working', current_tool: 'bash' }],
+    });
+  });
+
+  test('live SSE kortix.control.multi_agent (with data envelope) and kortix.control.runtime_state update useSessionStreamMultiAgent', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let push: (frame: Record<string, unknown>) => void = () => {};
+    configureKortix({
+      backendUrl: 'http://kortix.invalid/v1',
+      getToken: async () => 'token',
+      eventStreamTransport: async function* (request: { url: string; signal: AbortSignal }) {
+        const pending: RuntimeEventMessage[] = [];
+        let wake: () => void = () => {};
+        push = (f) => {
+          pending.push({ data: JSON.stringify(f) });
+          wake();
+        };
+        let ended = false;
+        request.signal.addEventListener('abort', () => {
+          ended = true;
+          wake();
+        });
+        while (!ended) {
+          if (pending.length === 0) await new Promise<void>((resolve) => (wake = resolve));
+          while (pending.length > 0) yield pending.shift()!;
+        }
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+    const client = new QueryClient();
+    const seen: Array<unknown> = [];
+    function Page() {
+      useSessionStream('P1', 'S1');
+      seen.push(useSessionStreamMultiAgent('P1', 'S1'));
+      return null;
+    }
+    let renderer!: ReturnType<typeof create>;
+    try {
+      await act(async () => {
+        renderer = create(createElement(QueryClientProvider, { client }, createElement(Page)));
+        await settle();
+      });
+      await act(async () => {
+        push({
+          channel: 'control',
+          cepoch: 'capi_t',
+          cseq: 1,
+          type: 'kortix.control.multi_agent',
+          at: 1,
+          data: { agents: [{ id: 'sub_1', name: 'scout', liveness: 'working' }] },
+        });
+        await settle();
+      });
+      expect(seen.at(-1)).toEqual({ agents: [{ id: 'sub_1', name: 'scout', liveness: 'working' }] });
+
+      await act(async () => {
+        push({
+          channel: 'control',
+          cepoch: 'capi_t',
+          cseq: 2,
+          type: 'kortix.control.runtime_state',
+          at: 2,
+          payload: {
+            known: true,
+            state: {
+              multi_agent: { agents: [{ id: 'sub_1', name: 'scout', liveness: 'completed' }] },
+            },
+          },
+        });
+        await settle();
+      });
+      expect(seen.at(-1)).toEqual({ agents: [{ id: 'sub_1', name: 'scout', liveness: 'completed' }] });
+    } finally {
+      if (renderer) await act(async () => renderer.unmount());
+      __resetSessionControlStreamsForTests();
+    }
   });
 });

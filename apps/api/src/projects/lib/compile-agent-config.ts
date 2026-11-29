@@ -15,6 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
+import { type HarnessId, HarnessIdSchema, validateHarnessOptions } from '@kortix/api-contract';
 import type { CompiledAgent, CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
 import { orderPermissionRules } from '@kortix/api-contract/permission-rules';
 import {
@@ -62,7 +63,11 @@ import { reportedManifestIssues } from './manifest-health';
  * One compiled agent (`CompiledAgent` in `@kortix/api-contract/runtime-relay`,
  * the shape both harnesses read), with the manifest's permission type.
  */
-type CompiledAgentEntry = CompiledAgent & { permission?: PermissionConfigV2 };
+type CompiledAgentEntry = CompiledAgent & {
+  permission?: PermissionConfigV2;
+  harness?: HarnessId;
+  harness_options?: Record<string, unknown>;
+};
 
 
 /**
@@ -417,6 +422,30 @@ function compileAgent(
   const extensions = grantedNames(block.extensions, universe.extensions);
   if (extensions.length > 0) out.extensions = extensions;
   if (block.codemode !== undefined) out.codemode = block.codemode;
+  if (block.harness !== undefined) {
+    const parsedHarness = HarnessIdSchema.safeParse(block.harness);
+    if (!parsedHarness.success) {
+      issues.push({
+        path: `agents.${name}.harness`,
+        message: `invalid harness "${String(block.harness)}".`,
+        severity: 'error',
+      });
+      return { disable: true };
+    }
+    out.harness = parsedHarness.data;
+  }
+  if (block.harness_options !== undefined) {
+    const optionsResult = validateHarnessOptions(out.harness ?? 'pi', block.harness_options);
+    if (!optionsResult.success) {
+      issues.push({
+        path: `agents.${name}.harness_options`,
+        message: optionsResult.error.issues.map((issue) => issue.message).join('; ') || 'Invalid harness_options.',
+        severity: 'error',
+      });
+      return { disable: true };
+    }
+    out.harness_options = optionsResult.data;
+  }
   // A program agent: pi runs the command for each turn in place of a model step (harness/pi/program.ts).
   // A daemon older than program agents ignores `run` and runs a model: that model gets no tool and
   // one line to say, so it cannot act. The current daemon reads neither for a program agent.

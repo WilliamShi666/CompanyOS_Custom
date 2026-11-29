@@ -2,8 +2,9 @@ import { copySessionLog, withForkAttachmentCleanup } from '../session-log-fork';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { randomUUID } from 'node:crypto';
-import { type HarnessId, SESSION_INITIAL_CONTEXT_MAX_CHARS, SessionCreateInputSchema } from '@kortix/api-contract';
+import { type HarnessId, SESSION_INITIAL_CONTEXT_MAX_CHARS, SessionCreateInputSchema, validateHarnessOptions } from '@kortix/api-contract';
 import { readCustomProviders } from '../../llm-gateway/custom-providers';
+import { compatibleModelIdsForHarness } from '../../llm-gateway/models/wire-apis';
 import { checkModelCompatibilityWithHarness, parseSessionHarnessCreate } from './session-harness';
 import { projectSessionConnectorBindings, projectSessionGrants, projectSessionRuntimeContexts, projectSessions, sessionLifecycleCommands, sessionProviderSecretPools } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -268,6 +269,8 @@ async function loadParentSession(
   origin: string;
   initiator: SessionInitiator | null;
   spaceId: string | null;
+  harness: string | null;
+  harnessOptions: Record<string, unknown> | null;
 } | null> {
   const [parent] = await db
     .select({
@@ -277,6 +280,8 @@ async function loadParentSession(
       origin: projectSessions.origin,
       initiatorType: projectSessions.initiatorType,
       initiatorId: projectSessions.initiatorId,
+      harness: projectSessions.harness,
+      harnessOptions: projectSessions.harnessOptions,
     })
     .from(projectSessions)
     .where(and(eq(projectSessions.sessionId, callerSessionId), eq(projectSessions.accountId, accountId)))
@@ -288,6 +293,8 @@ async function loadParentSession(
     origin: parent.origin,
     initiator: parent.initiatorType ? { type: parent.initiatorType, id: parent.initiatorId } : null,
     spaceId: parent.spaceId,
+    harness: parent.harness,
+    harnessOptions: parent.harnessOptions ?? null,
   };
 }
 
@@ -909,6 +916,42 @@ async function projectHasNoServableModel(input: {
   return Object.keys(catalog.models ?? {}).length === 0;
 }
 
+/** Pick the first servable model from the project's catalog that supports `harness`. */
+async function findCompatibleServableModel(params: {
+  projectId: string;
+  accountId: string;
+  userId: string;
+  personalUserId: string | null | undefined;
+  freeModelsOnly: boolean;
+  harness: HarnessId;
+  providerSecretPools?: Record<string, string[]>;
+}): Promise<string | null> {
+  const catalog = await servableProjectCatalog({
+    projectId: params.projectId,
+    accountId: params.accountId,
+    principalUserId: params.userId,
+    ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+    withoutRefusedKeys: true,
+  });
+  const candidates = compatibleModelIdsForHarness(catalog.models ?? {}, params.harness, 25);
+  for (const candidate of candidates) {
+    if (
+      await isModelServableForAccount({
+        userId: params.userId,
+        accountId: params.accountId,
+        projectId: params.projectId,
+        freeModelsOnly: params.freeModelsOnly,
+        model: candidate,
+        providerSecretPools: params.providerSecretPools,
+        ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+      })
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 async function resolveSessionModel(params: {
   input: CreateProjectSessionInput;
   accountId: string;
@@ -917,6 +960,8 @@ async function resolveSessionModel(params: {
   loadedAgents: LoadedProjectAgents;
   visibility: SessionSharing['visibility'];
   origin: SessionOrigin;
+  harness: HarnessId;
+  customProviderIds: ReadonlySet<string>;
 }): Promise<
   SessionCreateStep<{
     providerSecretPools: Record<string, string[]> | undefined;
@@ -924,7 +969,7 @@ async function resolveSessionModel(params: {
     sessionModelSource: ModelSource | null;
   }>
 > {
-  const { input, accountId, projectId, agentName, loadedAgents, visibility, origin } = params;
+  const { input, accountId, projectId, agentName, loadedAgents, visibility, origin, harness, customProviderIds } = params;
   const { project, userId, body } = input;
   const freeModelsOnly = !(await accountMayUseManagedModels(accountId));
   // The key selection this session starts with: the caller's, else none, and
@@ -1026,10 +1071,17 @@ async function resolveSessionModel(params: {
       // model runs on the model its parent's turn runs, not the project
       // default: a hand-off from a chat on model A must not quietly switch to
       // model B. The parent's box sends it as `kortix.parent_model`. An agent's
-      // own pin still wins, and an unservable parent model falls through.
+      // own pin still wins, and an unservable or harness-incompatible parent
+      // model falls through (e.g. ADR-9 cross-harness `kortix_agent` spawns).
       const parentModel = input.callerSessionId && resolved.source !== 'agent' ? parentTurnModel(body.runtime_context) : null;
       if (
         parentModel &&
+        checkModelCompatibilityWithHarness({
+          harness,
+          model: toSessionModelRef(parentModel),
+          projectId,
+          customProviderIds,
+        }).ok &&
         (await isModelServableForAccount({ userId, accountId, projectId, freeModelsOnly, model: parentModel, providerSecretPools, ...scope }))
       ) {
         sessionModel = toSessionModelRef(parentModel);
@@ -1040,8 +1092,37 @@ async function resolveSessionModel(params: {
       // its own connected model (already in `resolved`) or none.
       const concreteModel = resolved.model ?? (freeModelsOnly ? null : platformDefaultModelId() || null);
       if (concreteModel) {
-        sessionModel = toSessionModelRef(concreteModel);
-        sessionModelSource = resolved.model ? resolved.source : 'platform';
+        const candidateRef = toSessionModelRef(concreteModel);
+        const compat = checkModelCompatibilityWithHarness({
+          harness,
+          model: candidateRef,
+          projectId,
+          customProviderIds,
+        });
+        if (compat.ok) {
+          sessionModel = candidateRef;
+          sessionModelSource = resolved.model ? resolved.source : 'platform';
+        } else {
+          // Omitted `model` resolved to a default incompatible with `harness`
+          // (e.g. Platinum `openai-chat` default for `claude-code` / `codex`).
+          // Auto-select the first compatible servable model when available.
+          const fallbackModel = await findCompatibleServableModel({
+            projectId,
+            accountId,
+            userId,
+            personalUserId: scope.personalUserId,
+            freeModelsOnly,
+            harness,
+            providerSecretPools,
+          });
+          if (fallbackModel) {
+            sessionModel = toSessionModelRef(fallbackModel);
+            sessionModelSource = 'platform';
+          } else {
+            sessionModel = candidateRef;
+            sessionModelSource = resolved.model ? resolved.source : 'platform';
+          }
+        }
       } else {
         // No default: the box would boot with no model, and pi does not start
         // without one. The web names the person's pick only on the first prompt.
@@ -1959,11 +2040,13 @@ export async function createProjectSession(input: {
       resolvedHarnessOptions = harnessCheck.harnessOptions;
     }
   }
+  let explicitParentRow: ProjectSessionRow | null = null;
   if (!input.callerSessionId && body.parent_session_id !== undefined) {
     const parentId = SessionCreateInputSchema.shape.parent_session_id.safeParse(body.parent_session_id);
     if (!parentId.success || !parentId.data) return { error: { status: 400, body: { error: 'Invalid parent session' } } };
     const parent = await loadVisibleSession({ row: project, userId, actor: input.parentActor }, parentId.data, null, null);
     if (!parent || sessionIsTombstoned(parent.row)) return { error: { status: 404, body: { error: 'Not found' } } };
+    explicitParentRow = parent.row;
   }
   // A session starting its own child: the cap on children per window (child-session-limit.ts), before any side effect.
   if (input.callerSessionId) {
@@ -2058,7 +2141,62 @@ export async function createProjectSession(input: {
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
   const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess } = agent;
-  if (!resolvedHarness) {
+  const fallbackParentId =
+    !parentSession && !explicitParentRow
+      ? (normalizeString((input.metadata as Record<string, unknown> | undefined)?.spawned_by_session) ??
+         normalizeString((body.metadata as Record<string, unknown> | undefined)?.team_lead) ??
+         normalizeString((input.metadata as Record<string, unknown> | undefined)?.team_lead))
+      : null;
+  let fallbackParentHarness: { harness: string | null; harnessOptions: Record<string, unknown> | null } | null = null;
+  if (fallbackParentId && isUuid(fallbackParentId)) {
+    const [fallbackParent] = await db
+      .select({
+        harness: projectSessions.harness,
+        harnessOptions: projectSessions.harnessOptions,
+      })
+      .from(projectSessions)
+      .where(
+        and(
+          eq(projectSessions.sessionId, fallbackParentId),
+          eq(projectSessions.projectId, projectId),
+          eq(projectSessions.accountId, accountId),
+        ),
+      )
+      .limit(1);
+    if (fallbackParent) fallbackParentHarness = fallbackParent;
+  }
+  const parentHarnessSource = parentSession
+    ? { harness: parentSession.harness, harnessOptions: parentSession.harnessOptions }
+    : explicitParentRow
+      ? { harness: explicitParentRow.harness, harnessOptions: explicitParentRow.harnessOptions ?? null }
+      : fallbackParentHarness;
+
+  const safeInheritedOptions = (
+    targetHarness: HarnessId,
+    candidate: Record<string, unknown> | null | undefined,
+  ): Record<string, unknown> => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return {};
+    const full = validateHarnessOptions(targetHarness, candidate);
+    if (full.success) return full.data;
+    if (candidate.subagent_isolation !== undefined) {
+      const iso = validateHarnessOptions(targetHarness, { subagent_isolation: candidate.subagent_isolation });
+      if (iso.success) return iso.data;
+    }
+    return {};
+  };
+
+  if (resolvedHarness) {
+    if (
+      parentHarnessSource?.harnessOptions?.subagent_isolation !== undefined &&
+      resolvedHarnessOptions?.subagent_isolation === undefined
+    ) {
+      const isoCheck = validateHarnessOptions(resolvedHarness, {
+        ...(resolvedHarnessOptions ?? {}),
+        subagent_isolation: parentHarnessSource.harnessOptions.subagent_isolation,
+      });
+      if (isoCheck.success) resolvedHarnessOptions = isoCheck.data;
+    }
+  } else {
     const concreteAgentName =
       agentName === 'default' && loadedAgents.defaultAgent
         ? loadedAgents.defaultAgent
@@ -2066,15 +2204,77 @@ export async function createProjectSession(input: {
     const agentSpec = loadedAgents.specs.find(
       (spec) => spec.name === concreteAgentName && spec.enabled,
     );
-    const harnessCheck = parseSessionHarnessCreate({
-      harness: agentSpec?.harness ?? undefined,
-      harness_options: explicitHarnessOptions ?? agentSpec?.harnessOptions ?? undefined,
-    });
-    if (!harnessCheck.ok) {
-      return { error: { status: harnessCheck.status, body: harnessCheck.body } };
+    const targetHarnessRaw =
+      normalizeString(agentSpec?.harness) ??
+      normalizeString(parentHarnessSource?.harness) ??
+      undefined;
+    if (explicitHarnessOptions !== undefined) {
+      const explicitCheck = parseSessionHarnessCreate({
+        harness: targetHarnessRaw,
+        harness_options: explicitHarnessOptions,
+      });
+      if (!explicitCheck.ok) {
+        return { error: { status: explicitCheck.status, body: explicitCheck.body } };
+      }
     }
-    resolvedHarness = harnessCheck.harness;
-    resolvedHarnessOptions = harnessCheck.harnessOptions;
+    const targetHarnessCheck = parseSessionHarnessCreate({ harness: targetHarnessRaw });
+    if (!targetHarnessCheck.ok) {
+      return { error: { status: targetHarnessCheck.status, body: targetHarnessCheck.body } };
+    }
+    const targetHarness = targetHarnessCheck.harness;
+    const parentMatchesTarget = normalizeString(parentHarnessSource?.harness) === targetHarness;
+    const parentOpts = parentHarnessSource?.harnessOptions
+      ? parentMatchesTarget
+        ? safeInheritedOptions(targetHarness, parentHarnessSource.harnessOptions)
+        : safeInheritedOptions(targetHarness, {
+            ...(parentHarnessSource.harnessOptions.subagent_isolation !== undefined
+              ? { subagent_isolation: parentHarnessSource.harnessOptions.subagent_isolation }
+              : {}),
+          })
+      : {};
+    let agentOpts: Record<string, unknown> = {};
+    if (agentSpec?.harnessOptions) {
+      if (agentSpec.harness && agentSpec.harness === targetHarness) {
+        const agentCheck = parseSessionHarnessCreate({
+          harness: targetHarness,
+          harness_options: agentSpec.harnessOptions,
+        });
+        if (!agentCheck.ok) {
+          return { error: { status: agentCheck.status, body: agentCheck.body } };
+        }
+        agentOpts = agentCheck.harnessOptions;
+      } else if (!agentSpec.harness) {
+        if (parentHarnessSource?.harness) {
+          agentOpts = safeInheritedOptions(targetHarness, agentSpec.harnessOptions);
+        } else {
+          const agentCheck = parseSessionHarnessCreate({
+            harness: targetHarness,
+            harness_options: agentSpec.harnessOptions,
+          });
+          if (!agentCheck.ok) {
+            return { error: { status: agentCheck.status, body: agentCheck.body } };
+          }
+          agentOpts = agentCheck.harnessOptions;
+        }
+      }
+    }
+    const explicitOptsObj =
+      explicitHarnessOptions && typeof explicitHarnessOptions === 'object' && !Array.isArray(explicitHarnessOptions)
+        ? (explicitHarnessOptions as Record<string, unknown>)
+        : {};
+    const mergedCheck = parseSessionHarnessCreate({
+      harness: targetHarness,
+      harness_options: {
+        ...parentOpts,
+        ...agentOpts,
+        ...explicitOptsObj,
+      },
+    });
+    if (!mergedCheck.ok) {
+      return { error: { status: mergedCheck.status, body: mergedCheck.body } };
+    }
+    resolvedHarness = mergedCheck.harness;
+    resolvedHarnessOptions = mergedCheck.harnessOptions;
   }
   const harness = resolvedHarness;
   const harnessOptions = resolvedHarnessOptions ?? {};
@@ -2101,6 +2301,8 @@ export async function createProjectSession(input: {
     loadedAgents,
     visibility,
     origin,
+    harness,
+    customProviderIds,
   });
   if (model.error) return { error: model.error };
   const { providerSecretPools, sessionModel, sessionModelSource } = model;

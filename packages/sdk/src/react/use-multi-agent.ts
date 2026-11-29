@@ -55,12 +55,12 @@ export function useReachableAgents(
   projectId: string | null | undefined,
   sessionId: string | null | undefined,
   scope: ReachableScope = 'mine',
-  options: Pick<MultiAgentPollOptions, 'live'> = {},
+  options: MultiAgentPollOptions = {},
 ) {
   return useQuery({
     queryKey: qk.project.sessionReachable(projectId ?? '', sessionId ?? '', scope),
     queryFn: () => getSessionReachableAgents(projectId as string, sessionId as string, { scope }),
-    enabled: !!projectId && !!sessionId,
+    enabled: !!projectId && !!sessionId && (options.enabled ?? true),
     ...contract('inventory'),
     ...poll(options.live),
   });

@@ -52,8 +52,10 @@ test('session create input and session types accept optional harness and harness
 
   const session: Pick<sdk.ProjectSession & sdk.WorkspaceSession, 'harness' | 'harness_options'> = {
     harness: 'codex',
-    harness_options: { approval_policy: 'on-request' },
+    harness_options: { approval_policy: 'on-request', subagent_isolation: 'separate' },
   };
+  const isolation: sdk.SubagentIsolation = 'separate';
+  expect(isolation).toBe('separate');
   expect(session.harness).toBe('codex');
-  expect(session.harness_options).toEqual({ approval_policy: 'on-request' });
+  expect(session.harness_options).toEqual({ approval_policy: 'on-request', subagent_isolation: 'separate' });
 });

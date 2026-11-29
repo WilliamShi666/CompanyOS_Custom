@@ -200,6 +200,11 @@ export {
 } from './use-calendar';
 export { useRoom, useRoomConversations, useRoomMessages, useRoomThread, useRooms, useSpaceRoom } from './use-rooms';
 export { usePeerMessages, useReachableAgents, useSessionWorkflows, useTeamTasks, useTeammates } from './use-multi-agent';
+export {
+  useMultiAgentProjection,
+  type UseMultiAgentProjectionOptions,
+  type UseMultiAgentProjectionResult,
+} from './use-multi-agent-projection';
 export { useArtifactFolders, useArtifactFolderMutations, prefetchArtifact, useArtifact, useArtifactMutations, useArtifactText, useArtifactTypes, useArtifactVersions, useArtifacts } from './use-artifacts';
 export {
   useApproveCaptureDevice,

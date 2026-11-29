@@ -535,7 +535,7 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
           cseq: frame.cseq,
           cepoch: cepoch ?? '',
           at: typeof frame.at === 'number' ? frame.at : Date.now(),
-          payload: frame.payload,
+          payload: frame.payload !== undefined ? frame.payload : frame.data,
           receivedAtMs: Date.now(),
         };
         shared.latest.set(type, control);

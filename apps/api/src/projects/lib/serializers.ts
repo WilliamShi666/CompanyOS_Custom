@@ -1,4 +1,5 @@
 import type {
+  AgentLivenessState,
   HarnessId,
   Project,
   ProjectSession,
@@ -163,6 +164,13 @@ export function serializeSession(
      * single-session read keeps metadata whole.
      */
     trimListMetadata?: boolean;
+    /** Optional derived board liveness fields to expose on the serialized session. */
+    board?: {
+      liveness?: AgentLivenessState;
+      current_action?: string | null;
+      current_tool?: string | null;
+      error_code?: string | null;
+    };
   },
 ): ProjectSession & { harness?: HarnessId; harness_options?: Record<string, unknown> } {
   // Computed BEFORE the metadata-derived fields below, because name,
@@ -217,6 +225,14 @@ export function serializeSession(
     agent_name: row.agentName,
     harness: (row.harness || 'pi') as HarnessId,
     harness_options: row.harnessOptions ?? {},
+    ...(ctx?.board
+      ? {
+          ...(ctx.board.liveness !== undefined ? { liveness: canAccess ? ctx.board.liveness : 'starting' } : {}),
+          current_action: canAccess ? (ctx.board.current_action ?? null) : null,
+          current_tool: canAccess ? (ctx.board.current_tool ?? null) : null,
+          error_code: canAccess ? (ctx.board.error_code ?? null) : null,
+        }
+      : {}),
     // Lifecycle reads report the stored state: masking a ready runtime as
     // provisioning leaves manager and CLI reads permanently showing Starting.
     status: row.status,

@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
 import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
+import { AgentLivenessStateSchema } from './multi-agent-projection';
 import { HarnessIdSchema } from './harness-registry';
 import { SESSION_PROMPT_REASONS } from './wire-values';
 
@@ -26,6 +27,7 @@ export * from './goals';
 export * from './evals';
 export * from './calendar';
 export * from './harness-registry';
+export * from './multi-agent-projection';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */
@@ -1247,6 +1249,14 @@ export const ProjectSessionSchema = z.object({
   team_lead_session_id: z.string().nullable().optional(),
   /** Who may send this session a message: `accept`, `hold` or `refuse`. */
   inbound: SessionInboundSchema.optional(),
+  /** Derived 7-state anti-false-kill agent liveness. Absent on older APIs. */
+  liveness: AgentLivenessStateSchema.optional(),
+  /** Human-readable summary of the agent's current action. */
+  current_action: z.string().nullable().optional(),
+  /** Currently running tool name, when known. */
+  current_tool: z.string().nullable().optional(),
+  /** Structured terminal failure code (e.g. `oom_killed`). */
+  error_code: z.string().nullable().optional(),
   session_id: z.string(),
   account_id: z.string(),
   project_id: z.string(),

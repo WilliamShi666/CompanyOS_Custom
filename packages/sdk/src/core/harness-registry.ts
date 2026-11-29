@@ -22,6 +22,8 @@ export const WIRE_DIALECTS = [
 ] as const;
 export type WireDialect = (typeof WIRE_DIALECTS)[number];
 
+export type SubagentIsolation = 'separate' | 'same' | 'auto';
+
 export interface HarnessMetadata {
   readonly id: HarnessId;
   readonly displayName: string;

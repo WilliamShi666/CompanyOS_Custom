@@ -20,6 +20,7 @@ import { mayPromptSessions } from '../../notifications/access';
 import { auth, errors, json } from '../../openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { sessionTeamLead } from '../lib/session-board';
 import { sessionIsTombstoned } from '../lib/session-visibility';
 import { loadPeerSession } from '../peer-messages/service';
 import {
@@ -38,6 +39,26 @@ import {
 const LeadParams = z.object({ workspaceId: z.string().uuid(), sessionId: z.string().min(1).max(128) });
 const TaskParams = LeadParams.extend({ seq: z.coerce.number().int().positive() });
 
+const TEAM_TASKS_CAPABLE_HARNESSES: ReadonlySet<string> = new Set([
+  'claude-code',
+  'codex',
+  'deepseek-harness',
+  'hermes',
+]);
+
+/**
+ * External harnesses with native/MCP `session.team_tasks` support and explicit
+ * `team_lead` teammates can use `session_tasks` without requiring the `pi`-only
+ * workspace `agent_teams` flag.
+ */
+export function sessionSupportsTeamTasks(
+  row: { harness?: string | null; metadata?: unknown } | null | undefined,
+): boolean {
+  if (!row) return false;
+  if (typeof row.harness === 'string' && TEAM_TASKS_CAPABLE_HARNESSES.has(row.harness)) return true;
+  return sessionTeamLead(row.metadata) !== null;
+}
+
 /** The lead, the flag, and who calls (`TeamCaller`). */
 async function authorizeTeam(c: Context, projectId: string, leadSessionId: string, mode: 'read' | 'write') {
   const fail = (status: 403 | 404, error: string, code?: string) =>
@@ -45,21 +66,30 @@ async function authorizeTeam(c: Context, projectId: string, leadSessionId: strin
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return fail(404, 'Not found');
   const disabled = requireFeatureFlag(c, loaded.row.metadata, AGENT_TEAMS_FLAG);
-  if (disabled) return { ok: false as const, response: disabled };
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
   const callerSessionId = callerKortixSessionId(c);
   if (isProjectSessionPrincipal(c)) {
     // A session token: the lead itself, or one of its teammates.
     const self = callerSessionId ? await loadPeerSession(callerSessionId) : null;
     const lead = callerSessionId === leadSessionId ? self : await loadPeerSession(leadSessionId);
-    if (!self || !lead || lead.projectId !== projectId || sessionIsTombstoned(lead)) return fail(404, 'Session not found');
+    if (!self || !lead || lead.projectId !== projectId || sessionIsTombstoned(lead)) {
+      return disabled ? { ok: false as const, response: disabled } : fail(404, 'Session not found');
+    }
+    if (disabled && !sessionSupportsTeamTasks(self) && !sessionSupportsTeamTasks(lead)) {
+      return { ok: false as const, response: disabled };
+    }
     const role = self.sessionId === leadSessionId ? 'lead' : isTeammateOf(self.metadata, leadSessionId) ? 'teammate' : null;
     if (!role) return fail(403, 'Only the lead and its teammates use this task list', 'not_in_team');
     const caller: TeamCaller = { kind: 'session', sessionId: self.sessionId, handle: teamHandle(self), role };
     return { ok: true as const, lead, caller };
   }
   const visible = await loadVisibleSession(loaded, leadSessionId, c.get('sessionId') ?? null, callerSessionId);
-  if (!visible || sessionIsTombstoned(visible.row)) return fail(404, 'Session not found');
+  if (!visible || sessionIsTombstoned(visible.row)) {
+    return disabled ? { ok: false as const, response: disabled } : fail(404, 'Session not found');
+  }
+  if (disabled && !sessionSupportsTeamTasks(visible.row)) {
+    return { ok: false as const, response: disabled };
+  }
   if (mode === 'write' && !(await mayPromptSessions(loaded.userId, loaded.row.accountId, [leadSessionId])).has(leadSessionId)) {
     return fail(403, 'You may not prompt this session', 'cannot_prompt');
   }

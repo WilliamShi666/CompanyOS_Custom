@@ -136,7 +136,8 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
   ]);
   const owner = visible.row.createdBy ? owners?.get(visible.row.createdBy) : undefined;
   const board = (await readSessionBoards([visible.row], working)).get(sessionId) ?? HIDDEN_SESSION_BOARD;
-  return c.json({ ...serializeSession(visible.row, {
+  const { harness: _boardHarness, ...boardFields } = board;
+  return c.json({ ...boardFields, ...serializeSession(visible.row, {
     runtimeStatus: runtime.sandbox_status,
     grants: visible.grants,
     conversationModel: conversationModels.get(sessionId),
@@ -149,7 +150,8 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
     ownerAvatarUrl: owner?.avatarUrl ?? null,
     ownerType: owner?.type ?? (visible.row.createdBy ? 'unknown' : null),
     userState: personId ? (userStates?.get(sessionId) ?? NO_USER_STATE) : undefined,
-  }), working: working.get(sessionId), ...board }, 200);
+    board,
+  }), working: working.get(sessionId) }, 200);
 }
 
 /**
@@ -698,7 +700,9 @@ export function registerProjectSessionsRoutes(): void {
     const body = listed.map((item) => {
       const row = item.row;
       const owner = row.createdBy ? inventory.ownerIdentities.get(row.createdBy) : null;
-      const serialized = { ...serializeSession(row, {
+      const board = boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD;
+      const { harness: _boardHarness, ...boardFields } = board;
+      const serialized = { ...boardFields, ...serializeSession(row, {
         initiatorName: row.initiatorId ? (inventory.initiatorNames.get(row.initiatorId) ?? null) : null,
         grants: inventory.grantsBySession.get(row.sessionId) ?? [],
         viewerId: loaded.userId,
@@ -721,7 +725,8 @@ export function registerProjectSessionsRoutes(): void {
         conversationModel: conversationModels.get(row.sessionId),
         replyCount: replyCounts?.get(row.sessionId) ?? null,
         ...(activeChildren ? { activeChildAgent: activeChildren.get(row.sessionId) ?? null } : {}),
-      }), working: working.get(row.sessionId), ...(boards.get(row.sessionId) ?? HIDDEN_SESSION_BOARD) };
+        board,
+      }), working: working.get(row.sessionId) };
       if (query.parent !== 'root') return serialized;
       return {
         ...serialized,

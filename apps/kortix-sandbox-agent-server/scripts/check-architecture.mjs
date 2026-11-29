@@ -95,6 +95,12 @@ const cases = [
   ['route to the message-id codec', 'src/routes/kortix/health.ts', "import { wireIdClock } from '@kortix/sdk/wire-message-id';", false],
   ['pi to the peer-message envelope', 'src/harness/pi/runtime.ts', "import { parsePeerMessagePrompt } from '@kortix/shared/peer-message-prompt';", true],
   ['service to the peer-message envelope', 'src/services/tools/host.ts', "import { parsePeerMessagePrompt } from '@kortix/shared/peer-message-prompt';", false],
+  ['claude-code to Claude Agent SDK', 'src/harness/claude-code/runtime.ts', "import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';", true],
+  ['codex to Claude Agent SDK (isolated)', 'src/harness/codex/runtime.ts', "import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';", false],
+  ['claude-code to pi adapter (isolated)', 'src/harness/claude-code/runtime.ts', "import '../pi/runtime';", false],
+  ['codex to claude-code adapter (isolated)', 'src/harness/codex/runtime.ts', "import '../claude-code/runtime';", false],
+  ['shared mcp-bridge to MCP SDK', 'src/harness/shared/mcp-bridge.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';", true],
+  ['shared external-session-log to multi-agent-projection', 'src/harness/shared/external-session-log.ts', "import type { AgentLivenessState } from '@kortix/api-contract/multi-agent-projection';", true],
 
   // routes/ — controllers
   ['route to SSRF guard', 'src/routes/proxy/web-proxy.ts', "import '@kortix/shared/ssrf-guard';", true],

@@ -198,7 +198,7 @@ export async function updateTask(host: TeamTasksHost, params: UpdateParams, sign
   return { ok: true, tool: 'task_update', action, card: { title, status: 'done', rows: [taskRow(task)] }, data: task }
 }
 
-const STATUS_BADGE: Record<SessionTaskStatus, string> = { pending: 'to do', in_progress: 'in progress', completed: 'done' }
+const STATUS_BADGE: Record<SessionTaskStatus, string> = { pending: 'to do', in_progress: 'in progress', completed: 'done', failed: 'failed' }
 
 function taskRow(task: SessionTask): KortixCardRow {
   const detail = [task.owner_handle ? `owner ${task.owner_handle}` : 'no owner', task.blocked ? `waits for ${task.blocked_by.map((n) => `#${n}`).join(', ')}` : null].filter(Boolean)

@@ -11,7 +11,12 @@ import {
   SessionChatInput,
   type SessionChatInputProps,
 } from './session-chat-input';
-import type { SessionPromptOverrides } from '@kortix/sdk';
+import { isHarnessId, type HarnessId, type SessionPromptOverrides } from '@kortix/sdk';
+import {
+  compactHarnessOptions,
+  pickCompatibleModelForHarness,
+  type HarnessOptions,
+} from './harness-selector';
 import type { AttachmentSubmission } from './attachment-submission';
 import type { ComposerSendReset } from './composer-reset';
 import { type Command, type ModelKey, useProjectConfig, useRuntimeAgents, useRuntimeCommands, useRuntimeConfig, useRuntimeProviders, useSessionModelSelection } from '@kortix/sdk/react';
@@ -26,6 +31,8 @@ export interface ComposerOptions {
   agent?: string;
   model?: ModelKey;
   variant?: string;
+  harness?: HarnessId;
+  harness_options?: Record<string, unknown>;
   scope?: SessionScopeCommit;
   providerSecretPools?: Record<string, string[]>;
 }
@@ -87,6 +94,12 @@ export function ComposerChatInput({
   submitLabel,
   onArrowUpAtStart,
   call,
+  defaultHarness = 'pi',
+  harness: controlledHarness,
+  onHarnessChange,
+  harnessOptions: controlledHarnessOptions,
+  onHarnessOptionsChange,
+  harnessLocked: controlledHarnessLocked,
 }: {
   onSend: (
     text: string,
@@ -169,6 +182,12 @@ export function ComposerChatInput({
   onArrowUpAtStart?: SessionChatInputProps['onArrowUpAtStart'];
   /** A voice call in Send's place while nothing is typed. See `ComposerChatCall`. */
   call?: ComposerChatCall;
+  defaultHarness?: HarnessId;
+  harness?: HarnessId;
+  onHarnessChange?: (harness: HarnessId) => void;
+  harnessOptions?: HarnessOptions;
+  onHarnessOptionsChange?: (options: HarnessOptions) => void;
+  harnessLocked?: boolean;
 }) {
   const contextAutoFocus = useContext(ComposerAutoFocusContext);
   const { data: rosterAgents } = useRuntimeAgents({ projectId });
@@ -179,6 +198,27 @@ export function ComposerChatInput({
   // A new chat starts on the place's agent (a channel's), else My Kortix when
   // the workspace runs it, else kortix.yaml `default_agent` (`chatStartAgent`).
   const startAgent = defaultAgentName || chatStartAgent(projectConfig);
+  const [internalHarness, setInternalHarness] = useState<HarnessId>(
+    isHarnessId(defaultHarness) ? defaultHarness : 'pi',
+  );
+  const [internalHarnessOptions, setInternalHarnessOptions] = useState<HarnessOptions>({});
+  useEffect(() => {
+    if (controlledHarness === undefined && isHarnessId(defaultHarness)) {
+      setInternalHarness(defaultHarness);
+    }
+  }, [controlledHarness, defaultHarness]);
+  const sessionRowHarness = (projectSession as { harness?: unknown } | null | undefined)?.harness;
+  const activeHarness: HarnessId =
+    controlledHarness && isHarnessId(controlledHarness)
+      ? controlledHarness
+      : isHarnessId(sessionRowHarness)
+        ? sessionRowHarness
+        : internalHarness;
+  const sessionRowHarnessOptions = (projectSession as { harness_options?: HarnessOptions } | null | undefined)?.harness_options;
+  const activeHarnessOptions: HarnessOptions =
+    controlledHarnessOptions ?? sessionRowHarnessOptions ?? internalHarnessOptions;
+  const harnessLocked = controlledHarnessLocked ?? Boolean(sessionId);
+
   const local = useSessionModelSelection({
     agents,
     providers,
@@ -195,6 +235,46 @@ export function ComposerChatInput({
   const setAgent = local.agent.set;
   const setModel = local.model.set;
   const setVariant = local.model.variant.set;
+
+  const ensureCompatibleModel = useCallback(
+    (nextHarness: HarnessId) => {
+      if (local.model.list.length === 0) return;
+      const picked = pickCompatibleModelForHarness(
+        local.model.list,
+        local.model.currentKey,
+        nextHarness,
+      );
+      const current = local.model.currentKey;
+      const changed =
+        picked?.providerID !== current?.providerID || picked?.modelID !== current?.modelID;
+      if (changed) {
+        setModel(picked ?? undefined, { recent: true });
+      }
+    },
+    [local.model.list, local.model.currentKey, setModel],
+  );
+
+  useEffect(() => {
+    if (harnessLocked) return;
+    ensureCompatibleModel(activeHarness);
+  }, [harnessLocked, activeHarness, ensureCompatibleModel]);
+
+  const handleHarnessChange = useCallback(
+    (nextHarness: HarnessId) => {
+      if (controlledHarness === undefined) setInternalHarness(nextHarness);
+      onHarnessChange?.(nextHarness);
+      ensureCompatibleModel(nextHarness);
+    },
+    [controlledHarness, onHarnessChange, ensureCompatibleModel],
+  );
+
+  const handleHarnessOptionsChange = useCallback(
+    (nextOptions: HarnessOptions) => {
+      if (controlledHarnessOptions === undefined) setInternalHarnessOptions(nextOptions);
+      onHarnessOptionsChange?.(nextOptions);
+    },
+    [controlledHarnessOptions, onHarnessOptionsChange],
+  );
   // A prefill that names an agent, model and effort (desktop Quick Entry) is
   // held back until they are this composer's selection, one per commit: the
   // model is stored per agent and the effort per model, so each write must see
@@ -320,6 +400,9 @@ export function ComposerChatInput({
     if (selectedAgentName) o.agent = selectedAgentName;
     if (local.model.currentKey) o.model = local.model.currentKey;
     if (local.model.variant.current) o.variant = local.model.variant.current;
+    o.harness = activeHarness;
+    const compactedHarnessOptions = compactHarnessOptions(activeHarnessOptions);
+    if (compactedHarnessOptions) o.harness_options = compactedHarnessOptions;
     const newSessionScope = newSessionScopeRef.current;
     if (!sessionId && newSessionScope && newSessionScope.agentName === selectedAgentName) {
       o.scope = newSessionScope.commit;
@@ -369,6 +452,11 @@ export function ComposerChatInput({
       models={local.model.list}
       selectedModel={local.model.currentKey ?? null}
       onModelChange={(m) => local.model.set(m ?? undefined, { recent: true })}
+      harness={activeHarness}
+      onHarnessChange={harnessLocked ? undefined : handleHarnessChange}
+      harnessOptions={activeHarnessOptions}
+      onHarnessOptionsChange={harnessLocked ? undefined : handleHarnessOptionsChange}
+      harnessLocked={harnessLocked}
       inheritedModel={inheritedModelFor(local.model, selectedAgentName)}
       modelRequired
       modelsLoading={providersLoading}

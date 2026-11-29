@@ -19,9 +19,19 @@ import { expect, test } from 'bun:test';
 import type * as C from '../../api-contract/src/index';
 import type * as SL from '../../api-contract/src/session-log';
 import type * as MA from '../../api-contract/src/multi-agent';
+import type * as MAP from '../../api-contract/src/multi-agent-projection';
 import type * as TC from '../../api-contract/src/kortix-tool-card';
 import type * as RR from '../../api-contract/src/runtime-relay';
-import type { HarnessId, HarnessMetadata, RuntimeCapability, RuntimeThreadStatus, WireDialect } from './index';
+import type { HarnessId, HarnessMetadata, RuntimeCapability, RuntimeThreadStatus, SubagentIsolation, WireDialect } from './index';
+import type {
+  AgentLivenessState,
+  AgentNode,
+  MultiAgentCapabilities,
+  MultiAgentCounts,
+  MultiAgentProjection,
+  PeerHandoffEvent,
+  TaskNode,
+} from './core/multi-agent/projection';
 import type { SessionWorkingVerdict } from './core/session/working-server';
 import type {
   PeerMessage,
@@ -114,6 +124,22 @@ export function contractDrift(): void {
   fits<C.WireDialect>(wire<WireDialect>());
   fits<HarnessMetadata>(wire<C.HarnessMetadata>());
   noPhantom<NoPhantom<HarnessMetadata, C.HarnessMetadata>>();
+  fits<SubagentIsolation>(wire<C.SubagentIsolation>());
+  fits<C.SubagentIsolation>(wire<SubagentIsolation>());
+  fits<AgentLivenessState>(wire<MAP.AgentLivenessState>());
+  fits<MAP.AgentLivenessState>(wire<AgentLivenessState>());
+  fits<MultiAgentProjection>(wire<MAP.MultiAgentProjection>());
+  noPhantom<NoPhantom<MultiAgentProjection, MAP.MultiAgentProjection>>();
+  fits<AgentNode>(wire<MAP.AgentNode>());
+  noPhantom<NoPhantom<AgentNode, MAP.AgentNode>>();
+  fits<TaskNode>(wire<MAP.TaskNode>());
+  noPhantom<NoPhantom<TaskNode, MAP.TaskNode>>();
+  fits<PeerHandoffEvent>(wire<MAP.PeerHandoffEvent>());
+  noPhantom<NoPhantom<PeerHandoffEvent, MAP.PeerHandoffEvent>>();
+  fits<MultiAgentCapabilities>(wire<MAP.MultiAgentCapabilities>());
+  noPhantom<NoPhantom<MultiAgentCapabilities, MAP.MultiAgentCapabilities>>();
+  fits<MultiAgentCounts>(wire<MAP.MultiAgentCounts>());
+  noPhantom<NoPhantom<MultiAgentCounts, MAP.MultiAgentCounts>>();
   // The turn verdict `kortix.control.turn` carries.
   fits<SessionWorkingVerdict>(wire<C.SessionWorking>());
   noPhantom<NoPhantom<SessionWorkingVerdict, C.SessionWorking>>();

@@ -89,3 +89,14 @@
   - **方案 B**：复用仓库内现有的 `mermaid` SVG 渲染。
   - **方案 C（选定）**：编写约 200 行纯 TypeScript 分层拓扑排版引擎（Kahn 拓扑排序 + 最长路径分层 + Barycenter 跨层交叉最小化，含环路安全兜底，`dag-layout.ts`）+ HTML/SVG 混合画布（`TaskDagGraph.tsx`），缩放平移直接复用 `packages/ui/src/primitives/mermaid-render.ts` 中的 `zoomAtPoint`。
 - **决策依据**：Mermaid 在流式状态更新时会整棵重建 SVG DOM，导致画面闪烁、缩放位置丢失与点击事件失效；`@xyflow/react` 增加 ~200KB+ 体积且样式难以贴合 `kortix-design-system` 极简细线规范。方案 C 零新依赖，且只要任务拓扑不变，状态流式更新时节点 `(x, y)` 坐标 100% 恒定、零闪烁。
+
+---
+
+## ADR-9：跨 Harness 统一支持同沙盒 (`same`) 与独立云沙盒 (`separate`) 多智能体 / Agent Teams 调度
+
+- **背景**：企业场景下多名员工同时开启 Agent Teams（如 5–10 个并行 Teammate），若全部挤在同一个沙盒/云电脑内运行，极易触发 cgroup 内存 OOM 或 CPU 争抢。现有 `Roys Alpha`（`pi`）通过 `subagents.ts` / `cloud-subagent.ts` 实现了单次调用可选 `session: 'same'`（同沙盒进程内）与 `session: 'separate'`（默认，独立云端沙盒 `project_session` + 共享 `session_tasks` DAG + `send_message` 跨沙盒通信）。
+- **备选方案**：
+  - **方案 A**：只保留各外部 Harness 自己的本地子进程 SubAgent（全部挤在同一沙盒）。
+  - **方案 B（选定）**：保留各 Harness 原生本地同沙盒能力（`session: 'same'`），同时将 CompanyOS 的云端独立沙盒团队工具组（`kortix_agent` [支持 `session: 'separate'`, `team: true`, `harness?`, `model?`, `name?`, `run_in_background?`, `fork?`]、`kortix_task_stop`、`kortix_send_message`、`kortix_list_agents`、`kortix_task_create/list/get/update`）沉淀至 `src/harness/shared/cloud-team-bridge.ts` 并通过 `HarnessMcpBridge` 暴露给**全部 6 个 Harness**；同时在 `harness_options` 中新增声明式选项 `subagent_isolation?: 'separate' | 'same' | 'auto'`（默认 `'auto'`，企业团队可锁定 `'separate'`）。
+- **决策依据**：每个独立沙盒 Teammate 都是标准 `project_session`（自带独立 VM/cgroup、独立 `parent_session_id`/`team_lead` 与 `harness` 字段），天然接入 `SandboxAdmissionGate` 加权配额、`MultiAgentProjection` 7 状态活性与 `TaskDagGraph`，且支持跨 Harness 协作（例如 `Claude Code` 主控派生独立沙盒的 `Codex` 或 `Claude Code` 队友）。
+- **影响与约束**：`cloud-team-bridge.ts` 严格置于 `src/harness/shared/`，复用 `POST /v1/workspaces/:id/sessions` 与既有 peer-messages / team-tasks API，绝不绕过服务端配额与权限隔离。

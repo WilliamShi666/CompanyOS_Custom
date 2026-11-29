@@ -7,6 +7,7 @@ import type { ManifestSpace } from './manifest-spaces';
 import { ApiError, type ApiClientOptions, backendApi } from '../../http/api-client';
 import { retiredEndpointError } from '../../http/api/errors';
 import type { SandboxProviderName } from '../platform-client/types';
+import type { WireDialect } from '../../harness-registry';
 import {
   type ProjectFileEntry,
   type ProjectGitConnection,
@@ -513,6 +514,8 @@ export interface GatewayCatalogModel {
    * config) path, where enablement doesn't apply.
    */
   enabled?: boolean;
+  /** Wire dialects this model can speak (`openai-chat`, `anthropic-messages`, `openai-responses`). */
+  wire_apis?: readonly WireDialect[];
 }
 
 /**
@@ -535,6 +538,8 @@ export interface ClaudeSubscriptionPickerGroup {
     connected: boolean;
     /** The project's on/off switch for the model (Models tab). Absent from an older API: on. */
     enabled?: boolean;
+    /** Wire dialects supported by this model (defaults to `['anthropic-messages']`). */
+    wire_apis?: readonly WireDialect[];
   }>;
 }
 

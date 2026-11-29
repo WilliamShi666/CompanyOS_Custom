@@ -31,6 +31,9 @@ import {
   SessionConnectorBindingsSchema,
   SessionCreateAcceptedSchema,
   SessionCreateInputSchema,
+  MultiAgentProjectionSchema,
+  AGENT_LIVENESS_STATES,
+  TASK_NODE_STATUSES,
   SessionUpdateInputSchema,
   SessionGroupAssignInputSchema,
   SessionGroupCreateInputSchema,
@@ -1644,4 +1647,139 @@ test('session update accepts name, labels and metadata only', () => {
   expect(SessionUpdateInputSchema.parse({ labels: ['a', 'a'], metadata: { k: null } })).toEqual({ labels: ['a'], metadata: { k: null } });
   expect(SessionUpdateInputSchema.parse({ name: null })).toEqual({ name: null });
   expect(SessionUpdateInputSchema.safeParse({ labels: 'a' }).success).toBe(false);
+});
+
+describe('multi-agent projection & additive multi-agent contract', () => {
+  test('validates MultiAgentProjectionSchema and ReachableAgent/SessionTask additions', async () => {
+    const { ReachableAgentSchema, SessionTaskSchema } = await import('../multi-agent');
+    expect(AGENT_LIVENESS_STATES).toEqual([
+      'starting',
+      'working',
+      'waiting_approval',
+      'stalled',
+      'completed',
+      'failed',
+      'crashed',
+    ]);
+    expect(TASK_NODE_STATUSES).toEqual([
+      'pending',
+      'ready',
+      'in_progress',
+      'blocked',
+      'completed',
+      'failed',
+    ]);
+
+    expect(
+      MultiAgentProjectionSchema.parse({
+        schema: 'kortix.multi_agent.v1',
+        session_id: 'ses_root',
+        project_id: 'proj_1',
+        generated_at: NOW,
+        agents: [
+          {
+            id: 'ses_child',
+            name: 'researcher',
+            handle: 'researcher',
+            role: 'teammate',
+            execution_kind: 'cloud_session',
+            harness: 'claude-code',
+            model: 'anthropic/claude-opus-4-5',
+            liveness: 'working',
+            working_since: NOW,
+            last_activity_at: NOW,
+            current_action: 'Scanning files',
+            current_tool: 'read',
+            summary: null,
+            error_code: null,
+            error_message: null,
+            child_session_id: 'ses_child',
+            thread_id: null,
+            parent_id: 'ses_root',
+            team_lead_session_id: 'ses_root',
+            workflow_run_id: null,
+            attention: null,
+            can_steer: true,
+            can_stop: true,
+            can_open_session: true,
+          },
+        ],
+        tasks: [
+          {
+            id: '1',
+            seq: 1,
+            subject: 'Index repo',
+            description: '',
+            status: 'failed',
+            raw_status: 'failed',
+            owner_handle: 'researcher',
+            owner_session_id: 'ses_child',
+            depends_on: [],
+            blocks: [],
+            summary: 'Timed out',
+            created_at: NOW,
+            updated_at: NOW,
+          },
+        ],
+        handoffs: [],
+        capabilities: {
+          has_agents: true,
+          has_tasks: true,
+          has_dag_edges: false,
+          has_mailboxes: true,
+        },
+        counts: {
+          total_agents: 1,
+          active_agents: 1,
+          waiting_approval: 0,
+          stalled_agents: 0,
+          crashed_agents: 0,
+          completed_agents: 0,
+          failed_agents: 0,
+          pending_approvals: 0,
+          total_tasks: 1,
+          completed_tasks: 0,
+        },
+      }).schema,
+    ).toBe('kortix.multi_agent.v1');
+
+    expect(
+      ReachableAgentSchema.parse({
+        handle: 'researcher',
+        session_id: 'ses_child',
+        short_id: 'ses_chil',
+        project_id: 'proj_1',
+        agent_name: 'default',
+        title: 'Research',
+        relation: 'teammate',
+        state: 'working',
+        inbound: 'accept',
+        can_receive: true,
+        liveness: 'stalled',
+        current_action: 'Waiting for grep',
+        current_tool: 'grep',
+        last_activity_at: NOW,
+        harness: 'codex',
+        error_code: null,
+      }).liveness,
+    ).toBe('stalled');
+
+    expect(
+      SessionTaskSchema.parse({
+        seq: 1,
+        lead_session_id: 'ses_root',
+        subject: 'Build',
+        description: '',
+        status: 'failed',
+        owner_handle: null,
+        owner_session_id: null,
+        blocked_by: [],
+        blocked: false,
+        summary: 'Exit 1',
+        created_by_session_id: 'ses_root',
+        created_at: NOW,
+        updated_at: NOW,
+      }).status,
+    ).toBe('failed');
+  });
 });

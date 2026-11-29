@@ -134,6 +134,14 @@ runtimeProjectionRouter.openapi(
       source: 'daemon_push',
     });
 
+    if (stored === 'stored' && body.projection && typeof body.projection === 'object') {
+      const multiAgent = (body.projection as Record<string, unknown>).multi_agent;
+      if (multiAgent && typeof multiAgent === 'object' && !Array.isArray(multiAgent)) {
+        const { publishMultiAgentFrame } = await import('../../projects/lib/session-control-reconciler');
+        publishMultiAgentFrame(sandbox.sessionId, multiAgent);
+      }
+    }
+
     return c.json({ ok: true, stored, etag });
   },
 );

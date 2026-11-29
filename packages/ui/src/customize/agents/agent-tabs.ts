@@ -137,6 +137,8 @@ export const YAML_KEY_ROW = {
   color: 'basics',
   model: 'model',
   variant: 'model',
+  harness: 'model',
+  harness_options: 'model',
   temperature: 'model',
   top_p: 'model',
   steps: 'model',

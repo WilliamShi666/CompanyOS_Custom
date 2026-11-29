@@ -9,6 +9,8 @@
 
 import { backendApi } from '../../http/api-client';
 import { appendQuery } from '../../http/url';
+import type { HarnessId } from '../../harness-registry';
+import type { AgentLivenessState } from '../../multi-agent/projection';
 import { unwrap } from './shared';
 
 /** Largest message body a session may send another, in characters. */
@@ -59,6 +61,12 @@ export interface ReachableAgent {
   inbound: SessionInbound;
   /** False when the session refuses messages or the caller may not prompt it. */
   can_receive: boolean;
+  liveness?: AgentLivenessState;
+  current_action?: string | null;
+  current_tool?: string | null;
+  last_activity_at?: string | null;
+  harness?: HarnessId | null;
+  error_code?: string | null;
 }
 
 export interface ReachableAgents {
@@ -115,7 +123,7 @@ export interface PeerMessageSendResult {
   note: string;
 }
 
-export type SessionTaskStatus = 'pending' | 'in_progress' | 'completed';
+export type SessionTaskStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
 export interface SessionTask {
   /** Task number in this team, shown as `#3`. */
@@ -130,6 +138,7 @@ export interface SessionTask {
   blocked_by: number[];
   /** True while one task in `blocked_by` is not completed. */
   blocked: boolean;
+  summary?: string | null;
   created_by_session_id: string | null;
   created_at: string;
   updated_at: string;

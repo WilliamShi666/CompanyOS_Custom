@@ -27,6 +27,7 @@
 - [ADR-6：可靠性底盘前置 Phase 0/1、规模化加固放 Phase 3](decisions.md#adr-6可靠性底盘前置-phase-01规模化加固放-phase-3)：先筑进程组监管、心跳、超时、8 跳 Trace，后做全局配额/限流/分区/压测。
 - [ADR-7：副作用工具幂等 WAL 与单 Harness 单压缩归属](decisions.md#adr-7副作用工具幂等-wal-与单-harness-单压缩归属)：防止崩溃重放双发与双压缩。
 - [ADR-8：零新增依赖的分层拓扑 DAG 渲染器](decisions.md#adr-8零新增依赖的分层拓扑-dag-渲染器)：纯 TS `dag-layout.ts` + HTML/SVG 混合画布，流式零闪烁。
+- [ADR-9：跨 Harness 统一支持同沙盒与独立云沙盒多智能体调度](decisions.md#adr-9跨-harness-统一支持同沙盒-same-与独立云沙盒-separate-多智能体--agent-teams-调度)：通过 `HarnessMcpBridge` + `cloud-team-bridge.ts` 与 `subagent_isolation` 让全部 6 个 Harness 均可按需将子智能体/团队成员调度到独立云沙盒运行。
 
 ## Not yet specified
 

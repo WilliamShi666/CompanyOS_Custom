@@ -23,6 +23,8 @@
  * silent drop.
  */
 import { z } from 'zod';
+import { HarnessIdSchema } from './harness-registry';
+import { AgentLivenessStateSchema } from './multi-agent-projection';
 
 // ── Limits ───────────────────────────────────────────────────────────────
 
@@ -106,6 +108,12 @@ export const ReachableAgentSchema = z.object({
   inbound: SessionInboundSchema,
   /** False when the session refuses messages or the caller may not prompt it. */
   can_receive: z.boolean(),
+  liveness: AgentLivenessStateSchema.optional(),
+  current_action: z.string().nullable().optional(),
+  current_tool: z.string().nullable().optional(),
+  last_activity_at: z.string().nullable().optional(),
+  harness: HarnessIdSchema.nullable().optional(),
+  error_code: z.string().nullable().optional(),
 });
 export type ReachableAgent = z.infer<typeof ReachableAgentSchema>;
 
@@ -189,7 +197,7 @@ export type PeerMessageAmbiguous = z.infer<typeof PeerMessageAmbiguousSchema>;
 
 // ── Team tasks (`task_*`, flag `agent_teams`) ────────────────────────────
 
-export const SessionTaskStatusSchema = z.enum(['pending', 'in_progress', 'completed']);
+export const SessionTaskStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'failed']);
 export type SessionTaskStatus = z.infer<typeof SessionTaskStatusSchema>;
 
 export const SessionTaskSchema = z.object({
@@ -205,6 +213,7 @@ export const SessionTaskSchema = z.object({
   blocked_by: z.array(z.number().int().positive()),
   /** True while one task in `blocked_by` is not completed. */
   blocked: z.boolean(),
+  summary: z.string().nullable().optional(),
   created_by_session_id: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),

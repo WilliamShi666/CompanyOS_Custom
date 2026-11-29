@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  harnessBadgeLabel,
+  resolveSessionHarness,
   SESSION_STATUS_TRANSLATION_KEY,
   sessionCanBeStopped,
   sessionDisplayStatus,
@@ -309,6 +311,18 @@ function SessionRowImpl({
             onToggle={() => onToggleChildren(session.session_id)}
           />
         ) : null}
+        {(() => {
+          const harness = resolveSessionHarness(session);
+          return harness ? (
+            <span
+              data-slot="session-harness-badge"
+              data-harness={harness}
+              className="border-border text-muted-foreground hidden shrink-0 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-block"
+            >
+              {harnessBadgeLabel(harness)}
+            </span>
+          ) : null;
+        })()}
         <SessionLabelBadges session={session} className="max-sm:hidden" />
         <SessionOwnerChip session={session} />
       </span>

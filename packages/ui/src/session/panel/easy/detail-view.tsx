@@ -383,6 +383,7 @@ export function DetailLayer({
   onBack,
   isMobile,
   persistentLayer,
+  sessionMeta,
   children,
 }: {
   detail: Detail | null;
@@ -394,6 +395,8 @@ export function DetailLayer({
    *  fades under it instead of sliding home (see `detailCardVariants`).
    *  Desktop only; see {@link PersistentLayer}. */
   persistentLayer?: PersistentLayer;
+  /** Optional `<Harness> · <Model>` label shown in the header meta slot. */
+  sessionMeta?: string | null;
   /** The home view. Empty on desktop since the cards moved to the floating
    *  overlay; still the three cards on mobile, where panel and overlay are one
    *  drawer. */
@@ -614,6 +617,14 @@ export function DetailLayer({
                         {detail.title}
                       </span>
                       {detail.meta && <span className="shrink-0">{detail.meta}</span>}
+                      {sessionMeta && (
+                        <span
+                          data-testid="right-panel-harness-meta"
+                          className="text-muted-foreground hidden truncate text-xs sm:inline"
+                        >
+                          {sessionMeta}
+                        </span>
+                      )}
                     </span>
                     <ButtonGroup className="shrink-0">
                       {detail.actions}

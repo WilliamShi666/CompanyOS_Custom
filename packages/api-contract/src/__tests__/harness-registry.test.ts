@@ -3,6 +3,7 @@ import {
   HARNESS_IDS,
   HARNESS_REGISTRY,
   HarnessIdSchema,
+  SubagentIsolationSchema,
   WireDialectSchema,
   defaultHarnessDisplayName,
   isModelCompatibleWithHarness,
@@ -81,6 +82,19 @@ describe('harness-registry', () => {
     ).toBe(true);
     expect(validateHarnessOptions('hermes', { profile: '' }).success).toBe(false);
     expect(validateHarnessOptions('hermes', null).success).toBe(false);
+  });
+
+  test('validates ADR-9 subagent_isolation across all 6 harnesses', () => {
+    for (const mode of ['separate', 'same', 'auto'] as const) {
+      expect(SubagentIsolationSchema.parse(mode)).toBe(mode);
+      for (const id of HARNESS_IDS) {
+        expect(validateHarnessOptions(id, { subagent_isolation: mode }).success).toBe(true);
+      }
+    }
+    expect(SubagentIsolationSchema.safeParse('isolated').success).toBe(false);
+    for (const id of HARNESS_IDS) {
+      expect(validateHarnessOptions(id, { subagent_isolation: 'isolated' }).success).toBe(false);
+    }
   });
 
   test('checks model wire dialect compatibility per harness', () => {
