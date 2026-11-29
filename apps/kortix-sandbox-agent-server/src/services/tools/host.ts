@@ -18,6 +18,8 @@ import kortixConnectors from './platform/kortix_connectors'
 import kortixMemory from './platform/kortix_memory'
 import kortixPeople from './platform/kortix_people'
 import kortixSchedules from './platform/kortix_schedules'
+import kortixSessionRead from './platform/kortix_session_read'
+import kortixSessionSearch from './platform/kortix_session_search'
 import kortixSessions from './platform/kortix_sessions'
 import kortixUsage from './platform/kortix_usage'
 import scrapeWebpage from './kortix/scrape_webpage'
@@ -60,6 +62,15 @@ export const PLATFORM_TOOLS: Readonly<Record<string, KortixTool>> = {
   kortix_usage: kortixUsage,
   kortix_change_requests: kortixChangeRequests,
   kortix_memory: kortixMemory,
+  kortix_session_search: kortixSessionSearch,
+  kortix_session_read: kortixSessionRead,
+}
+
+export const SESSION_SEARCH_TOOL_NAMES = ['kortix_session_search', 'kortix_session_read'] as const
+
+/** Cross-harness session search and read tools exposed to every harness (`pi`, `pi-minimal`, and `HarnessMcpBridge`). */
+export function sessionSearchTools(): HostedTool[] {
+  return SESSION_SEARCH_TOOL_NAMES.map((name) => ({ ...PLATFORM_TOOLS[name]!, name, source: 'kortix' }))
 }
 
 export interface HostedTool extends KortixTool {

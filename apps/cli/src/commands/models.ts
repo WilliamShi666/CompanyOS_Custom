@@ -16,7 +16,13 @@
  * Both writes assert `project.model.write`.
  */
 
-import type { ModelDefaultsResponse } from '@kortix/sdk';
+import {
+  listWorkspaceModels,
+  type HarnessId,
+  type ModelDefaultsResponse,
+  type WorkspaceLlmCatalogResponse,
+} from '@kortix/sdk';
+import { withCliErrors } from '../api/client.ts';
 import { splitHelp } from '../command-argv.ts';
 import {
   emitJson,
@@ -28,6 +34,7 @@ import {
   takeFlagValue,
 } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
+import { parseHarnessId } from './session-harness.ts';
 
 /** One entry of GET /projects/:id/model-picker `models` (GatewayCatalogModel). */
 interface PickerModel {
@@ -37,6 +44,7 @@ interface PickerModel {
   free?: boolean;
   reasoning?: boolean;
   tool_call?: boolean;
+  wire_apis?: readonly string[];
   /** `false`: kept because a default names it, but its provider is not
    *  connected for you, so the gateway would refuse it (KRTX-3011). */
   available?: boolean;
@@ -52,13 +60,10 @@ function connectHint(id: string, model: PickerModel): string {
 }
 
 /** GET /projects/:id/model-picker (routes/models.ts). */
-interface ModelPicker {
+type ModelPicker = Omit<WorkspaceLlmCatalogResponse, 'models'> & {
   models: Record<string, PickerModel>;
   catalog?: Record<string, { provider?: string; availability: string }>;
-  modelOverrides?: Record<string, boolean>;
-  usingDefaults?: boolean;
-  defaultModel?: string;
-}
+};
 
 const HELP = help`Usage: kortix models <subcommand> [options]
 
@@ -76,9 +81,10 @@ Enablement is display-only — it decides what pickers OFFER, never what the
 gateway serves.
 
 Subcommands:
-  ls [--json]                     List served and unavailable catalog ids,
+  ls [--harness <id>] [--json]    List served and unavailable catalog ids,
                                   availability, state, origin, how it is
-                                  paid for (VIA), provider.
+                                  paid for (VIA), provider, and wire APIs.
+                                  Alias: list.
   enable <model-id>...            Offer these models.
   disable <model-id>...           Stop offering them. The workspace default
                                   refuses with 409 — change the default first.
@@ -95,6 +101,7 @@ Model ids are gateway wire ids — a bare managed id (\`deepseek-v4.1-flash\`) o
 Per-agent pins live on \`kortix agents model <agent> <model-id>\`.
 
 Options:
+  --harness <id>     ls/list: filter to models compatible with this harness.
   --account          default: act on the ACCOUNT scope, not this workspace.
   --clear            default: remove the pin instead of setting one.
   --json             Machine-readable output (ls, default).
@@ -116,14 +123,20 @@ export async function runModels(argv: string[]): Promise<number> {
   let clear = false;
   let projectFlag: string | undefined;
   let hostFlag: string | undefined;
+  let harness: HarnessId | undefined;
   try {
     json = takeFlagBool(rest, ['--json']);
     account = takeFlagBool(rest, ['--account']);
     clear = takeFlagBool(rest, ['--clear', '--unset']);
     projectFlag = takeFlagValue(rest, ['--project', '--workspace']);
     hostFlag = takeFlagValue(rest, ['--host']);
+    const harnessRaw = takeFlagValue(rest, ['--harness']);
+    if (harnessRaw !== undefined) harness = parseHarnessId(harnessRaw);
   } catch (err) {
     return fail((err as Error).message);
+  }
+  if (harness !== undefined && sub !== 'ls' && sub !== 'list') {
+    return fail('--harness only applies to `models ls` / `models list`.');
   }
   const positional = rest.filter((a) => !a.startsWith('-'));
 
@@ -135,7 +148,7 @@ export async function runModels(argv: string[]): Promise<number> {
     switch (sub) {
       case 'ls':
       case 'list':
-        return await modelsLs(ctx.client, base, json);
+        return await modelsLs(ctx, json, harness);
       case 'enable':
       case 'disable':
         return await modelsToggle(ctx.client, base, positional, sub === 'enable', json);
@@ -153,10 +166,13 @@ export async function runModels(argv: string[]): Promise<number> {
   }
 }
 
-type Client = NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>['client'];
+type ProjectCtx = NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>;
+type Client = ProjectCtx['client'];
 
-async function modelsLs(client: Client, base: string, json: boolean): Promise<number> {
-  const picker = await client.get<ModelPicker>(`${base}/model-picker`);
+async function modelsLs(ctx: ProjectCtx, json: boolean, harness?: HarnessId): Promise<number> {
+  const picker = (await withCliErrors(ctx.auth, () =>
+    listWorkspaceModels(ctx.projectId, harness ? { harness } : undefined),
+  )) as ModelPicker;
   if (json) {
     emitJson(picker);
     return 0;
@@ -166,8 +182,15 @@ async function modelsLs(client: Client, base: string, json: boolean): Promise<nu
     const p = (a.provider ?? '').localeCompare(b.provider ?? '');
     return p !== 0 ? p : aId.localeCompare(bId);
   });
+  const claudeModels = picker.claudeSubscription?.models ?? [];
   const unavailable = Object.entries(picker.catalog ?? {}).filter(([id]) => !(id in picker.models));
-  if (rows.length === 0 && unavailable.length === 0) {
+  if (rows.length === 0 && unavailable.length === 0 && claudeModels.length === 0) {
+    if (harness) {
+      process.stdout.write(
+        `  ${C.dim}No compatible models found for harness "${harness}" in this workspace.${C.reset}\n`,
+      );
+      return 0;
+    }
     // Same state the web Models tab's empty state answers ("Add a key on the
     // Providers tab"): a fresh account on internal billing serves nothing until
     // a provider key is connected. Name the CLI path instead of a bare dead end.
@@ -178,10 +201,16 @@ async function modelsLs(client: Client, base: string, json: boolean): Promise<nu
     );
     return 0;
   }
-  const idW = Math.max(...rows.map(([id]) => id.length), ...unavailable.map(([id]) => id.length), 5);
+  const idW = Math.max(
+    ...rows.map(([id]) => id.length),
+    ...claudeModels.map((m) => m.id.length),
+    ...unavailable.map(([id]) => id.length),
+    5,
+  );
+  const provW = Math.max(...rows.map(([, m]) => (m.provider ?? '—').length), 8);
   process.stdout.write('\n');
   process.stdout.write(
-    `  ${C.dim}${pad('MODEL', idW)}   STATE   ORIGIN     ${pad('VIA', 8)}  PROVIDER${C.reset}\n`,
+    `  ${C.dim}${pad('MODEL', idW)}   STATE   ORIGIN     ${pad('VIA', 8)}  ${pad('PROVIDER', provW)}  WIRE APIS${C.reset}\n`,
   );
   let enabledCount = 0;
   for (const [id, model] of rows) {
@@ -193,9 +222,21 @@ async function modelsLs(client: Client, base: string, json: boolean): Promise<nu
       ? `${C.green}${pad('on', 6)}${C.reset}`
       : `${C.faded}${pad('off', 6)}${C.reset}`;
     const origin = id in overrides ? 'override' : 'default';
+    const wireApis = model.wire_apis?.length ? model.wire_apis.join(', ') : '—';
     process.stdout.write(
-      `${marker}${pad(id, idW)}   ${state}  ${pad(origin, 9)}  ${pad(paidVia(id, model.provider), 8)}  ${C.faded}${model.provider ?? '—'}${C.reset}${connectHint(id, model)}\n`,
+      `${marker}${pad(id, idW)}   ${state}  ${pad(origin, 9)}  ${pad(paidVia(id, model.provider), 8)}  ${C.faded}${pad(model.provider ?? '—', provW)}  ${wireApis}${C.reset}${connectHint(id, model)}\n`,
     );
+  }
+  if (claudeModels.length > 0) {
+    process.stdout.write(`\n  ${C.dim}Claude subscription (${picker.claudeSubscription?.connected ? 'connected' : 'not connected'}):${C.reset}\n`);
+    for (const m of claudeModels) {
+      const on = m.enabled !== false;
+      const state = on ? `${C.green}${pad('on', 6)}${C.reset}` : `${C.faded}${pad('off', 6)}${C.reset}`;
+      const wireApis = m.wire_apis?.length ? m.wire_apis.join(', ') : 'anthropic-messages';
+      process.stdout.write(
+        `  ${pad(m.id, idW)}   ${state}  ${pad('sub', 9)}  ${pad('Claude', 8)}  ${C.faded}${pad('claude-agent', provW)}  ${wireApis}${C.reset}\n`,
+      );
+    }
   }
   if (unavailable.length > 0) {
     process.stdout.write(`\n  ${C.dim}Unavailable catalog ids (not served by this workspace):${C.reset}\n`);
@@ -211,7 +252,7 @@ async function modelsLs(client: Client, base: string, json: boolean): Promise<nu
   process.stdout.write(
     `\n  ${C.dim}${enabledCount}/${rows.length} offered · ` +
       `${exceptions === 0 ? 'no exceptions (catalog default)' : `${exceptions} exception${exceptions === 1 ? '' : 's'}`} · ` +
-      `${C.reset}${C.green}●${C.reset}${C.dim} = workspace default (${picker.defaultModel ?? '—'})${C.reset}\n`,
+      `${C.reset}${C.green}●${C.reset}${C.dim} = workspace default (${picker.defaultModel ?? '—'})${harness ? ` · harness: ${harness}` : ''}${C.reset}\n`,
   );
   if (rows.some(([id, model]) => paidVia(id, model.provider) !== 'Kortix')) {
     process.stdout.write(

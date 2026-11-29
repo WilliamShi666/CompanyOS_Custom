@@ -1870,6 +1870,13 @@
       "when": 1795958112994,
       "tag": "20261129131512_multi_harness_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 267,
+      "version": "7",
+      "when": 1795984475760,
+      "tag": "20261129203435_session_log_search_entries",
+      "breakpoints": true
     }
   ]
 }

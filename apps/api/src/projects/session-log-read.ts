@@ -20,7 +20,7 @@ import {
 } from '@kortix/api-contract/session-log';
 import { KORTIX_TRANSCRIPT_SCHEMA } from '@kortix/api-contract/transcript';
 import { sessionLogMessages, sessionLogs, sessionLogThreads } from '@kortix/db';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import { config } from '../config';
 import { db } from '../shared/db';
 import { restoreStrippedToolParts } from './lib/stripped-tool-parts';
@@ -216,4 +216,104 @@ export async function readSessionConversationModels(sessionIds: string[]): Promi
     }
   }
   return models;
+}
+
+export interface SessionMessageWindow {
+  session_id: string;
+  anchor_message_id: string;
+  messages: SessionLogMessage[];
+  has_before: boolean;
+  has_after: boolean;
+}
+
+/**
+ * Reads `[anchor - before, anchor, anchor + after]` within the anchor message's
+ * thread, ordered ascending by `seq`. Returns null when the session has no
+ * stored log or the anchor message does not exist (or is tombstoned).
+ */
+export function readSessionMessageWindow(input: {
+  sessionId: string;
+  messageId: string;
+  before: number;
+  after: number;
+}): Promise<SessionMessageWindow | null> {
+  return db.transaction(async (tx) => {
+    const [log] = await tx
+      .select({ record: sessionLogs.record })
+      .from(sessionLogs)
+      .where(eq(sessionLogs.sessionId, input.sessionId))
+      .limit(1);
+    if (!log) return null;
+
+    const [anchor] = await tx
+      .select({
+        threadId: sessionLogMessages.threadId,
+        seq: sessionLogMessages.seq,
+        record: sessionLogMessages.record,
+      })
+      .from(sessionLogMessages)
+      .where(
+        and(
+          eq(sessionLogMessages.sessionId, input.sessionId),
+          eq(sessionLogMessages.messageId, input.messageId),
+          isNull(sessionLogMessages.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!anchor) return null;
+
+    const threads = await readThreads(tx, input.sessionId);
+    const threadRecord = threads.find((t) => t.threadId === anchor.threadId)?.record;
+
+    const [beforeRows, afterRows] = await Promise.all([
+      input.before > 0
+        ? tx
+            .select({ record: sessionLogMessages.record })
+            .from(sessionLogMessages)
+            .where(
+              and(
+                eq(sessionLogMessages.sessionId, input.sessionId),
+                eq(sessionLogMessages.threadId, anchor.threadId),
+                isNull(sessionLogMessages.deletedAt),
+                lt(sessionLogMessages.seq, anchor.seq),
+              ),
+            )
+            .orderBy(desc(sessionLogMessages.seq))
+            .limit(input.before + 1)
+        : Promise.resolve([]),
+      input.after > 0
+        ? tx
+            .select({ record: sessionLogMessages.record })
+            .from(sessionLogMessages)
+            .where(
+              and(
+                eq(sessionLogMessages.sessionId, input.sessionId),
+                eq(sessionLogMessages.threadId, anchor.threadId),
+                isNull(sessionLogMessages.deletedAt),
+                gt(sessionLogMessages.seq, anchor.seq),
+              ),
+            )
+            .orderBy(asc(sessionLogMessages.seq))
+            .limit(input.after + 1)
+        : Promise.resolve([]),
+    ]);
+
+    const hasBefore = beforeRows.length > input.before;
+    const hasAfter = afterRows.length > input.after;
+    const keptBefore = beforeRows.slice(0, input.before).reverse();
+    const keptAfter = afterRows.slice(0, input.after);
+    const sessionRecord = log.record as J;
+
+    const messages = [...keptBefore, { record: anchor.record }, ...keptAfter].map((r) =>
+      withKeptToolInputs(sessionRecord, threadRecord, r.record as SessionLogMessage),
+    );
+
+    return {
+      session_id: input.sessionId,
+      anchor_message_id: input.messageId,
+      messages,
+      has_before: hasBefore,
+      has_after: hasAfter,
+    };
+  }, READ_ONLY);
 }

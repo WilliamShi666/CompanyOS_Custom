@@ -33,6 +33,7 @@
  *     the visibility fold.
  */
 
+import type { HarnessId } from '@kortix/api-contract';
 import type { Actor } from '../../iam/actor';
 import { triggerReaderPrincipal } from '../trigger-reader-access';
 import type { TriggerReaderPrincipal } from '../trigger-reader-policy';
@@ -105,6 +106,8 @@ export interface SessionListFilter {
   createdBy?: string | null;
   /** Only sessions that run this agent (its slug). */
   agent?: string | null;
+  /** Only sessions using this harness id. */
+  harness?: HarnessId | null;
   /** Only sessions with activity (`updated_at`) at or after this time. */
   updatedAfter?: Date | null;
   /** Only the teammates of this lead session (`metadata.team_lead`, agent teams). */
@@ -214,7 +217,7 @@ function liveTurnSql(t: SessionTable): SQL {
   )`;
 }
 
-function sessionListFilterSql(filter: SessionListFilter, viewerId: string): SQL | undefined {
+export function sessionListFilterSql(filter: SessionListFilter, viewerId: string): SQL | undefined {
   const t = projectSessions;
   const conditions: (SQL | undefined)[] = [];
   if (filter.parent === 'root') conditions.push(isNull(t.parentSessionId));
@@ -225,6 +228,7 @@ function sessionListFilterSql(filter: SessionListFilter, viewerId: string): SQL 
   else if (filter.group) conditions.push(eq(t.groupId, filter.group));
   if (filter.createdBy) conditions.push(startedByPersonSql(filter.createdBy));
   if (filter.agent) conditions.push(eq(t.agentName, filter.agent));
+  if (filter.harness) conditions.push(eq(t.harness, filter.harness));
   if (filter.updatedAfter) conditions.push(gte(t.updatedAt, filter.updatedAfter));
   if (filter.teamLead) conditions.push(sql`${t.metadata}->>'team_lead' = ${filter.teamLead}`);
   if (filter.working) conditions.push(liveTurnSql(t));
@@ -458,7 +462,10 @@ export interface ProjectSessionInventory {
 
 type SessionInventoryInput = Parameters<typeof loadProjectSessionInventory>[0];
 
-function sessionCursorScope(input: SessionInventoryInput, filter: SessionListFilter): SessionCursorScope {
+export function sessionCursorScope(
+  input: Pick<SessionInventoryInput, 'projectId' | 'userId' | 'orderByActivity'>,
+  filter: SessionListFilter,
+): SessionCursorScope {
   return {
     projectId: input.projectId,
     viewerId: input.userId,
@@ -466,7 +473,7 @@ function sessionCursorScope(input: SessionInventoryInput, filter: SessionListFil
     // A cursor is a scan position inside ONE filtered list.
     filter:
       filter.parent || filter.startedBy || filter.q || filter.labels?.length || filter.view || filter.deleted || filter.spaceId ||
-      filter.group || filter.createdBy || filter.agent || filter.updatedAfter || filter.teamLead || filter.working
+      filter.group || filter.createdBy || filter.agent || filter.harness || filter.updatedAfter || filter.teamLead || filter.working
         ? JSON.stringify([
             filter.parent ?? null,
             filter.startedBy ?? null,
@@ -478,6 +485,7 @@ function sessionCursorScope(input: SessionInventoryInput, filter: SessionListFil
             ...(filter.group ? [{ group: filter.group }] : []),
             ...(filter.createdBy ? [{ createdBy: filter.createdBy }] : []),
             ...(filter.agent ? [{ agent: filter.agent }] : []),
+            ...(filter.harness ? [{ harness: filter.harness }] : []),
             ...(filter.updatedAfter ? [{ updatedAfter: filter.updatedAfter.toISOString() }] : []),
             ...(filter.teamLead ? [{ teamLead: filter.teamLead }] : []),
             ...(filter.working ? [{ working: true }] : []),

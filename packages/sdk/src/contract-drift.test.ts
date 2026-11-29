@@ -77,8 +77,13 @@ import type {
   CreateSessionPromptResult,
   ProjectSession,
   SessionAuditAction,
+  SessionMessageWindowResponse,
   SessionOpenBundle,
   SessionPrompt,
+  SessionSearchHit,
+  SessionSearchQuery,
+  SessionSearchResponse,
+  SessionSearchRole,
   SessionTurn,
   SessionTurnEnded,
   SessionTurnFailure,
@@ -265,6 +270,19 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<SL.SessionLogPage, SessionLogPage>>();
   noPhantom<NoPhantom<SessionLogPage['session'], SL.SessionLogPage['session']>>();
   noPhantom<NoPhantom<SL.SessionLogPage['session'], SessionLogPage['session']>>();
+
+  // Cross-harness session search & message window (Phase 2).
+  fits<SessionSearchRole>(wire<C.SessionSearchRole>());
+  fits<C.SessionSearchRole>(wire<SessionSearchRole>());
+  fits<C.SessionSearchQuery>(wire<SessionSearchQuery>());
+  noPhantom<NoPhantom<SessionSearchQuery, C.SessionSearchQuery>>();
+  fits<SessionSearchHit>(wire<C.SessionSearchHit>());
+  noPhantom<NoPhantom<SessionSearchHit, C.SessionSearchHit>>();
+  fits<SessionSearchResponse>(wire<C.SessionSearchResponse>());
+  noPhantom<NoPhantom<SessionSearchResponse, C.SessionSearchResponse>>();
+  fits<Omit<SessionMessageWindowResponse, 'messages'>>(wire<Omit<C.SessionMessageWindowResponse, 'messages'>>());
+  fits<Omit<C.SessionMessageWindowResponse, 'messages'>>(wire<Omit<SessionMessageWindowResponse, 'messages'>>());
+  noPhantom<NoPhantom<SessionMessageWindowResponse, C.SessionMessageWindowResponse>>();
 }
 
 /** A page with its records reduced to their presence: the envelope fields keep their types. */

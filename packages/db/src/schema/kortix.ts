@@ -9726,6 +9726,59 @@ export const driveIndexEntries = kortixSchema.table('drive_index_entries', {
   check('drive_index_entries_kind', sql`${table.kind} in ('file', 'dir')`),
 ]).enableRLS();
 
+/**
+ * Asynchronous full-text search projection over `session_log_messages` (ADR-5).
+ * Decoupled from the hot ingest path via `job_queue`; weights title/tools A,
+ * file_paths B, and body D over the `'simple'` text search configuration.
+ */
+export const sessionLogSearchEntries = kortixSchema.table(
+  'session_log_search_entries',
+  {
+    sessionId: text('session_id').notNull(),
+    messageId: text('message_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    threadId: text('thread_id').notNull(),
+    seq: integer('seq').notNull(),
+    harness: text('harness').notNull(),
+    role: text('role').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    titleText: text('title_text').default('').notNull(),
+    bodyText: text('body_text').default('').notNull(),
+    filePaths: text('file_paths').array().default(sql`'{}'::text[]`).notNull(),
+    toolNames: text('tool_names').array().default(sql`'{}'::text[]`).notNull(),
+    search: tsvector('search').generatedAlwaysAs(
+      sql`setweight(to_tsvector('simple'::regconfig, regexp_replace(title_text, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(array_to_string(file_paths, ' '), '[^[:alnum:]]+', ' ', 'g')), 'B') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body_text, '[^[:alnum:]]+', ' ', 'g')), 'D')`,
+    ),
+    indexedAt: timestamp('indexed_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sessionId, table.messageId],
+      name: 'session_log_search_entries_pkey',
+    }),
+    foreignKey({
+      columns: [table.sessionId],
+      foreignColumns: [projectSessions.sessionId],
+      name: 'session_log_search_entries_session_fk',
+    }).onDelete('cascade'),
+    check(
+      'session_log_search_entries_role_check',
+      sql`${table.role} IN ('user', 'assistant', 'system')`,
+    ),
+    index('idx_session_log_search_project_gin')
+      .using('gin', table.search)
+      .with({ gin_pending_list_limit: 4096 }),
+    index('idx_session_log_search_project_scope').on(
+      table.accountId,
+      table.projectId,
+      table.harness,
+      table.createdAt.desc(),
+    ),
+    index('idx_session_log_search_file_paths_gin').using('gin', table.filePaths),
+  ],
+).enableRLS();
+
 // Platinum volumes whose owner row is gone (a drive, a session's state
 // volume), queued for deletion. A trigger fills it on every delete path,
 // cascades included; the API's scheduler leader drains it.

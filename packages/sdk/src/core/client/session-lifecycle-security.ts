@@ -36,6 +36,12 @@ export function bindSessionLifecycleSecurity(ctx: SessionBindingContext) {
      *  no stored log yet, or no such thread. Older pages: `before_seq` = the first `seq`. */
     log: (query?: Parameters<typeof P.getSessionLogPage>[2]) =>
       P.getSessionLogPage(ctx.projectId, ctx.sessionId, query),
+    /** Read a bounded window of messages around an anchor message id. */
+    messageWindow: (
+      messageId: string,
+      params?: P.SessionMessageWindowParams,
+      options?: Parameters<typeof P.getWorkspaceSessionMessageWindow>[4],
+    ) => P.getWorkspaceSessionMessageWindow(ctx.projectId, ctx.sessionId, messageId, params, options),
     /** Which turns are running right now, and how did the last one end?
      *  Server truth from the control plane's lifecycle authority, independent
      *  of the live stream. */

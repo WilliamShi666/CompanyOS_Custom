@@ -8,8 +8,10 @@ import { logger } from '../lib/logger';
 import { config } from '../config';
 import { runWorkerTick } from '../shared/audit-scope';
 import { runJobBatch } from '../shared/job-queue';
-// Registers the approved held-call run handler on this replica.
+import { onSessionSearchIndex } from '../shared/pg-broadcast';
+// Registers the approved held-call run and session-search index handlers on this replica.
 import '../connectors/held-call-run';
+import '../projects/session-search/indexer-worker';
 
 const IDLE_MS = 2_000;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -56,11 +58,13 @@ function wake(): void {
 export function startJobWorker(): void {
   if (!stopped) return;
   stopped = false;
+  onSessionSearchIndex(() => wake());
   timer = setTimeout(tick, IDLE_MS);
 }
 
 export function stopJobWorker(): void {
   stopped = true;
+  onSessionSearchIndex(null);
   if (timer) clearTimeout(timer);
   timer = null;
 }

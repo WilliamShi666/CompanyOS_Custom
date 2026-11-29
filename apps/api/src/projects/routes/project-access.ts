@@ -19,6 +19,7 @@ import { AccessMemberSchema, projectsApp } from '../lib/app';
 import { getAccountMembership } from '../lib/user-identity';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
+import { revokeProjectSessionTokensForUser } from '../../repositories/account-tokens';
 
 export function registerProjectAccessRoutes(): void {
   // GET /v1/projects/:projectId/access
@@ -172,6 +173,7 @@ export function registerProjectAccessRoutes(): void {
       id: targetUserId,
     });
     invalidateIamCacheForUser(targetUserId);
+    await revokeProjectSessionTokensForUser(targetUserId, loaded.row.accountId, projectId);
 
     return c.json({ ok: true });
   },

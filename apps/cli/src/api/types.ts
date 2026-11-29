@@ -174,6 +174,10 @@ export type OauthPollResponse =
 // ── Sessions ──────────────────────────────────────────────────────────────
 
 export interface ProjectSession {
+  /** Harness runtime selected for this session. */
+  harness?: import('@kortix/sdk').HarnessId;
+  /** Per-harness options persisted for this session. */
+  harness_options?: Record<string, unknown>;
   /** Durable conversation model; absent on older APIs. */
   model?: string | null;
   /** Canonical work activity; missing on older servers. */

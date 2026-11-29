@@ -1,4 +1,4 @@
-import { eq, and, desc, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { eq, and, desc, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { SESSION_LEASE_REFUSAL } from '../shared/session-lease-refusal';
 import { accountTokens, projectSessions, readStoredAgentGrant, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { db } from '../shared/db';
@@ -728,6 +728,44 @@ export async function revokeAllAccountTokensForUser(
       ),
     )
     .returning({ tokenId: accountTokens.tokenId });
+
+  return result.length;
+}
+
+/**
+ * Revoke active session-bound tokens a user holds in a single project, and clear
+ * `onBehalfOfUserId` when a member is removed from that project (Case R9).
+ */
+export async function revokeProjectSessionTokensForUser(
+  userId: string,
+  accountId: string,
+  projectId: string,
+): Promise<number> {
+  const result = await db
+    .update(accountTokens)
+    .set({ status: 'revoked', revokedAt: new Date() })
+    .where(
+      and(
+        eq(accountTokens.userId, userId),
+        eq(accountTokens.accountId, accountId),
+        eq(accountTokens.projectId, projectId),
+        isNotNull(accountTokens.sessionId),
+        eq(accountTokens.status, 'active'),
+      ),
+    )
+    .returning({ tokenId: accountTokens.tokenId });
+
+  await db
+    .update(accountTokens)
+    .set({ onBehalfOfUserId: null })
+    .where(
+      and(
+        eq(accountTokens.accountId, accountId),
+        eq(accountTokens.projectId, projectId),
+        eq(accountTokens.onBehalfOfUserId, userId),
+        eq(accountTokens.status, 'active'),
+      ),
+    );
 
   return result.length;
 }

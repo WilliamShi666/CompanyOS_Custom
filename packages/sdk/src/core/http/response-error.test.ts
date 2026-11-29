@@ -103,6 +103,38 @@ describe('handleErrorResponse · provider_auth_unavailable 503', () => {
   });
 });
 
+describe('handleErrorResponse · search_busy and search_timeout 503', () => {
+  test.each([
+    ['search_busy', 'Search is busy. Retry shortly.'],
+    ['search_timeout', 'Search timed out. Narrow your query and try again.'],
+  ] as const)('%s on 503 is SILENT to onError and parses into ApiError with exact code and message', async (code, message) => {
+    errors.length = 0;
+    const result = await handleErrorResponse(
+      response(503, { error: message, code, message }),
+      signal,
+      true,
+      undefined,
+      'POST',
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toBeInstanceOf(ApiError);
+    expect(result.error).toMatchObject({
+      status: 503,
+      code,
+      message,
+    });
+    expect(errors).toHaveLength(0);
+    expect(result.error && isReportedWriteFailure(result.error)).toBe(false);
+  });
+
+  test('search_busy and search_timeout on non-503 status still report', async () => {
+    errors.length = 0;
+    await handleErrorResponse(response(502, { error: 'bad gateway', code: 'search_busy', message: 'bad gateway' }), signal, true, undefined, 'POST');
+    await handleErrorResponse(response(502, { error: 'bad gateway', code: 'search_timeout', message: 'bad gateway' }), signal, true, undefined, 'POST');
+    expect(errors).toHaveLength(2);
+  });
+});
+
 describe('handleErrorResponse · approval expired 409', () => {
   test('the body code reaches ApiError.code, so a host can tell an expired approval apart', async () => {
     const result = await handleErrorResponse(

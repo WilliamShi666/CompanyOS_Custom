@@ -51,15 +51,18 @@
  * prefix. `'kx'` makes the two factories disjoint at segment 0, so neither
  * can ever prefix-match the other. Do not "tidy" this back to `'kortix'`.
  */
+import type { HarnessId } from '../core/harness-registry';
 import type { ReviewItemsQuery } from '../core/rest/projects-client/review';
 import type { ProjectMemoryPageListOptions, ProjectMemorySearchInput } from '../core/rest/projects-client/memory';
 import type { ProjectSearchInput } from '../core/rest/projects-client/project-search';
-import type { ListProjectSessionsOptions } from '../core/rest/projects-client/sessions';
+import type { ListProjectSessionsOptions, SessionSearchQuery } from '../core/rest/projects-client/sessions';
 
 type SessionListFilters = Pick<
   ListProjectSessionsOptions,
   'parent' | 'startedBy' | 'q' | 'labels' | 'view' | 'spaceId' | 'group' | 'createdBy' | 'agent' | 'updatedAfter'
->;
+> & {
+  harness?: HarnessId | string | null;
+};
 
 /** The filter fields that change the server response, or undefined when none is set. */
 function normalizeSessionListFilters(filters?: SessionListFilters) {
@@ -67,8 +70,20 @@ function normalizeSessionListFilters(filters?: SessionListFilters) {
   const labels = filters?.labels?.length ? [...filters.labels].sort() : null;
   const view = filters?.view;
   const spaceId = filters?.spaceId;
-  const { group, createdBy, agent, updatedAfter } = filters ?? {};
-  if (!filters?.parent && !filters?.startedBy && !q && !labels && !view && !spaceId && !group && !createdBy && !agent && !updatedAfter) {
+  const { group, createdBy, agent, updatedAfter, harness } = filters ?? {};
+  if (
+    !filters?.parent &&
+    !filters?.startedBy &&
+    !q &&
+    !labels &&
+    !view &&
+    !spaceId &&
+    !group &&
+    !createdBy &&
+    !agent &&
+    !updatedAfter &&
+    !harness
+  ) {
     return undefined;
   }
   return {
@@ -83,6 +98,7 @@ function normalizeSessionListFilters(filters?: SessionListFilters) {
     ...(createdBy ? { createdBy } : {}),
     ...(agent ? { agent } : {}),
     ...(updatedAfter ? { updatedAfter } : {}),
+    ...(harness ? { harness } : {}),
   };
 }
 
@@ -449,6 +465,10 @@ export const qk = {
      */
     sessionChildren: (id: string, parentSessionId: string, q?: string) =>
       [...qk.project.sessionsScope(id), 'list-children', parentSessionId, q?.trim() ?? ''] as const,
+
+    /** `searchWorkspaceSessions` — cross-harness full-text search over accessible sessions. */
+    sessionSearch: (id: string, query: SessionSearchQuery) =>
+      [...qk.project.sessionsScope(id), 'search', query] as const,
 
     /**
      * A session's multi-agent reads: who it can reach, its messages, its

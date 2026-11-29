@@ -34,7 +34,8 @@ export function bindProjectCore(projectId: string) {
     llmCatalog: () => P.getWorkspaceLlmCatalog(projectId),
     /** The live provider catalogue (models.dev, refreshed hourly): what `buildLlmProviderCatalog` turns into rows. */
     llmCatalogProviders: () => P.getWorkspaceLlmCatalogProviders(projectId),
-    modelPicker: () => P.getWorkspaceModelPicker(projectId),
+    modelPicker: (options?: Parameters<typeof P.getWorkspaceModelPicker>[1]) =>
+      P.getWorkspaceModelPicker(projectId, options),
     modelAccess: () => P.getWorkspaceModelAccess(projectId),
     setModelAccess: (change: P.ProjectModelAccessChange) =>
       P.setWorkspaceModelAccess(projectId, change),

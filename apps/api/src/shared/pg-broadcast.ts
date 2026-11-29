@@ -125,6 +125,14 @@ export const CHROME_COMMAND_CHANNEL = 'kortix_chrome_cmd';
  */
 export const BILLING_BUST_CHANNEL = 'kortix_billing_bust';
 
+/**
+ * A twelfth channel: "new settled session messages are queued for search
+ * indexing". Payload: one session id. `session-search/indexer-worker.ts`
+ * sends it on enqueue so `replica/job-queue.ts` wakes immediately instead of
+ * waiting for its 2 s poll interval.
+ */
+export const SESSION_SEARCH_INDEX_CHANNEL = 'kortix_session_search_index';
+
 let listener: postgres.Sql | null = null;
 // `bun --hot` re-evaluates this module but keeps globalThis. The last evaluation's
 // stop lives there, so a re-evaluated start ends that LISTEN client first instead
@@ -272,6 +280,8 @@ const CHANNELS = {
   sessionListBust: { channel: SESSION_LIST_BUST_CHANNEL, parse: parseUuid, ...slot<string>() },
   // The payload is an account id and nothing else.
   billingBust: { channel: BILLING_BUST_CHANNEL, parse: parseUuid, ...slot<string>() },
+  // The payload is a session id and nothing else.
+  sessionSearchIndex: { channel: SESSION_SEARCH_INDEX_CHANNEL, parse: parseUuid, ...slot<string>() },
 };
 
 /** The drain worker registers on start. Kept across stop/start of the LISTEN. */
@@ -367,6 +377,16 @@ export function publishBillingBust(accountId: string): void {
   if (isUuid(accountId)) notify(BILLING_BUST_CHANNEL, accountId);
 }
 
+/** `replica/job-queue.ts` registers once, at import. Kept across stop/start. */
+export function onSessionSearchIndex(handler: ((sessionId: string) => void) | null): void {
+  CHANNELS.sessionSearchIndex.set(handler);
+}
+
+/** Wake replica job workers to index newly settled session messages. Without LISTEN the 2 s job-queue poll is the backstop. */
+export function publishSessionSearchIndex(sessionId: string): void {
+  if (isUuid(sessionId)) notify(SESSION_SEARCH_INDEX_CHANNEL, sessionId);
+}
+
 /** The forwarder registers once, at import. Kept across stop/start. */
 export function onTunnelForwardNotify(handler: (payload: string) => void): void {
   CHANNELS.tunnelForward.set(handler);
@@ -431,6 +451,7 @@ export async function startConfigBaseMoveBroadcast(): Promise<boolean> {
     await sql.listen(CHANNELS.spaceAccessBust.channel, wired(CHANNELS.spaceAccessBust));
     await sql.listen(CHANNELS.sessionListBust.channel, wired(CHANNELS.sessionListBust));
     await sql.listen(CHANNELS.billingBust.channel, wired(CHANNELS.billingBust));
+    await sql.listen(CHANNELS.sessionSearchIndex.channel, wired(CHANNELS.sessionSearchIndex));
     listener = sql;
     console.log(
       `[config-releases] base-move broadcast listening on ${BASE_MOVE_CHANNEL}, ${TUNNEL_FORWARD_CHANNEL}, ${LIFECYCLE_COMMAND_SETTLED_CHANNEL}, ${LIFECYCLE_COMMAND_DUE_CHANNEL}, ${SESSION_PROMPTS_CHANGED_CHANNEL}, ${SESSION_CHANGED_CHANNEL}, ${IAM_CACHE_BUST_CHANNEL}, ${SPACE_ACCESS_BUST_CHANNEL}, ${SESSION_LIST_BUST_CHANNEL}, ${CHROME_COMMAND_CHANNEL}, ${BILLING_BUST_CHANNEL}`,

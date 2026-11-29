@@ -25,6 +25,7 @@ import { projectSessions, serviceAccounts } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { foreignDmSpaceIds, myKortixPersonId } from './my-kortix-person';
+import { resolveInteractiveCrossSessionContext } from './interactive-cross-session';
 import type { ProjectRow, ProjectSessionRow } from './serializers';
 import { hiddenSpaceIds, spaceVisibleFor } from '../../shared/space-access';
 
@@ -392,7 +393,50 @@ export type SessionReadOptions = {
   myKortixPerson?: MyKortixPerson;
   readerPrincipal?: TriggerReaderPrincipal;
   readerSpaceKinds?: ReadonlyMap<string, string>;
+  /**
+   * Read-only cross-session visibility (ADR-4, Tier 2B):
+   * - `{ userId }`: pre-verified interactive human user id (5-condition guard passed).
+   * - `true`: resolve via `resolveInteractiveCrossSessionContext` when `boundCredentialSessionId !== null`.
+   * Forces `canManageProject: false` and `accountSessionOversight: false`, enforces all Tier 1
+   * fences (tenant/project, non-tombstoned, joined private space, foreign DM, KaaB sibling),
+   * and falls back to Tier 3 (`agentSessionStanding`) when `on_behalf_of_user_id` is null.
+   */
+  interactiveSameUserRead?: { userId: string } | boolean;
+  /** Internal pre-resolved fields for `loadVisibleSessionsForList` (one read per list, not per row). */
+  resolvedInteractiveUserId?: string | null;
+  foreignDmSpaceIds?: ReadonlySet<string>;
 };
+
+async function resolveInteractiveOption(
+  loaded: VisibleSessionRequest,
+  boundCredentialSessionId: string | null,
+  opts: SessionReadOptions,
+): Promise<{ active: boolean; userId: string | null; revoked?: boolean }> {
+  if (!boundCredentialSessionId) {
+    return { active: false, userId: null };
+  }
+  const opt = opts.interactiveSameUserRead;
+  if (!opt) return { active: false, userId: null };
+  if (typeof opt === 'object') {
+    const uid = typeof opt.userId === 'string' && opt.userId && opt.userId === loaded.userId ? opt.userId : null;
+    return { active: true, userId: uid };
+  }
+  if (opts.resolvedInteractiveUserId !== undefined) {
+    return { active: true, userId: opts.resolvedInteractiveUserId };
+  }
+  const resolved = await resolveInteractiveCrossSessionContext({
+    actor: loaded.actor,
+    loadedUserId: loaded.userId,
+    projectId: loaded.row.projectId,
+    accountId: loaded.row.accountId,
+    boundCredentialSessionId,
+  });
+  return {
+    active: true,
+    userId: resolved.interactiveHumanUserId,
+    revoked: resolved.humanProjectAccessRevoked === true,
+  };
+}
 
 async function sessionReadAccess(
   loaded: VisibleSessionRequest,
@@ -412,7 +456,22 @@ async function sessionReadAccess(
     callerSessionId,
     boundCredentialSessionId,
   };
-  const canManageProject = await sessionManagerStanding(loaded, ownership, row, boundCredentialSessionId);
+  const interactive = await resolveInteractiveOption(loaded, boundCredentialSessionId, opts);
+  if (interactive.revoked) return null;
+  if (interactive.active) {
+    // Tier 1 hard fence: never bypass tombstone, private space membership, KaaB sibling isolation, or foreign DMs.
+    if (sessionIsTombstoned(row)) return null;
+    if (!spaceVisible) return null;
+    if (!isSessionTargetVisibleToCaller(ownership)) return null;
+    if (row.spaceId) {
+      const foreignDms =
+        opts.foreignDmSpaceIds ?? (await foreignDmSpaceIds(loaded.row.projectId, interactive.userId ?? loaded.userId));
+      if (foreignDms.has(row.spaceId)) return null;
+    }
+  }
+  const canManageProject = interactive.active
+    ? false
+    : await sessionManagerStanding(loaded, ownership, row, boundCredentialSessionId);
   const visibility = row.visibility as 'private' | 'project' | 'restricted';
   let visible = isProjectSessionVisibleTo(
     visibility,
@@ -424,7 +483,9 @@ async function sessionReadAccess(
   );
   // Account session oversight: asked only when ordinary visibility refused, so
   // the common path never pays for it, and only for a human credential.
+  // Explicitly disabled when `interactiveSameUserRead` is active (Case R7).
   if (
+    !interactive.active &&
     !visible &&
     boundCredentialSessionId === null &&
     (await hasAccountSessionOversight(loaded.userId, loaded.row.accountId))
@@ -493,9 +554,17 @@ async function sessionReadAccess(
   if (person) return { canManageProject, isOwner: false };
   if (!visible && !reader) return null;
   let isOwner = row.createdBy === loaded.userId;
-  if (agentPrincipal) {
-    // Spec §2: never the launcher's standing. Checked after the ordinary
-    // rules so it can only narrow them.
+  if (interactive.active && interactive.userId !== null) {
+    // Tier 2B read-only self-search: allow verified user's own private and authorized
+    // restricted sessions across harnesses, while keeping cross-session reads non-owning.
+    if (boundCredentialSessionId !== null) {
+      isOwner = agentSessionStanding(boundCredentialSessionId, row, visible, ancestor).isOwner;
+    }
+    return { canManageProject: false, isOwner };
+  }
+  if (agentPrincipal || (interactive.active && boundCredentialSessionId !== null)) {
+    // Tier 3 / Spec §2: unattended (`on_behalf_of_user_id IS NULL`) or agent principal
+    // narrows to `agentSessionStanding` (`visibility = 'project'` + own descendant chain only).
     const standing = agentSessionStanding(boundCredentialSessionId, row, visible, ancestor);
     if (!standing.visible && !reader) return null;
     isOwner = standing.isOwner;
@@ -643,11 +712,22 @@ export async function loadVisibleSessionsForList(
   const myKortixPerson = opts.personRead && boundCredentialSessionId
     ? await resolveMyKortixPerson(loaded, boundCredentialSessionId)
     : undefined;
+  const interactive = await resolveInteractiveOption(loaded, boundCredentialSessionId, opts);
+  if (interactive.revoked) return out;
+  const foreignDms = interactive.active
+    ? await foreignDmSpaceIds(loaded.row.projectId, interactive.userId ?? loaded.userId)
+    : undefined;
   for (const sessionId of ids) {
     const row = byId.get(sessionId);
     if (!row) continue;
     const access = await sessionReadAccess(
-      loaded, row, sessionId, subject, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, { ...opts, readerPrincipal, readerSpaceKinds, myKortixPerson },
+      loaded, row, sessionId, subject, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, {
+        ...opts,
+        readerPrincipal,
+        readerSpaceKinds,
+        myKortixPerson,
+        ...(interactive.active ? { resolvedInteractiveUserId: interactive.userId, foreignDmSpaceIds: foreignDms } : {}),
+      },
     );
     if (!access) continue;
     out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access));

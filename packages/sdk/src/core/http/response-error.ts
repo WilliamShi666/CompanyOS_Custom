@@ -163,7 +163,10 @@ function isExpectedResponse(status: number, data: any, message: string): boolean
       (data?.code === ANALYTICS_UNAVAILABLE_CODE ||
         data?.code === ACCOUNTS_LIST_UNAVAILABLE_CODE ||
         // A sign-in provider (OpenAI, OpenCode) is down: the sign-in dialog shows it.
-        data?.code === 'provider_auth_unavailable'))
+        data?.code === 'provider_auth_unavailable' ||
+        // Search capacity saturated or query timed out: the search surface handles retry.
+        data?.code === 'search_busy' ||
+        data?.code === 'search_timeout'))
   );
 }
 

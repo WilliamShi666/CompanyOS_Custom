@@ -92,6 +92,7 @@ import {
   sessionRuntimeProjections,
   voiceCallTurns,
 } from '@kortix/db';
+import { sessionLogSearchEntries } from '@kortix/db/schema';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { logger } from '../lib/logger';
@@ -246,6 +247,7 @@ async function purgeRows(row: DueSession, now: Date): Promise<void> {
   const inProject = (t: { projectId: PgColumn; sessionId: PgColumn }) =>
     and(eq(t.projectId, row.project_id), sql`${t.sessionId}::text = ${id}`);
   await db.transaction(async (tx) => {
+    await tx.delete(sessionLogSearchEntries).where(eq(sessionLogSearchEntries.sessionId, id));
     await tx.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, id));
     await tx.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, id));
     await tx.delete(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, id));

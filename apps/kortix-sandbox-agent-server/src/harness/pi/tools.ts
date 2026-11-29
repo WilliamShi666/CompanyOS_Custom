@@ -218,7 +218,11 @@ function agentTool(definition: ToolDefinition<any, any, any>): AgentTool<any, an
 }
 
 /** A hosted tool as the pi `Agent` runs it: the call's context names this session and agent. */
-function hostedAgentTool(tool: HostedTool, cwd: string, caller: () => { sessionId: string; agent: string; turnId?: string }): AgentTool<any, undefined> {
+function hostedAgentTool(
+  tool: HostedTool,
+  cwd: string,
+  caller: () => { sessionId: string; agent: string; turnId?: string; env?: Record<string, string | undefined> },
+): AgentTool<any, undefined> {
   const { validate } = tool
   return {
     name: tool.name,
@@ -234,7 +238,16 @@ function hostedAgentTool(tool: HostedTool, cwd: string, caller: () => { sessionI
       },
     }),
     async execute(_id, args, signal) {
-      const text = await runTool(tool, args as Record<string, unknown>, { ...caller(), directory: cwd, env: sessionEnv(), signal: signal ?? new AbortController().signal })
+      const info = caller()
+      const env = info.env && info.env !== process.env ? { ...sessionEnv(), ...info.env } : sessionEnv()
+      const text = await runTool(tool, args as Record<string, unknown>, {
+        sessionId: info.sessionId,
+        agent: info.agent,
+        ...(info.turnId ? { turnId: info.turnId } : {}),
+        directory: cwd,
+        env,
+        signal: signal ?? new AbortController().signal,
+      })
       return { content: [{ type: 'text', text }], details: undefined }
     },
   }
@@ -244,7 +257,7 @@ function hostedAgentTool(tool: HostedTool, cwd: string, caller: () => { sessionI
 export function createWorkspaceTools(
   cwd: string,
   hosted: readonly HostedTool[] = [],
-  caller: () => { sessionId: string; agent: string; turnId?: string } = () => ({ sessionId: '', agent: '' }),
+  caller: () => { sessionId: string; agent: string; turnId?: string; env?: Record<string, string | undefined> } = () => ({ sessionId: '', agent: '' }),
 ): AgentTool<any, any>[] {
   return [
     // PI_* session variables need an extension context; the agent env file carries the session's own.

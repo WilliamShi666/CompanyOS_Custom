@@ -55,6 +55,8 @@ export interface ToolContext {
    * makes its own. A per-turn limit keys on it. Optional: project tools may ignore it.
    */
   turnId?: string
+  /** Active W3C `traceparent` header for outbound control-plane calls when provided by the harness. */
+  traceparent?: string
 }
 
 export interface KortixTool {

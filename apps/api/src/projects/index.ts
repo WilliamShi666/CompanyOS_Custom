@@ -101,6 +101,7 @@ import { registerProjectSpacesRoutes } from './routes/project-spaces';
 import { registerProjectMemoryRoutes } from './routes/project-memory';
 import { registerProjectSearchRoutes } from './routes/project-search';
 import { registerProjectMyMemoryRoutes } from './routes/project-my-memory';
+import { registerSessionSearchRoutes } from './routes/session-search';
 import { registerChangeRequestsRoutes } from './routes/change-requests';
 import { registerPromptAttachmentsRoutes } from './routes/prompt-attachments';
 import { registerDictationRoutes } from './routes/dictation';
@@ -172,6 +173,7 @@ export function registerAllProjectRoutes(): void {
   registerProjectInvitesRoutes();
   registerGroupGrantsRoutes();
   registerProviderSecretPoolsRoutes();
+  registerSessionSearchRoutes();
   registerProjectSessionsRoutes();
   registerChatThreadRoutes();
   registerAgentDirectoryRoutes();

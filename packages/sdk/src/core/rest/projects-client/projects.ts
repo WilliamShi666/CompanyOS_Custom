@@ -7,7 +7,7 @@ import type { ManifestSpace } from './manifest-spaces';
 import { ApiError, type ApiClientOptions, backendApi } from '../../http/api-client';
 import { retiredEndpointError } from '../../http/api/errors';
 import type { SandboxProviderName } from '../platform-client/types';
-import type { WireDialect } from '../../harness-registry';
+import type { HarnessId, WireDialect } from '../../harness-registry';
 import {
   type ProjectFileEntry,
   type ProjectGitConnection,
@@ -855,17 +855,36 @@ export const getProjectLlmCatalog = getWorkspaceLlmCatalog;
  * selectors. Unlike `getProjectLlmCatalog`, this does not transfer the complete
  * runtime models.dev projection used to configure sandboxes.
  */
-export async function getWorkspaceModelPicker(projectId: string, options?: ApiClientOptions) {
+export async function getWorkspaceModelPicker(
+  projectId: string,
+  options?: ApiClientOptions & { harness?: HarnessId },
+) {
+  const { harness, ...clientOptions } = options ?? {};
+  const qs = harness ? `?harness=${encodeURIComponent(harness)}` : '';
   return unwrap(
-    await backendApi.get<ProjectLlmCatalogResponse>(`/workspaces/${projectId}/model-picker`, {
-      showErrors: false,
-      ...options,
-    }),
+    await backendApi.get<ProjectLlmCatalogResponse>(
+      `/workspaces/${projectId}/model-picker${qs}`,
+      {
+        showErrors: false,
+        ...clientOptions,
+      },
+    ),
   );
 }
 
 /** @deprecated Use `getWorkspaceModelPicker`. Kept permanently. */
 export const getProjectModelPicker = getWorkspaceModelPicker;
+
+/** List models available for the workspace, optionally filtered by harness. */
+export async function listWorkspaceModels(
+  projectId: string,
+  params?: ApiClientOptions & { harness?: HarnessId },
+) {
+  return getWorkspaceModelPicker(projectId, params);
+}
+
+/** @deprecated Use `listWorkspaceModels`. Kept permanently. */
+export const listProjectModels = listWorkspaceModels;
 
 /**
  * One MODEL row from the live catalog — the route serves the full

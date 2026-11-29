@@ -24,7 +24,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
-import { type HarnessId, SessionUpdateInputSchema } from '@kortix/api-contract';
+import { HarnessIdSchema, type HarnessId, SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
@@ -548,6 +548,7 @@ export function registerProjectSessionsRoutes(): void {
             // they run (its slug), or with activity at or after a time.
             created_by: z.string().uuid().optional(),
             agent: z.string().min(1).max(128).optional(),
+            harness: HarnessIdSchema.optional(),
             updated_after: z.string().datetime({ offset: true }).optional(),
             // Only the teammates of this lead session (`metadata.team_lead`).
             team_lead: z.string().min(1).max(128).optional(),
@@ -660,6 +661,7 @@ export function registerProjectSessionsRoutes(): void {
         group,
         createdBy: query.created_by ?? null,
         agent: query.agent ?? null,
+        harness: query.harness ?? null,
         updatedAfter: query.updated_after ? new Date(query.updated_after) : null,
         teamLead: query.team_lead ?? null,
         working: query.working === 'only',

@@ -60,6 +60,7 @@ import { auth, boundedIssues, errors, json } from '../../openapi';
 import type { AppEnv } from '../../types';
 import { assertProjectCapability, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { resolveInteractiveCrossSessionContext } from '../lib/interactive-cross-session';
 import { parseBoundedPositiveInt } from '../lib/serializers';
 import { findSessionLogBlob, storeSessionLogBlob } from '../session-log-blobs';
 import { ingestSessionLogJournal, readSessionLogManifest, sessionExists, type SessionLogScope } from '../session-log-ingest';
@@ -68,6 +69,7 @@ import { readSessionLogPage } from '../session-log-read';
 import { claimSessionLog } from '../session-log-restore';
 import { sessionLogSwitchPreflight } from '../session-log-switch';
 import { resolveSessionBinding } from './lib/route-bindings';
+import { recordAuditEvent } from '../../shared/audit';
 import { workspaceIdParam } from '../../shared/route-params';
 
 const MAX_GZIP_BYTES = 2 * 1024 * 1024;
@@ -165,28 +167,107 @@ async function readJournalBody(c: Context<AppEnv>): Promise<BodyRead> {
   }
 }
 
+type CrossSessionLogAudit = {
+  accountId: string;
+  projectId: string;
+  sessionId: string;
+  actorUserId: string;
+  onBehalfOfUserId: string | null;
+  targetSessionId: string;
+  via: 'project_shared_read' | 'interactive_same_user_read';
+};
+
+async function emitCrossSessionLogAudit(audit: CrossSessionLogAudit | null): Promise<void> {
+  if (!audit) return;
+  try {
+    await recordAuditEvent({
+      accountId: audit.accountId,
+      projectId: audit.projectId,
+      sessionId: audit.sessionId,
+      actorUserId: audit.actorUserId,
+      onBehalfOfUserId: audit.onBehalfOfUserId,
+      action: 'project.session_log_cross_session_read',
+      resourceType: 'project_session',
+      resourceId: audit.targetSessionId,
+      metadata: {
+        via: audit.via,
+        callerSessionId: audit.sessionId,
+        targetSessionId: audit.targetSessionId,
+      },
+    });
+  } catch (auditErr) {
+    logger.warn('[session-log] failed to emit cross-session log audit event', {
+      projectId: audit.projectId,
+      sessionId: audit.targetSessionId,
+      error: auditErr instanceof Error ? auditErr.message : String(auditErr),
+    });
+  }
+}
+
 /** The session read gate: the project row when the caller may read the session, else the response. */
 async function sessionReadGate(
   c: Context<AppEnv>,
   projectId: string,
   sessionId: string,
-): Promise<{ denied: Response } | { denied: null; projectMetadata: unknown; userId: string }> {
+): Promise<{ denied: Response } | { denied: null; projectMetadata: unknown; userId: string; crossSessionAudit: CrossSessionLogAudit | null }> {
   const binding = await resolveSessionBinding(c, projectId, sessionId, 'read');
   if (binding.kind === 'error') return { denied: binding.response };
   const { loaded } = binding;
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
-  // A read: a subagent reads the conversation of the sessions that spawned it.
-  const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
+  const boundSessionId = callerKortixSessionId(c);
+  const interactive =
+    boundSessionId && loaded.actor
+      ? await resolveInteractiveCrossSessionContext({
+          actor: loaded.actor,
+          loadedUserId: loaded.userId,
+          projectId,
+          accountId: loaded.row.accountId,
+          boundCredentialSessionId: boundSessionId,
+        })
+      : null;
+  if (interactive?.humanProjectAccessRevoked) {
+    return { denied: c.json({ error: 'You do not have access to this workspace' }, 403) };
+  }
+  // A read: a subagent reads the conversation of the sessions that spawned it, and
+  // an interactive same-user session token may read the person's own sessions read-only.
+  const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, boundSessionId, {
     spawnAncestorRead: true,
     triggerReaderRead: true,
     personRead: true,
+    ...(boundSessionId !== null
+      ? {
+          interactiveSameUserRead: interactive?.interactiveHumanUserId
+            ? { userId: interactive.interactiveHumanUserId }
+            : true,
+        }
+      : {}),
   });
   // A deleted session reads nothing (KRTX-2744): its stored log and
   // loss report are content of a session the trash model advertises as gone. The restore
   // claim takes the session sandbox credential, not this gate, so a fresh box still claims.
-  return !visible || sessionIsTombstoned(visible.row)
-    ? { denied: c.json({ error: 'Not found' }, 404) }
-    : { denied: null, projectMetadata: loaded.row.metadata, userId: loaded.userId };
+  if (!visible || sessionIsTombstoned(visible.row)) {
+    return { denied: c.json({ error: 'Not found' }, 404) };
+  }
+  return {
+    denied: null,
+    projectMetadata: loaded.row.metadata,
+    userId: loaded.userId,
+    crossSessionAudit:
+      boundSessionId !== null && sessionId !== boundSessionId
+        ? {
+            accountId: loaded.row.accountId,
+            projectId,
+            sessionId: boundSessionId,
+            actorUserId: loaded.userId,
+            onBehalfOfUserId: interactive?.interactiveHumanUserId ?? null,
+            targetSessionId: sessionId,
+            via:
+              visible.row.visibility === 'project'
+                ? 'project_shared_read'
+                : 'interactive_same_user_read',
+          }
+        : null,
+  };
 }
 
 export function registerSessionLogRoutes(): void {
@@ -431,7 +512,10 @@ export function registerSessionLogRoutes(): void {
         const started = Date.now();
         const live = await readLiveSessionLogPage({ sessionId, userId: gate.userId, threadId, limit: limit.value });
         // Serialized once and shared by every caller of the same read.
-        if (live.body !== null) return c.body(live.body, 200, { 'Content-Type': 'application/json' }) as never;
+        if (live.body !== null) {
+          await emitCrossSessionLogAudit(gate.crossSessionAudit);
+          return c.body(live.body, 200, { 'Content-Type': 'application/json' }) as never;
+        }
         // A session with no running box is the ordinary case; a box that did not answer is worth a line.
         if (!live.reason.startsWith('sandbox_') && live.reason !== 'no_sandbox') {
           logger.info('[session-log] live read answered the stored log', { sessionId, reason: live.reason, ms: Date.now() - started });
@@ -442,6 +526,7 @@ export function registerSessionLogRoutes(): void {
       // session): it stays on the log and reads it again at the next turn end (`useSessionLogSync`).
       if (!page) return c.json({ error: 'No session log for this session', code: 'session_log_missing' }, 404);
       if (page === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
+      await emitCrossSessionLogAudit(gate.crossSessionAudit);
       return c.json({ ...page, source: 'store' as const }, 200);
     },
   );

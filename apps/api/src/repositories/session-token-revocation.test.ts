@@ -14,17 +14,17 @@ import { describe, expect, mock, test } from 'bun:test';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
-let lastSet: Record<string, unknown> | null = null;
-let lastWhere: unknown = null;
+const sets: Array<Record<string, unknown>> = [];
+const wheres: unknown[] = [];
 
 mock.module('../shared/db', () => ({
   db: {
     update: () => ({
       set: (values: Record<string, unknown>) => {
-        lastSet = values;
+        sets.push(values);
         return {
           where: (predicate: unknown) => {
-            lastWhere = predicate;
+            wheres.push(predicate);
             return { returning: async () => [{ tokenId: 't1' }, { tokenId: 't2' }] };
           },
         };
@@ -33,14 +33,16 @@ mock.module('../shared/db', () => ({
   },
 }));
 
-const { revokeSessionConnectorTokens } = await import('./account-tokens');
+const { revokeSessionConnectorTokens, revokeProjectSessionTokensForUser } = await import('./account-tokens');
 
 describe('revokeSessionConnectorTokens', () => {
   test('revokes by session AND account AND active-only, and reports the count', async () => {
+    sets.length = 0;
+    wheres.length = 0;
     const revoked = await revokeSessionConnectorTokens('sess-1', 'acct-1');
     expect(revoked).toBe(2);
 
-    const { sql, params } = new PgDialect().sqlToQuery(lastWhere as SQL);
+    const { sql, params } = new PgDialect().sqlToQuery(wheres[0] as SQL);
     expect(sql).toContain('session_id');
     expect(sql).toContain('account_id');
     expect(sql).toContain('status');
@@ -51,8 +53,35 @@ describe('revokeSessionConnectorTokens', () => {
   });
 
   test('marks the row revoked AND stamps when — status alone loses the audit trail', async () => {
+    sets.length = 0;
+    wheres.length = 0;
     await revokeSessionConnectorTokens('sess-1', 'acct-1');
-    expect(lastSet?.status).toBe('revoked');
-    expect(lastSet?.revokedAt).toBeInstanceOf(Date);
+    expect(sets[0]?.status).toBe('revoked');
+    expect(sets[0]?.revokedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('revokeProjectSessionTokensForUser', () => {
+  test('revokes active session-bound tokens scoped to (user, account, project) and clears onBehalfOfUserId', async () => {
+    sets.length = 0;
+    wheres.length = 0;
+    const revoked = await revokeProjectSessionTokensForUser('user-1', 'acct-1', 'proj-1');
+    expect(revoked).toBe(2);
+
+    expect(sets).toHaveLength(2);
+    expect(sets[0]?.status).toBe('revoked');
+    expect(sets[0]?.revokedAt).toBeInstanceOf(Date);
+    expect(sets[1]).toEqual({ onBehalfOfUserId: null });
+
+    const revokeQuery = new PgDialect().sqlToQuery(wheres[0] as SQL);
+    expect(revokeQuery.sql).toContain('user_id');
+    expect(revokeQuery.sql).toContain('account_id');
+    expect(revokeQuery.sql).toContain('project_id');
+    expect(revokeQuery.sql).toContain('session_id');
+    expect(revokeQuery.params).toEqual(['user-1', 'acct-1', 'proj-1', 'active']);
+
+    const clearOboQuery = new PgDialect().sqlToQuery(wheres[1] as SQL);
+    expect(clearOboQuery.sql).toContain('on_behalf_of_user_id');
+    expect(clearOboQuery.params).toEqual(['acct-1', 'proj-1', 'user-1', 'active']);
   });
 });

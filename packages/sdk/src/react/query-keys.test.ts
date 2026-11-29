@@ -526,6 +526,21 @@ describe('qk.project.sessionsPaged thread filters', () => {
   });
 });
 
+describe('qk.project.sessionsPaged harness filter', () => {
+  test('distinct harnesses get distinct cache slots; unset or null keeps the plain key', () => {
+    const plain = qk.project.sessionsPaged('P1');
+    const codex = qk.project.sessionsPaged('P1', 'visible', { harness: 'codex' });
+    const claudeCode = qk.project.sessionsPaged('P1', 'visible', { harness: 'claude-code' });
+    expect(codex).not.toEqual(plain);
+    expect(claudeCode).not.toEqual(plain);
+    expect(codex).not.toEqual(claudeCode);
+    expect(codex.slice(0, plain.length)).toEqual([...plain]);
+    expect(claudeCode.slice(0, plain.length)).toEqual([...plain]);
+    expect(qk.project.sessionsPaged('P1', 'visible', { harness: undefined })).toEqual(plain);
+    expect(qk.project.sessionsPaged('P1', 'visible', { harness: null })).toEqual(plain);
+  });
+});
+
 describe('qk.project.spaces', () => {
   test('nests under the project scope, so a project invalidation reaches it', () => {
     const scope = qk.project.scope('P1');

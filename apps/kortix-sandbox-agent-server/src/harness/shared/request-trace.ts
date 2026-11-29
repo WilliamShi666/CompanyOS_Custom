@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import type { HarnessId } from '@kortix/api-contract/harness-registry'
+import { setToolTraceHeaderProvider } from '@/services/tools/platform/platform'
 
 export const TRACEPARENT_HEADER = 'traceparent'
 export const KORTIX_HARNESS_HEADER = 'x-kortix-harness'
@@ -187,3 +188,5 @@ export function resolveTurnTraceHeaders(turnId?: string | null): Record<string, 
   }
   return {}
 }
+
+setToolTraceHeaderProvider((turnId) => resolveTurnTraceHeaders(turnId))

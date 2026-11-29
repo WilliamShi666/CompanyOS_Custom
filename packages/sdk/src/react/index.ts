@@ -355,6 +355,7 @@ export * from './invalidate-project';
 export * from './use-feature-flag';
 export * from './use-project-memory';
 export * from './use-project-search';
+export { useSessionSearch } from './use-session-search';
 export * from './use-project-files';
 
 // "Sign in with Kortix" — the browser half of `createKortixAuth`

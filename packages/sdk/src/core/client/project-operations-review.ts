@@ -12,6 +12,11 @@ export function bindProjectOperationsReview(projectId: string) {
        *  session rather than paging in search of it. */
       listPage: (options?: Parameters<typeof P.listWorkspaceSessionsPage>[1]) =>
         P.listWorkspaceSessionsPage(projectId, options),
+      /** Search accessible sessions of the workspace using full-text search. */
+      search: (
+        query: P.SessionSearchQuery,
+        options?: Parameters<typeof P.searchWorkspaceSessions>[2],
+      ) => P.searchWorkspaceSessions(projectId, query, options),
       create: (input?: Parameters<typeof P.createWorkspaceSession>[1]) =>
         P.createWorkspaceSession(projectId, input),
       /** @deprecated Warm sessions were removed; always rejects with `ENDPOINT_RETIRED`. Use `create()`. Removed in the next major. */

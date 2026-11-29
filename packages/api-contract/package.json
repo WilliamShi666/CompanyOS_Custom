@@ -21,6 +21,7 @@
     "./multi-agent-projection": "./src/multi-agent-projection.ts",
     "./claude-agent": "./src/claude-agent.ts",
     "./harness-registry": "./src/harness-registry.ts",
+    "./session-search": "./src/session-search.ts",
     "./wire-values": "./src/wire-values.ts"
   },
   "scripts": {

@@ -34,7 +34,7 @@ import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-d
 import { SECRET_CAPABILITIES_INSTRUCTION_PATH } from '@/services/sandbox-env/secret-capabilities'
 import { WORKSPACE_SETUP_NOTE_PATH, parseWorkspaceSetup } from '../shared/workspace-setup'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
-import { loadTools } from '@/services/tools/host'
+import { loadTools, sessionSearchTools } from '@/services/tools/host'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
 import type { PiConfig, PiRuntimeProfile, ProjectInstructions } from './config'
 import { readProjectInstructions, resolvePiSkillDirectories } from './config'
@@ -888,9 +888,28 @@ export class PiRuntime {
         retryPlan: (message) => retryStatus(this.turnRetry?.plan(message)),
         recovers: (message) => this.recovers(message),
       })
-      const hosted = this.profile === 'minimal' ? { tools: [], failed: [] } : await loadTools(this.projectRoot(), this.compiled)
+      const hasControlPlane = this.controlPlane() !== null
+      const searchTools = hasControlPlane
+        ? this.compiled?.kortix_tools
+          ? sessionSearchTools().filter((t) => this.compiled!.kortix_tools!.includes(t.name))
+          : sessionSearchTools()
+        : []
+      const hosted =
+        this.profile === 'minimal'
+          ? { tools: searchTools, failed: [] }
+          : await loadTools(this.projectRoot(), this.compiled)
+      if (this.profile === 'full' && !this.compiled?.kortix_tools && hasControlPlane) {
+        for (const tool of searchTools) {
+          if (!hosted.tools.some((t) => t.name === tool.name)) hosted.tools.push(tool)
+        }
+      }
       // `turnId` is the running turn's message id: the same for its direct, script, retried and subagent calls.
-      this.workspaceTools = createWorkspaceTools(this.workspace, hosted.tools, () => ({ sessionId: this.sessionId, agent: this.agentName, turnId: this.active?.messageId }))
+      this.workspaceTools = createWorkspaceTools(this.workspace, hosted.tools, () => ({
+        sessionId: this.sessionId,
+        agent: this.agentName,
+        turnId: this.active?.messageId,
+        ...(this.env !== process.env ? { env: this.env } : {}),
+      }))
       // The root agent runs parallel-capable; every built-in tool except PARALLEL_TOOLS pins its batch
       // to sequential, so only a batch made entirely of parallel tools (agent, image_gen calls) runs
       // concurrently. pi applies the same mode to a script's nested calls.

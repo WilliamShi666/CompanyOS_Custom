@@ -28,6 +28,7 @@ export * from './evals';
 export * from './calendar';
 export * from './harness-registry';
 export * from './multi-agent-projection';
+export * from './session-search';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */

@@ -8,6 +8,7 @@ import { currentSavedCopyStore } from '../../session-sync/saved-copy-store';
 import { noteSessionDeleted, noteSessionStopped } from '../../http/session-stopped';
 import { isSessionLogPage } from '../../session-log/guard';
 import { loadSessionLogPage, type SessionLogPage, type SessionLogPageQuery } from '../../session-log/source';
+import type { SessionLogMessage } from '../../session-log/types';
 import type { AuditEvent } from './audit';
 import type { HarnessId } from '../../harness-registry';
 import type { AgentLivenessState } from '../../multi-agent/projection';
@@ -558,6 +559,8 @@ export interface ListProjectSessionsOptions {
    * answers the plain list, so read `working` on each row.
    */
   working?: boolean;
+  /** Only the sessions running this harness. Sent as `harness`. */
+  harness?: HarnessId;
 }
 
 /** The workspace name of {@link ListProjectSessionsOptions}: the same type. */
@@ -595,6 +598,7 @@ function projectSessionListQuery(options?: ListProjectSessionsOptions): string {
   if (options?.updatedAfter) params.set('updated_after', options.updatedAfter);
   if (options?.teamLead) params.set('team_lead', options.teamLead);
   if (options?.working) params.set('working', 'only');
+  if (options?.harness) params.set('harness', options.harness);
   return querySuffix(params);
 }
 
@@ -2580,3 +2584,100 @@ export async function getSessionUsage(projectId: string, sessionId: string): Pro
     await backendApi.get<SessionUsage>(`/workspaces/${projectId}/sessions/${sessionId}/usage`, { showErrors: false }),
   );
 }
+
+export type SessionSearchRole = 'user' | 'assistant' | 'system';
+
+export interface SessionSearchQuery {
+  query: string;
+  harnesses?: HarnessId[];
+  session_ids?: string[];
+  exclude_session_id?: string;
+  file_paths?: string[];
+  roles?: SessionSearchRole[];
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface SessionSearchHit {
+  session_id: string;
+  message_id: string;
+  thread_id: string;
+  seq: number;
+  harness: HarnessId;
+  role: SessionSearchRole;
+  session_title: string | null;
+  created_at: string;
+  snippet: string;
+  file_paths: string[];
+  tool_names: string[];
+  score: number;
+}
+
+export interface SessionSearchResponse {
+  hits: SessionSearchHit[];
+  next_cursor: string | null;
+  total_candidates?: number;
+  retriever?: string;
+}
+
+export interface SessionMessageWindowParams {
+  before?: number;
+  after?: number;
+}
+
+export interface SessionMessageWindowResponse {
+  session_id: string;
+  anchor_message_id: string;
+  messages: SessionLogMessage[];
+  has_before: boolean;
+  has_after: boolean;
+}
+
+/**
+ * Search across accessible sessions of a workspace using full-text search
+ * (`POST /v1/workspaces/:workspaceId/sessions/search`).
+ */
+export async function searchWorkspaceSessions(
+  projectId: string,
+  query: SessionSearchQuery,
+  options?: ApiClientOptions,
+): Promise<SessionSearchResponse> {
+  return unwrap(
+    await backendApi.post<SessionSearchResponse>(
+      `/workspaces/${encodeURIComponent(projectId)}/sessions/search`,
+      query,
+      { showErrors: false, ...options },
+    ),
+  );
+}
+
+/** @deprecated Use `searchWorkspaceSessions`. Kept permanently. */
+export const searchProjectSessions = searchWorkspaceSessions;
+
+/**
+ * Read a bounded window of messages around an anchor message id
+ * (`GET /v1/workspaces/:workspaceId/sessions/:sessionId/messages/:messageId`).
+ */
+export async function getWorkspaceSessionMessageWindow(
+  projectId: string,
+  sessionId: string,
+  messageId: string,
+  params?: SessionMessageWindowParams,
+  options?: ApiClientOptions,
+): Promise<SessionMessageWindowResponse> {
+  const qs = new URLSearchParams();
+  if (params?.before !== undefined) qs.set('before', String(params.before));
+  if (params?.after !== undefined) qs.set('after', String(params.after));
+  const suffix = querySuffix(qs);
+  return unwrap(
+    await backendApi.get<SessionMessageWindowResponse>(
+      `/workspaces/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}${suffix}`,
+      { showErrors: false, ...options },
+    ),
+  );
+}
+
+/** @deprecated Use `getWorkspaceSessionMessageWindow`. Kept permanently. */
+export const getProjectSessionMessageWindow = getWorkspaceSessionMessageWindow;

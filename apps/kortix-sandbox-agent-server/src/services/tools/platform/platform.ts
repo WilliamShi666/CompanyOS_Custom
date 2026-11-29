@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { workspaceIdFromEnv } from '@/lib/config/workspace-id'
+import { kortixApiFetch } from '@/lib/kortix-api/workspace-routes'
 import { kortixFailureTitle } from '@kortix/api-contract/kortix-tool-card'
 import type {
   KortixCardChange,
@@ -28,8 +29,33 @@ import type {
 
 /** What a platform tool receives (the project tool contract). */
 export interface PlatformToolContext {
+  sessionId?: string
   env: Record<string, string | undefined>
   signal?: AbortSignal
+  turnId?: string
+  traceparent?: string
+}
+
+export type ToolTraceHeaderProvider = (turnId?: string) => Record<string, string>
+
+let toolTraceHeaderProvider: ToolTraceHeaderProvider | null = null
+
+/**
+ * Register a trace-header resolver from a higher layer (e.g. `harness/shared/request-trace.ts`)
+ * without `services/tools` importing `harness/`.
+ */
+export function setToolTraceHeaderProvider(provider: ToolTraceHeaderProvider | null): void {
+  toolTraceHeaderProvider = provider
+}
+
+/** Resolve outbound trace headers (`traceparent`, etc.) for a platform tool API call. */
+export function resolveToolTraceHeaders(context: Pick<PlatformToolContext, 'turnId' | 'traceparent'>): Record<string, string> {
+  const provided = toolTraceHeaderProvider ? toolTraceHeaderProvider(context.turnId) : {}
+  const explicit = context.traceparent?.trim()
+  if (explicit && !provided.traceparent) {
+    return { ...provided, traceparent: explicit }
+  }
+  return provided
 }
 
 export interface CliRun {
@@ -324,4 +350,90 @@ export function capRows(rows: KortixCardRow[], max = 12): KortixCardRow[] {
 /** The JSON Schema of a required action enum. */
 export function actionSchema(actions: readonly string[], description: string) {
   return { type: 'string', enum: [...actions], description }
+}
+
+/** Shared output cap for cross-harness session search and read tools (matches `runTool` 49 KiB bound). */
+export const MAX_SESSION_TOOL_OUTPUT_BYTES = 49 * 1024
+
+const SESSION_API_TIMEOUT_MS = 20_000
+
+/** Truncate `text` to at most `maxBytes` UTF-8 bytes without splitting a multi-byte codepoint. */
+export function sliceUtf8ByBytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return ''
+  const buf = Buffer.from(text, 'utf8')
+  if (buf.length <= maxBytes) return text
+  let end = maxBytes
+  while (end > 0 && (buf[end]! & 0xc0) === 0x80) {
+    end -= 1
+  }
+  return buf.subarray(0, end).toString('utf8')
+}
+
+/** Resolve `(origin, token, projectId)` from `PlatformToolContext.env` for control-plane session APIs. */
+export function resolveSessionApiTarget(env: PlatformToolContext['env']): { origin: string; token: string; projectId: string } {
+  const origin = (env.KORTIX_API_URL ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/, '')
+  const token = (env.KORTIX_TOKEN ?? '').trim()
+  const project = workspaceIdFromEnv(env)
+  if (!origin || !token || !project) {
+    throw new Error('Kortix control plane is unavailable: missing KORTIX_API_URL, KORTIX_TOKEN, or workspace id.')
+  }
+  return { origin, token, projectId: project }
+}
+
+/** Resolve the active session ID from `context.env.KORTIX_SESSION_ID` or `context.sessionId`. */
+export function resolveCurrentSessionId(context: PlatformToolContext): string | undefined {
+  const fromEnv = context.env.KORTIX_SESSION_ID?.trim()
+  if (fromEnv) return fromEnv
+  const fromCtx = context.sessionId?.trim()
+  if (fromCtx && fromCtx !== 'session-local') return fromCtx
+  return undefined
+}
+
+/** Execute an authenticated workspace session API request with `traceparent` propagation. */
+export async function fetchSessionApiJson(
+  context: PlatformToolContext,
+  method: 'GET' | 'POST',
+  workspaceRelativePath: string,
+  body?: unknown,
+): Promise<{ status: number; body: unknown; rawText: string }> {
+  const { origin, token, projectId } = resolveSessionApiTarget(context.env)
+  const timeout = AbortSignal.timeout(SESSION_API_TIMEOUT_MS)
+  const traceHeaders = resolveToolTraceHeaders(context)
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${token}`,
+    ...traceHeaders,
+    ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+  }
+  const url = `${origin}/v1/workspaces/${encodeURIComponent(projectId)}${workspaceRelativePath}`
+  const res = await kortixApiFetch(url, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: context.signal ? AbortSignal.any([context.signal, timeout]) : timeout,
+  })
+  const rawText = await res.text().catch(() => '')
+  let parsed: unknown = null
+  try {
+    parsed = rawText ? JSON.parse(rawText) : null
+  } catch {
+    parsed = null
+  }
+  return { status: res.status, body: parsed, rawText }
+}
+
+/** Extract a human-readable error message from a parsed JSON response body or raw text. */
+export function extractApiErrorDetail(body: unknown, rawText: string, status: number): { code: string; message: string } {
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : null
+  const nestedError = record?.error && typeof record.error === 'object' ? (record.error as Record<string, unknown>) : null
+  const rawCode = [
+    record?.code,
+    nestedError?.code,
+    typeof record?.error === 'string' && /^[a-z0-9_]+$/i.test(record.error.trim()) ? record.error : undefined,
+  ].find((v) => typeof v === 'string' && v.trim())
+  const code = typeof rawCode === 'string' ? rawCode.trim() : ''
+  const msgCandidate = [record?.message, nestedError?.message, record?.error, record?.detail].find(
+    (v) => typeof v === 'string' && v.trim(),
+  )
+  const message = typeof msgCandidate === 'string' ? msgCandidate.trim() : rawText.trim() || `Kortix API returned HTTP ${status}.`
+  return { code, message }
 }

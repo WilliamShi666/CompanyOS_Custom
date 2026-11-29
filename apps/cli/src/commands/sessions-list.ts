@@ -1,5 +1,7 @@
+import type { HarnessId } from '@kortix/sdk';
 import type { ProjectSession, ProjectSessionInitiator } from '../api/types.ts';
 import { takeFlagBool, takeFlagValue, takeFlagValues } from '../command-helpers.ts';
+import { parseHarnessId } from './session-harness.ts';
 
 export type StartedByFilter = 'me' | 'others' | 'automated';
 
@@ -14,6 +16,8 @@ export interface SessionListFlags {
   /** Only your pinned or only your archived sessions; or Recently deleted:
    *  the deleted sessions you may restore (`kortix sessions restore`). */
   view?: 'pinned' | 'archived' | 'deleted';
+  /** Filter sessions by harness runtime. */
+  harness?: HarnessId;
 }
 
 /** Consume the `sessions ls` list flags from argv. Throws a usage message. */
@@ -39,7 +43,17 @@ export function takeSessionListFlags(rest: string[]): SessionListFlags {
     throw new Error(deleted ? 'pass only one of --pinned, --archived, --deleted' : 'pass only one of --pinned, --archived');
   }
   const view = pinned ? 'pinned' : archived ? 'archived' : deleted ? 'deleted' : undefined;
-  return { startedBy: picked[0], search, children, ...(labels.length ? { labels } : {}), ...(space ? { space } : {}), ...(view ? { view } : {}) };
+  const harnessRaw = takeFlagValue(rest, ['--harness']);
+  const harness = harnessRaw !== undefined ? parseHarnessId(harnessRaw) : undefined;
+  return {
+    startedBy: picked[0],
+    search,
+    children,
+    ...(labels.length ? { labels } : {}),
+    ...(space ? { space } : {}),
+    ...(view ? { view } : {}),
+    ...(harness ? { harness } : {}),
+  };
 }
 
 /**
@@ -58,6 +72,7 @@ export function sessionListQuery(flags: SessionListFlags, parentId?: string): st
   for (const label of flags.labels ?? []) params.append('label', label);
   if (flags.space) params.set('group', flags.space);
   if (flags.view) params.set(flags.view, 'only');
+  if (flags.harness) params.set('harness', flags.harness);
   return params.size > 0 ? `?${params}` : '';
 }
 

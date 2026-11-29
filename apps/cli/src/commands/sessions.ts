@@ -39,6 +39,8 @@ import {
   loadPreviewUrlTemplate,
   rewriteLocalhostUrl,
   sessionModelPin,
+  type HarnessId,
+  type SubagentIsolation,
 } from '@kortix/sdk';
 import type { ProjectSession, ProjectSummary } from '../api/types.ts';
 import { runGit } from '../git-run.ts';
@@ -78,6 +80,9 @@ import { runSessionsShell } from './sessions-shell.ts';
 import { parseMetaPair, runSessionsUpdate } from './sessions-update.ts';
 import { runSessionsWaitFor } from './sessions-wait.ts';
 import { requireConnectedModel } from './session-model-access.ts';
+import { parseHarnessId, parseSubagentIsolation } from './session-harness.ts';
+import { runSessionsSearch } from './sessions-search.ts';
+import { runSessionsRead } from './sessions-read.ts';
 
 const HELP = help`Usage: kortix sessions <subcommand> [options]
 
@@ -89,29 +94,35 @@ Subcommands:
      [--search <q>]                 (STARTED BY). --mine = you started it,
      [--children <session-id>]      --shared = another member did,
      [--label <label>]...           --automated = a trigger, channel or API
-     [--pinned|--archived|--deleted] key did; each lists top-level sessions
-     [--space <space-id>]           with their child count. --search <q>
-                                    matches every session you can see.
+     [--harness <id>]               key did; each lists top-level sessions
+     [--pinned|--archived|--deleted] with their child count. --search <q>
+     [--space <space-id>]           matches every session you can see.
                                     --children <id> lists one session's
                                     children. --label <l> (repeatable)
                                     lists sessions carrying every given
-                                    label. --space <id> lists the sessions
-                                    of one space. The list leaves out the
-                                    sessions you archived: --archived lists only
-                                    them, --pinned only your pinned ones.
-                                    --deleted lists the deleted sessions
-                                    you can still restore, with their full
-                                    id and the date they stay restorable.
-                                    A pinned row shows (pinned). --json
-                                    rows also carry model, the session's
-                                    resolved model id (null when the row
-                                    stores none), and your pinned_at and
-                                    archived_at.
+                                    label. --harness <id> filters by
+                                    harness runtime. --space <id> lists the
+                                    sessions of one space. The list leaves
+                                    out the sessions you archived:
+                                    --archived lists only them, --pinned
+                                    only your pinned ones. --deleted lists
+                                    the deleted sessions you can still
+                                    restore, with their full id and the
+                                    date they stay restorable. A pinned row
+                                    shows (pinned). --json rows also carry
+                                    model, the session's resolved model id
+                                    (null when the row stores none), and
+                                    your pinned_at and archived_at.
   status                            Mission control: every session + what
                                     each agent is doing right now (live).
                                     --all, --json. Aliases: overview, ps.
   new [--prompt "<text>"]           Start a new session, optionally with an
-                                    initial prompt. --agent <name> pins the
+                                    initial prompt. --harness <id> selects
+                                    the harness runtime (pi, pi-minimal,
+                                    claude-code, codex, deepseek-harness,
+                                    hermes). --subagent-isolation
+                                    <auto|separate|same> sets ADR-9
+                                    isolation. --agent <name> pins the
                                     session to that agent (default: My
                                     Kortix; default_agent when My Kortix is
                                     off, or when My Kortix starts it).
@@ -198,6 +209,13 @@ Subcommands:
                                     stopped session is read from its saved
                                     transcript. --limit <N>, --json.
                                     Aliases: messages.
+  search <query>                    Search messages across accessible sessions
+                                    in this workspace (--harness, --file,
+                                    --role, --session, --exclude-session,
+                                    --from, --to, --limit, --cursor, --json).
+  read <session-id>                 Read stored transcript pages (--before-seq,
+                                    --limit) or a message context window
+                                    (--message, --before, --after). --json.
   attachments <session-id>          List a session's stored files — uploads
                                     and copies of what the agent showed —
                                     and download them (--download <id>,
@@ -332,6 +350,12 @@ export async function runSessions(argv: string[]): Promise<number> {
   // so route it before we consume flags below.
   if (sub === 'log' || sub === 'messages' || sub === 'history') {
     return runSessionsLog(argv.slice(1));
+  }
+  if (sub === 'search') {
+    return runSessionsSearch(argv.slice(1));
+  }
+  if (sub === 'read') {
+    return runSessionsRead(argv.slice(1));
   }
   // `status` fans out live per-session reads; owns its own flag parsing.
   if (sub === 'status' || sub === 'overview' || sub === 'ps') {
@@ -508,6 +532,8 @@ type CtxOpts = { projectArg?: string; hostArg?: string };
  * Secrets require a backend-origin token (a PAT or service-account bearer). */
 export type SessionOverrides = {
   model?: string;
+  harness?: HarnessId;
+  subagentIsolation?: SubagentIsolation;
   secrets?: string[];
   connectors?: Record<string, { connection_id: string }>;
   runtimeContext?: Record<string, string>;
@@ -524,6 +550,10 @@ export function parseSessionOverrides(argv: string[]): SessionOverrides {
   const out: SessionOverrides = {};
   const model = takeFlagValue(argv, ['--model']);
   if (model) out.model = model;
+  const harnessRaw = takeFlagValue(argv, ['--harness']);
+  if (harnessRaw !== undefined) out.harness = parseHarnessId(harnessRaw);
+  const isolationRaw = takeFlagValue(argv, ['--subagent-isolation']);
+  if (isolationRaw !== undefined) out.subagentIsolation = parseSubagentIsolation(isolationRaw);
   const secrets = takeFlagValues(argv, ['--secret']);
   const noSecrets = takeFlagBool(argv, ['--no-secrets']);
   if (secrets.length && noSecrets) {
@@ -605,7 +635,7 @@ async function sessionsLs(opts: CtxOpts, flags: SessionListFlags, json = false):
   if (flags.view === 'deleted') return printDeletedSessions(sessions);
 
   if (sessions.length === 0) {
-    const filtered = flags.startedBy || flags.search || flags.children || flags.labels?.length || flags.view;
+    const filtered = flags.startedBy || flags.search || flags.children || flags.labels?.length || flags.view || flags.harness;
     process.stdout.write(
       // The default list leaves out archived sessions: a list emptied by
       // archiving must not read as a project with no sessions.
@@ -621,15 +651,16 @@ async function sessionsLs(opts: CtxOpts, flags: SessionListFlags, json = false):
     `${s.name ?? shortId(s.session_id)}${s.search_match === 'child' ? ' (match in child)' : ''}${s.pinned_at ? ' (pinned)' : ''}`;
   const labelW = Math.min(Math.max(...sessions.map((s) => label(s).length), 6), 48);
   const byW = Math.min(Math.max(...sessions.map((s) => startedByLabel(s, viewer).length), 10), 24);
+  const harnessW = Math.max(...sessions.map((s) => (s.harness ?? '-').length), 7);
   process.stdout.write('\n');
   process.stdout.write(
-    `  ${C.dim}${pad('NAME', labelW)}   ${pad('STARTED BY', byW)}   ${showChildren ? 'CHILDREN  ' : ''}COMPUTER       BRANCH                                    UPDATED${showLabels ? '     LABELS' : ''}${C.reset}\n`,
+    `  ${C.dim}${pad('NAME', labelW)}   ${pad('STARTED BY', byW)}   ${showChildren ? 'CHILDREN  ' : ''}COMPUTER       ${pad('HARNESS', harnessW)}  BRANCH                                    UPDATED${showLabels ? '     LABELS' : ''}${C.reset}\n`,
   );
   for (const s of sessions) {
     process.stdout.write(
       `  ${pad(trimMid(label(s), labelW), labelW)}   ${pad(trimMid(startedByLabel(s, viewer), byW), byW)}   ` +
         `${showChildren ? `${pad(String(s.child_count ?? 0), 8)}  ` : ''}` +
-        `${statusColor(s.status)}${pad(s.status, 13)}${C.reset}  ${pad(trimMid(s.branch_name, 40), 40)}  ${C.faded}${showLabels ? pad(formatRelative(s.updated_at), 10) : formatRelative(s.updated_at)}${C.reset}` +
+        `${statusColor(s.status)}${pad(s.status, 13)}${C.reset}  ${pad(s.harness ?? '-', harnessW)}  ${pad(trimMid(s.branch_name, 40), 40)}  ${C.faded}${showLabels ? pad(formatRelative(s.updated_at), 10) : formatRelative(s.updated_at)}${C.reset}` +
         `${showLabels ? `  ${(s.labels ?? []).join(', ')}` : ''}\n`,
     );
   }
@@ -720,6 +751,10 @@ async function sessionsNew(
   if (agent) body.agent_name = agent;
   // `model` since W4; `model` is the same pin for an older self-hosted API.
   if (overrides.model) body.model = overrides.model;
+  if (overrides.harness) body.harness = overrides.harness;
+  if (overrides.subagentIsolation) {
+    body.harness_options = { subagent_isolation: overrides.subagentIsolation };
+  }
   if (overrides.secrets !== undefined) body.secrets = overrides.secrets;
   if (overrides.connectors !== undefined) body.connector_bindings = overrides.connectors;
   if (overrides.runtimeContext) body.runtime_context = overrides.runtimeContext;
@@ -856,6 +891,9 @@ async function sessionsNew(
     `\n${status.ok(`Session started ${C.bold}${shortId(created.session_id)}${C.reset}`)}\n`,
   );
   process.stdout.write(`  ${C.dim}session_id ${C.reset}${created.session_id}\n`);
+  if (created.harness) {
+    process.stdout.write(`  ${C.dim}harness    ${C.reset}${created.harness}\n`);
+  }
   process.stdout.write(`  ${C.dim}status     ${C.reset}${created.status}\n`);
   process.stdout.write(`  ${C.dim}branch     ${C.reset}${created.branch_name}\n`);
   if (created.sandbox_url) {
@@ -989,6 +1027,7 @@ async function sessionsInfo(
   process.stdout.write(`  ${C.dim}branch     ${C.reset}${s.branch_name}\n`);
   process.stdout.write(`  ${C.dim}base_ref   ${C.reset}${s.base_ref}\n`);
   process.stdout.write(`  ${C.dim}agent      ${C.reset}${s.agent_name}\n`);
+  if (s.harness) process.stdout.write(`  ${C.dim}harness    ${C.reset}${s.harness}\n`);
   process.stdout.write(`  ${C.dim}provider   ${C.reset}${s.sandbox_provider}\n`);
   if (s.labels?.length) {
     process.stdout.write(`  ${C.dim}labels     ${C.reset}${s.labels.join(', ')}\n`);

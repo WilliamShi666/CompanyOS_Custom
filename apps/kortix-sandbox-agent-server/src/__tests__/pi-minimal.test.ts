@@ -119,7 +119,17 @@ describe('Roys Alpha (pi) vs Pure Pi (pi-minimal) profile split', () => {
     // Only native workspace tools (+ question) are registered — no subagent, workflow, codemode, or hosted extensions.
     const tools = rt.toolNames()
     expect(tools).toEqual(expect.arrayContaining(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'question']))
-    for (const excluded of ['agent', 'task', 'workflow', 'codemode', 'send_message', 'web_search', 'show']) {
+    for (const excluded of [
+      'agent',
+      'task',
+      'workflow',
+      'codemode',
+      'send_message',
+      'web_search',
+      'show',
+      'kortix_session_search',
+      'kortix_session_read',
+    ]) {
       expect(tools).not.toContain(excluded)
     }
 

@@ -4,9 +4,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { logger } from '@/lib/log/logger'
-import { loadTools, runTool, sessionEnv, type HostedTool, type ToolContext } from '@/services/tools/host'
+import { loadTools, runTool, sessionEnv, sessionSearchTools, type HostedTool, type ToolContext } from '@/services/tools/host'
 import { createCloudTeamBridgeTools, type CloudBridgeToolDefinition, type CloudTeamBridgeOptions } from './cloud-team-bridge'
-import { getActiveTurnTrace } from './request-trace'
+import { getActiveTurnTrace, resolveTurnTraceHeaders } from './request-trace'
 import { isSideEffectingTool, ToolIdempotencyWal } from './tool-idempotency-wal'
 import { defaultToolTimeoutMs, formatToolTimeoutPayload, ToolTimeoutError, withToolHardTimeout } from './tool-timeout'
 
@@ -37,8 +37,10 @@ export interface HarnessMcpBridgeOptions {
   allowedTools?: readonly string[]
   hostedTools?: readonly HostedTool[]
   cloudTeam?: CloudTeamBridgeOptions | false
+  sessionSearch?: boolean
   extraTools?: readonly BridgeToolDescriptor[]
   wal?: ToolIdempotencyWal
+  env?: Record<string, string | undefined>
   timeoutOverrideMs?: (toolName: string) => number | undefined
 }
 
@@ -84,6 +86,7 @@ function wrapHostedTool(
   sessionId: string,
   agentName: string,
   directory: string,
+  envOverride?: Record<string, string | undefined>,
 ): BridgeToolDescriptor {
   return {
     name: tool.name,
@@ -95,13 +98,15 @@ function wrapHostedTool(
       if (validation) {
         return { text: JSON.stringify({ ok: false, error: { kind: 'invalid', message: validation } }), isError: true }
       }
+      const traceHeaders = resolveTurnTraceHeaders(callCtx.turnMessageId)
       const context: ToolContext = {
         sessionId,
         agent: agentName,
         directory,
-        env: sessionEnv(),
+        env: envOverride ? { ...sessionEnv(), ...envOverride } : sessionEnv(),
         signal: callCtx.signal ?? new AbortController().signal,
         ...(callCtx.turnMessageId ? { turnId: callCtx.turnMessageId } : {}),
+        ...(traceHeaders.traceparent ? { traceparent: traceHeaders.traceparent } : {}),
       }
       try {
         const text = await runTool(tool, args, context)
@@ -196,7 +201,20 @@ export class HarnessMcpBridge {
     const allowed = this.options.allowedTools ? new Set(this.options.allowedTools) : null
     for (const tool of hosted) {
       if (allowed && !allowed.has(tool.name)) continue
-      next.set(tool.name, wrapHostedTool(tool, this.sessionId, this.agentName, this.directory))
+      next.set(tool.name, wrapHostedTool(tool, this.sessionId, this.agentName, this.directory, this.options.env))
+    }
+
+    const effectiveEnv = this.options.env ? { ...sessionEnv(), ...this.options.env } : sessionEnv()
+    const hasControlPlane = Boolean(effectiveEnv.KORTIX_API_URL?.trim() && effectiveEnv.KORTIX_TOKEN?.trim())
+    const includeSessionSearch = this.options.sessionSearch ?? hasControlPlane
+
+    if (includeSessionSearch && this.options.hostedTools === undefined && !this.options.compiledConfig?.kortix_tools) {
+      for (const tool of sessionSearchTools()) {
+        if (allowed && !allowed.has(tool.name)) continue
+        if (!next.has(tool.name)) {
+          next.set(tool.name, wrapHostedTool(tool, this.sessionId, this.agentName, this.directory, this.options.env))
+        }
+      }
     }
 
     if (this.options.cloudTeam !== false) {

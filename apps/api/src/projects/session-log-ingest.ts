@@ -98,6 +98,8 @@ import { logger } from '../lib/logger';
 import { jsonbSafeValue } from '../shared/jsonb-safe';
 import { offloadLargeTexts } from './session-log-blobs';
 import { toolInputOrderOf } from './session-log-input-order';
+import { isIndexableSearchMessage } from './session-search/extract';
+import { enqueueSessionSearchIndex, type SessionSearchIndexItem } from './session-search/indexer-worker';
 
 export interface SessionLogScope {
   sessionId: string;
@@ -205,15 +207,15 @@ async function applyBatch(
   const records: SessionLogPut['message'][] = [];
   for (const put of batch.puts) records.push(await offloadLargeTexts(scope, put.message));
   try {
-    return await db.transaction(async (tx) => {
+    const txResult = await db.transaction(async (tx) => {
       const [lock] = await tx.execute<{ locked: boolean }>(
         sql`SELECT pg_try_advisory_xact_lock(hashtext(${`session-log:${scope.sessionId}`})) AS locked`,
       );
-      if (!lock?.locked) return capture ? ('skipped' as const) : BUSY;
-      if (capture && !(await capture.current(tx))) return 'skipped' as const;
+      if (!lock?.locked) return { outcome: capture ? ('skipped' as const) : BUSY, deletedMessageIds: [] as string[] };
+      if (capture && !(await capture.current(tx))) return { outcome: 'skipped' as const, deletedMessageIds: [] as string[] };
       const current = await upsertSession(tx, scope, batch, capture !== null);
-      if (current === 'journal') return 'skipped' as const;
-      if (current !== null) return { status: 409 as const, body: { generation: current } };
+      if (current === 'journal') return { outcome: 'skipped' as const, deletedMessageIds: [] as string[] };
+      if (current !== null) return { outcome: { status: 409 as const, body: { generation: current } }, deletedMessageIds: [] as string[] };
       await upsertThreads(tx, scope.sessionId, batch);
       // Tombstones first: a capture tombstone frees the seq a put of the same batch takes.
       for (const t of batch.tombstones) {
@@ -235,8 +237,10 @@ async function applyBatch(
           );
       }
       // Generation 0 only: a restore (P6.2) writes `pi:` replies itself, into a store built from this log.
-      if (!capture && batch.generation === 0) await hideConvertedPiThreads(tx, scope.sessionId, batch.puts);
-      await dropProvisionalRows(tx, scope.sessionId, batch.puts);
+      const hiddenPiIds = !capture && batch.generation === 0
+        ? await hideConvertedPiThreads(tx, scope.sessionId, batch.puts)
+        : [];
+      const droppedProvisionalIds = await dropProvisionalRows(tx, scope.sessionId, batch.puts);
       const hashes = batch.puts.map((p) => sessionLogContentHash(p.message));
       const unchanged = await storedUnchanged(tx, scope.sessionId, batch.generation, batch.puts, hashes);
       const changed = batch.puts.flatMap((put, i) => (unchanged[i] ? [] : [{ put, record: records[i]!, contentHash: hashes[i]! }]));
@@ -246,8 +250,56 @@ async function applyBatch(
         ...batch.puts.map((p) => ({ message_id: p.message.message_id, rev: p.rev })),
         ...batch.tombstones.map((t) => ({ message_id: t.message_id, rev: t.rev })),
       ];
-      return { status: 200 as const, body: { acked } };
+      return {
+        outcome: { status: 200 as const, body: { acked } },
+        deletedMessageIds: [...hiddenPiIds, ...droppedProvisionalIds],
+      };
     });
+    const { outcome, deletedMessageIds } = txResult;
+    if (outcome !== 'skipped' && outcome.status === 200) {
+      const searchItems: SessionSearchIndexItem[] = [
+        ...batch.puts
+          .filter((p) => isIndexableSearchMessage(p.message))
+          .map((p) => ({
+            sessionId: scope.sessionId,
+            projectId: scope.projectId,
+            accountId: scope.accountId,
+            messageId: p.message.message_id,
+            rev: p.rev,
+          })),
+        ...batch.tombstones.map((t) => ({
+          sessionId: scope.sessionId,
+          projectId: scope.projectId,
+          accountId: scope.accountId,
+          messageId: t.message_id,
+          rev: t.rev,
+        })),
+      ];
+      const seenIds = new Set(searchItems.map((item) => item.messageId));
+      for (const messageId of deletedMessageIds) {
+        if (seenIds.has(messageId)) continue;
+        seenIds.add(messageId);
+        searchItems.push({
+          sessionId: scope.sessionId,
+          projectId: scope.projectId,
+          accountId: scope.accountId,
+          messageId,
+        });
+      }
+      if (searchItems.length > 0) {
+        try {
+          await enqueueSessionSearchIndex(db, searchItems);
+        } catch (err) {
+          // Non-fatal: search projection must never block or fail log ingest.
+          logger.warn('[session-search] failed to enqueue search index job', {
+            sessionId: scope.sessionId,
+            count: searchItems.length,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+    return outcome;
   } catch (err) {
     if (err instanceof SeqConflict) return { status: 422, body: { ...err.body, seq_max: await threadSeqMax(scope.sessionId, err.body.thread_id) } };
     throw err;
@@ -365,8 +417,8 @@ async function upsertThreads(tx: Tx, sessionId: string, batch: SessionLogJournal
  * that is the journal taking over a capture's seq. For a capture put it is a
  * shifted message, whose own put in this batch revives it at its new seq.
  */
-async function dropProvisionalRows(tx: Tx, sessionId: string, puts: readonly SessionLogPut[]): Promise<void> {
-  if (puts.length === 0) return;
+async function dropProvisionalRows(tx: Tx, sessionId: string, puts: readonly SessionLogPut[]): Promise<string[]> {
+  if (puts.length === 0) return [];
   const claims = JSON.stringify(puts.map(({ message: m }) => ({ message_id: m.message_id, thread_id: m.thread_id, seq: m.seq })));
   const dropped = await tx.execute<{ message_id: string; thread_id: string; seq: number }>(sql`
     UPDATE kortix.session_log_messages m
@@ -378,6 +430,7 @@ async function dropProvisionalRows(tx: Tx, sessionId: string, puts: readonly Ses
   if (dropped.length > 0) {
     logger.info('[session-log] provisional capture rows gave up their seq', { sessionId, rows: dropped.slice(0, 20) });
   }
+  return dropped.map((row) => row.message_id);
 }
 
 /**
@@ -388,10 +441,10 @@ async function dropProvisionalRows(tx: Tx, sessionId: string, puts: readonly Ses
  * system and custom messages have `pi:` ids, so they do not count. Generation 0 only: a
  * restored store (P6.2) holds this log and writes `pi:` replies of its own (a layout compaction).
  */
-async function hideConvertedPiThreads(tx: Tx, sessionId: string, puts: readonly SessionLogPut[]): Promise<void> {
+async function hideConvertedPiThreads(tx: Tx, sessionId: string, puts: readonly SessionLogPut[]): Promise<string[]> {
   const threads = [...new Set(puts.flatMap(({ message: m }) => (m.role === 'assistant' && m.message_id.startsWith('pi:') ? [m.thread_id] : [])))];
-  if (threads.length === 0) return;
-  await tx
+  if (threads.length === 0) return [];
+  const hidden = await tx
     .update(sessionLogMessages)
     .set({ deletedAt: sql`now()`, seq: sql`-${sessionLogMessages.rev}`, updatedAt: sql`now()` })
     .where(
@@ -401,7 +454,9 @@ async function hideConvertedPiThreads(tx: Tx, sessionId: string, puts: readonly 
         lt(sessionLogMessages.rev, SESSION_LOG_CAPTURE_REV_LIMIT),
         isNull(sessionLogMessages.deletedAt),
       ),
-    );
+    )
+    .returning({ messageId: sessionLogMessages.messageId });
+  return hidden.map((row) => row.messageId);
 }
 
 /**
