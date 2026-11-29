@@ -16,6 +16,7 @@ import { wallet } from '../billing/wallet';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { emitOtelSpan, isOtelTraceExporterConfigured } from '../lib/otel';
+import { getRequestContext } from '../lib/request-context';
 import {
   createExtendThrottle,
   extendSandboxDeadline,
@@ -685,6 +686,14 @@ export async function persistGatewayTrace(received: GatewayTrace): Promise<void>
   // Persist their real accountId with projectId = null; do not infer a project.
   // Product list/detail readers stay project-scoped. An account-scoped reader
   // needs a separate account-membership authorization contract.
+  const traceId =
+    typeof trace.metadata?.traceId === 'string' && trace.metadata.traceId.trim()
+      ? trace.metadata.traceId.trim()
+      : getRequestContext()?.traceId ?? null;
+  const harnessId =
+    typeof trace.metadata?.harnessId === 'string' && trace.metadata.harnessId.trim()
+      ? trace.metadata.harnessId.trim()
+      : null;
   await recordGatewayTrace({
     requestId: trace.requestId,
     accountId: trace.accountId,
@@ -710,6 +719,8 @@ export async function persistGatewayTrace(received: GatewayTrace): Promise<void>
     finalCost: trace.finalCost,
     streaming: trace.streaming,
     billingMode: trace.billingMode,
+    traceId,
+    harnessId,
     request: trace.request,
     response: trace.response,
     metadata: {

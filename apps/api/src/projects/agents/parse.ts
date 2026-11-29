@@ -202,6 +202,11 @@ function parseAgentEntry(name: string, block: unknown, filename: string): ParseO
   const workspaceSandbox = (row.workspace as { sandbox?: unknown } | undefined)?.sandbox;
   const sandboxValue = typeof row.sandbox === 'string' && row.sandbox.trim() ? row.sandbox : workspaceSandbox;
   const sandbox = typeof sandboxValue === 'string' && sandboxValue.trim() ? sandboxValue.trim() : null;
+  const harness = typeof row.harness === 'string' && row.harness.trim() ? row.harness.trim() : null;
+  const harnessOptions =
+    row.harness_options && typeof row.harness_options === 'object' && !Array.isArray(row.harness_options)
+      ? (row.harness_options as Record<string, unknown>)
+      : null;
 
   const connectorsResolved = resolveGrantSet(row.connectors, 'none');
   const connectorsRequired = Array.isArray(row.connectors_required)
@@ -246,6 +251,8 @@ function parseAgentEntry(name: string, block: unknown, filename: string): ParseO
       apps: toGrantSet(resolveGrantSet(row.apps, 'none')),
       model,
       sandbox,
+      ...(harness ? { harness } : {}),
+      ...(harnessOptions ? { harnessOptions } : {}),
     },
   };
 }

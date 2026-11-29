@@ -213,6 +213,8 @@ type RestartSessionInput = {
     agentName: string | null;
     runtimeSessionId: string | null;
     metadata?: Record<string, unknown> | null;
+    harness?: string | null;
+    harnessOptions?: Record<string, unknown> | null;
   };
   projectId: string;
   sessionId: string;
@@ -324,6 +326,8 @@ async function provisionReplacementRuntime(
         repoUrl: loaded.row.repoUrl,
         baseRef: session.baseRef ?? loaded.row.defaultBranch,
         agentName: session.agentName ?? 'default',
+        harness: session.harness,
+        harnessOptions: session.harnessOptions,
         sessionModel,
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,

@@ -20,7 +20,7 @@ function decodeDataUrl(url: string): { mime: string; bytes: Uint8Array } | null 
   return { mime: match[1]!, bytes: new Uint8Array(Buffer.from(match[2]!, 'base64')) }
 }
 
-export function createPiQueryService(runtime: () => PiRuntime | null): HarnessQueryFactory {
+export function createPiQueryService(runtime: () => PiRuntime | null, harnessId: 'pi' | 'pi-minimal' = 'pi'): HarnessQueryFactory {
   const attachments: HarnessAttachmentService = {
     async read({ messageId, partId }) {
       const rt = runtime()
@@ -45,7 +45,7 @@ export function createPiQueryService(runtime: () => PiRuntime | null): HarnessQu
               epoch: kortixEventBus().epoch,
               seq: kortixEventBus().headSeq,
               built_at: new Date().toISOString(),
-              identity: { harness: 'pi', runtime_session_id: null, harness_version: null },
+              identity: { harness: harnessId, runtime_session_id: null, harness_version: null },
             }
             return { doc, etag: '"pi-down"', readMs: performance.now() - t0 }
           }

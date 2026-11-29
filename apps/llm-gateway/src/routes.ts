@@ -12,12 +12,18 @@ import { type GatewayApp, cloudflareSafe, messagesAuthorization, perRequestCapBy
 // `images:edits`): a body with prompt + images[] is valid on both ingresses
 // — generations ignores images[] — so the protocol tag must separate them.
 type Protocol = 'chat' | 'messages' | 'responses' | 'audio' | `images:${'generations' | 'edits'}`;
-type InferenceRequest = { authorization: string | undefined; rawBody: string; signal?: AbortSignal; origin?: RequestOrigin };
+type InferenceRequest = {
+  authorization: string | undefined;
+  rawBody: string;
+  signal?: AbortSignal;
+  origin?: RequestOrigin;
+  headers?: Record<string, string>;
+};
 type Gateway = {
   chatCompletions: (request: InferenceRequest) => Promise<Response>;
   messages: (request: InferenceRequest) => Promise<Response>;
   responses: (request: InferenceRequest) => Promise<Response>;
-  listModels: (authorization: string | undefined, options: { managedOnly: boolean; scope?: 'picker' }, openAiList: boolean) => Promise<Response>;
+  listModels: (authorization: string | undefined, options: { managedOnly: boolean; scope?: 'picker'; harness?: string }, openAiList: boolean) => Promise<Response>;
   images: (request: InferenceRequest & { operation: 'generations' | 'edits' }) => Promise<Response>;
   audio: (request: AudioRequest) => Promise<Response>;
   voices: (request: VoicesRequest) => Promise<Response>;
@@ -38,7 +44,7 @@ function failure(protocol: Protocol, requestId: string): Response {
 
 function inference(
   inflight: InflightBudget,
-  recordOutcome: (status: number) => void,
+  recordOutcome: (status: number, protocol?: string) => void,
   protocol: Protocol,
   replay: ReturnType<typeof createIdempotencyReplay>,
   call: (request: InferenceRequest) => Promise<Response>,
@@ -59,12 +65,17 @@ function inference(
         // reservation is already back and nobody reads this response. Keeping
         // it out of the error rate stops an aborting client from faking an
         // incident on /health.
-        if (body.reason !== 'client_aborted') recordOutcome(status);
+        if (body.reason !== 'client_aborted') recordOutcome(status, protocol);
         return status === 413 ? requestTooLargeResponse(requestId || undefined)
           : gatewayOverloadedResponse(body.retryAfterSeconds ?? 1, requestId || undefined);
       }
       try {
-        const request = {
+        const forwardHeaders: Record<string, string> = {};
+        for (const name of ['anthropic-beta', 'anthropic-version', 'openai-beta', 'x-app']) {
+          const val = c.req.header(name);
+          if (val) forwardHeaders[name] = val;
+        }
+        const request: InferenceRequest = {
           authorization: protocol === 'messages'
             ? messagesAuthorization(c.req.header('authorization'), c.req.header('x-api-key'))
             : c.req.header('authorization'),
@@ -75,6 +86,7 @@ function inference(
           rawBody: body.body, signal: c.req.raw?.signal,
           // The session message the call comes from, for the request log.
           origin: readRequestOrigin((name) => c.req.header(name)),
+          ...(Object.keys(forwardHeaders).length ? { headers: forwardHeaders } : {}),
         };
         body.body = '';
         const res = await cloudflareSafe(
@@ -82,7 +94,7 @@ function inference(
           // the first 2xx answer instead of executing and metering again.
           await replay(protocol, c.req.header('idempotency-key'), request, call),
         );
-        recordOutcome(res.status);
+        recordOutcome(res.status, protocol);
         return releaseWhenResponseEnds(res, body.release);
       } catch (error) {
         body.release();
@@ -90,7 +102,7 @@ function inference(
       }
     } catch (error) {
       console.error(protocol === 'chat' ? '[gateway] request failed' : `[gateway] ${protocol} request failed`, error);
-      recordOutcome(503);
+      recordOutcome(503, protocol);
       return failure(protocol, requestId);
     }
   };
@@ -102,7 +114,7 @@ function inference(
  * bytes: a transcription upload is multipart audio, which a text decode
  * would corrupt.
  */
-function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (status: number) => void, operation: AudioRequest['operation']) {
+function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (status: number, protocol?: string) => void, operation: AudioRequest['operation']) {
   return async (c: { req: { raw: Request; header: (name: string) => string | undefined } }) => {
     // Read before the body is consumed: for a Request built from FormData, Bun
     // derives the content type (the multipart boundary) from the unread body.
@@ -111,7 +123,7 @@ function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (statu
       const body = await readAdmittedBytes(c.req.raw, perRequestCapBytes, inflight);
       if (!body.ok) {
         const status = body.reason === 'too_large' ? 413 : 503;
-        if (body.reason !== 'client_aborted') recordOutcome(status);
+        if (body.reason !== 'client_aborted') recordOutcome(status, 'audio');
         return status === 413 ? requestTooLargeResponse() : gatewayOverloadedResponse(body.retryAfterSeconds ?? 1);
       }
       try {
@@ -124,7 +136,7 @@ function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (statu
         };
         body.body = new Uint8Array(0);
         const res = await cloudflareSafe(await gateway.audio(request));
-        recordOutcome(res.status);
+        recordOutcome(res.status, 'audio');
         return releaseWhenResponseEnds(res, body.release);
       } catch (error) {
         body.release();
@@ -132,7 +144,7 @@ function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (statu
       }
     } catch (error) {
       console.error(`[gateway] audio.${operation} request failed`, error);
-      recordOutcome(503);
+      recordOutcome(503, 'audio');
       return failure('audio', '');
     }
   };
@@ -144,7 +156,7 @@ function audio(gateway: Gateway, inflight: InflightBudget, recordOutcome: (statu
  * Claude account. The body is admitted against the same in-flight budget as
  * every inference request and forwarded byte for byte.
  */
-function claudeCode(gateway: Gateway, inflight: InflightBudget, recordOutcome: (status: number) => void) {
+function claudeCode(gateway: Gateway, inflight: InflightBudget, recordOutcome: (status: number, protocol?: string) => void) {
   return async (c: { req: { raw: Request; path: string } }) => {
     const raw = c.req.raw;
     const marker = '/claude-code';
@@ -154,19 +166,19 @@ function claudeCode(gateway: Gateway, inflight: InflightBudget, recordOutcome: (
     const body = await readAdmittedBody(raw, perRequestCapBytes, inflight);
     if (!body.ok) {
       const status = body.reason === 'too_large' ? 413 : 503;
-      if (body.reason !== 'client_aborted') recordOutcome(status);
+      if (body.reason !== 'client_aborted') recordOutcome(status, 'claude-code');
       return status === 413 ? requestTooLargeResponse() : gatewayOverloadedResponse(body.retryAfterSeconds ?? 1);
     }
     try {
       const bytes = new TextEncoder().encode(body.body);
       body.body = '';
       const res = await gateway.claudeCode({ method: 'POST', path, search, headers: raw.headers, body: bytes, signal: raw.signal });
-      recordOutcome(res.status);
+      recordOutcome(res.status, 'claude-code');
       return releaseWhenResponseEnds(res, body.release);
     } catch (error) {
       body.release();
       console.error('[gateway] claude-code request failed', error);
-      recordOutcome(503);
+      recordOutcome(503, 'claude-code');
       return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'Gateway unavailable' } }),
         { status: 503, headers: { 'content-type': 'application/json' } });
     }
@@ -194,7 +206,7 @@ export function registerRoutes(
   app: GatewayApp,
   gateway: Gateway,
   inflight: InflightBudget,
-  recordOutcome: (status: number) => void,
+  recordOutcome: (status: number, protocol?: string) => void,
   rateLimit: (request: Request, headers?: Headers, source?: string | null) => Response | null,
   reauthorize?: (request: ReplayRequest) => Promise<boolean>,
   shared?: SharedReplayStore,
@@ -233,10 +245,12 @@ export function registerRoutes(
   // `all` is the full discovery catalog; `picker` and `managed` stay maps.
   const models = limited((c: { req: { raw: Request; header: (name: string) => string | undefined; query: (name: string) => string | undefined } }) => {
     const scope = c.req.query('scope');
+    const harness = c.req.query('harness');
     const openAiList = scope !== 'managed' && scope !== 'picker' && scope !== 'all';
     return gateway.listModels(c.req.header('authorization'), {
       managedOnly: scope === 'managed',
       scope: scope === 'picker' || openAiList ? 'picker' : undefined,
+      ...(harness !== undefined ? { harness } : {}),
     }, openAiList).then(cloudflareSafe);
   });
   for (const prefix of ['/', '/v1/', '/v1/llm/', '/v1/openai/']) {

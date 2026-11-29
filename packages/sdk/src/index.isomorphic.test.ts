@@ -202,6 +202,8 @@ const SUBPATH_TIERS: Subpath[] = [
   { name: './wire-message-id', file: 'core/session/wire-message-id.ts', tier: 'isomorphic-core' },
   // Zero imports: the canonical wire value sets (re-exported by @kortix/api-contract/wire-values).
   { name: './wire-values', file: 'core/wire-values.ts', tier: 'isomorphic-core' },
+  // Zero imports: framework-free mirror of @kortix/api-contract/harness-registry.
+  { name: './harness-registry', file: 'core/harness-registry.ts', tier: 'isomorphic-core' },
   { name: './capture-rules', file: 'core/capture/rules.ts', tier: 'isomorphic-core' },
 ];
 

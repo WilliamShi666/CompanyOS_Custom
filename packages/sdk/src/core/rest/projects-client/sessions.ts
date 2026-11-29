@@ -9,6 +9,7 @@ import { noteSessionDeleted, noteSessionStopped } from '../../http/session-stopp
 import { isSessionLogPage } from '../../session-log/guard';
 import { loadSessionLogPage, type SessionLogPage, type SessionLogPageQuery } from '../../session-log/source';
 import type { AuditEvent } from './audit';
+import type { HarnessId } from '../../harness-registry';
 import type { SessionAttention, SessionBoardState, SessionInbound, SessionWorkState } from './multi-agent';
 import { type ConnectorSharing, unwrap } from './shared';
 
@@ -228,6 +229,10 @@ export interface ProjectSession {
   team_lead_session_id?: string | null;
   /** Who may send this session a message. Absent on an API before multi-agent. */
   inbound?: SessionInbound;
+  /** Harness runtime selected for this session. */
+  harness?: HarnessId;
+  /** Per-harness options persisted for this session. */
+  harness_options?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -371,6 +376,8 @@ export interface CreateProjectSessionInput {
   /** Client-generated RFC 4122 v4 UUID for optimistic navigation. */
   session_id?: string;
   provider?: 'platinum' | 'daytona';
+  harness?: HarnessId;
+  harness_options?: Record<string, unknown>;
   /** @deprecated Withdrawn — persistent machines left the product. The API ignores it. Removed in the next major. */
   persistent_machine?: boolean;
   branch_already_created?: boolean;

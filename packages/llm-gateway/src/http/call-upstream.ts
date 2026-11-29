@@ -31,6 +31,8 @@ export interface CallUpstreamOptions {
   // request logs/support tooling — every provider here tolerates unknown
   // headers, so this is safe to always send rather than gated per-transport.
   requestId?: string;
+  /** W3C traceparent header forwarded upstream for end-to-end trace correlation. */
+  traceparent?: string;
 }
 
 // The AI SDK provider packages build their outgoing request straight from
@@ -76,13 +78,18 @@ function toAiSdkFetch(fetchImpl: FetchImpl): AiSdkFetch {
 }
 
 /** The JSON request headers of a direct (bearer-key) call to `descriptor`. */
-export function upstreamHeaders(descriptor: UpstreamDescriptor, requestId?: string): Record<string, string> {
+export function upstreamHeaders(
+  descriptor: UpstreamDescriptor,
+  requestId?: string,
+  traceparent?: string,
+): Record<string, string> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (!descriptor.omitAuthorization) headers.authorization = `Bearer ${descriptor.apiKey}`;
   if (descriptor.appName) headers['x-title'] = descriptor.appName;
   if (descriptor.appReferer) headers['http-referer'] = descriptor.appReferer;
   if (descriptor.headers) Object.assign(headers, descriptor.headers);
   if (requestId) headers['x-request-id'] = requestId;
+  if (traceparent) headers.traceparent = traceparent;
   return headers;
 }
 
@@ -91,7 +98,7 @@ async function directOpenAiRequest(
   descriptor: UpstreamDescriptor,
   opts: CallUpstreamOptions,
 ): Promise<Response> {
-  const headers = upstreamHeaders(descriptor, opts.requestId);
+  const headers = upstreamHeaders(descriptor, opts.requestId, opts.traceparent);
 
   const payload = descriptor.resolvedModel ? { ...body, model: descriptor.resolvedModel } : body;
 
@@ -239,6 +246,7 @@ export async function callUpstream(
       signal: clientSignal,
       fetch: fetchImpl,
       requestId: opts.requestId,
+      traceparent: opts.traceparent,
     });
   } catch (err) {
     if (clientSignal?.aborted) throw new ClientAbortError();

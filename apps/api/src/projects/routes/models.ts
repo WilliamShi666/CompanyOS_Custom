@@ -2,6 +2,7 @@
 import { readModelAccess } from '../../llm-gateway/model-access';
 import { changeProjectModelAccess, getProjectModelAccess } from '../../repositories/project-model-access';
 import { createRoute, z } from '@hono/zod-openapi';
+import { HarnessIdSchema, type HarnessId } from '@kortix/api-contract';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
@@ -12,6 +13,7 @@ import { gatewayModelCatalog } from '../../llm-gateway/models/catalog-models';
 import { isRetiredManagedModelId } from '../../llm-gateway/models/managed-models';
 import { unavailableCatalog } from '../../llm-gateway/models/picker-catalog';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
+import { filterModelsForHarness, harnessSupportsClaudeSubscription } from '../../llm-gateway/models/wire-apis';
 import { runtimeModelCatalog } from '../../llm-gateway/models/runtime-catalog';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import {
@@ -195,14 +197,29 @@ export function registerModelsRoutes(): void {
       tags: ['projects'],
       summary: 'List models for the project model picker',
       ...auth,
-      request: { params: z.object({ workspaceId: z.string() }) },
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        query: z.object({
+          harness: HarnessIdSchema.optional(),
+        }),
+      },
       responses: {
         200: { description: 'OK', content: { 'application/json': { schema: z.any() } } },
-        ...errors(403, 404),
+        ...errors(400, 403, 404),
       },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
+      const rawHarness = c.req.query('harness');
+      let harness: HarnessId | undefined;
+      if (rawHarness !== undefined) {
+        const parsedHarness = HarnessIdSchema.safeParse(rawHarness);
+        if (!parsedHarness.success) {
+          return c.json({ error: `Invalid harness: ${rawHarness}`, code: 'invalid_harness' }, 400);
+        }
+        harness = parsedHarness.data;
+      }
+
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
 
@@ -218,10 +235,22 @@ export function registerModelsRoutes(): void {
         principalUserId: loaded.userId,
         personalUserId: await requestPersonalOwner(c, loaded),
       });
+      const models = harness ? filterModelsForHarness(catalog.models, harness) : catalog.models;
+      const defaultModel =
+        harness && catalog.defaultModel && !(catalog.defaultModel in models)
+          ? undefined
+          : catalog.defaultModel;
+      const claudeSubscription = await claudeSubscriptionPickerGroup({
+        accountId, projectId, userId: loaded.userId,
+        access: await getProjectModelAccess(projectId),
+        modelOverrides: catalog.modelOverrides,
+      });
       return c.json({
         ...catalog,
+        models,
+        defaultModel,
         // Discovery only: never add locked entries to the runnable picker.
-        catalog: unavailableCatalog(gatewayModelCatalog(projectId), catalog.models),
+        catalog: unavailableCatalog(gatewayModelCatalog(projectId), models),
         // Model prices are base prices: the platform fee is stated once, beside them.
         platformFeePercent: Math.round((llmPriceMarkup() - 1) * 1000) / 10,
         // Claude models on Claude accounts (Claude Code). A separate group,
@@ -229,11 +258,10 @@ export function registerModelsRoutes(): void {
         // pipeline, and the sandbox's boot list (`servableProjectCatalog`)
         // must not carry them. Each model's `enabled` follows the same model
         // settings as `models`.
-        claudeSubscription: await claudeSubscriptionPickerGroup({
-          accountId, projectId, userId: loaded.userId,
-          access: await getProjectModelAccess(projectId),
-          modelOverrides: catalog.modelOverrides,
-        }),
+        claudeSubscription:
+          harness && !harnessSupportsClaudeSubscription(harness)
+            ? { ...claudeSubscription, models: [] }
+            : claudeSubscription,
       });
     },
   );

@@ -32,10 +32,10 @@ provider, so neither service imports the other.
 | --- | --- | --- |
 | `src/main.ts` | app | Entry point. Builds the config, the harness boot context and the HTTP `serve` function. |
 | `src/app/` | app | `server.ts` (Hono app, auth gate, route mounting), `shutdown.ts`, `cli.ts` (management CLI). |
-| `src/routes/kortix/` | app | `/kortix/*`: health, refresh, config, abort, env, part, logs, diag, the Runtime API (`/kortix/runtime/*`), pty, env-rpc, git. Each route checks its own credential. |
+| `src/routes/kortix/` | app | `/kortix/*`: health, refresh, config, abort, env, part, logs, diag, metrics, the Runtime API (`/kortix/runtime/*`), pty, env-rpc, git. Each route checks its own credential. |
 | `src/routes/workspace/` | app | `/file`, `/find`, `/presentation`: daemon-owned access to `/workspace`, behind the user-context gate. |
 | `src/routes/proxy/` | app | `/proxy/:port`, `/web-proxy`, and the catch-all to the harness, behind the user-context gate. |
-| `src/harness/` | harness | `harness.ts` (resolver, `loadConfig`, boot context), `contract/` (ports app and routes call), `shared/` (boot and relay steps that are not pi-specific), `pi/` (the one adapter). See its [README](src/harness/README.md). |
+| `src/harness/` | harness | `harness.ts` (resolver, `loadConfig`, boot context), `contract/` (ports app and routes call), `shared/` (boot, relay, `supervisor.ts` process groups, and `request-trace.ts` ALS context), `pi/` (`pi` Roys Alpha & `pi-minimal` Pi profiles). See its [README](src/harness/README.md). |
 | `src/services/config-provider/` | services | Provides the config release a boot needs: the store outside the repository, its descriptor, notice and API calls. `obtain.ts` builds a release from the store, the checkout, the project snapshot (`src/lib/project-snapshot/`) or the API archive. `compiled-agent-config.ts` reads and writes the compiled agent config in env, raw or gzip-encoded, for every harness and route. |
 | `src/services/runtime-assets/` | services | CLI, agent, skill-overlay and harness-asset convergence (self-update); the runtime-truth ledger. `port.ts` is the contract a harness implements. |
 | `src/services/chrome/` | services | Kortix in Chrome, sandbox side: the bridge socket the user's Chrome extension dials through the preview proxy, and the loopback CDP endpoint `127.0.0.1:9333` it serves to `agent-browser --cdp 9333`. Protocol: `.agents/skills/kortix-chrome/references/protocol.md`. |
@@ -54,6 +54,7 @@ provider, so neither service imports the other.
 | `src/lib/release-store-lock.ts` | shared | The process-wide lock over the release store and the managed-skill overlay (`config-provider` and `runtime-assets`). |
 | `src/lib/kortix-api/` | shared | Control-plane contracts: relay context, `X-Kortix-User-Context` verification, the dead-token breaker. |
 | `src/lib/shutdown-state.ts` | shared | The process-wide one-shutdown claim (`beginDaemonShutdown`). |
+| `src/lib/metrics.ts` | shared | Bounded-cardinality Prometheus exposition metrics (`Counter`, `Gauge`, `Histogram`) shared across `routes/`, `services/`, and `harness/`. |
 | `src/types/` | shared | Types two modules need that may not import each other: `control-plane.ts` (`InitialTurnClaim`), `config-release.ts` (`ConfigReleaseReport`). Type declarations only. |
 | `src/extensions/codemode/worker.ts` | none (own lint layer) | The codemode sandbox worker: a second `bun build --compile` entrypoint (`scripts/build.sh`). pi starts it by this exact path in a compiled binary. It imports `@earendil-works/pi-codemode/worker` only. |
 | `src/utils/image-resize-worker.ts` | none (own lint layer) | pi's image resize worker: an extra `bun build --compile` entrypoint (`scripts/build.sh`). pi starts it by this exact path in a compiled binary. It imports the photon wasm redirect (`src/harness/pi/images.ts`) and pi's own worker module only. |
@@ -66,9 +67,9 @@ provider, so neither service imports the other.
 | `src/types/**` | `src/types/**` | none, and no runtime code at all |
 | `src/lib/**` | the shared layer | none |
 | `src/services/<name>/**` | its own folder, the shared layer | `egress-shim`: `node-forge`, `@kortix/api-contract`. `config-provider`, `runtime-assets`, `tools`: `@kortix/api-contract` |
-| `src/harness/harness.ts` | the harness, all services, the shared layer | none |
+| `src/harness/harness.ts` | the harness, all services, the shared layer | `@kortix/api-contract` (`harness-registry`) |
 | `src/harness/pi/**` | its own folder, `harness.ts`, `contract/`, `shared/`, all services, the shared layer | `@kortix/api-contract`, `@earendil-works/*`, `typebox`, `quickjs-wasi`, `@silvia-odwyer/photon-node`, `@anthropic-ai/claude-agent-sdk` and `@modelcontextprotocol/sdk` (Claude subscription models, `pi/claude/`), `@kortix/sdk/wire-message-id`, `@kortix/shared/peer-message-prompt` (the prompt envelope a turn's origin is read from) |
-| `src/harness/{contract,shared}/**` | `harness.ts`, `contract/`, `shared/`, all services, the shared layer | `@kortix/api-contract` (the daemon-to-API wire, `runtime-relay`), `@kortix/sdk/wire-message-id` (the session-log boot's restore note) |
+| `src/harness/{contract,shared}/**` | `harness.ts`, `contract/`, `shared/`, all services, the shared layer | `@kortix/api-contract` (the daemon-to-API wire, `runtime-relay`, `harness-registry`), `@kortix/sdk/wire-message-id` (the session-log boot's restore note) |
 | `src/routes/**` | `src/routes/**`, `harness.ts`, `contract/`, `shared/`, all services, the shared layer | `hono`, `@kortix/api-contract` |
 | `src/app/**`, `src/main.ts` | everything above except adapter internals | `hono`, `@kortix/api-contract` |
 | anything else under `src/` | nothing: a file outside every layer fails the lint | — |

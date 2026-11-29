@@ -21,6 +21,7 @@ import { heapStats } from 'bun:jsc'
 import { readFile, readdir, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { logger } from '@/lib/log/logger'
+import { setCgroupWorkingSetRatio } from '@/lib/metrics'
 import { DEEP_DISK_CLEANUP_PCT, knownSafeTargets, runDiskCleanup } from './disk-cleanup'
 
 export interface MemorySnapshot {
@@ -696,6 +697,13 @@ export function startResourceMonitor(opts: ResourceMonitorOptions): ResourceMoni
       // telemetry must never throw
     }
     latest = s
+    const cgroupRatio =
+      s.cgroup.workingSetMb !== null && s.cgroup.maxMb !== null && s.cgroup.maxMb > 0
+        ? s.cgroup.workingSetMb / s.cgroup.maxMb
+        : s.cgroup.usedPct !== null
+          ? s.cgroup.usedPct / 100
+          : null
+    setCgroupWorkingSetRatio(cgroupRatio)
     try {
       await runGuard(s)
     } catch {

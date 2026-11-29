@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { runWithContext } from '../lib/request-context';
 import { mockConfigModule } from './reaping/test-support/mock-config';
 import { renderSql as render } from './reaping/test-support/render-sql';
 import { WIRE_MESSAGE_ID } from './wire-message-id';
@@ -890,5 +891,34 @@ describe('session_turns ledger dual-write', () => {
     await clearSandboxTurn('sb-1', 'turn-token', 60_000);
 
     expect(executed[0]).toContain('60');
+  });
+
+  test('beginSandboxTurn and acceptSandboxTurn populate trace_id and harness_id on session_turns inserts', async () => {
+    await runWithContext(
+      'POST',
+      '/v1/sessions/sess-1/prompts',
+      async () => {
+        executeResults = [[{ ...OWNER, granted: true }]];
+        await beginSandboxTurn({ sandboxId: OWNER.sandbox_id }, {
+          token: 'trace-turn',
+          runtimeSessionId: 'ses_root',
+          messageId: 'msg_trace',
+        });
+        expect(executed[0]).toContain('trace_id');
+        expect(executed[0]).toContain('harness_id');
+        expect(executed[0]).toContain('4bf92f3577b34da6a3ce929d0e0e4736');
+        expect(executed[0]).toContain('kortix.project_sessions');
+
+        executeResults = [[{ ...OWNER, accepted: true }]];
+        await acceptSandboxTurn({ sandboxId: OWNER.sandbox_id }, 'trace-turn', {
+          runtimeSessionId: 'ses_root',
+          messageId: 'msg_trace',
+        });
+        expect(executed[1]).toContain('trace_id');
+        expect(executed[1]).toContain('harness_id');
+        expect(executed[1]).toContain('4bf92f3577b34da6a3ce929d0e0e4736');
+      },
+      '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+    );
   });
 });

@@ -79,7 +79,11 @@ function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse 
     // Read here, never by `parsePromptBody`: the `prompt_async` route parses its body with it, and
     // apps/api's proxy drops a client's `author` on the Kortix prompt route only.
     const author = promptAuthorFrom(input.author)
-    return author ? { ...prompt, author } : prompt
+    return {
+      ...prompt,
+      ...(author ? { author } : {}),
+      ...(input.traceparent ? { traceparent: input.traceparent } : {}),
+    }
   } catch (err) {
     return answer(400, { error: err instanceof Error ? err.message : String(err) })
   }
@@ -180,7 +184,7 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
       return answer(202, { ok: true })
     },
 
-    async command(sessionId, body) {
+    async command(sessionId, body, options) {
       const rt = runtime()
       if (!rt) return NOT_STARTED
       if (sessionId !== rt.rootId) return NOT_ROOT
@@ -194,6 +198,7 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
           ...(body.variant ? { variant: body.variant } : {}),
           ...(body.message_id ? { messageID: body.message_id } : {}),
         })
+        if (options?.traceparent) prompt = { ...prompt, traceparent: options.traceparent }
       } catch (err) {
         if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', command: err.command, agent: err.agent })
         return answer(400, { error: err instanceof Error ? err.message : String(err) })

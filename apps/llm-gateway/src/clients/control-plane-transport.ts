@@ -21,6 +21,7 @@ export class ApiUnavailableError extends Error {
   constructor(
     readonly path: string,
     readonly status?: number,
+    readonly body?: string,
   ) {
     super(`kortix api ${path} unavailable${status ? ` (${status})` : ''}`);
     this.name = 'ApiUnavailableError';
@@ -106,7 +107,8 @@ export function createControlPlaneTransport(opts: ApiClientOptions) {
           throw new ApiUnavailableError(path);
         }
         if (!response.ok) {
-          throw new ApiUnavailableError(path, response.status);
+          const body = response.status === 400 ? await response.text().catch(() => '') : undefined;
+          throw new ApiUnavailableError(path, response.status, body);
         }
         return (await response.json()) as T;
       },
@@ -133,7 +135,7 @@ export function createControlPlaneTransport(opts: ApiClientOptions) {
         // Worst case stays bounded by `maxAttempts`: 3 x 5 s plus ~0.3 s of
         // backoff before the caller is told the API is unreachable.
         isRetryable: (err) =>
-          err instanceof ApiUnavailableError ||
+          (err instanceof ApiUnavailableError && err.status !== 400) ||
           (retryOnTimeout && err instanceof TimeoutError),
       },
     );

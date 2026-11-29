@@ -7,6 +7,7 @@
  * zod. Every name here is harness-neutral.
  */
 import { z } from 'zod';
+import type { HarnessId } from './harness-registry';
 import type { RuntimeThreadStatus } from './wire-values';
 
 /** `POST /v1/projects/:projectId/turn-stream` kinds the daemon sends. */
@@ -649,25 +650,25 @@ export function toolAllowed(tools: Record<string, boolean> | undefined, tool: st
 
 /** The agent settings a harness applies. A setting a harness does not list is ignored there. */
 export const AGENT_SETTING_HARNESSES = {
-  description: ['pi'],
-  mode: ['pi'],
-  model: ['pi'],
-  variant: ['pi'],
-  temperature: ['pi'],
-  top_p: ['pi'],
+  description: ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'],
+  mode: ['pi', 'pi-minimal'],
+  model: ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'],
+  variant: ['pi', 'pi-minimal', 'codex', 'hermes'],
+  temperature: ['pi', 'pi-minimal', 'hermes'],
+  top_p: ['pi', 'pi-minimal', 'hermes'],
   options: [],
   color: [],
-  steps: ['pi'],
-  tools: ['pi'],
-  hidden: ['pi'],
-  permission: ['pi'],
-  disable: ['pi'],
-  prompt: ['pi'],
+  steps: ['pi', 'pi-minimal', 'claude-code', 'deepseek-harness', 'hermes'],
+  tools: ['pi', 'pi-minimal', 'claude-code', 'deepseek-harness', 'hermes'],
+  hidden: ['pi', 'pi-minimal'],
+  permission: ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'],
+  disable: ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'],
+  prompt: ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'],
   extensions: ['pi'],
   codemode: ['pi'],
-  run: ['pi'],
-  timeout: ['pi'],
-} as const satisfies Record<keyof CompiledAgent, readonly 'pi'[]>;
+  run: ['pi', 'pi-minimal'],
+  timeout: ['pi', 'pi-minimal'],
+} as const satisfies Record<keyof CompiledAgent, readonly HarnessId[]>;
 export type AgentSetting = keyof typeof AGENT_SETTING_HARNESSES;
 
 /** The agent settings `harness` ignores, in `AGENT_SETTING_HARNESSES` order. */

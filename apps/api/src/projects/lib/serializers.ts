@@ -1,4 +1,5 @@
 import type {
+  HarnessId,
   Project,
   ProjectSession,
   Secret,
@@ -163,7 +164,7 @@ export function serializeSession(
      */
     trimListMetadata?: boolean;
   },
-): ProjectSession {
+): ProjectSession & { harness?: HarnessId; harness_options?: Record<string, unknown> } {
   // Computed BEFORE the metadata-derived fields below, because name,
   // custom_name and runtime_sessions are all derived FROM metadata — redacting
   // the metadata object alone would still have leaked the runtime-synced title
@@ -214,6 +215,8 @@ export function serializeSession(
     custom_name: customName,
     labels: canAccess ? (row.labels ?? []) : [],
     agent_name: row.agentName,
+    harness: (row.harness || 'pi') as HarnessId,
+    harness_options: row.harnessOptions ?? {},
     // Lifecycle reads report the stored state: masking a ready runtime as
     // provisioning leaves manager and CLI reads permanently showing Starting.
     status: row.status,

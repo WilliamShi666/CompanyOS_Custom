@@ -25,6 +25,8 @@ export interface GatewayTraceInput {
   finalCost?: number;
   streaming?: boolean;
   billingMode?: string | null;
+  traceId?: string | null;
+  harnessId?: string | null;
   request?: unknown;
   response?: unknown;
   metadata?: Record<string, unknown>;
@@ -110,13 +112,31 @@ function asJson(value: unknown): Record<string, unknown> | null {
  * during the rollout window are covered by the insert-time fill trigger
  * (20261108090000100), which lifts the same keys.
  */
-function promotedColumns(metadata: Record<string, unknown> | undefined) {
+function promotedColumns(
+  metadata: Record<string, unknown> | undefined,
+  traceIdInput?: string | null,
+  harnessIdInput?: string | null,
+) {
+  const rawTraceId =
+    typeof traceIdInput === 'string' && traceIdInput.trim()
+      ? traceIdInput.trim()
+      : typeof metadata?.traceId === 'string' && metadata.traceId.trim()
+        ? metadata.traceId.trim()
+        : null;
+  const rawHarnessId =
+    typeof harnessIdInput === 'string' && harnessIdInput.trim()
+      ? harnessIdInput.trim()
+      : typeof metadata?.harnessId === 'string' && metadata.harnessId.trim()
+        ? metadata.harnessId.trim()
+        : null;
   return {
     servedModel:
       typeof metadata?.servedModel === 'string'
         ? clipText(stripNullBytes(metadata.servedModel))
         : null,
     usageEstimated: metadata?.usageEstimated === true,
+    traceId: rawTraceId ? clipText(stripNullBytes(rawTraceId)) : null,
+    harnessId: rawHarnessId ? clipText(stripNullBytes(rawHarnessId)) : null,
   };
 }
 
@@ -162,7 +182,7 @@ export function buildGatewayTraceRow(input: GatewayTraceInput) {
     finalCost: String(input.finalCost ?? 0),
     streaming: input.streaming ?? false,
     billingMode: input.billingMode || null,
-    ...promotedColumns(input.metadata),
+    ...promotedColumns(input.metadata, input.traceId, input.harnessId),
     request: stripNullBytesDeep(asJson(input.request)),
     response: stripNullBytesDeep(asJson(input.response)),
     metadata: boundMetadata(stripNullBytesDeep(input.metadata ?? {})),

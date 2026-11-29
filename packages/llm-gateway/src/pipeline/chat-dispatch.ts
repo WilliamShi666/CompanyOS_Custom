@@ -1,19 +1,28 @@
+import type { GatewayAttemptFailure } from '../domain';
 import { upstreamFetch } from '../upstream-fetch';
 import {
   estimateCachedPromptTokens,
   estimatePromptTokens,
 } from '../usage';
+import { protocolForUpstreamKind } from './circuit-breaker';
 import {
   type DispatchOutcome,
   dispatch,
 } from './dispatch';
 import {
-  DISPATCH_HOLD_SECONDS,
+  updateRouteMemoryAfterDispatch,
 } from './route-memory';
 import type { routeChat } from './routing';
 
 import { admitChat } from './admission';
 import type { ChatCompletionRequest, HandlerRuntime } from './chat-shared';
+
+export interface PriorDispatchAttempts {
+  attempts: number;
+  candidatesTried: string[];
+  attemptFailures: GatewayAttemptFailure[];
+  primaryByok?: boolean;
+}
 
 export async function dispatchChat(
   runtime: HandlerRuntime,
@@ -21,6 +30,7 @@ export async function dispatchChat(
   admitted: Omit<Exclude<Awaited<ReturnType<typeof admitChat>>, Response>, 'body'>,
   routed: Exclude<Awaited<ReturnType<typeof routeChat>>, Response>,
   inputBody: Record<string, unknown>,
+  prior?: PriorDispatchAttempts,
 ) {
   let body: Record<string, unknown> | null = inputBody;
   inputBody = {};
@@ -63,17 +73,15 @@ export async function dispatchChat(
    * model answering releases it.
    */
   const holdAfterDispatch = (outcome: DispatchOutcome) => {
-    if (outcome.model === routeModel) return routeMemory?.release(memoryKey);
-    // The plan started at a fallback: its hold was set when the routed model failed.
-    if (unavailable) return;
-    const failure = outcome.attemptFailures.filter((attempt) => attempt.routeModel === routeModel).at(-1);
-    const transient = failure && (failure.status === undefined || failure.status === 429 || failure.status >= 500);
-    if (!transient) return;
-    routeMemory?.hold(memoryKey, {
-      fallbackModel: outcome.model,
-      failure,
-      byok: resolvedCandidates[0]?.billingMode === 'none',
-    }, DISPATCH_HOLD_SECONDS);
+    updateRouteMemoryAfterDispatch({
+      routeMemory,
+      memoryKey,
+      routeModel,
+      servedModel: outcome.model,
+      unavailable: Boolean(unavailable),
+      attemptFailures: outcome.attemptFailures,
+      byok: prior?.primaryByok ?? resolvedCandidates[0]?.billingMode === 'none',
+    });
   };
   emit.mark('dispatch');
   const pending = dispatch(
@@ -109,12 +117,19 @@ export async function dispatchChat(
         ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
         : undefined,
       admitCharge: chargeAdmitted,
+      protocol: (d) => protocolForUpstreamKind(d.kind),
+      traceparent: req.origin?.traceparent,
     },
   );
   // Dispatch owns the parsed request now; this frame drops it before the
   // provider wait.
   body = null;
   const outcome = await pending;
+  if (prior) {
+    outcome.attempts += prior.attempts;
+    outcome.candidatesTried = [...prior.candidatesTried, ...outcome.candidatesTried];
+    outcome.attemptFailures = [...prior.attemptFailures, ...outcome.attemptFailures];
+  }
   emit.mark('upstream_response');
   if (outcome.response?.ok) holdAfterDispatch(outcome);
   return { outcome, streaming, promptTokenEstimate, cachedTokenEstimate, streamRedispatchBody };

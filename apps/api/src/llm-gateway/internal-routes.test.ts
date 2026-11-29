@@ -303,6 +303,19 @@ describe('POST /models managedOnly', () => {
 
     expect(Object.keys(managed)).toEqual([]);
   });
+
+  test('rejects an invalid harness parameter with 400 invalid_harness', async () => {
+    const res = await app().request(
+      '/models',
+      authedRequest({
+        principal: { userId: 'u', accountId: 'a', projectId: 'p', keyId: 'k' },
+        harness: 'not-a-harness',
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid harness', code: 'invalid_harness' });
+  });
 });
 
 describe('POST /trace — best-effort persistence never blocks the response', () => {

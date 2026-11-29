@@ -24,7 +24,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
-import { SessionUpdateInputSchema } from '@kortix/api-contract';
+import { type HarnessId, SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
@@ -69,6 +69,12 @@ import { personUserId } from './session-watch';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
 import { readRuntimeControlState } from '../lib/session-control-readers';
 import { sessionCreateSurface } from '../lib/session-surface';
+import { readCustomProviders } from '../../llm-gateway/custom-providers';
+import {
+  checkModelCompatibilityWithHarness,
+  parseSessionHarnessCreate,
+  patchRejectsHarnessMutation,
+} from '../lib/session-harness';
 
 import { readSessionsWorking } from '../lib/session-working-read';
 import { HIDDEN_SESSION_BOARD, readSessionBoards } from '../lib/session-board';
@@ -224,6 +230,17 @@ export function registerProjectSessionsRoutes(): void {
     }
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+    let effectiveHarness: HarnessId | null = null;
+    if (body.harness !== undefined) {
+      const harnessCheck = parseSessionHarnessCreate({
+        harness: body.harness,
+        harness_options: body.harness_options,
+      });
+      if (!harnessCheck.ok) {
+        return c.json(harnessCheck.body, harnessCheck.status);
+      }
+      effectiveHarness = harnessCheck.harness;
+    }
     // A child's multi-agent metadata (`agent_handle`, `team_lead`): a session
     // names only its own teammates, and a handle is unique among its children.
     const teamError = await teamCreateMetadataError({
@@ -233,12 +250,37 @@ export function registerProjectSessionsRoutes(): void {
       parentSessionId: typeof body.parent_session_id === 'string' ? body.parent_session_id : null,
     });
     if (teamError) return c.json({ error: teamError.error, code: teamError.code }, teamError.status);
+    let forkSourceHarness: string | null = null;
     if (body.fork_from_session_id !== undefined) {
       const forkInput = SessionCreateInputSchema.shape.fork_from_session_id.safeParse(body.fork_from_session_id);
       if (!forkInput.success || !forkInput.data) return c.json({ error: 'Invalid fork source' }, 400);
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
       const source = await loadVisibleSession(loaded, forkInput.data, c.get('sessionId') ?? null, callerKortixSessionId(c));
       if (!source || sessionIsTombstoned(source.row)) return c.json({ error: 'Not found' }, 404);
+      forkSourceHarness = source.row.harness ?? null;
+    }
+    if (!effectiveHarness && forkSourceHarness) {
+      const forkHarnessCheck = parseSessionHarnessCreate({
+        harness: forkSourceHarness,
+        harness_options: body.harness_options,
+      });
+      if (!forkHarnessCheck.ok) {
+        return c.json(forkHarnessCheck.body, forkHarnessCheck.status);
+      }
+      effectiveHarness = forkHarnessCheck.harness;
+    }
+    const requestedModel = normalizeString(body.model ?? body.opencode_model);
+    if (requestedModel && effectiveHarness) {
+      const customProviderIds = new Set(readCustomProviders(loaded.row.metadata).map((p) => p.id));
+      const compat = checkModelCompatibilityWithHarness({
+        harness: effectiveHarness,
+        model: requestedModel,
+        projectId,
+        customProviderIds,
+      });
+      if (!compat.ok) {
+        return c.json(compat.body, compat.status);
+      }
     }
 
     if (body.parent_session_id !== undefined) {
@@ -438,6 +480,8 @@ export function registerProjectSessionsRoutes(): void {
       runtime_context: 'INVALID_SESSION_RUNTIME_CONTEXT',
       connector_bindings: 'INVALID_SESSION_CONNECTOR_BINDINGS',
       secrets: 'INVALID_SESSION_SECRETS',
+      harness: 'invalid_harness',
+      harness_options: 'invalid_harness_options',
     };
     const issues: ReadonlyArray<{ path?: ReadonlyArray<PropertyKey>; message?: string }> =
       result.error?.issues ?? [];
@@ -951,6 +995,11 @@ export function registerProjectSessionsRoutes(): void {
     const body = await readJsonObject(c);
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+
+    const immutableHarnessError = patchRejectsHarnessMutation(body);
+    if (immutableHarnessError) {
+      return c.json(immutableHarnessError, 400);
+    }
 
     // runtime_session_id: the backend alone maps a Kortix session to its runtime session,
     // so a stale or forged client value cannot drift it.

@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { type SQL, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
+import { getRequestContext } from '../lib/request-context';
 import { notifyTurnLost } from '../shared/turn-lost-notifier';
 import type { DeadlineTarget } from './sandbox-deadline';
 import { contractIdleDeadline } from './sandbox-deadline';
@@ -189,6 +190,7 @@ export async function beginSandboxTurn(
   // returned, so a stop cannot commit between the two (it waits on the sandbox
   // row lock and then settles this row, or lands first and the grant matches
   // nothing). It ran as a second round trip before the prompt's upstream call.
+  const traceId = getRequestContext()?.traceId ?? null;
   const { withDbTransaction } = await import('../shared/db');
   const result = await withDbTransaction(async () => {
     await execute(sql`SELECT session.session_id FROM kortix.project_sessions session
@@ -199,10 +201,14 @@ export async function beginSandboxTurn(
       sql`WITH granted AS (${grant}), ledger AS (
             INSERT INTO kortix.session_turns
               (turn_token, session_id, sandbox_id, project_id, account_id,
-               runtime_session_id, message_id, state, started_at, created_at, updated_at)
+               runtime_session_id, message_id, trace_id, harness_id,
+               state, started_at, created_at, updated_at)
             SELECT ${turn.token}, granted.session_id, granted.sandbox_id,
                    granted.project_id, granted.account_id,
-                   ${turn.runtimeSessionId || null}, ${turn.messageId}, 'delivering',
+                   ${turn.runtimeSessionId || null}, ${turn.messageId},
+                   ${traceId},
+                   (SELECT ps.harness FROM kortix.project_sessions ps WHERE ps.session_id = granted.session_id LIMIT 1),
+                   'delivering',
                    ${observedAt}, now(), now()
               FROM granted
              WHERE granted.session_id IS NOT NULL
@@ -370,15 +376,19 @@ export async function acceptSandboxTurn(
   // by initialSandboxTurnMetadata and never passes through beginSandboxTurn,
   // so acceptance is that turn's first ledger write. One statement with the
   // promotion, for the same reason as beginSandboxTurn's.
+  const traceId = getRequestContext()?.traceId ?? null;
   const result = await withLedger(
     promote,
     sql`WITH accepted AS (${promote}), ledger AS (
           INSERT INTO kortix.session_turns
             (turn_token, session_id, sandbox_id, project_id, account_id,
-             runtime_session_id, message_id, state, started_at, accepted_at, created_at, updated_at)
+             runtime_session_id, message_id, trace_id, harness_id,
+             state, started_at, accepted_at, created_at, updated_at)
           SELECT ${token}, accepted.session_id, accepted.sandbox_id,
                  accepted.project_id, accepted.account_id,
                  ${identity?.runtimeSessionId ?? null}, ${identity?.messageId ?? null},
+                 ${traceId},
+                 (SELECT ps.harness FROM kortix.project_sessions ps WHERE ps.session_id = accepted.session_id LIMIT 1),
                  'active', now(), now(), now(), now()
             FROM accepted
            WHERE accepted.session_id IS NOT NULL
@@ -389,6 +399,8 @@ export async function acceptSandboxTurn(
                 accepted_at = coalesce(kortix.session_turns.accepted_at, now()),
                 runtime_session_id = coalesce(EXCLUDED.runtime_session_id, kortix.session_turns.runtime_session_id),
                 message_id = coalesce(EXCLUDED.message_id, kortix.session_turns.message_id),
+                trace_id = coalesce(kortix.session_turns.trace_id, EXCLUDED.trace_id),
+                harness_id = coalesce(kortix.session_turns.harness_id, EXCLUDED.harness_id),
                 updated_at = now()
           WHERE kortix.session_turns.state <> 'ended')
         SELECT * FROM accepted`,

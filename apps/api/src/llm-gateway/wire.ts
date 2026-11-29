@@ -1,4 +1,5 @@
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { HarnessIdSchema } from '@kortix/api-contract';
 import { config } from '../config';
 import { auth, errors, json, makeOpenApiApp } from '../openapi';
 import { createLlmGatewayRateLimitMiddleware } from '../middleware/rate-limit';
@@ -561,6 +562,9 @@ function modelsRoute(path: string) {
           description:
             "Omit for the OpenAI list of the models this key can call. `picker` is the caller's project SERVABLE set as a keyed map (~80KB: managed models the account may use, connected BYOK providers, routing-named ids, each stamped `enabled` — the same list the web model picker shows; sandboxes fetch it on every boot). `managed` is the platform-managed lineup only (~3KB). `all` is the full discovery catalog (~3.3MB), each entry stamped with its `availability`.",
           example: 'managed',
+        }),
+        harness: HarnessIdSchema.optional().openapi({
+          description: 'Optional harness id to filter returned models by compatible wire APIs.',
         }),
       }),
     },

@@ -66,8 +66,10 @@ export interface StreamObservation {
 }
 
 const HEARTBEAT = new TextEncoder().encode(': keep-alive\n\n');
-const DEFAULT_HEARTBEAT_MS = 10_000;
-const DEFAULT_INACTIVITY_MS = 90 * 60_000;
+export const DEFAULT_HEARTBEAT_MS = 10_000;
+export const DEFAULT_STREAM_INACTIVITY_MS = 120_000;
+export const REASONING_STREAM_INACTIVITY_MS = 300_000;
+const DEFAULT_INACTIVITY_MS = DEFAULT_STREAM_INACTIVITY_MS;
 const DEFAULT_MAX_REDISPATCH_ATTEMPTS = 2;
 const DEFAULT_REDISPATCH_DELAYS_MS = [250, 750];
 // The relay must hold an incomplete line to decide whether the next complete

@@ -21,6 +21,7 @@ export function createPiDiagnosticsService(
   runtime: () => PiRuntime | null,
   startError: () => string | null,
   releases: Pick<PiConfigReleases, 'report' | 'sourceCommit'>,
+  harnessId: 'pi' | 'pi-minimal' = 'pi',
 ): HarnessDiagnosticsService {
   return {
     // `HARNESS_RUNTIME_CAPABILITIES.pi` names what is native; pi/surface.ts answers the rest 501
@@ -29,12 +30,12 @@ export function createPiDiagnosticsService(
     // `runtime.stable_message_id.v1`: `admit` keeps a given message id, orders by position and
     // answers a known id as a duplicate, so apps/api sends a prompt under its own id.
     capabilities: async () => [
-      ...HARNESS_RUNTIME_CAPABILITIES.pi,
+      ...HARNESS_RUNTIME_CAPABILITIES[harnessId],
       RUNTIME_STABLE_MESSAGE_ID_CAPABILITY,
-      ...(runtime()?.multiAgentCapabilities() ?? []),
-      ...(runtime()?.contextCapabilities() ?? []),
+      ...(harnessId === 'pi' ? (runtime()?.multiAgentCapabilities() ?? []) : []),
+      ...(harnessId === 'pi' ? (runtime()?.contextCapabilities() ?? []) : []),
       // Claude subscription models: the image's `claude` program, or the pinned one a first turn installs (claude/install.ts).
-      RUNTIME_CLAUDE_AGENT_CAPABILITY,
+      ...(harnessId === 'pi' ? [RUNTIME_CLAUDE_AGENT_CAPABILITY] : []),
     ],
     async health(context, query): Promise<HarnessHealthReport> {
       const bootState: PiBootState = context.bootState
@@ -48,7 +49,7 @@ export function createPiDiagnosticsService(
       const config = releases.report()
       return {
         harness: {
-          id: 'pi',
+          id: harnessId,
           version: PI_HARNESS_VERSION,
           state,
           ready: !error && state === 'ok' && config.proven && initialSessionReady,

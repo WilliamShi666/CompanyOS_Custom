@@ -26,7 +26,7 @@ export type ModelTraits = { context?: number; output?: number; attachment?: bool
 export const CUSTOM_PROVIDERS_METADATA_KEY = 'custom_llm_providers';
 const PROVIDER_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 // Synthetic providers the gateway owns. Catalog provider ids are checked live.
-const RESERVED_IDS = new Set(['kortix', 'codex', 'auto']);
+const RESERVED_IDS = new Set(['kortix', 'codex', 'auto', 'aicodewith']);
 
 export const CustomLlmProviderInputSchema = z.object({
   name: z.string().trim().min(1).max(100),

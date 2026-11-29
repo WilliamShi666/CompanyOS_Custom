@@ -2,7 +2,9 @@ import { copySessionLog, withForkAttachmentCleanup } from '../session-log-fork';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { randomUUID } from 'node:crypto';
-import { SESSION_INITIAL_CONTEXT_MAX_CHARS, SessionCreateInputSchema } from '@kortix/api-contract';
+import { type HarnessId, SESSION_INITIAL_CONTEXT_MAX_CHARS, SessionCreateInputSchema } from '@kortix/api-contract';
+import { readCustomProviders } from '../../llm-gateway/custom-providers';
+import { checkModelCompatibilityWithHarness, parseSessionHarnessCreate } from './session-harness';
 import { projectSessionConnectorBindings, projectSessionGrants, projectSessionRuntimeContexts, projectSessions, sessionLifecycleCommands, sessionProviderSecretPools } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -1514,6 +1516,8 @@ async function insertSessionAndBindings(
     baseRef: string;
     providerName: SandboxProviderName;
     agentName: string;
+    harness: HarnessId;
+    harnessOptions: Record<string, unknown>;
     visibility: SessionSharing['visibility'];
     origin: SessionOrigin;
     parentSession: ParentSession;
@@ -1541,6 +1545,8 @@ async function insertSessionAndBindings(
     baseRef,
     providerName,
     agentName,
+    harness,
+    harnessOptions,
     visibility,
     origin,
     parentSession,
@@ -1571,6 +1577,8 @@ async function insertSessionAndBindings(
       // Do not set runtimeSessionId during wrapper-session creation.
       // Runtime root discovery persists it only after the runtime creates its root.
       agentName,
+      harness,
+      harnessOptions,
       status: 'provisioning',
       // Sessions are private to their creator by default; share via the
       // session-header control (visibility = project | restricted).
@@ -1712,6 +1720,8 @@ async function provisionCreatedSession(params: {
   accountId: string;
   baseRef: string;
   agentName: string;
+  harness: HarnessId;
+  harnessOptions: Record<string, unknown>;
   sessionModel: string | null;
   platformMetaAgent: boolean;
   repositoryAccess: boolean;
@@ -1727,6 +1737,8 @@ async function provisionCreatedSession(params: {
     accountId,
     baseRef,
     agentName,
+    harness,
+    harnessOptions,
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
@@ -1753,6 +1765,8 @@ async function provisionCreatedSession(params: {
       repoUrl: project.repoUrl,
       baseRef,
       agentName,
+      harness,
+      harnessOptions,
       sessionModel,
       platformMetaAgent,
       defaultBranch: project.defaultBranch,
@@ -1852,6 +1866,8 @@ export async function createProjectSession(input: {
   userId: string;
   requestingPrincipalType: 'human' | 'service_account';
   body: Record<string, unknown>;
+  harness?: string;
+  harnessOptions?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   extraEnvVars?: Record<string, string>;
   request?: RequestAuditContext;
@@ -1890,6 +1906,59 @@ export async function createProjectSession(input: {
   const { project, userId, body } = input;
   const projectId = project.projectId;
   const accountId = project.accountId;
+  const customProviderIds = new Set(readCustomProviders(project.metadata).map((p) => p.id));
+  const requestedExplicitModel = normalizeString(body.model ?? body.opencode_model);
+  const explicitHarness = input.harness ?? body.harness;
+  const explicitHarnessOptions = input.harnessOptions ?? body.harness_options;
+  let resolvedHarness: HarnessId | null = null;
+  let resolvedHarnessOptions: Record<string, unknown> | null = null;
+  if (explicitHarness !== undefined) {
+    const harnessCheck = parseSessionHarnessCreate({
+      harness: explicitHarness,
+      harness_options: explicitHarnessOptions,
+    });
+    if (!harnessCheck.ok) {
+      return { error: { status: harnessCheck.status, body: harnessCheck.body } };
+    }
+    resolvedHarness = harnessCheck.harness;
+    resolvedHarnessOptions = harnessCheck.harnessOptions;
+    if (requestedExplicitModel) {
+      const compat = checkModelCompatibilityWithHarness({
+        harness: resolvedHarness,
+        model: requestedExplicitModel,
+        projectId,
+        customProviderIds,
+      });
+      if (!compat.ok) {
+        return { error: { status: compat.status, body: compat.body } };
+      }
+    }
+  } else if (typeof body.fork_from_session_id === 'string') {
+    const [forkSource] = await db
+      .select({
+        harness: projectSessions.harness,
+        harnessOptions: projectSessions.harnessOptions,
+      })
+      .from(projectSessions)
+      .where(
+        and(
+          eq(projectSessions.sessionId, body.fork_from_session_id),
+          eq(projectSessions.projectId, projectId),
+        ),
+      )
+      .limit(1);
+    if (forkSource?.harness) {
+      const harnessCheck = parseSessionHarnessCreate({
+        harness: forkSource.harness,
+        harness_options: explicitHarnessOptions ?? forkSource.harnessOptions,
+      });
+      if (!harnessCheck.ok) {
+        return { error: { status: harnessCheck.status, body: harnessCheck.body } };
+      }
+      resolvedHarness = harnessCheck.harness;
+      resolvedHarnessOptions = harnessCheck.harnessOptions;
+    }
+  }
   if (!input.callerSessionId && body.parent_session_id !== undefined) {
     const parentId = SessionCreateInputSchema.shape.parent_session_id.safeParse(body.parent_session_id);
     if (!parentId.success || !parentId.data) return { error: { status: 400, body: { error: 'Invalid parent session' } } };
@@ -1989,6 +2058,37 @@ export async function createProjectSession(input: {
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
   const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess } = agent;
+  if (!resolvedHarness) {
+    const concreteAgentName =
+      agentName === 'default' && loadedAgents.defaultAgent
+        ? loadedAgents.defaultAgent
+        : agentName;
+    const agentSpec = loadedAgents.specs.find(
+      (spec) => spec.name === concreteAgentName && spec.enabled,
+    );
+    const harnessCheck = parseSessionHarnessCreate({
+      harness: agentSpec?.harness ?? undefined,
+      harness_options: explicitHarnessOptions ?? agentSpec?.harnessOptions ?? undefined,
+    });
+    if (!harnessCheck.ok) {
+      return { error: { status: harnessCheck.status, body: harnessCheck.body } };
+    }
+    resolvedHarness = harnessCheck.harness;
+    resolvedHarnessOptions = harnessCheck.harnessOptions;
+  }
+  const harness = resolvedHarness;
+  const harnessOptions = resolvedHarnessOptions ?? {};
+  if (explicitHarness === undefined && requestedExplicitModel) {
+    const compat = checkModelCompatibilityWithHarness({
+      harness,
+      model: requestedExplicitModel,
+      projectId,
+      customProviderIds,
+    });
+    if (!compat.ok) {
+      return { error: { status: compat.status, body: compat.body } };
+    }
+  }
   const colleagueAccessCheck = await checkColleagueAccessForCreate({ input, projectId, colleague: agent.myKortixColleague });
   if (colleagueAccessCheck.error) return { error: colleagueAccessCheck.error };
   const { colleagueAccess } = colleagueAccessCheck;
@@ -2004,6 +2104,17 @@ export async function createProjectSession(input: {
   });
   if (model.error) return { error: model.error };
   const { providerSecretPools, sessionModel, sessionModelSource } = model;
+  if (sessionModel) {
+    const compat = checkModelCompatibilityWithHarness({
+      harness,
+      model: sessionModel,
+      projectId,
+      customProviderIds,
+    });
+    if (!compat.ok) {
+      return { error: { status: compat.status, body: compat.body } };
+    }
+  }
 
   const connectors = await validateSessionConnectorsForAgent({
     input,
@@ -2161,6 +2272,8 @@ export async function createProjectSession(input: {
         baseRef,
         providerName,
         agentName,
+        harness,
+        harnessOptions,
         visibility,
         origin,
         parentSession,
@@ -2275,6 +2388,8 @@ export async function createProjectSession(input: {
     accountId,
     baseRef,
     agentName,
+    harness,
+    harnessOptions,
     sessionModel,
     platformMetaAgent,
     repositoryAccess,

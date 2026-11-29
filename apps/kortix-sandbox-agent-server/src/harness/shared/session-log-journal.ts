@@ -141,6 +141,7 @@ import type { KortixMessageInfo, KortixPart } from '@kortix/api-contract/transcr
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logger } from '@/lib/log/logger'
+import { setJournalDirtyEntries } from '@/lib/metrics'
 import { kortixEventBus, provideSessionLogJoinSnapshot, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import { sandboxRelayContext } from '@/lib/kortix-api/relay-context'
 import { noteControlPlaneResponse, sessionTokenPresumedDead } from '@/lib/kortix-api/session-token-health'
@@ -314,6 +315,10 @@ export class SessionLogJournal {
   /** True when every collected change is acknowledged. */
   get clean(): boolean {
     return this.dirty.size === 0 && this.threads.size === 0 && this.session === null
+  }
+
+  private syncDirtyMetric(): void {
+    setJournalDirtyEntries(this.dirty.size)
   }
 
   /**
@@ -520,6 +525,7 @@ export class SessionLogJournal {
     }
     for (const thread of threads) sessionLogEventBus().publish('log.thread', thread, thread.thread_id)
     for (const event of messages) sessionLogEventBus().publish('log.message', event, 'message' in event ? event.message.thread_id : undefined)
+    this.syncDirtyMetric()
   }
 
   /**
@@ -743,6 +749,7 @@ export class SessionLogJournal {
       logger.warn('[session-log] journal never acknowledged these pairs; dropping them', { pairs: unacked.map((e) => `${e.id}@${e.rev}`).slice(0, 20) })
       for (const e of unacked) this.dirty.delete(e.id)
       this.unacked = 0
+      this.syncDirtyMetric()
       return 'settled'
     }
     noteControlPlaneResponse(response.status, text)
@@ -779,6 +786,7 @@ export class SessionLogJournal {
     // Every message of the thread goes again at its new seq, also one the API took at its old seq.
     this.cursors.delete(thread)
     for (const [id, e] of this.dirty) if (e.message?.thread_id === thread) this.dirty.delete(id)
+    this.syncDirtyMetric()
     await this.collect()
     return 'repack'
   }
@@ -811,7 +819,10 @@ export class SessionLogJournal {
         logger.error('[session-log] journal refused the session patch; dropped it', { issue, session: JSON.stringify(batch.session).slice(0, 2_000) })
       }
     }
-    if (dropped > 0) return 'repack'
+    if (dropped > 0) {
+      this.syncDirtyMetric()
+      return 'repack'
+    }
     logger.error('[session-log] journal rejected a batch it cannot split; dropping it', { status: 400, body: text.slice(0, 200) })
     for (const e of batch.entries) if (this.dirty.get(e.id) === e) this.dirty.delete(e.id)
     this.settle(batch)
@@ -836,6 +847,7 @@ export class SessionLogJournal {
   private settle(batch: Batch): void {
     for (const thread of batch.threads) if (this.threads.get(thread.thread_id) === thread) this.threads.delete(thread.thread_id)
     if (batch.session && this.session === batch.session) this.session = null
+    this.syncDirtyMetric()
   }
 
   private sleep(): Promise<void> {

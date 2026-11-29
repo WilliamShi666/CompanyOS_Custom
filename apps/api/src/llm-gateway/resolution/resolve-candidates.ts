@@ -32,6 +32,8 @@ import {
   isRetiredManagedModelId,
 } from '../models/managed-models';
 import { resolveCatalogUpstream } from '../models/provider-registry';
+import { resolveAicodewithApiKey } from '../providers/aicodewith';
+import { type FirstClassProviderAdapter, getFirstClassProvider } from '../providers/registry';
 import {
   bedrockByokBaseUrl,
   codexDescriptor,
@@ -450,6 +452,107 @@ async function resolveCustomCandidates(context: Context, provider: CustomLlmProv
   return [customProviderDescriptor(provider, modelId, key ? { value: key.value, secretId: key.secretId } : null)];
 }
 
+/** First-class multi-protocol provider (e.g. aicodewith): BYOK pool keys with deployment env fallback. */
+async function resolveFirstClassCandidates(
+  context: Context,
+  adapter: FirstClassProviderAdapter,
+): Promise<UpstreamDescriptor[]> {
+  const { principal, effectiveModel } = context;
+  const modelId = effectiveModel.slice(adapter.id.length + 1);
+  if (!modelId) {
+    throw new GatewayResolutionError(
+      'model_not_found',
+      `"${effectiveModel}" is not a valid ${adapter.displayName} model id.`,
+      `Use "${adapter.id}/<model>" with a valid model id.`,
+    );
+  }
+  const decorate = (descriptor: UpstreamDescriptor): UpstreamDescriptor => {
+    const bare = descriptor.resolvedModel ?? modelId;
+    const pricingProvider = bare.startsWith('claude-')
+      ? 'anthropic'
+      : bare.startsWith('gpt-5') || bare.startsWith('codex-')
+        ? 'openai'
+        : bare.startsWith('deepseek-')
+          ? 'deepseek'
+          : undefined;
+    if (!pricingProvider) return descriptor;
+    const pricing = livePricing(pricingProvider, bare);
+    const caps = capabilitiesForModel(pricingProvider, bare);
+    return {
+      ...descriptor,
+      ...(pricing ? { pricing } : {}),
+      reasoning: caps.reasoning,
+      temperature: caps.temperature,
+    };
+  };
+
+  if (principal.projectId) {
+    const pool = await selectedPool(context, adapter.id, adapter.envVar);
+    if (pool?.configured) {
+      const keys = readableAccountKeys(pool.secrets);
+      if (!keys.length) {
+        throw new GatewayResolutionError(
+          pool.coolingDown ? 'provider_pool_rate_limited' : 'provider_not_connected',
+          pool.coolingDown
+            ? `All selected ${adapter.id} keys are cooling down after rate limits.`
+            : `No usable ${adapter.id} key is selected for this session.`,
+          pool.coolingDown
+            ? 'Retry after the provider cooldown, or select another granted key.'
+            : 'Select a granted key in session settings.',
+          pool.retryAfterSeconds,
+        );
+      }
+      return keys.map(({ identifier, value }) =>
+        decorate({
+          ...adapter.resolveDescriptor(modelId, value),
+          credentialRef: identifier,
+          poolSecretId: identifier,
+        }),
+      );
+    }
+
+    const shared = await resolveGatewayKeyValues({
+      ...keyScope(context),
+      providerId: adapter.id,
+      name: adapter.envVar,
+      sessionId: principal.sessionId,
+      probe: context.options?.probe,
+    });
+    if (shared.keys.length) {
+      return shared.keys.map(({ identifier, value }) =>
+        decorate({
+          ...adapter.resolveDescriptor(modelId, value),
+          credentialRef: identifier,
+          ...(shared.store === 'named' ? { poolSecretId: identifier } : {}),
+        }),
+      );
+    }
+    if (shared.coolingDown) {
+      throw new GatewayResolutionError(
+        'provider_pool_rate_limited',
+        `All ${adapter.id} keys this request may use are cooling down after rate limits.`,
+        'Retry after the provider cooldown, or add another key in Models.',
+        shared.retryAfterSeconds,
+      );
+    }
+    const envKey = adapter.id === 'aicodewith' ? resolveAicodewithApiKey(null) : process.env[adapter.envVar]?.trim() || null;
+    if (envKey) {
+      return [decorate({ ...adapter.resolveDescriptor(modelId, envKey), credentialRef: `env:${adapter.envVar}` })];
+    }
+    throw byokNotConnected(principal, adapter.id, shared.withheld);
+  }
+
+  const envKey = adapter.id === 'aicodewith' ? resolveAicodewithApiKey(null) : process.env[adapter.envVar]?.trim() || null;
+  if (envKey) {
+    return [decorate({ ...adapter.resolveDescriptor(modelId, envKey), credentialRef: `env:${adapter.envVar}` })];
+  }
+  throw new GatewayResolutionError(
+    'provider_not_connected',
+    `No ${adapter.id} API key is configured.`,
+    `Configure ${adapter.envVar} or add a ${adapter.id} API key in project settings, then retry.`,
+  );
+}
+
 /**
  * The managed route on Kortix's own credentials. Cloud-only:
  * getRuntimeManagedModel() matches only when KORTIX_MANAGED_PROVIDER_ENABLED is
@@ -540,6 +643,9 @@ export async function resolveCandidates(
 
   const custom = resolution?.customProviders?.find((candidate) => candidate.id === provider);
   if (custom) return resolveCustomCandidates(context, custom);
+
+  const firstClass = getFirstClassProvider(provider);
+  if (firstClass) return resolveFirstClassCandidates(context, firstClass);
 
   const byok = resolveCatalogUpstream(provider, provider ? effectiveModel.slice(provider.length + 1) : undefined);
   let byokMiss: ByokMiss | null = null;

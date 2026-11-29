@@ -194,6 +194,8 @@ export interface PiSessionInput {
   providers: readonly (Provider | undefined)[]
   /** pi's per-model compaction reserves for a configured reserve floor (model.ts `compactionSettings`). */
   compaction?: CompactionBuilder
+  /** When true (pi-minimal profile), skip global system extension packages from settings.json. */
+  skipSystemPackages?: boolean
 }
 
 /** A per-model compaction override set, built from the reserve a project configures. */
@@ -315,10 +317,12 @@ export async function createPiSession(input: PiSessionInput): Promise<PiSession>
   for (const name of input.prebuilt?.names ?? []) project.npmNames.add(name)
   project.kept.push(...(input.prebuilt?.resources ?? []))
   // A package the project pins itself replaces the system one (pi would load both: a path and an npm name differ).
-  const systemEntries = ((globalSettings.packages as PackageSource[] | undefined) ?? []).filter((entry) => {
-    const npm = parseNpmSource(sourceOf(entry))
-    return !npm || !project.npmNames.has(npm.name)
-  })
+  const systemEntries = input.skipSystemPackages
+    ? []
+    : ((globalSettings.packages as PackageSource[] | undefined) ?? []).filter((entry) => {
+        const npm = parseNpmSource(sourceOf(entry))
+        return !npm || !project.npmNames.has(npm.name)
+      })
   const system = installedPackages(systemEntries, join(input.agentDir, 'npm'))
   // pi compacts at `window - reserve`; the reserve is the model's output budget (model.ts
   // `compactionSettings`), so a request always has room for a full answer. The image's

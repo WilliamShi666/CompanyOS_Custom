@@ -102,6 +102,30 @@ describe('verifyProviderConnection before the upstream call', () => {
 
     expect(result).toEqual({ status: 'unknown', message: 'No upstream candidate was resolved for this provider.' });
   });
+
+  test('aicodewith picks a first-class catalog model by default and verifies the key', async () => {
+    stubFetch(() => Response.json({ id: 'resp_1', output: [] }));
+    const resolvedModels: string[] = [];
+    const result = await verifyProviderConnection(PRINCIPAL, 'aicodewith', {
+      resolveCandidates: async (_p, model) => {
+        resolvedModels.push(model);
+        return [
+          {
+            provider: 'aicodewith',
+            kind: 'openai-responses',
+            baseUrl: 'https://api.aicodewith.com/chatgpt/v1',
+            apiKey: 'acw-test',
+            billingMode: 'none',
+            markup: 0,
+            resolvedModel: 'codex-mini-latest',
+          },
+        ];
+      },
+    });
+
+    expect(resolvedModels).toEqual(['aicodewith/codex-mini-latest']);
+    expect(result).toEqual({ status: 'verified', message: 'The provider accepted the key.' });
+  });
 });
 
 describe('verifyProviderConnection upstream verdicts', () => {

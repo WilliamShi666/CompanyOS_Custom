@@ -29,6 +29,8 @@ function row(
     sandboxUrl: null,
     runtimeSessionId: null,
     agentName: 'default',
+    harness: 'pi',
+    harnessOptions: {},
     status: 'running',
     error: null,
     createdBy: VIEWER_ID,

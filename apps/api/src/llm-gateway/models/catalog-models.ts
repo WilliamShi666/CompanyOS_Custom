@@ -1,3 +1,4 @@
+import type { WireDialect } from '@kortix/api-contract';
 import {
   type Catalog,
   type CatalogCost,
@@ -6,6 +7,8 @@ import {
   type CatalogReasoningOption,
   catalogModelForWireModel as catalogModelForWireModelCanonical,
 } from '@kortix/llm-catalog';
+import { aicodewithCatalog } from '../providers/aicodewith';
+import { getFirstClassProvider } from '../providers/registry';
 import { resolveCatalogUpstream } from './provider-registry';
 import { runtimeModelCatalog } from './runtime-catalog';
 import { getRuntimeManagedModel, managedLineupRevision, type ManagedModel } from './managed-models';
@@ -56,6 +59,7 @@ interface GatewayModel {
   open_weights?: boolean;
   // When models.dev last refreshed this model's own entry.
   last_updated?: string;
+  wire_apis?: readonly WireDialect[];
 }
 
 function modelsById(catalog: Catalog): Map<string, CatalogModel> {
@@ -171,6 +175,11 @@ export const catalogModelForWireModel = (
     const managed = getRuntimeManagedModel(wireModel);
     return managed ? managedCatalogModel(managed) : undefined;
   }
+  const slash = wireModel.indexOf('/');
+  const firstClass = getFirstClassProvider(wireModel.slice(0, slash))
+    ?.catalogModels?.()
+    .find((m) => m.id === wireModel.slice(slash + 1));
+  if (firstClass) return firstClass as CatalogModel;
   return catalogModelForWireModelCanonical(wireModel, catalog);
 };
 
@@ -306,6 +315,7 @@ function refreshedCatalogs(): {
     cachedByokAndCodex = {
       ...gatewayModelsAll(catalog),
       ...gatewayCodexModels(catalog),
+      ...aicodewithCatalog(),
     };
   }
   if (managedRevision !== cachedManagedRevision) cachedManaged = managedModels();

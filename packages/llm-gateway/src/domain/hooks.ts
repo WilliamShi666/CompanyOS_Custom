@@ -114,4 +114,6 @@ export interface ListModelsOptions {
    * to answer `ModelNotFound`). `managed` is the legacy managed-only subset.
    */
   scope?: 'managed' | 'picker';
+  /** Optional harness id used by the control plane to filter compatible models. */
+  harness?: string;
 }

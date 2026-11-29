@@ -1,5 +1,6 @@
 import { shredAgentEnvFile } from '@/harness/shared/agent-env-file'
 import { stopSessionLogJournal } from '@/harness/shared/session-log-journal'
+import { shutdownAllSupervisedProcesses } from '@/harness/shared/supervisor'
 import { flushDriveSyncOnShutdown } from '@/services/drive-sync/drive-sync'
 import { stopEgressShim } from '@/services/egress-shim'
 import { logger } from '@/lib/log/logger'
@@ -65,6 +66,11 @@ export function installShutdownHandlers(
         logger.warn('[shutdown] harness stop failed', err)
       } finally {
         clearTimeout(deadline)
+      }
+      try {
+        await shutdownAllSupervisedProcesses()
+      } catch (err) {
+        logger.warn('[shutdown] supervisor shutdown failed', err)
       }
       logger.info('[shutdown] done', { reason, exitCode })
       exit(exitCode)

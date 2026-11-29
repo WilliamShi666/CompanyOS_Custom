@@ -118,6 +118,8 @@ function createdSessionRow(): ProjectSessionRow {
     sandboxUrl: null,
     runtimeSessionId: null,
     agentName: 'default',
+    harness: 'pi',
+    harnessOptions: {},
     status: 'queued',
     error: null,
     labels: [],

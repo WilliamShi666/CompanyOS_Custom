@@ -4,6 +4,7 @@ import {
   DEFAULT_MAX_REQUEST_BYTES,
   InflightBudget,
   createGateway,
+  upstreamBreakers,
 } from '@kortix/llm-gateway';
 import { wellKnownResponse } from '@kortix/shared/well-known';
 import { automaticInflightBudgetBytes } from './memory-budget';
@@ -42,6 +43,7 @@ import { createApiClient } from './clients/api-client';
 import { config } from './config';
 import { registerHealth } from './health';
 import { trackInflight } from './inflight';
+import { type GatewayMetrics, createGatewayMetrics, metricsEnabled } from './metrics';
 import { type TraceSink, createLangfuseSink } from './observability/langfuse';
 import { createGatewayLogger } from './observability/logger';
 import { registerRoutes } from './routes';
@@ -56,6 +58,7 @@ export interface GatewayServer {
   traces: TraceSink | null;
   /** Requests still being served, including streams still relaying. */
   inflightRequests: () => number;
+  metrics: GatewayMetrics;
 }
 
 // Cloudflare replaces an ORIGIN 502 or 504 with its own HTML "Bad gateway"
@@ -133,6 +136,14 @@ export function buildServer(
     );
 
   const { recordOutcome, recordUpstream, trafficSnapshot, upstreamSignals } = createTraffic();
+  const metrics = createGatewayMetrics({
+    getInflightUtilization: () => inflight.utilisation,
+    getBreakerStates: () => upstreamBreakers.stateSummary(),
+  });
+  const onOutcome = (status: number, protocol?: string) => {
+    recordOutcome(status);
+    metrics.recordRequest(protocol, status);
+  };
   const rateLimit = createTokenRateLimit(
     options.requestsPerMinutePerCredential ?? config.requestsPerMinutePerCredential,
     options.requestsPerMinuteUnvalidated ?? config.requestsPerMinuteUnvalidated,
@@ -181,6 +192,13 @@ export function buildServer(
       listModels: api.listModels,
       recordTrace: async (trace) => {
         recordUpstream(trace);
+        const timing = trace.metadata?.timing as Record<string, unknown> | undefined;
+        if (typeof timing?.upstream_response_ms === 'number' && timing.upstream_response_ms >= 0) {
+          metrics.observeTtft(timing.upstream_response_ms / 1000, trace.streaming);
+        }
+        if (trace.streaming && !trace.ok) {
+          metrics.recordStreamIncomplete(trace.errorCode);
+        }
         const sinks: Promise<unknown>[] = [api.recordTrace(trace)];
         if (traces) sinks.push(traces.record(trace));
         await Promise.allSettled(sinks);
@@ -212,7 +230,12 @@ export function buildServer(
   }
   const inflightRequests = trackInflight(app);
   registerHealth(app, api, inflight, traces, trafficSnapshot, upstreamSignals, rateLimit);
-  registerRoutes(app, gateway, inflight, recordOutcome, rateLimit, async (request) => {
+  app.get('/metrics', (c) => {
+    if (!metricsEnabled()) return c.text('metrics disabled\n', 404);
+    c.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+    return c.body(metrics.render());
+  });
+  registerRoutes(app, gateway, inflight, onOutcome, rateLimit, async (request) => {
     // A replayed Idempotency-Key answer is still a request: re-run the same
     // credential + budget composition the pipeline's admission runs before a
     // cached answer is served (KRTX-4612 review). Hits only; the first
@@ -244,5 +267,5 @@ export function buildServer(
       return c.json({ error: { message: 'Method not allowed' } }, 405);
     });
   }
-  return { app, traces, inflightRequests };
+  return { app, traces, inflightRequests, metrics };
 }

@@ -74,8 +74,118 @@ export const OPENCODE_CAPABILITIES: AdapterCapabilities = {
   rendered: { ...OPENCODE_NATIVE, attachments: { ...OPENCODE_NATIVE.attachments, tool_result: true }, compaction: ['summary_first_tail', 'layout'] },
 };
 
+const PI_MINIMAL_NATIVE: CapabilityFeatures = {
+  tool_error_channel: false, // openai-chat role:tool has no is_error
+  attachments: { user: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], tool_result: false },
+  compaction: ['summary_first_tail'],
+  subagents: 'none', // skips the 13 heavy extensions including kortix-subagents
+  todos: false,
+  reasoning_replay: 'same_model',
+  freeform_tool_input: false,
+};
+export const PI_MINIMAL_CAPABILITIES: AdapterCapabilities = {
+  harness: 'pi-minimal',
+  harness_versions: PI_CAPABILITIES.harness_versions,
+  schema_minors: [1],
+  dialects: ['openai-chat'],
+  native: PI_MINIMAL_NATIVE,
+  rendered: {
+    ...PI_MINIMAL_NATIVE,
+    attachments: { ...PI_MINIMAL_NATIVE.attachments, tool_result: true },
+    compaction: ['summary_first_tail', 'layout'],
+  },
+};
+
+const CLAUDE_CODE_NATIVE: CapabilityFeatures = {
+  tool_error_channel: true, // Anthropic tool_result supports is_error
+  attachments: { user: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'], tool_result: true },
+  compaction: ['summary_first_tail'],
+  subagents: 'async', // native SubAgent & Agent Teams
+  todos: true,
+  reasoning_replay: 'same_model', // thinking blocks carry provider signatures
+  freeform_tool_input: false,
+};
+export const CLAUDE_CODE_CAPABILITIES: AdapterCapabilities = {
+  harness: 'claude-code',
+  harness_versions: '>=2.0.0',
+  schema_minors: [1],
+  dialects: ['anthropic-messages'],
+  native: CLAUDE_CODE_NATIVE,
+  rendered: { ...CLAUDE_CODE_NATIVE, compaction: ['summary_first_tail', 'layout', 'text_tail'] },
+};
+
+const CODEX_NATIVE: CapabilityFeatures = {
+  tool_error_channel: false,
+  attachments: { user: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], tool_result: true },
+  compaction: ['summary_first_tail', 'layout', 'opaque'], // OpenAI Responses remote encrypted compaction
+  subagents: 'async', // spawn/send/wait/close/resume
+  todos: true,
+  reasoning_replay: 'same_model', // encrypted reasoning items
+  freeform_tool_input: true, // custom tools such as apply_patch
+};
+export const CODEX_CAPABILITIES: AdapterCapabilities = {
+  harness: 'codex',
+  harness_versions: '>=0.1.0',
+  schema_minors: [1],
+  dialects: ['openai-responses'],
+  native: CODEX_NATIVE,
+  rendered: { ...CODEX_NATIVE },
+};
+
+const DEEPSEEK_HARNESS_NATIVE: CapabilityFeatures = {
+  tool_error_channel: true,
+  attachments: { user: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], tool_result: false },
+  compaction: ['summary_first_tail'],
+  subagents: 'async', // dsh-agent-teams
+  todos: true,
+  reasoning_replay: 'same_model',
+  freeform_tool_input: false,
+};
+export const DEEPSEEK_HARNESS_CAPABILITIES: AdapterCapabilities = {
+  harness: 'deepseek-harness',
+  harness_versions: '>=0.1.0',
+  schema_minors: [1],
+  dialects: ['openai-chat', 'anthropic-messages'],
+  native: DEEPSEEK_HARNESS_NATIVE,
+  rendered: {
+    ...DEEPSEEK_HARNESS_NATIVE,
+    attachments: { ...DEEPSEEK_HARNESS_NATIVE.attachments, tool_result: true },
+    compaction: ['summary_first_tail', 'layout'],
+  },
+};
+
+const HERMES_NATIVE: CapabilityFeatures = {
+  tool_error_channel: true,
+  attachments: { user: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], tool_result: false },
+  compaction: ['summary_first_tail'],
+  subagents: 'sync',
+  todos: true,
+  reasoning_replay: 'same_model',
+  freeform_tool_input: false,
+};
+export const HERMES_CAPABILITIES: AdapterCapabilities = {
+  harness: 'hermes',
+  harness_versions: '>=0.1.0',
+  schema_minors: [1],
+  dialects: ['openai-chat', 'anthropic-messages', 'openai-responses'],
+  native: HERMES_NATIVE,
+  rendered: {
+    ...HERMES_NATIVE,
+    attachments: { ...HERMES_NATIVE.attachments, tool_result: true },
+    compaction: ['summary_first_tail', 'layout'],
+  },
+};
+
 /** The harnesses a session can run on, by id (`SessionLogHarnessSchema`). */
-export const ADAPTER_CAPABILITIES: Record<SessionLogHarness, AdapterCapabilities> = { pi: PI_CAPABILITIES, opencode: OPENCODE_CAPABILITIES };
+export const ADAPTER_CAPABILITIES: Record<SessionLogHarness, AdapterCapabilities> = {
+  pi: PI_CAPABILITIES,
+  'pi-minimal': PI_MINIMAL_CAPABILITIES,
+  'claude-code': CLAUDE_CODE_CAPABILITIES,
+  codex: CODEX_CAPABILITIES,
+  'deepseek-harness': DEEPSEEK_HARNESS_CAPABILITIES,
+  hermes: HERMES_CAPABILITIES,
+  opencode: OPENCODE_CAPABILITIES,
+};
 
 /**
  * pi: subagents (the `task` tool), compaction, slash commands (prompt templates) and steering are
@@ -83,6 +193,11 @@ export const ADAPTER_CAPABILITIES: Record<SessionLogHarness, AdapterCapabilities
  */
 export const HARNESS_RUNTIME_CAPABILITIES: Record<SessionLogHarness, readonly RuntimeCapability[]> = {
   pi: ['session.subagents', 'session.compact', 'session.commands', 'session.steer', 'session.log.v2'],
+  'pi-minimal': ['session.compact', 'session.commands', 'session.steer', 'session.log.v2'],
+  'claude-code': ['session.compact', 'session.commands', 'session.subagents', 'session.mcp', 'session.todo', 'session.steer', 'session.log.v2'],
+  codex: ['session.compact', 'session.subagents', 'session.mcp', 'session.todo', 'session.steer', 'session.log.v2'],
+  'deepseek-harness': ['session.compact', 'session.commands', 'session.subagents', 'session.mcp', 'session.todo', 'session.steer', 'session.log.v2', 'session.team_tasks'],
+  hermes: ['session.compact', 'session.commands', 'session.subagents', 'session.mcp', 'session.todo', 'session.steer', 'session.log.v2'],
   opencode: RUNTIME_CAPABILITIES,
 };
 

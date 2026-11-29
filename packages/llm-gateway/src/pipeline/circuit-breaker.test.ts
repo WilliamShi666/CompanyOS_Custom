@@ -122,6 +122,67 @@ describe('dispatch with an open circuit', () => {
     for (let i = 0; i < 5; i++) await run(503);
     expect(breakers.state(breakerKey(a, 'model-a'))).toBe('open');
   });
+  test('5 consecutive 502s on (aicodewith, anthropic-messages) opens ONLY anthropic-messages while openai-responses and openai-chat remain closed', async () => {
+    const breakers = new CircuitBreakers({ now: clock().now });
+    const aicodewithAnthropic: UpstreamDescriptor = {
+      provider: 'aicodewith',
+      kind: 'anthropic',
+      baseUrl: 'https://api.aicodewith.com/v1',
+      apiKey: 'acw-key',
+      billingMode: 'none',
+      markup: 0,
+      resolvedModel: 'claude-sonnet-4-6',
+    };
+    const aicodewithResponses: UpstreamDescriptor = {
+      provider: 'aicodewith',
+      kind: 'openai-responses',
+      baseUrl: 'https://api.aicodewith.com/chatgpt/v1',
+      apiKey: 'acw-key',
+      billingMode: 'none',
+      markup: 0,
+      resolvedModel: 'gpt-5.3-codex',
+    };
+    const aicodewithChat: UpstreamDescriptor = {
+      provider: 'aicodewith',
+      kind: 'openai-compat',
+      baseUrl: 'https://api.aicodewith.com/v1',
+      apiKey: 'acw-key',
+      billingMode: 'none',
+      markup: 0,
+      resolvedModel: 'deepseek-chat',
+    };
+
+    const anthropicKey = breakerKey(aicodewithAnthropic, 'claude-sonnet-4-6', 'anthropic-messages');
+    const responsesKey = breakerKey(aicodewithResponses, 'gpt-5.3-codex', 'openai-responses');
+    const chatKey = breakerKey(aicodewithChat, 'deepseek-chat', 'openai-chat');
+
+    for (let i = 0; i < 5; i++) {
+      await dispatch(
+        { model: 'claude-sonnet-4-6', messages: [{ role: 'user', content: 'hi' }] },
+        { model: 'claude-sonnet-4-6', candidates: [aicodewithAnthropic], fallbackModels: [] } as never,
+        {
+          requestId: `r_${i}`,
+          logger,
+          breakers,
+          protocol: 'anthropic-messages',
+          fetchImpl: async () => new Response('{"error":"bad gateway"}', { status: 502 }),
+          resolveCandidates: async () => [],
+        },
+      );
+    }
+
+    expect(breakers.state(anthropicKey)).toBe('open');
+    expect(breakers.allow(anthropicKey)).toBe(false);
+    expect(breakers.state(responsesKey)).toBe('closed');
+    expect(breakers.allow(responsesKey)).toBe(true);
+    expect(breakers.state(chatKey)).toBe('closed');
+    expect(breakers.allow(chatKey)).toBe(true);
+
+    // Even with the exact same descriptor/model/credential, a different protocol stays isolated
+    const sameModelChatKey = breakerKey(aicodewithAnthropic, 'claude-sonnet-4-6', 'openai-chat');
+    expect(breakers.state(sameModelChatKey)).toBe('closed');
+    expect(breakers.allow(sameModelChatKey)).toBe(true);
+  });
 });
 
 describe('the half-open probe always ends', () => {

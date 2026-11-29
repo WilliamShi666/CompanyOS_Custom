@@ -1,5 +1,6 @@
 import { type Catalog, type CatalogModel, autoSeedDefaultModel } from '@kortix/llm-catalog';
 import { toWireModel } from '../resolution/effective';
+import { getFirstClassProvider, listFirstClassProviders } from '../providers/registry';
 import { resolveCatalogUpstream } from './provider-registry';
 import { runtimeModelCatalog } from './runtime-catalog';
 import { getRuntimeManagedModel } from './managed-models';
@@ -57,8 +58,12 @@ export function providerFlagship(providerId: string): string | null {
   // Bedrock project was seeded with `amazon-bedrock/xai.grok-4.6` — which
   // Bedrock refuses ("on-demand throughput isn't supported").
   const provider = state.catalog.providers.find((p) => p.id === providerId);
-  if (!provider || provider.models.length === 0) return null;
-  return autoSeedDefaultModel(provider.models)?.id ?? null;
+  if (provider && provider.models.length > 0) {
+    return autoSeedDefaultModel(provider.models)?.id ?? null;
+  }
+  const firstClassModels = getFirstClassProvider(providerId)?.catalogModels?.();
+  if (!firstClassModels || firstClassModels.length === 0) return null;
+  return autoSeedDefaultModel([...firstClassModels])?.id ?? firstClassModels[0]!.id;
 }
 
 /** Whether a provider exposes a BYOK upstream and is connected for `connectedEnvVars`. */
@@ -122,6 +127,11 @@ export function projectPickerCatalog<T extends object>(
  */
 export function flagshipRefForEnvVar(envVar: string): string | null {
   const upper = envVar.toUpperCase();
+  for (const adapter of listFirstClassProviders()) {
+    if (adapter.envVar.toUpperCase() !== upper) continue;
+    const flagship = providerFlagship(adapter.id);
+    if (flagship) return `${adapter.id}/${flagship}`;
+  }
   for (const provider of catalogState().catalog.providers) {
     const upstream = resolveCatalogUpstream(provider.id);
     if (!upstream || upstream.envVar.toUpperCase() !== upper) continue;
@@ -141,6 +151,13 @@ export function labelForModelRef(ref: string): string {
     const inner = wire.slice('codex/'.length);
     return `${modelById.get(`openai/${inner}`)?.name ?? inner} (ChatGPT)`;
   }
+  const slash = wire.indexOf('/');
+  if (slash !== -1) {
+    const firstClass = getFirstClassProvider(wire.slice(0, slash))
+      ?.catalogModels?.()
+      .find((m) => m.id === wire.slice(slash + 1));
+    if (firstClass) return firstClass.name;
+  }
   const catalog = modelById.get(wire);
   if (catalog) return catalog.name;
   return ref;
@@ -149,7 +166,17 @@ export function labelForModelRef(ref: string): string {
 /** Flagship picker entries for the CONNECTED BYOK providers in `connectedEnvVars`. */
 export function connectedByokPickerModels(connectedEnvVars: Set<string>): PickerModel[] {
   const models: PickerModel[] = [];
+  const seenProviders = new Set<string>();
+  for (const adapter of listFirstClassProviders()) {
+    seenProviders.add(adapter.id);
+    if (!isProviderConnected(adapter.id, connectedEnvVars)) continue;
+    const flagship = providerFlagship(adapter.id);
+    if (!flagship) continue;
+    const id = `${adapter.id}/${flagship}`;
+    models.push({ id, label: labelForModelRef(id), provider: adapter.id, managed: false, hint: adapter.displayName });
+  }
   for (const provider of catalogState().catalog.providers) {
+    if (seenProviders.has(provider.id)) continue;
     if (!isProviderConnected(provider.id, connectedEnvVars)) continue;
     const flagship = providerFlagship(provider.id);
     if (!flagship) continue;

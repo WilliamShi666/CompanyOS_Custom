@@ -12,7 +12,7 @@ import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-
 import { createPiAssetsService, registerPiSkillReload } from './assets'
 import { startPiBackground } from './background'
 import type { PiBootState } from './boot-state'
-import { loadPiEnvironment, requirePiConfig, resolvePiSkillDirectories, type PiConfig } from './config'
+import { loadPiEnvironment, requirePiConfig, resolvePiSkillDirectories, type PiConfig, type PiRuntimeProfile } from './config'
 import { createPiConfigReleases, type PiConfigReleases, type PiConfigReleasesOptions } from './config-release'
 import { createPiControlService } from './control'
 import { createPiDiagnosticsService } from './diagnostics'
@@ -24,7 +24,8 @@ import { createPiSurface } from './surface'
 import { createPiTurnService } from './turns'
 
 export interface PiHarnessService extends HarnessService {
-  readonly id: 'pi'
+  readonly id: 'pi' | 'pi-minimal'
+  readonly profile: PiRuntimeProfile
   /** The live runtime; null until `lifecycle.start()` resolved. */
   readonly runtime: () => PiRuntime | null
   /** What config the runtime reads: a config release, or the working tree while releases are off. */
@@ -35,6 +36,7 @@ export function createPiHarnessService(
   cfg: PiConfig,
   projectEnv?: ProjectEnvStore,
   options: HarnessStartupOptions & {
+    profile?: PiRuntimeProfile
     hooks?: PiRuntimeHooks
     sessionId?: string
     env?: NodeJS.ProcessEnv
@@ -42,9 +44,11 @@ export function createPiHarnessService(
   } = {},
 ): PiHarnessService {
   const env = options.env ?? process.env
+  const profile: PiRuntimeProfile = options.profile ?? cfg.piProfile ?? 'full'
+  const harnessId: 'pi' | 'pi-minimal' = profile === 'minimal' ? 'pi-minimal' : 'pi'
   const sessionId = (options.sessionId ?? env.KORTIX_SESSION_ID ?? '').trim() || 'session-local'
   const releases = createPiConfigReleases({ cfg, env, ...options.releases })
-  const runtime = new PiRuntime({ cfg, sessionId, hooks: options.hooks, env, releases })
+  const runtime = new PiRuntime({ cfg, sessionId, profile, hooks: options.hooks, env, releases })
   let started = false
   const live = () => (started ? runtime : null)
   registerPiSkillReload(async () => live()?.reloadSkills())
@@ -58,7 +62,8 @@ export function createPiHarnessService(
   const pushProjection = scheduleRuntimeProjectionPush
 
   return {
-    id: 'pi',
+    id: harnessId,
+    profile,
     runtime: live,
     releases,
     environment: { home: homedir() },
@@ -107,35 +112,43 @@ export function createPiHarnessService(
       forward: (input) => surface.handle(input),
     },
     control: createPiControlService(live, releases, () => pushProjection('kortix-env-applied')),
-    diagnostics: createPiDiagnosticsService(live, () => runtime.lastStartError, releases),
-    queries: createPiQueryService(live),
+    diagnostics: createPiDiagnosticsService(live, () => runtime.lastStartError, releases, harnessId),
+    queries: createPiQueryService(live, harnessId),
     turns: createPiTurnService(live),
     background: { start: (currentCfg) => startPiBackground(live, currentCfg) },
-    assets: createPiAssetsService(),
+    assets: createPiAssetsService(harnessId),
   }
 }
 
-export const piDefinition: HarnessDefinition = {
-  id: 'pi',
-  assets: createPiAssetsService(),
-  environment: {
-    isInternalVariable: (name) => name.startsWith('KORTIX_PI_'),
-    protectedPathSegments: [],
-  },
-  resolveSkillDirectories: async (cfg) =>
-    resolvePiSkillDirectories(parseCompiledAgentConfig(compiledAgentConfigFromEnv(process.env))?.skills, cfg.projectTarget || cfg.workspace || '/workspace'),
-  loadConfig: loadPiEnvironment,
-  createBootState: (): PiBootState => ({
-    timeline: [],
-    initialRuntimeSessionRequired: (process.env.KORTIX_BOOTSTRAP_RUNTIME_SESSION ?? '').trim() === '1',
-    initialRuntimeSessionId: null,
-    initialRuntimeSessionError: null,
-  }),
-  bootDetails: (cfg) => {
-    const native = requirePiConfig(cfg)
-    return { harness: 'pi', piStateDir: native.piStateDir }
-  },
-  createService: (cfg, projectEnv, options) => createPiHarnessService(requirePiConfig(cfg), projectEnv, options),
-  run: async (context) => (await import('./boot')).runPi({ ...context, cfg: requirePiConfig(context.cfg) }),
-  // pi has no separate binary to stage: the daemon IS the runtime.
+function makePiDefinition(id: 'pi' | 'pi-minimal', profile: PiRuntimeProfile): HarnessDefinition {
+  return {
+    id,
+    assets: createPiAssetsService(id),
+    environment: {
+      isInternalVariable: (name) => name.startsWith('KORTIX_PI_'),
+      protectedPathSegments: [],
+    },
+    resolveSkillDirectories: async (cfg) =>
+      resolvePiSkillDirectories(parseCompiledAgentConfig(compiledAgentConfigFromEnv(process.env))?.skills, cfg.projectTarget || cfg.workspace || '/workspace'),
+    loadConfig: (env) => loadPiEnvironment(env, profile),
+    createBootState: (): PiBootState => ({
+      timeline: [],
+      initialRuntimeSessionRequired: (process.env.KORTIX_BOOTSTRAP_RUNTIME_SESSION ?? '').trim() === '1',
+      initialRuntimeSessionId: null,
+      initialRuntimeSessionError: null,
+    }),
+    bootDetails: (cfg) => {
+      const native = requirePiConfig(cfg)
+      return { harness: id, profile, piStateDir: native.piStateDir }
+    },
+    createService: (cfg, projectEnv, options) => createPiHarnessService(requirePiConfig(cfg), projectEnv, { ...options, profile }),
+    run: async (context) => (await import('./boot')).runPi({ ...context, cfg: requirePiConfig(context.cfg), profile }),
+    // pi has no separate binary to stage: the daemon IS the runtime.
+  }
 }
+
+/** Roys Alpha (`pi`): full Kortix Pi harness with all 13 custom extensions and project packages. */
+export const piDefinition: HarnessDefinition = makePiDefinition('pi', 'full')
+
+/** Pure Pi (`pi-minimal`): core Pi loop, native workspace tools, llm-proxy, SessionLogPort, and turn relay. */
+export const piMinimalDefinition: HarnessDefinition = makePiDefinition('pi-minimal', 'minimal')

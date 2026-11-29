@@ -2,6 +2,7 @@ import { describe, test, expect, afterEach } from 'bun:test'
 import {
   startLlmProxy,
   setLlmProxyToken,
+  setLlmProxyHeaderProvider,
   llmProxyBaseUrl,
   stopLlmProxy,
   LLM_PROXY_PLACEHOLDER_KEY,
@@ -15,7 +16,15 @@ function mockUpstream() {
     fetch(req) {
       const u = new URL(req.url)
       return new Response(
-        JSON.stringify({ auth: req.headers.get('authorization'), path: u.pathname + u.search, acceptEncoding: req.headers.get('accept-encoding') }),
+        JSON.stringify({
+          auth: req.headers.get('authorization'),
+          xApiKey: req.headers.get('x-api-key'),
+          traceparent: req.headers.get('traceparent'),
+          kortixHarness: req.headers.get('x-kortix-harness'),
+          kortixTurnId: req.headers.get('x-kortix-turn-id'),
+          path: u.pathname + u.search,
+          acceptEncoding: req.headers.get('accept-encoding'),
+        }),
         { headers: { 'content-type': 'application/json' } },
       )
     },
@@ -25,14 +34,34 @@ function mockUpstream() {
 
 // Typed read of the mock's echo body — global fetch().json() is `unknown` under
 // strict tsc, which the daemon CI's `tsc --noEmit` (not just `bun test`) enforces.
-async function fetchJson(url: string): Promise<{ auth: string | null; path: string; acceptEncoding: string | null }> {
-  const res = await fetch(url)
-  return (await res.json()) as { auth: string | null; path: string; acceptEncoding: string | null }
+async function fetchJson(
+  url: string,
+  init?: RequestInit,
+): Promise<{
+  auth: string | null
+  xApiKey: string | null
+  traceparent: string | null
+  kortixHarness: string | null
+  kortixTurnId: string | null
+  path: string
+  acceptEncoding: string | null
+}> {
+  const res = await fetch(url, init)
+  return (await res.json()) as {
+    auth: string | null
+    xApiKey: string | null
+    traceparent: string | null
+    kortixHarness: string | null
+    kortixTurnId: string | null
+    path: string
+    acceptEncoding: string | null
+  }
 }
 
 describe('credential proxy — live token swap (the no-restart mechanism)', () => {
   afterEach(() => {
     stopLlmProxy()
+    setLlmProxyHeaderProvider(null)
   })
 
   test('fails closed (503) before any token is set — never an open relay', async () => {
@@ -88,6 +117,49 @@ describe('credential proxy — live token swap (the no-restart mechanism)', () =
       expect(await response.text()).toBe(payload)
     } finally {
       upstream.stop(true)
+    }
+  })
+
+  test('strips incoming x-api-key and authorization and stamps injected trace headers', async () => {
+    const up = mockUpstream()
+    try {
+      startLlmProxy(14320, up.url, 'live-kortix-token')
+      const base = llmProxyBaseUrl()
+      setLlmProxyHeaderProvider(() => ({
+        traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        'x-kortix-harness': 'claude-code',
+        'x-kortix-turn-id': 'msg_turn_1',
+      }))
+
+      const echoed = await fetchJson(`${base}/v1/messages`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${LLM_PROXY_PLACEHOLDER_KEY}`,
+          'x-api-key': 'sk-ant-placeholder-leak',
+          'X-API-Key': 'sk-ant-placeholder-leak-2',
+        },
+        body: JSON.stringify({ model: 'claude-sonnet-4-5', messages: [] }),
+      })
+
+      expect(echoed.auth).toBe('Bearer live-kortix-token')
+      expect(echoed.xApiKey).toBeNull()
+      expect(echoed.traceparent).toBe('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')
+      expect(echoed.kortixHarness).toBe('claude-code')
+      expect(echoed.kortixTurnId).toBe('msg_turn_1')
+
+      setLlmProxyHeaderProvider(null)
+      const withoutProvider = await fetchJson(`${base}/v1/messages`, {
+        method: 'POST',
+        headers: { 'x-api-key': 'placeholder-again' },
+        body: '{}',
+      })
+      expect(withoutProvider.auth).toBe('Bearer live-kortix-token')
+      expect(withoutProvider.xApiKey).toBeNull()
+      expect(withoutProvider.traceparent).toBeNull()
+      expect(withoutProvider.kortixHarness).toBeNull()
+    } finally {
+      up.stop()
     }
   })
 })

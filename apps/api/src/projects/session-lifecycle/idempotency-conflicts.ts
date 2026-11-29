@@ -22,3 +22,8 @@ export function providerPoolConflicts(existing: unknown, requested: unknown): bo
 export function forkSourceConflicts(existing: unknown, requested: unknown): boolean {
   return (existing ?? null) !== (requested ?? null);
 }
+
+/** A retry cannot change the session's immutable harness. */
+export function harnessConflicts(existing: unknown, requested: unknown): boolean {
+  return (existing ?? 'pi') !== (requested ?? 'pi');
+}

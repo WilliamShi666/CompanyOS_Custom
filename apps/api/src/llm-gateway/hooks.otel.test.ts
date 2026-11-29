@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { GatewayTrace } from '@kortix/llm-gateway';
+import { flushOtelSpans } from '../lib/otel';
 import { runWithContext, setContextField } from '../lib/request-context';
 import { emitGatewayGenAiSpan } from './hooks';
 
@@ -77,10 +78,8 @@ async function emitAndFlush(trace: GatewayTrace) {
   await runWithContext('POST', '/v1/llm/chat/completions', async () => {
     setContextField('accountId', 'acc_1');
     emitGatewayGenAiSpan(trace);
-    // emitGatewayGenAiSpan is fire-and-forget; give the microtask queue a turn
-    // so the underlying emitOtelSpan() promise's fetch() call resolves.
     await Promise.resolve();
-    await Promise.resolve();
+    await flushOtelSpans();
   });
 }
 

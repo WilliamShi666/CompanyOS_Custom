@@ -76,7 +76,7 @@ export function estimatePromptTokens(body: Record<string, unknown>): number {
     }
   };
   // Only the parts a provider tokenizes as prompt.
-  for (const key of ['system', 'messages', 'tools', 'functions', 'tool_choice', 'response_format']) {
+  for (const key of ['system', 'instructions', 'messages', 'input', 'tools', 'functions', 'tool_choice', 'response_format']) {
     if (key in body) visit(body[key], 0);
   }
   return Math.ceil(chars / CHARS_PER_TOKEN) + images * IMAGE_PART_TOKENS;

@@ -249,7 +249,7 @@ export function mapToolCalls(
 export async function callUpstreamViaAiSdk(
   body: Record<string, unknown>,
   descriptor: UpstreamDescriptor,
-  opts: { signal?: AbortSignal; fetch?: AiSdkFetch; requestId?: string; commitAfterMs?: number } = {},
+  opts: { signal?: AbortSignal; fetch?: AiSdkFetch; requestId?: string; traceparent?: string; commitAfterMs?: number } = {},
 ): Promise<Response> {
   const family = aiSdkFamilyFor(descriptor);
   const isCodex = isCodexDescriptor(descriptor);
@@ -273,7 +273,13 @@ export async function callUpstreamViaAiSdk(
     // This is the ai-sdk-engine equivalent of what the retired native
     // transport's `callUpstream` used to attach directly onto the built
     // request (see http/call-upstream.ts).
-    extraHeaders: opts.requestId ? { 'x-kortix-request-id': opts.requestId } : undefined,
+    extraHeaders:
+      opts.requestId || opts.traceparent
+        ? {
+            ...(opts.requestId ? { 'x-kortix-request-id': opts.requestId, 'x-request-id': opts.requestId } : {}),
+            ...(opts.traceparent ? { traceparent: opts.traceparent } : {}),
+          }
+        : undefined,
   });
   let args: ReturnType<typeof buildAiSdkArgs>;
   try {

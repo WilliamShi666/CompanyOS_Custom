@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   ProjectSchema,
   ProjectSessionSandboxSchema,
-  ProjectSessionSchema,
   SecretSchema,
   SessionStartResultSchema,
 } from '@kortix/api-contract';
 import type { projectSecrets, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { config } from '../config';
+import { SessionSchema as ProjectSessionSchema } from '../projects/lib/app';
 import { buildSecretView, serializeProject, serializeSession } from '../projects/lib/serializers';
 import { serializeSandboxRow } from '../projects/session-open';
 
@@ -54,6 +54,8 @@ function sessionRow(
     sandboxUrl: null,
     runtimeSessionId: 'ses_abc',
     agentName: 'default',
+    harness: 'pi',
+    harnessOptions: {},
     status: 'running',
     error: null,
     createdBy: USER_ID,

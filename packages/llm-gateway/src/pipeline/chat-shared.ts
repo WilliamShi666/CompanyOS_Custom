@@ -35,6 +35,8 @@ export interface ChatCompletionRequest {
   parsedBody?: Record<string, unknown>;
   /** The session message the request comes from (`request-origin.ts`). */
   origin?: RequestOrigin;
+  /** Selected inbound protocol headers (e.g. `anthropic-beta`, `anthropic-version`) for direct same-protocol dispatch. */
+  headers?: Record<string, string>;
 }
 
 export interface GatewayDeps {
@@ -104,8 +106,12 @@ export function requestId(): string {
 }
 
 export function hasImage(body: Record<string, unknown>): boolean {
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  return messages.some((message) => {
+  const items = Array.isArray(body.messages)
+    ? body.messages
+    : Array.isArray(body.input)
+      ? body.input
+      : [];
+  return items.some((message) => {
     if (!message || typeof message !== 'object') return false;
     const content = (message as { content?: unknown }).content;
     if (!Array.isArray(content)) return false;

@@ -34,16 +34,18 @@ import {
 } from '@/lib/git/git'
 import type { HarnessBootContext } from '../harness'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
-import { startLlmProxy } from '@/services/llm-proxy/llm-proxy'
+import { startLlmProxy, setLlmProxyHeaderProvider } from '@/services/llm-proxy/llm-proxy'
 import { logger } from '@/lib/log/logger'
 import { runSandboxOnBoot } from '../shared/on-boot'
+import { KORTIX_TURN_ID_HEADER, resolveTurnTraceHeaders } from '../shared/request-trace'
+import { reapStaleSupervisorGroups } from '../shared/supervisor'
 import { parseWorkspaceSetup, runWorkspaceSetup } from '../shared/workspace-setup'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { configureRuntimeConvergence, scheduleRuntimeAssetsReconcile } from '@/services/runtime-assets/runtime-assets'
 import { configureRuntimeTruth, startRuntimeTruthTicker } from '@/services/runtime-assets/runtime-truth'
 import { ConvergeBusyError } from '@/services/config-provider/release'
 import type { PiBootState } from './boot-state'
-import type { PiConfig } from './config'
+import type { PiConfig, PiRuntimeProfile } from './config'
 import type { PiRuntimeHooks } from './runtime'
 import { createPiHarnessService, type PiHarnessService } from './service'
 import { createPiSessionLogPort } from './session-log'
@@ -84,11 +86,18 @@ export async function startRuntimeAtBoot(lifecycle: { start(): Promise<void> }, 
 /** The first runtime-assets pass waits for the first turn to end, at most this long after ready. */
 const FIRST_ASSETS_PASS_MAX_DELAY_MS = 15_000
 
-export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootState: PiBootState }): Promise<void> {
+export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootState: PiBootState; profile?: PiRuntimeProfile }): Promise<void> {
   const { cfg, bootState, bootMark, serve } = context
+  const profile: PiRuntimeProfile = context.profile ?? cfg.piProfile ?? 'full'
+  const harnessId: 'pi' | 'pi-minimal' = profile === 'minimal' ? 'pi-minimal' : 'pi'
   const sessionId = (process.env.KORTIX_SESSION_ID ?? '').trim()
   const bootstrapSession = (process.env.KORTIX_BOOTSTRAP_RUNTIME_SESSION ?? '').trim() === '1'
   const home = homedir()
+
+  // Reap any orphaned external harness process groups from a prior crashed daemon run.
+  await reapStaleSupervisorGroups().catch((err) => {
+    logger.warn('[boot] failed to reap stale supervisor groups', { err: (err as Error).message })
+  })
 
   // Git identity and the credential helper write ~/.gitconfig with a few git
   // spawns (~45 ms). Only the runtime (its tools run git, and `kortix workspaces
@@ -126,7 +135,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   let auditRelay: AuditRelay | null = null
   try {
     auditRelay = createRuntimeAuditRelay(
-      'pi',
+      harnessId,
       process.env.KORTIX_AUDIT_SPOOL_PATH?.trim() || join(resolveKortixRuntimeStateDirectory(), 'runtime-audit-spool.json'),
     )
   } catch (err) {
@@ -177,7 +186,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
       }
     },
   }
-  const harness = createPiHarnessService(cfg, projectEnv, { onStartupMark: bootMark, hooks, sessionId })
+  const harness = createPiHarnessService(cfg, projectEnv, { profile, onStartupMark: bootMark, hooks, sessionId })
   const { shutdown } = serve(harness, projectEnv)
   configureRuntimeConvergence({
     assets: harness.assets,
@@ -212,6 +221,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   const hasGateway = Boolean(process.env.KORTIX_LLM_BASE_URL && process.env.KORTIX_TOKEN)
   if (hasGateway && !process.env.KORTIX_LLM_PROXY_URL && process.env.KORTIX_LLM_PROXY_DISABLE !== '1') {
     const llmPort = Number(process.env.KORTIX_LLM_PROXY_PORT) || 4319
+    setLlmProxyHeaderProvider((req) => resolveTurnTraceHeaders(req?.headers.get(KORTIX_TURN_ID_HEADER)))
     const llmUrl = startLlmProxy(llmPort, process.env.KORTIX_LLM_BASE_URL, process.env.KORTIX_TOKEN)
     if (llmUrl) {
       process.env.KORTIX_LLM_PROXY_URL = llmUrl
@@ -281,7 +291,7 @@ export async function runPi(context: HarnessBootContext & { cfg: PiConfig; bootS
   // with the cursors the boot reconcile returned. pi's export is safe mid-turn
   // (an open reply is `streaming`), so a box that dies mid-turn loses at most 5 s.
   if (logBoot && startSessionLogJournal(createPiSessionLogPort(() => harness.runtime()?.sessionLogSnapshot() ?? null), { ...logBoot, midTurnMs: JOURNAL_MID_TURN_MS })) {
-    logger.info('[session-log] journal started', { harness: 'pi', generation: logBoot.generation, restored: logBoot.cursors.length > 0, dumpDir: process.env.KORTIX_SESSION_LOG_DUMP_DIR?.trim() || null })
+    logger.info('[session-log] journal started', { harness: harnessId, generation: logBoot.generation, restored: logBoot.cursors.length > 0, dumpDir: process.env.KORTIX_SESSION_LOG_DUMP_DIR?.trim() || null })
   }
 
   // ── The session's root and its first turn ───────────────────────────────

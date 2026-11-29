@@ -1,6 +1,7 @@
 import type {
   AdmitResult,
   AuthorizeResult,
+  WireDialect,
 } from '../domain';
 import { gatewayErrorResponse } from './error-response';
 import { DEFAULT_IMAGE_WINDOW, applyImageWindow } from './image-window';
@@ -9,7 +10,19 @@ import { createTraceEmitter } from './trace';
 
 import type { ChatCompletionRequest, HandlerRuntime } from './chat-shared';
 import { ADMISSION_UNAVAILABLE, authorize, bearer, hasImage, identity, refundHold, requestId } from './chat-shared';
-export async function admitChat(runtime: HandlerRuntime, req: ChatCompletionRequest) {
+
+function responsesConversationError(body: Record<string, unknown>): string | null {
+  if (typeof body.input === 'string' && body.input.trim().length > 0) return null;
+  if (Array.isArray(body.input) && body.input.length > 0) return null;
+  if (typeof body.previous_response_id === 'string' && body.previous_response_id.length > 0) return null;
+  return 'The request has no user or assistant message to answer.';
+}
+
+export async function admitChat(
+  runtime: HandlerRuntime,
+  req: ChatCompletionRequest,
+  opts: { ingressDialect?: WireDialect; rawSize?: number } = {},
+) {
   const { hooks, logger } = runtime;
   const imageWindow = runtime.imageWindow ?? DEFAULT_IMAGE_WINDOW;
   const id = requestId();
@@ -51,7 +64,7 @@ export async function admitChat(runtime: HandlerRuntime, req: ChatCompletionRequ
   // request size, captured before `rawBody` is cleared below. Used only to
   // decide whether a stream-cut transparent retry may afford ANOTHER
   // `structuredClone` of the body — see `streamRedispatchBody` below.
-  const approxRequestSize = req.rawBody?.length ?? 0;
+  const approxRequestSize = opts.rawSize ?? req.rawBody?.length ?? 0;
   // What the provider receives after the image window: what decides `request_too_large`.
   let sentRequestBytes = approxRequestSize;
   try {
@@ -61,7 +74,8 @@ export async function admitChat(runtime: HandlerRuntime, req: ChatCompletionRequ
   }
   req.parsedBody = undefined;
   req.rawBody = '';
-  if (body) {
+  const dialect = opts.ingressDialect ?? 'openai-chat';
+  if (body && dialect === 'openai-chat') {
     const window = applyImageWindow(body, imageWindow);
     sentRequestBytes = Math.max(0, approxRequestSize - (window.bytes - window.keptBytes));
     if (window.dropped > 0) {
@@ -153,7 +167,9 @@ export async function admitChat(runtime: HandlerRuntime, req: ChatCompletionRequ
     });
   }
 
-  const fieldError = requestFieldError(body) ?? conversationError(body);
+  const fieldError =
+    requestFieldError(body) ??
+    (dialect === 'openai-responses' ? responsesConversationError(body) : conversationError(body));
   if (fieldError) {
     refundHold(hooks, principal, logger);
     emit({

@@ -19,6 +19,7 @@
  */
 
 import { classifyRuntimeRequest, turnStartBodyFields } from '../sandbox-proxy/runtime-request';
+import { getRequestContext } from '../lib/request-context';
 import { randomUUID } from 'node:crypto';
 import { type SQL, sql } from 'drizzle-orm';
 import { mintWireMessageId } from './wire-message-id';
@@ -323,6 +324,7 @@ interface SessionTurnOwner {
   sandboxId: string;
   projectId: string;
   accountId: string;
+  harnessId?: string | null;
 }
 
 export const ledgerText = (value: unknown) =>
@@ -335,7 +337,8 @@ export function ledgerIdentity(row: Record<string, unknown> | undefined): Sessio
   const projectId = ledgerText(row?.project_id);
   const accountId = ledgerText(row?.account_id);
   if (!sessionId || !sandboxId || !projectId || !accountId) return null;
-  return { sessionId, sandboxId, projectId, accountId };
+  const harnessId = ledgerText(row?.harness_id ?? row?.harness);
+  return { sessionId, sandboxId, projectId, accountId, ...(harnessId ? { harnessId } : {}) };
 }
 
 /** One turn the authority write just erased, as the ledger has to record it. */
@@ -720,6 +723,10 @@ export function endedTurnLedger(
   endErrorIsFallback = false,
 ): SQL {
   const endErrorJson = endError ? JSON.stringify(endError) : null;
+  const traceId = getRequestContext()?.traceId ?? null;
+  const harnessExpr = owner.harnessId
+    ? sql`${owner.harnessId}`
+    : sql`(SELECT ps.harness FROM kortix.project_sessions ps WHERE ps.session_id = ${owner.sessionId} LIMIT 1)`;
   // A mark held on the open turn — a requested stop, or a cause that arrived
   // before its abort (`recordUnidentifiedTurnCause`) — survives only the abort
   // it caused. A turn that completed drops it, and a NAMED cause in the end
@@ -730,7 +737,8 @@ export function endedTurnLedger(
     turns.map(
       (turn) => sql`(${turn.token}, ${owner.sessionId}, ${owner.sandboxId}::uuid,
           ${owner.projectId}::uuid, ${owner.accountId}::uuid,
-          ${turn.runtimeSessionId}, ${turn.messageId}, 'ended', ${reason},
+          ${turn.runtimeSessionId}, ${turn.messageId}, ${traceId}, ${harnessExpr},
+          'ended', ${reason},
           ${endErrorJson}::jsonb,
           ${
             turn.startedAtMs === null
@@ -743,7 +751,8 @@ export function endedTurnLedger(
   );
   return sql`INSERT INTO kortix.session_turns
         (turn_token, session_id, sandbox_id, project_id, account_id,
-         runtime_session_id, message_id, state, end_reason, end_error, started_at,
+         runtime_session_id, message_id, trace_id, harness_id,
+         state, end_reason, end_error, started_at,
          ended_at, created_at, updated_at)
       VALUES ${values}
       ON CONFLICT (turn_token) DO UPDATE SET
@@ -762,6 +771,8 @@ export function endedTurnLedger(
             runtime_session_id = coalesce(kortix.session_turns.runtime_session_id,
                                            EXCLUDED.runtime_session_id),
             message_id = coalesce(kortix.session_turns.message_id, EXCLUDED.message_id),
+            trace_id = coalesce(kortix.session_turns.trace_id, EXCLUDED.trace_id),
+            harness_id = coalesce(kortix.session_turns.harness_id, EXCLUDED.harness_id),
             updated_at = now()
       WHERE kortix.session_turns.state <> 'ended'`;
 }

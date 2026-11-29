@@ -18,12 +18,14 @@
 import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
 import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
+import { HarnessIdSchema } from './harness-registry';
 import { SESSION_PROMPT_REASONS } from './wire-values';
 
 export * from './memory';
 export * from './goals';
 export * from './evals';
 export * from './calendar';
+export * from './harness-registry';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */
@@ -1097,6 +1099,8 @@ export const SessionCreateInputSchema = z
       )
       .optional(),
     provider: SandboxProviderSchema.optional(),
+    harness: HarnessIdSchema.optional(),
+    harness_options: z.record(z.string(), z.unknown()).optional(),
     /**
      * @deprecated INERT. Accepted and ignored: persistent machines left the
      * product. The key stays because this object is `.strict()` and
@@ -1327,6 +1331,8 @@ export const ProjectSessionSchema = z.object({
    *  key or a service account, and on other responses. */
   pinned_at: z.string().nullable().optional(),
   archived_at: z.string().nullable().optional(),
+  harness: HarnessIdSchema.optional(),
+  harness_options: z.record(z.string(), z.unknown()).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

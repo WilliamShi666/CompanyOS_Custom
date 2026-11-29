@@ -4,6 +4,7 @@ import type {
   ModelFallbackCondition,
   ModelGenerationDefaults,
   UpstreamDescriptor,
+  WireDialect,
 } from '../domain';
 import { ClientAbortError, UpstreamHttpError, isUnknownParameterRejection } from '../errors';
 import { type FetchImpl, callUpstream } from '../http';
@@ -83,6 +84,10 @@ export interface DispatchContext {
   admitCharge?: () => Promise<boolean>;
   /** Upstream circuit breakers; the gateway process's own by default. */
   breakers?: CircuitBreakers;
+  /** Wire protocol segment included in circuit breaker keys when provided. */
+  protocol?: WireDialect | ((descriptor: UpstreamDescriptor) => WireDialect);
+  /** W3C traceparent forwarded upstream. */
+  traceparent?: string;
 }
 
 interface DispatchProgress {
@@ -423,7 +428,12 @@ export async function dispatch(
       upstreamHeadersTimeoutMs(payload, attempt.descriptor, payload.stream === true),
     );
     try {
-      const pending = callUpstream(payload, attempt.descriptor, { fetchImpl, signal: ctx.signal, requestId });
+      const pending = callUpstream(payload, attempt.descriptor, {
+        fetchImpl,
+        signal: ctx.signal,
+        requestId,
+        traceparent: ctx.traceparent,
+      });
       // The transport has serialized or translated the body synchronously up
       // to its first await; this frame no longer needs it.
       payload = null;
@@ -573,7 +583,8 @@ export async function dispatch(
   const breakers = ctx.breakers ?? upstreamBreakers;
   let attempt = first;
   for (;;) {
-    const key = breakerKey(attempt.descriptor, attempt.model);
+    const protocol = typeof ctx.protocol === 'function' ? ctx.protocol(attempt.descriptor) : ctx.protocol;
+    const key = breakerKey(attempt.descriptor, attempt.model, protocol);
     const admitted = breakers.allow(key);
     if (!admitted) {
       // The circuit is open: skip this upstream without an attempt, as a
@@ -617,6 +628,7 @@ export async function dispatch(
         const state = breakers.failure(key, {
           provider: attempt.descriptor.provider,
           model: attempt.descriptor.resolvedModel ?? attempt.model,
+          ...(protocol ? { protocol } : {}),
           reason: result.status === undefined ? 'network_error' : String(result.status),
           publicListing: attempt.descriptor.billingMode !== 'none',
         });

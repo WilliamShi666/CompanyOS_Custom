@@ -10,7 +10,7 @@ import {
   chunkOutputChars,
   extractUsageFromJson,
 } from '../usage';
-import { breakerKey, tripsBreaker, upstreamBreakers } from './circuit-breaker';
+import { breakerKey, protocolForUpstreamKind, tripsBreaker, upstreamBreakers } from './circuit-breaker';
 import {
   type DispatchOutcome,
   UPSTREAM_HEADERS_TIMEOUT_MS,
@@ -28,7 +28,7 @@ import {
   shownProvider,
 } from './public-identity';
 import { createSettlement } from './settlement';
-import { relayStream } from './streaming';
+import { DEFAULT_STREAM_INACTIVITY_MS, REASONING_STREAM_INACTIVITY_MS, relayStream } from './streaming';
 import { createTraceEmitter } from './trace';
 
 import type { ChatCompletionRequest, HandlerRuntime } from './chat-shared';
@@ -87,7 +87,8 @@ export async function respond(input: ResponseInput): Promise<Response> {
     candidate: UpstreamDescriptor,
     lastOption: boolean,
   ): Promise<ReadableStream<Uint8Array> | null> => {
-    const key = breakerKey(candidate, routedModel);
+    const protocol = protocolForUpstreamKind(candidate.kind);
+    const key = breakerKey(candidate, routedModel, protocol);
     const admitted = upstreamBreakers.allow(key);
     // An open circuit skips a pool peer; the last option is tried anyway.
     if (!admitted && !lastOption) return null;
@@ -97,6 +98,7 @@ export async function respond(input: ResponseInput): Promise<Response> {
         upstreamBreakers.failure(key, {
           provider: candidate.provider,
           model: candidate.resolvedModel ?? routedModel,
+          protocol,
           reason: status === undefined ? 'network_error' : String(status),
           publicListing: candidate.billingMode !== 'none',
         });
@@ -134,6 +136,7 @@ export async function respond(input: ResponseInput): Promise<Response> {
         fetchImpl: withUpstreamHeadersTimeout(fetchImpl ?? upstreamFetch, timeoutMs),
         signal: req.signal,
         requestId: id,
+        traceparent: req.origin?.traceparent,
       });
     } catch (error) {
       if (error instanceof ClientAbortError || req.signal?.aborted) {
@@ -321,6 +324,7 @@ export async function respond(input: ResponseInput): Promise<Response> {
         upstreamModel: served.resolvedModel ?? routedModel,
         logger,
         signal: req.signal,
+        inactivityTimeoutMs: served.reasoning ? REASONING_STREAM_INACTIVITY_MS : DEFAULT_STREAM_INACTIVITY_MS,
         settle,
         // A non-2xx upstream "stream" is an arbitrary error body, not SSE —
         // never classify it as incomplete or retry it (see `treatAsSse`'s doc

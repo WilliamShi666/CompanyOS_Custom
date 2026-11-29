@@ -260,3 +260,31 @@ test('an unservable top-level create model refuses the create instead of pinning
   expect(result.error).toMatchObject({ status: 400, body: { code: 'INVALID_SESSION_MODEL' } });
   expect(((inserted as { metadata?: Record<string, unknown> } | undefined)?.metadata)?.model).toBeUndefined();
 });
+
+test('enforces harness compatibility on resolved default and first-prompt models', async () => {
+  mayUseManagedModels = false;
+  const freePiMinimal = await createProjectSession({
+    project, userId: 'synthetic-user', requestingPrincipalType: 'human',
+    body: {
+      harness: 'pi-minimal',
+      pending_prompt: { text: '', agent: 'default', model: { providerID: 'claude-agent', modelID: 'opus' } },
+    },
+  });
+  expect(freePiMinimal.error).toMatchObject({
+    status: 400,
+    body: { code: 'model_incompatible_with_harness', harness: 'pi-minimal' },
+  });
+  expect(inserted).toBeUndefined();
+
+  mayUseManagedModels = true;
+  const paidClaudeCode = await createProjectSession({
+    project, userId: 'synthetic-user', requestingPrincipalType: 'human',
+    body: { harness: 'claude-code' },
+  });
+  expect(paidClaudeCode.error).toMatchObject({
+    status: 400,
+    body: { code: 'model_incompatible_with_harness', harness: 'claude-code' },
+  });
+  expect(Array.isArray(paidClaudeCode.error?.body.compatible_models)).toBe(true);
+  expect(inserted).toBeUndefined();
+});

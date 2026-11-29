@@ -24,10 +24,24 @@ import {
   handleVoicesRequest,
 } from './pipeline';
 import { parseUpstreamErrorBody } from './http/parse-upstream-error';
+import { admitChat } from './pipeline/admission';
+import { dispatchChat } from './pipeline/chat-dispatch';
+import { respond } from './pipeline/chat-response';
+import { identity, refundHold } from './pipeline/chat-shared';
+import {
+  type DirectFallbackHandoff,
+  type DirectProtocol,
+  executeDirectDispatch,
+  shouldDirectDispatch,
+} from './pipeline/direct-dispatch';
 import { gatewayErrorResponse } from './pipeline/error-response';
-import { requestFieldError } from './pipeline/request-fields';
-import { createRouteMemory } from './pipeline/route-memory';
+import { DEFAULT_IMAGE_WINDOW, applyImageWindow } from './pipeline/image-window';
+import { conversationError, requestFieldError } from './pipeline/request-fields';
+import { createRouteMemory, updateRouteMemoryAfterDispatch } from './pipeline/route-memory';
+import { routeChat } from './pipeline/routing';
+import { createSettlement } from './pipeline/settlement';
 import { createClaudeCodePassthrough, type ClaudeCodeRequest } from './claude-code/passthrough';
+import { estimateCachedPromptTokens, estimatePromptTokens } from './usage';
 import { createUsageReporter } from './usage/subscription-usage';
 
 // Anthropic Messages API error `type` values by HTTP status — used only to
@@ -52,10 +66,16 @@ function anthropicErrorType(status: number): string {
   return ANTHROPIC_ERROR_TYPE_BY_STATUS[status] ?? 'api_error';
 }
 
-function anthropicErrorResponse(status: number, message: string): Response {
+function anthropicErrorResponse(status: number, message: string, retryAfter?: string | null): Response {
   return new Response(
     JSON.stringify({ type: 'error', error: { type: anthropicErrorType(status), message } }),
-    { status, headers: { 'content-type': 'application/json' } },
+    {
+      status,
+      headers: {
+        'content-type': 'application/json',
+        ...(retryAfter && (status === 429 || status === 503) ? { 'retry-after': retryAfter } : {}),
+      },
+    },
   );
 }
 
@@ -75,12 +95,18 @@ const RESPONSES_ERROR_TYPE_BY_STATUS: Record<number, string> = {
   503: 'server_error',
 };
 
-function responsesErrorResponse(status: number, message: string): Response {
+function responsesErrorResponse(status: number, message: string, retryAfter?: string | null): Response {
   return new Response(
     JSON.stringify({
       error: { type: RESPONSES_ERROR_TYPE_BY_STATUS[status] ?? 'server_error', message, code: null, param: null },
     }),
-    { status, headers: { 'content-type': 'application/json' } },
+    {
+      status,
+      headers: {
+        'content-type': 'application/json',
+        ...(retryAfter && (status === 429 || status === 503) ? { 'retry-after': retryAfter } : {}),
+      },
+    },
   );
 }
 
@@ -161,6 +187,18 @@ export function createGateway(rawHooks: GatewayHooks, deps: GatewayDeps = {}) {
         .map(([id, model]) => ({ ...model, id, object: 'model', created: 0, owned_by: model.provider ?? 'kortix' }));
       return jsonResponse({ object: 'list', data });
     } catch (err) {
+      const clientErr = err as { status?: unknown; code?: unknown; message?: unknown };
+      if (clientErr?.status === 400 && typeof clientErr.code === 'string') {
+        return gatewayErrorResponse(400, {
+          message: typeof clientErr.message === 'string' && clientErr.message ? clientErr.message : 'Invalid request',
+          code: clientErr.code,
+          provider: '',
+          requestedModel: '',
+          resolvedModel: '',
+          requestId,
+          suggestion: 'Provide a valid harness id and retry.',
+        });
+      }
       logger.error('[gateway] model catalog request failed', err);
       return gatewayErrorResponse(502, {
         message: 'Model catalog unavailable',
@@ -174,122 +212,262 @@ export function createGateway(rawHooks: GatewayHooks, deps: GatewayDeps = {}) {
     }
   };
 
-  // Anthropic Messages API ingress: translate the Anthropic-shaped request
-  // into the internal OpenAI chat.completions representation, use the same
-  // auth/routing/dispatch/settlement path, then translate the response back.
-  // Translation happens entirely around the pipeline call — the pipeline
-  // itself never sees or produces Anthropic-shaped data.
-  const messages = async (req: ChatCompletionRequest): Promise<Response> => {
-    let anthropicBody: Record<string, unknown>;
+  // Anthropic Messages and OpenAI Responses ingresses: run admission and route
+  // resolution once on the native body, then either dispatch directly on the
+  // same wire protocol (`shouldDirectDispatch`) preserving every provider field
+  // verbatim, or translate to internal chat.completions at the edges.
+  const handleNativeIngress = async (
+    dialect: DirectProtocol,
+    req: ChatCompletionRequest,
+  ): Promise<Response> => {
+    const errorResponse = (status: number, message: string, retryAfter?: string | null) =>
+      dialect === 'anthropic-messages'
+        ? anthropicErrorResponse(status, message, retryAfter)
+        : responsesErrorResponse(status, message, retryAfter);
+
+    const rawSize = req.rawBody.length;
+    let nativeBody: Record<string, unknown> | null = null;
     try {
-      anthropicBody = JSON.parse(req.rawBody) as Record<string, unknown>;
+      nativeBody = req.parsedBody ?? (JSON.parse(req.rawBody) as Record<string, unknown>);
       req.rawBody = '';
+      req.parsedBody = undefined;
     } catch {
       req.rawBody = '';
-      return anthropicErrorResponse(400, 'Invalid JSON body');
+      req.parsedBody = undefined;
+      return errorResponse(400, 'Invalid JSON body');
     }
-    if (!isJsonObject(anthropicBody)) return anthropicErrorResponse(400, 'Invalid JSON body');
-    const anthropicFieldError = requestFieldError(anthropicBody);
-    if (anthropicFieldError) return anthropicErrorResponse(400, anthropicFieldError);
+    if (!isJsonObject(nativeBody)) return errorResponse(400, 'Invalid JSON body');
+    const fieldError = requestFieldError(nativeBody);
+    if (fieldError) return errorResponse(400, fieldError);
 
-    const streaming = anthropicBody.stream === true;
-    const chatBody = anthropicMessagesToChat(anthropicBody as unknown as AnthropicMessagesRequest);
-    // Read what the response translation needs BEFORE dispatch, so neither the
-    // Anthropic body nor the translated one has to stay reachable across the
-    // upstream call.
-    const model = typeof chatBody.model === 'string' ? chatBody.model : undefined;
-    (anthropicBody as unknown) = null;
+    const admitted = await admitChat(
+      runtime,
+      { ...req, rawBody: '', parsedBody: nativeBody },
+      { ingressDialect: dialect, rawSize },
+    );
+    if (admitted instanceof Response) {
+      const message = parseUpstreamErrorBody(await admitted.text().catch(() => '')).message;
+      return errorResponse(admitted.status, message, admitted.headers.get('retry-after'));
+    }
+    nativeBody = admitted.body;
+    admitted.body = {};
 
-    const upstream = await handleChatCompletions(runtime, {
-      authorization: req.authorization,
-      rawBody: '',
-      parsedBody: chatBody as Record<string, unknown>,
-      signal: req.signal,
-      origin: req.origin,
-    });
-
-    if (!upstream.ok) {
-      // The gateway's own errors carry a top-level `message`; a relayed
-      // provider error carries `{error:{message}}` or `{detail}`. Both reach
-      // the client, so it sees why the provider refused.
-      const message = parseUpstreamErrorBody(await upstream.text().catch(() => '')).message;
-      return anthropicErrorResponse(upstream.status, message);
+    const routed = await routeChat(runtime, admitted);
+    if (routed instanceof Response) {
+      const message = parseUpstreamErrorBody(await routed.text().catch(() => '')).message;
+      return errorResponse(routed.status, message, routed.headers.get('retry-after'));
     }
 
-    const contentType = upstream.headers.get('content-type') ?? '';
-    if (streaming && contentType.includes('text/event-stream') && upstream.body) {
-      const anthropicStream = chatSseToAnthropicSse(upstream.body, { model });
-      return withModelNames(upstream, new Response(anthropicStream, {
-        status: 200,
-        headers: {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-          connection: 'keep-alive',
+    const runTranslatedIngress = async (
+      bodyForTranslation: Record<string, unknown>,
+      handoff?: DirectFallbackHandoff,
+    ): Promise<Response> => {
+      const streaming = bodyForTranslation.stream === true;
+      const chatBody =
+        dialect === 'anthropic-messages'
+          ? anthropicMessagesToChat(bodyForTranslation as unknown as AnthropicMessagesRequest)
+          : responsesToChat(bodyForTranslation as unknown as ResponsesRequest);
+
+      const imageWindow = runtime.imageWindow ?? DEFAULT_IMAGE_WINDOW;
+      const window = applyImageWindow(chatBody, imageWindow);
+      const sentRequestBytes = Math.max(
+        0,
+        admitted.sentRequestBytes - (window.bytes - window.keptBytes),
+      );
+      const chatFieldError = conversationError(chatBody);
+      if (chatFieldError) {
+        refundHold(hooks, routed.principal, logger);
+        admitted.emit({
+          ...identity(routed.principal),
+          requestedModel: admitted.requestedModel,
+          status: 400,
+          ok: false,
+          errorCode: 'invalid_request',
+          errorMessage: chatFieldError,
+        });
+        return errorResponse(400, chatFieldError);
+      }
+
+      const effectiveRouted = handoff
+        ? {
+            ...routed,
+            get principal() {
+              return routed.principal;
+            },
+            routedModel: handoff.model,
+            descriptor: handoff.candidates[0]!,
+            resolvedCandidates: handoff.candidates,
+            chain: handoff.remainingFallbackModels,
+          }
+        : routed;
+
+      const model = typeof chatBody.model === 'string' ? chatBody.model : undefined;
+      const dispatched = await dispatchChat(
+        runtime,
+        req,
+        admitted,
+        effectiveRouted,
+        chatBody,
+        handoff
+          ? {
+              attempts: handoff.attempts,
+              candidatesTried: handoff.candidatesTried,
+              attemptFailures: handoff.attemptFailures,
+              primaryByok: routed.resolvedCandidates[0]?.billingMode === 'none',
+            }
+          : undefined,
+      );
+      const upstream = await respond({
+        runtime,
+        req,
+        id: admitted.id,
+        emit: admitted.emit,
+        principal: routed.principal,
+        requestedModel: admitted.requestedModel,
+        routedModel: dispatched.outcome.model,
+        routeModel: routed.routeModel,
+        resolvedCandidates: effectiveRouted.resolvedCandidates,
+        sentRequestBytes,
+        ...dispatched,
+      });
+
+      if (!upstream.ok) {
+        const message = parseUpstreamErrorBody(await upstream.text().catch(() => '')).message;
+        return errorResponse(upstream.status, message, upstream.headers.get('retry-after'));
+      }
+
+      const contentType = upstream.headers.get('content-type') ?? '';
+      if (streaming && contentType.includes('text/event-stream') && upstream.body) {
+        const translatedStream =
+          dialect === 'anthropic-messages'
+            ? chatSseToAnthropicSse(upstream.body, { model })
+            : chatSseToResponsesSse(upstream.body, { model });
+        return withModelNames(
+          upstream,
+          new Response(translatedStream, {
+            status: 200,
+            headers: {
+              'content-type': 'text/event-stream',
+              'cache-control': 'no-cache',
+              connection: 'keep-alive',
+            },
+          }),
+        );
+      }
+
+      const data = await upstream.json().catch(() => null);
+      if (!data) return errorResponse(502, 'Invalid upstream response');
+      const translatedJson =
+        dialect === 'anthropic-messages'
+          ? chatJsonToAnthropicMessage(data as Record<string, unknown>)
+          : chatJsonToResponsesObject(data as Record<string, unknown>);
+      return withModelNames(upstream, jsonResponse(translatedJson));
+    };
+
+    if (shouldDirectDispatch(dialect, routed.descriptor.kind)) {
+      const bodyToSend = nativeBody;
+      nativeBody = null;
+      const canProtocolFallback =
+        Boolean(routed.chain?.length) ||
+        routed.resolvedCandidates.some((candidate) => !shouldDirectDispatch(dialect, candidate.kind));
+      let fallbackBody: Record<string, unknown> | null = canProtocolFallback ? bodyToSend : null;
+      const streaming = bodyToSend.stream === true;
+      const billable =
+        routed.descriptor.billingMode !== 'none' ||
+        (routed.fallbackChosenByProject && Boolean(routed.chain?.length));
+      const promptTokenEstimate = billable ? estimatePromptTokens(bodyToSend) : 0;
+      const cachedTokenEstimate = estimateCachedPromptTokens(bodyToSend, promptTokenEstimate);
+      admitted.emit.mark('dispatch');
+      return executeDirectDispatch({
+        protocol: dialect,
+        body: bodyToSend,
+        descriptor: routed.descriptor,
+        candidates: routed.resolvedCandidates,
+        fallbackModels: routed.chain,
+        fallbackOn: routed.route?.fallbackOn,
+        fallbackChosenByProject: routed.fallbackChosenByProject,
+        unavailable: routed.unavailable,
+        requestedModel: admitted.requestedModel,
+        routedModel: routed.routedModel,
+        requestId: admitted.id,
+        traceparent: req.origin?.traceparent,
+        inboundHeaders: req.headers,
+        sentRequestBytes: admitted.sentRequestBytes,
+        signal: req.signal,
+        fetchImpl: runtime.fetchImpl,
+        logger,
+        resolveCandidates: (model) => hooks.resolveUpstream(routed.principal, model),
+        admitCharge: routed.chargeAdmitted,
+        onUpstreamResponse: () => admitted.emit.mark('upstream_response'),
+        onSuccess: ({ model, attemptFailures }) => {
+          updateRouteMemoryAfterDispatch({
+            routeMemory: runtime.routeMemory,
+            memoryKey: routed.memoryKey,
+            routeModel: routed.routeModel,
+            servedModel: model,
+            unavailable: Boolean(routed.unavailable),
+            attemptFailures,
+            byok: routed.resolvedCandidates[0]?.billingMode === 'none',
+          });
         },
-      }));
+        onProtocolFallback: fallbackBody
+          ? (handoff) => {
+              const retainedBody = fallbackBody!;
+              fallbackBody = null;
+              return runTranslatedIngress(retainedBody, handoff);
+            }
+          : undefined,
+        notePoolRateLimit: hooks.notePoolRateLimit
+          ? (secretId, seconds) => hooks.notePoolRateLimit!(routed.principal, secretId, seconds)
+          : undefined,
+        notePoolUsage: hooks.notePoolUsage
+          ? (secretId, usage) => hooks.notePoolUsage!(routed.principal, secretId, usage)
+          : undefined,
+        refreshCredential: hooks.refreshCredential
+          ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
+          : undefined,
+        settle: async (usage, streamError, observed, meta) => {
+          const settle = createSettlement(
+            {
+              hooks,
+              logger,
+              id: admitted.id,
+              emit: admitted.emit,
+              principal: routed.principal,
+              requestedModel: admitted.requestedModel,
+              routedModel: meta.servedModel,
+              routeModel: routed.routeModel,
+              streaming,
+              promptTokenEstimate,
+              cachedTokenEstimate,
+              upstream: {
+                status: meta.upstreamStatus,
+                ok: meta.upstreamStatus >= 200 && meta.upstreamStatus < 300,
+              } as Response,
+              attemptFailures: meta.attemptFailures,
+            },
+            () => ({
+              served: meta.served,
+              attempts: meta.attempts,
+              candidatesTried: meta.candidatesTried,
+              publicFailure: meta.publicFailure,
+            }),
+          );
+          await settle(usage, streamError, observed);
+        },
+      });
     }
 
-    const data = await upstream.json().catch(() => null);
-    if (!data) return anthropicErrorResponse(502, 'Invalid upstream response');
-    return withModelNames(upstream, jsonResponse(chatJsonToAnthropicMessage(data as Record<string, unknown>)));
+    const bodyForTranslation = nativeBody;
+    nativeBody = null;
+    return runTranslatedIngress(bodyForTranslation);
   };
 
-  // OpenAI Responses API ingress (`POST /responses`): Codex CLI >=0.157 only
-  // supports `wire_api = "responses"`, so it must land here rather than on
-  // `/chat/completions`. Translate the Responses-shaped request into the
-  // internal chat.completions representation, run it through the SAME
-  // auth/routing/dispatch/settlement path as every other ingress, then
-  // translate the response back. `codex/*` routing to the ChatGPT backend is
-  // unaffected by which ingress produced the internal body — see
-  // ingress/openai-responses.ts's module doc comment.
-  const responses = async (req: ChatCompletionRequest): Promise<Response> => {
-    let responsesBody: Record<string, unknown>;
-    try {
-      responsesBody = JSON.parse(req.rawBody) as Record<string, unknown>;
-      req.rawBody = '';
-    } catch {
-      req.rawBody = '';
-      return responsesErrorResponse(400, 'Invalid JSON body');
-    }
-    if (!isJsonObject(responsesBody)) return responsesErrorResponse(400, 'Invalid JSON body');
-    const responsesFieldError = requestFieldError(responsesBody);
-    if (responsesFieldError) return responsesErrorResponse(400, responsesFieldError);
+  const messages = (req: ChatCompletionRequest): Promise<Response> =>
+    handleNativeIngress('anthropic-messages', req);
 
-    const streaming = responsesBody.stream === true;
-    const chatBody = responsesToChat(responsesBody as unknown as ResponsesRequest);
-    const model = typeof chatBody.model === 'string' ? chatBody.model : undefined;
-    (responsesBody as unknown) = null;
-
-    const upstream = await handleChatCompletions(runtime, {
-      authorization: req.authorization,
-      rawBody: '',
-      parsedBody: chatBody as Record<string, unknown>,
-      signal: req.signal,
-      origin: req.origin,
-    });
-
-    if (!upstream.ok) {
-      const message = parseUpstreamErrorBody(await upstream.text().catch(() => '')).message;
-      return responsesErrorResponse(upstream.status, message);
-    }
-
-    const contentType = upstream.headers.get('content-type') ?? '';
-    if (streaming && contentType.includes('text/event-stream') && upstream.body) {
-      const responsesStream = chatSseToResponsesSse(upstream.body, { model });
-      return withModelNames(upstream, new Response(responsesStream, {
-        status: 200,
-        headers: {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-          connection: 'keep-alive',
-        },
-      }));
-    }
-
-    const data = await upstream.json().catch(() => null);
-    if (!data) return responsesErrorResponse(502, 'Invalid upstream response');
-    return withModelNames(upstream, jsonResponse(chatJsonToResponsesObject(data as Record<string, unknown>)));
-  };
+  const responses = (req: ChatCompletionRequest): Promise<Response> =>
+    handleNativeIngress('openai-responses', req);
 
   // Claude Code's own Anthropic requests on a stored Claude account. Never
   // translated and never through the chat pipeline: see claude-code/passthrough.ts.

@@ -30,6 +30,7 @@ import { resolveCandidates as realResolveCandidates } from './resolution/resolve
 import { runtimeModelCatalog } from './models/runtime-catalog';
 import { fetchPlatinumModels, PlatinumModelsError } from './models/managed-models';
 import { resolveCatalogUpstream } from './models/provider-registry';
+import { getFirstClassProvider } from './providers/registry';
 import { assertGatewayBudget, GatewayBudgetExceededError } from './hooks';
 import { recordAccountKeyVerification } from '../secrets/account-resource';
 
@@ -57,7 +58,9 @@ const CHEAP_MODEL_HINTS = ['nano', 'mini', 'flash', 'haiku', 'lite', 'small'];
 
 function defaultPickVerificationModel(providerId: string): string | null {
   const provider = runtimeModelCatalog.snapshot().providers.find((p) => p.id === providerId);
-  const models = provider?.models ?? [];
+  const models: ReadonlyArray<{ id: string }> = provider?.models.length
+    ? provider.models
+    : (getFirstClassProvider(providerId)?.catalogModels?.() ?? []);
   if (models.length === 0) return null;
   const cheap = models.find((m) =>
     CHEAP_MODEL_HINTS.some((hint) => m.id.toLowerCase().includes(hint)),

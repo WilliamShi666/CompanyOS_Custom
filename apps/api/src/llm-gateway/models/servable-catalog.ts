@@ -1,3 +1,4 @@
+import type { WireDialect } from '@kortix/api-contract';
 import { getProjectGatewayResolution } from '../../repositories/project-model-access';
 import { modelAccessAllows } from '../model-access';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
@@ -12,6 +13,8 @@ import { platformDefaultModelId } from './served-managed-models';
 import { customProviderCatalog } from '../custom-providers';
 import { PLATINUM_PROVIDER } from '@kortix/llm-catalog';
 import { platinumByokCatalog } from './platinum-byok-models';
+import { aicodewithCatalog, aicodewithProvider, resolveAicodewithApiKey } from '../providers/aicodewith';
+import { wireApisForModel } from './wire-apis';
 
 type GatewayModel = ReturnType<typeof gatewayModelCatalog>[string];
 
@@ -19,7 +22,7 @@ export interface ServableProjectCatalog {
   /** Wire model id → catalog record, stamped with the project's enablement,
    *  and `available: false` when only a default names it and its provider is
    *  not connected for the caller. */
-  models: Record<string, GatewayModel & { enabled: boolean } & Partial<UnavailableModelMark>>;
+  models: Record<string, GatewayModel & { enabled: boolean; wire_apis?: readonly WireDialect[] } & Partial<UnavailableModelMark>>;
   modelOverrides: Record<string, boolean>;
   defaultModel: string | undefined;
   usingDefaults: boolean;
@@ -98,22 +101,31 @@ export async function servableProjectCatalog(input: {
   const platinum = secretNames.has(platinumKeyName)
     ? await platinumByokCatalog(await firstGatewayKeyValue({ ...keyScope, providerId: PLATINUM_PROVIDER.id, name: platinumKeyName }).catch(() => null))
     : {};
-  const models = {
+  const aicodewithConnected =
+    secretNames.has(aicodewithProvider.envVar) || Boolean(resolveAicodewithApiKey(null));
+  const aicodewith = aicodewithConnected ? aicodewithCatalog() : {};
+  const customProviderIds = new Set((resolution.customProviders ?? []).map((p) => p.id));
+  const models: Record<string, GatewayModel & { wire_apis?: readonly WireDialect[] } & Partial<UnavailableModelMark>> = {
     ...projectPickerCatalog(
       gatewayModelCatalog(projectId, { freeManagedOnly }),
       secretNames,
       requiredModels,
     ),
     ...platinum,
+    ...aicodewith,
     ...custom,
   };
   const enabled = resolveEnablement(models, routing?.modelOverrides ?? {},
-    [...requiredModels, ...Object.keys(platinum), ...Object.keys(custom)]);
+    [...requiredModels, ...Object.keys(platinum), ...Object.keys(aicodewith), ...Object.keys(custom)]);
   return {
     models: Object.fromEntries(
       Object.entries(models).map(([id, model]) => [
         id,
-        { ...model, enabled: modelAccessAllows(access, id) && (enabled.get(id) ?? true) },
+        {
+          ...model,
+          wire_apis: model.wire_apis ?? wireApisForModel(id, { explicitProvider: model.provider ?? null, customProviderIds }) ?? ['openai-chat'],
+          enabled: modelAccessAllows(access, id) && (enabled.get(id) ?? true),
+        },
       ]),
     ),
     modelOverrides: routing?.modelOverrides ?? {},

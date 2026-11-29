@@ -94,6 +94,33 @@ function billingResult(result: BillingBody): { holdUsd?: number } | Error {
   return result.holdUsd ? { holdUsd: result.holdUsd } : {};
 }
 
+function clientErrorFrom400(body: string | undefined): Error & { status: 400; code: string } {
+  let parsed: { error?: unknown; code?: unknown; message?: unknown } | null = null;
+  if (body) {
+    try {
+      parsed = JSON.parse(body) as { error?: unknown; code?: unknown; message?: unknown };
+    } catch {
+      parsed = null;
+    }
+  }
+  const nested = parsed?.error && typeof parsed.error === 'object' ? (parsed.error as Record<string, unknown>) : null;
+  const code =
+    typeof parsed?.code === 'string'
+      ? parsed.code
+      : typeof nested?.code === 'string'
+        ? nested.code
+        : 'invalid_request';
+  const message =
+    typeof parsed?.error === 'string' && parsed.error.length > 0
+      ? parsed.error
+      : typeof nested?.message === 'string' && nested.message.length > 0
+        ? nested.message
+        : typeof parsed?.message === 'string' && parsed.message.length > 0
+          ? parsed.message
+          : 'Invalid request';
+  return Object.assign(new Error(message), { status: 400 as const, code });
+}
+
 export function createApiClient(opts: ApiClientOptions): ApiClient {
   const { post, ping } = createControlPlaneTransport(opts);
   // ponytail: per-process memo; a mixed fleet mid-rollout can flip it once per minute.
@@ -279,16 +306,24 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       await post<{ ok: boolean }>('/internal/gateway/trace', { trace });
     },
     listModels: async (principal, opts) => {
-      const result = await post<{ models: ModelCatalog }>(
-        '/internal/gateway/models',
-        {
-          principal,
-          managedOnly: !!opts?.managedOnly,
-          ...(opts?.scope ? { scope: opts.scope } : {}),
-        },
-        RETRY_SLOW,
-      );
-      return result.models ?? {};
+      try {
+        const result = await post<{ models: ModelCatalog }>(
+          '/internal/gateway/models',
+          {
+            principal,
+            managedOnly: !!opts?.managedOnly,
+            ...(opts?.scope ? { scope: opts.scope } : {}),
+            ...(opts?.harness !== undefined ? { harness: opts.harness } : {}),
+          },
+          RETRY_SLOW,
+        );
+        return result.models ?? {};
+      } catch (error) {
+        if (error instanceof ApiUnavailableError && error.status === 400) {
+          throw clientErrorFrom400(error.body);
+        }
+        throw error;
+      }
     },
     ping,
   };

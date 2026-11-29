@@ -463,6 +463,18 @@ describe('ProjectSessionSchema', () => {
       ProjectSessionSchema.parse(sessionFixture({ created_at: new Date(NOW) })),
     ).toThrow();
   });
+
+  test('accepts optional harness and harness_options on serialized sessions', () => {
+    const parsed = ProjectSessionSchema.strict().parse(
+      sessionFixture({
+        harness: 'codex',
+        harness_options: { approval_policy: 'never' },
+      }),
+    );
+    expect(parsed.harness).toBe('codex');
+    expect(parsed.harness_options).toEqual({ approval_policy: 'never' });
+    expect(ProjectSessionSchema.safeParse(sessionFixture({ harness: 'unknown-harness' })).success).toBe(false);
+  });
 });
 
 describe('session group contracts', () => {
@@ -649,6 +661,17 @@ describe('session create from an old CLI', () => {
 
   test('still refuses a key no client ever sent', () => {
     expect(() => SessionCreateInputSchema.parse({ model: 'kortix/glm-5.3-flash', zz_probe: 1 })).toThrow();
+  });
+
+  test('accepts optional harness and harness_options while keeping strict unknown-key rejection', () => {
+    const parsed = SessionCreateInputSchema.parse({
+      harness: 'claude-code',
+      harness_options: { permission_mode: 'acceptEdits', max_turns: 25 },
+    });
+    expect(parsed.harness).toBe('claude-code');
+    expect(parsed.harness_options).toEqual({ permission_mode: 'acceptEdits', max_turns: 25 });
+    expect(SessionCreateInputSchema.safeParse({ harness: 'not-a-harness' }).success).toBe(false);
+    expect(SessionCreateInputSchema.safeParse({ harness: 'codex', zz_unknown: true }).success).toBe(false);
   });
 });
 

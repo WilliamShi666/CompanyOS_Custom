@@ -155,8 +155,8 @@ const independentModules = createIndependentModules({
       'harness-resolver',
       at('src/harness/harness.ts'),
       [...harnessCore, ...adapters, ...services, SHARED],
-      RUNTIME,
-      'The harness resolver imports the harness, services and the shared layer.',
+      [...RUNTIME, ...API_CONTRACT],
+      'The harness resolver imports the harness, services, shared layer and api-contract.',
     ),
     ...Object.entries(ADAPTERS).map(([name, externals]) =>
       layer(

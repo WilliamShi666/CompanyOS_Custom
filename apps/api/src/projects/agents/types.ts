@@ -48,6 +48,10 @@ export interface AgentSpec {
   model: string | null;
   /** Default sandbox template slug for sessions started with this agent. */
   sandbox?: string | null;
+  /** Default harness id for sessions started with this agent (if configured in manifest). */
+  harness?: string | null;
+  /** Default harness options for sessions started with this agent (if configured in manifest). */
+  harnessOptions?: Record<string, unknown> | null;
 }
 
 export interface AgentParseError {

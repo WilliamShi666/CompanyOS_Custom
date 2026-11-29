@@ -20,9 +20,9 @@ export function registerPiSkillReload(reload: () => Promise<unknown>): void {
   reloadLiveSkills = reload
 }
 
-export function createPiAssetsService(): HarnessAssetsService {
+export function createPiAssetsService(harnessId: 'pi' | 'pi-minimal' = 'pi'): HarnessAssetsService {
   return {
-    harness: 'pi',
+    harness: harnessId,
     componentNames: [],
     bakedVersion: async () => PI_HARNESS_VERSION,
     skillsUpdated: async () => {
@@ -30,6 +30,6 @@ export function createPiAssetsService(): HarnessAssetsService {
         logger.warn('[pi] skill reload after a managed-skill overlay update failed', { err: String(err) }),
       )
     },
-    reconcile: async () => ({ components: {}, reasons: {}, state: { pi: 'bundled' }, version: PI_HARNESS_VERSION }),
+    reconcile: async () => ({ components: {}, reasons: {}, state: { [harnessId]: 'bundled' }, version: PI_HARNESS_VERSION }),
   }
 }

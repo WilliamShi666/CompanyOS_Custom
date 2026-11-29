@@ -7,5 +7,29 @@ export type { ImageOperation, ImageRequest } from './images';
 export { handleAudioRequest, handleVoicesRequest } from './audio';
 export type { AudioOperation, AudioRequest, VoicesRequest } from './audio';
 
-export { relayStream } from './streaming';
-export type { StreamRelayOptions } from './streaming';
+export {
+  DEFAULT_STREAM_INACTIVITY_MS,
+  REASONING_STREAM_INACTIVITY_MS,
+  relayStream,
+} from './streaming';
+export type { StreamObservation, StreamRelayOptions } from './streaming';
+
+export {
+  DirectSseScanner,
+  buildDirectPayload,
+  buildDirectUpstreamHeaders,
+  directEndpointUrl,
+  executeDirectDispatch,
+  extractDirectUsageFromJson,
+  protocolErrorResponse,
+  publicDirectPayload,
+  publicDirectSseLines,
+  relayDirectStream,
+  shouldDirectDispatch,
+} from './direct-dispatch';
+export type {
+  DirectDispatchInput,
+  DirectDispatchMeta,
+  DirectFallbackHandoff,
+  DirectProtocol,
+} from './direct-dispatch';

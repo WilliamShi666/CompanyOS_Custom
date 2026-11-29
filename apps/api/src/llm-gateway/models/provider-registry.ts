@@ -1,5 +1,6 @@
 import { type ProviderKind, providerKindForNpm } from '@kortix/llm-gateway';
 import { type Catalog, primaryAuthEnvVars } from '@kortix/llm-catalog';
+import { getFirstClassProvider } from '../providers/registry';
 import { runtimeModelCatalog } from './runtime-catalog';
 
 const BASE_URL_FALLBACKS: Record<string, string> = {
@@ -55,6 +56,9 @@ export function resolveCatalogUpstream(
   modelId?: string,
   catalog: Catalog = runtimeModelCatalog.snapshot(),
 ): CatalogUpstream | null {
+  const firstClass = getFirstClassProvider(providerId);
+  if (firstClass) return firstClass.resolveUpstream(modelId);
+
   const provider = catalog.providers.find((candidate) => candidate.id === providerId);
   if (!provider) return null;
 

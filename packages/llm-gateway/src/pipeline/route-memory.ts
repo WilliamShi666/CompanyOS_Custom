@@ -52,3 +52,34 @@ export function routeMemoryKey(principal: AuthedPrincipal, routeModel: string): 
   const caller = principal.sessionId ?? principal.keyId ?? principal.userId;
   return [principal.accountId, principal.projectId ?? '', caller, routeModel].join('\u0000');
 }
+
+/**
+ * Updates route memory after a 2xx dispatch: releases the hold when the routed
+ * model recovers, or holds the route when a transient failure fell back.
+ */
+export function updateRouteMemoryAfterDispatch(input: {
+  routeMemory?: RouteMemory;
+  memoryKey: string;
+  routeModel: string;
+  servedModel: string;
+  unavailable?: boolean;
+  attemptFailures: readonly GatewayAttemptFailure[];
+  byok: boolean;
+}): void {
+  const { routeMemory, memoryKey, routeModel, servedModel, unavailable, attemptFailures, byok } = input;
+  if (!routeMemory) return;
+  if (servedModel === routeModel) {
+    routeMemory.release(memoryKey);
+    return;
+  }
+  // The plan started at a fallback: its hold was set when the routed model failed.
+  if (unavailable) return;
+  const failure = attemptFailures.filter((attempt) => attempt.routeModel === routeModel).at(-1);
+  const transient = failure && (failure.status === undefined || failure.status === 429 || failure.status >= 500);
+  if (!transient) return;
+  routeMemory.hold(
+    memoryKey,
+    { fallbackModel: servedModel, failure, byok },
+    DISPATCH_HOLD_SECONDS,
+  );
+}

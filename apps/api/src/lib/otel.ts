@@ -1,4 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import {
+  BoundedOtlpBatcher,
+  type OtlpAttribute,
+  type OtlpAttributeValue,
+  type OtlpSpanRecord,
+} from '@kortix/shared/otel-batcher';
 import { getRequestContext } from './request-context';
 
 type OTelSpanKind = 'INTERNAL' | 'SERVER' | 'CLIENT';
@@ -48,7 +54,7 @@ export function toUnixNano(ms: number) {
   return String(BigInt(Math.round(ms)) * 1_000_000n);
 }
 
-function toOtelValue(value: unknown): Record<string, unknown> | null {
+function toOtelValue(value: unknown): OtlpAttributeValue | null {
   if (value === undefined || value === null) return null;
   if (typeof value === 'boolean') return { boolValue: value };
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -59,17 +65,37 @@ function toOtelValue(value: unknown): Record<string, unknown> | null {
   return { stringValue: String(value) };
 }
 
-export function toOtelAttributes(attributes: Record<string, unknown>) {
+export function toOtelAttributes(attributes: Record<string, unknown>): OtlpAttribute[] {
   return Object.entries(attributes)
     .map(([key, value]) => {
       const otelValue = toOtelValue(value);
       return otelValue ? { key, value: otelValue } : null;
     })
-    .filter((item): item is { key: string; value: Record<string, unknown> } => Boolean(item));
+    .filter((item): item is OtlpAttribute => Boolean(item));
 }
 
 export function isOtelTraceExporterConfigured() {
   return Boolean(otlpTraceEndpoint());
+}
+
+export const otelSpanBatcher = new BoundedOtlpBatcher<OtlpSpanRecord>({
+  endpoint: otlpTraceEndpoint,
+  headers: parseOtelHeaders,
+  scopeName: 'kortix-api',
+  resourceAttributes: () =>
+    toOtelAttributes({
+      'service.name': 'kortix-api',
+      'service.version': process.env.SANDBOX_VERSION || 'dev',
+      'deployment.environment': process.env.INTERNAL_KORTIX_ENV || 'dev',
+    }),
+});
+
+export function flushOtelSpans(): Promise<void> {
+  return otelSpanBatcher.flush();
+}
+
+export function shutdownOtelSpans(): Promise<void> {
+  return otelSpanBatcher.shutdown();
 }
 
 export async function emitOtelSpan(input: OTelSpanInput): Promise<boolean> {
@@ -94,46 +120,20 @@ export async function emitOtelSpan(input: OTelSpanInput): Promise<boolean> {
     ...input.attributes,
   };
 
-  const body = {
-    resourceSpans: [{
-      resource: {
-        attributes: toOtelAttributes({
-          'service.name': 'kortix-api',
-          'service.version': process.env.SANDBOX_VERSION || 'dev',
-          'deployment.environment': process.env.INTERNAL_KORTIX_ENV || 'dev',
-        }),
-      },
-      scopeSpans: [{
-        scope: { name: 'kortix-api' },
-        spans: [{
-          traceId: ctx.traceId,
-          spanId,
-          ...(parentSpanId ? { parentSpanId } : {}),
-          name: input.name,
-          kind: SPAN_KIND[input.kind ?? 'INTERNAL'],
-          startTimeUnixNano: toUnixNano(input.startTimeMs),
-          endTimeUnixNano: toUnixNano(input.endTimeMs ?? Date.now()),
-          attributes: toOtelAttributes(attributes),
-          status: {
-            code: Number(input.attributes?.['http.status_code'] ?? 0) >= 500 ? 2 : 1,
-          },
-        }],
-      }],
-    }],
+  const span: OtlpSpanRecord = {
+    traceId: ctx.traceId,
+    spanId,
+    ...(parentSpanId ? { parentSpanId } : {}),
+    name: input.name,
+    kind: SPAN_KIND[input.kind ?? 'INTERNAL'],
+    startTimeUnixNano: toUnixNano(input.startTimeMs),
+    endTimeUnixNano: toUnixNano(input.endTimeMs ?? Date.now()),
+    attributes: toOtelAttributes(attributes),
+    status: {
+      code: Number(input.attributes?.['http.status_code'] ?? 0) >= 500 ? 2 : 1,
+    },
   };
 
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...parseOtelHeaders(),
-      },
-      body: JSON.stringify(body),
-    });
-    return response.ok;
-  } catch (error) {
-    console.warn('[otel] span export failed:', error instanceof Error ? error.message : error);
-    return false;
-  }
+  otelSpanBatcher.enqueue(span);
+  return true;
 }

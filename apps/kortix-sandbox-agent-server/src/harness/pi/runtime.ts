@@ -29,13 +29,14 @@ import type { KortixAssistantMessageInfo, KortixMessage, KortixMessageError, Run
 import type { HarnessState } from '../contract/lifecycle-contract'
 import { kortixEventBus, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import { logger } from '@/lib/log/logger'
+import { observeToolDuration, recordHarnessRestart } from '@/lib/metrics'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { SECRET_CAPABILITIES_INSTRUCTION_PATH } from '@/services/sandbox-env/secret-capabilities'
 import { WORKSPACE_SETUP_NOTE_PATH, parseWorkspaceSetup } from '../shared/workspace-setup'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
 import { loadTools } from '@/services/tools/host'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
-import type { PiConfig, ProjectInstructions } from './config'
+import type { PiConfig, PiRuntimeProfile, ProjectInstructions } from './config'
 import { readProjectInstructions, resolvePiSkillDirectories } from './config'
 import type { PiConfigReleases } from './config-release'
 import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './extensions/host'
@@ -80,6 +81,7 @@ import { PI_HARNESS_VERSION } from './version'
 import { promptImages } from './images'
 import type { PiSessionSnapshot } from './session-log'
 import { flushSessionLogJournal, reliveSessionLogMessage } from '../shared/session-log-journal'
+import { createTurnTraceContext, runWithTurnTrace, type TurnTraceContext } from '../shared/request-trace'
 import { workspaceIdFromEnv } from '@/lib/config/workspace-id'
 
 export type { CompiledAgent }
@@ -277,6 +279,8 @@ export interface PromptInput {
    * (`turns.ts`): apps/api's proxy rewrites `author` on that route alone, so
    * the OpenCode-shaped `prompt_async` body never carries one.
    */
+  /** Inbound W3C `traceparent` header from the turn HTTP request. */
+  traceparent?: string
   author?: PromptAuthor
 }
 
@@ -430,6 +434,7 @@ export interface PiRuntimeHooks {
 export interface PiRuntimeOptions {
   cfg: PiConfig
   sessionId: string
+  profile?: PiRuntimeProfile
   hooks?: PiRuntimeHooks
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
@@ -562,6 +567,7 @@ export function preloadPiRuntimeModules(): void {
 export class PiRuntime {
   /** `ses_pi<sha>` of the session, or the root a restored dump names (adopted at `start`). */
   rootId: string
+  readonly profile: PiRuntimeProfile
   readonly transcript = new TranscriptStore()
   permissions!: PermissionBroker
   questions!: QuestionBroker
@@ -695,9 +701,14 @@ export class PiRuntime {
   readonly workflows: WorkflowRuns
   /** The running turn's prompt went to the v2 stream again at its real seq (`reliveSessionLogMessage`). */
   private turnPromptRelived = false
+  /** Active turn trace context for `llm-proxy` header propagation across localhost HTTP. */
+  private activeTrace: TurnTraceContext | null = null
+  /** Start timestamps (`performance.now()`) for active tool calls (`toolCallId` -> ms). */
+  private readonly toolStartedAt = new Map<string, number>()
 
   constructor(opts: PiRuntimeOptions) {
     this.cfg = opts.cfg
+    this.profile = opts.profile ?? opts.cfg.piProfile ?? 'full'
     this.env = opts.env ?? process.env
     this.subagentContext = subagentContextFrom(this.env.KORTIX_SESSION_CONTEXT)
     this.workflows = new WorkflowRuns(
@@ -720,7 +731,7 @@ export class PiRuntime {
     this.updatedAt = this.createdAt
     this.title = 'New session'
     this.bindRoot()
-    void this.prefetchProjectBundle()
+    if (this.profile === 'full') void this.prefetchProjectBundle()
     void this.prefetchCatalog()
   }
 
@@ -849,7 +860,7 @@ export class PiRuntime {
         import('./extensions/workflow'),
         import('./codemode'),
         // Started in the constructor: by now it has run beside the repo clone.
-        this.prefetchProjectBundle(),
+        this.profile === 'minimal' ? Promise.resolve(null) : this.prefetchProjectBundle(),
       ])
       this.core = core
       this.coding = coding
@@ -863,7 +874,8 @@ export class PiRuntime {
       this.selected = this.models.select(nativeModelId(this.env.KORTIX_MODEL) ?? nativeModelId(this.compiledAgent()?.model ?? this.compiled?.model))
       // `KORTIX_PI_CODEMODE` (the API sends the session agent's), else the session agent's compiled
       // `codemode`, else `on`. Extensions load once, so a later agent switch or config push keeps it.
-      this.codemodeMode = this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'on'
+      // Minimal profile disables codemode and all custom extensions.
+      this.codemodeMode = this.profile === 'minimal' ? 'off' : (this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'on')
       this.adapter = new PiTurnEvents({
         sessionID: this.rootId,
         mintMessageId: () => this.clock.mint(this.now()),
@@ -876,7 +888,7 @@ export class PiRuntime {
         retryPlan: (message) => retryStatus(this.turnRetry?.plan(message)),
         recovers: (message) => this.recovers(message),
       })
-      const hosted = await loadTools(this.projectRoot(), this.compiled)
+      const hosted = this.profile === 'minimal' ? { tools: [], failed: [] } : await loadTools(this.projectRoot(), this.compiled)
       // `turnId` is the running turn's message id: the same for its direct, script, retried and subagent calls.
       this.workspaceTools = createWorkspaceTools(this.workspace, hosted.tools, () => ({ sessionId: this.sessionId, agent: this.agentName, turnId: this.active?.messageId }))
       // The root agent runs parallel-capable; every built-in tool except PARALLEL_TOOLS pins its batch
@@ -924,17 +936,38 @@ export class PiRuntime {
       this.agent = agent
       this.childAgentOptions = { convertToLlm, ...host.extensionAgentHooks(this.runner) }
       const extensionsStartedAt = performance.now()
-      const project = await this.projectPackages(host, prebuiltRoot)
+      const project =
+        this.profile === 'minimal'
+          ? { entries: [], nodeModulesRoot: null, extensions: [], prebuilt: undefined }
+          : await this.projectPackages(host, prebuiltRoot)
       // A `./` package is a file of the running config. The image default has
       // none, and the workspace is never a config source while a release is in play.
       const packageRoot = this.projectRoot()
-      if (packageRoot === null) project.entries = project.entries.filter((entry) => host.parseNpmSource(typeof entry === 'string' ? entry : entry.source))
+      if (this.profile === 'full' && packageRoot === null) project.entries = project.entries.filter((entry) => host.parseNpmSource(typeof entry === 'string' ? entry : entry.source))
       let local: InlineExtension[] = []
-      if (packageRoot && this.releases?.projectRoot()) {
+      if (this.profile === 'full' && packageRoot && this.releases?.projectRoot()) {
         const loaded = await import('./extensions/prebuilt').then(({ loadLocalExtensions }) => loadLocalExtensions(packageRoot, project.entries))
         project.entries = loaded.rest
         local = loaded.extensions
       }
+      const extensions: InlineExtension[] =
+        this.profile === 'minimal'
+          ? [this.turnExtension()]
+          : [
+              this.nestedCallGate(),
+              this.presentationExtension(),
+              this.turnExtension(),
+              ...this.contextExtensions(),
+              subagents(this.kortixHost()),
+              workflow(this.kortixHost()),
+              ...this.voiceExtensions(),
+              ...this.multiAgentExtensions(),
+              ...this.goalModeExtensions(),
+              ...this.followThroughExtensions(),
+              ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension),
+              ...local,
+              ...project.extensions,
+            ]
       this.pi = await host.createPiSession({
         agent,
         sessionManager,
@@ -947,7 +980,8 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions,
+        skipSystemPackages: this.profile === 'minimal',
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => skillGranted(this.policy, name),
         // Every provider a turn may switch to: the gateway, and Claude subscription models.
@@ -1002,6 +1036,7 @@ export class PiRuntime {
   }
 
   async restart(): Promise<void> {
+    recordHarnessRestart(this.profile === 'minimal' ? 'pi-minimal' : 'pi')
     await this.stop()
     await this.start()
   }
@@ -1101,6 +1136,10 @@ export class PiRuntime {
 
   activeTurnMessageId(): string | null {
     return this.active?.messageId ?? null
+  }
+
+  activeTraceContext(): TurnTraceContext | null {
+    return this.activeTrace
   }
 
   /**
@@ -1332,7 +1371,7 @@ export class PiRuntime {
 
   /** The workflows a `/name` command runs: none where the agent may not run a workflow. */
   private workflowCommands(): Array<{ name: string; description: string; source: 'workflow'; template: string; hints: string[] }> {
-    if (!this.rootToolAllowed('workflow') || !this.cloudTarget()) return []
+    if (this.profile === 'minimal' || !this.rootToolAllowed('workflow') || !this.cloudTarget()) return []
     const checkout = this.env.KORTIX_META_AGENT !== '1' && existsSync(join(this.workspace, '.git')) ? this.workspace : null
     const saved = checkout ? listCheckout(checkout) : []
     const entry = (name: string, description: string) => ({ name, description, source: 'workflow' as const, template: '', hints: ['$ARGUMENTS'] })
@@ -1433,6 +1472,8 @@ export class PiRuntime {
     this.resetProgressWatchdog = null
     this.turnRetry = null
     this.turnSystem = null
+    this.activeTrace = null
+    this.toolStartedAt.clear()
     this.parkOpenAsks()
     this.active = null
     this.turnParent = null
@@ -1588,7 +1629,16 @@ export class PiRuntime {
       const images = await this.images(turn.input)
       // A transient model error continues the turn at the settle boundary (`turnExtension`).
       armWatchdog()
-      await this.promptWhenIdle(turn, modelPromptText(turn.input.text || '(attachment)', turn.input), { source: 'rpc', ...(images.length ? { images } : {}) })
+      const traceCtx = createTurnTraceContext({
+        inboundTraceparent: turn.input.traceparent ?? this.env.KORTIX_TRACEPARENT,
+        harnessId: this.profile === 'minimal' ? 'pi-minimal' : 'pi',
+        sessionId: this.sessionId,
+        messageId: turn.messageId,
+      })
+      this.activeTrace = traceCtx
+      await runWithTurnTrace(traceCtx, () =>
+        this.promptWhenIdle(turn, modelPromptText(turn.input.text || '(attachment)', turn.input), { source: 'rpc', ...(images.length ? { images } : {}) }),
+      )
       for (const frame of this.adapter!.settleRetry()) this.publish(frame)
       if (timedOut) {
         outcome = 'error'
@@ -1829,8 +1879,18 @@ export class PiRuntime {
       this.turnAssistant = event.message
       if (event.message.stopReason !== 'error' && event.message.stopReason !== 'length') this.recoveryTried = false
     }
-    if (event.type === 'tool_execution_start') this.runningTools += 1
-    if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
+    if (event.type === 'tool_execution_start') {
+      this.runningTools += 1
+      this.toolStartedAt.set(event.toolCallId, performance.now())
+    }
+    if (event.type === 'tool_execution_end') {
+      this.runningTools = Math.max(0, this.runningTools - 1)
+      const started = this.toolStartedAt.get(event.toolCallId)
+      if (started !== undefined) {
+        this.toolStartedAt.delete(event.toolCallId)
+        observeToolDuration((performance.now() - started) / 1000, event.toolName, event.isError)
+      }
+    }
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end' || event.type === 'message_update') this.resetProgressWatchdog?.()
     this.translateAndPublish(event)
   }
@@ -1969,9 +2029,9 @@ export class PiRuntime {
     return (this.env.KORTIX_SESSION_ID ?? '').trim() || null
   }
 
-  /** Retrieval instead of compaction, on the session log: a Kortix session, unless the agent's `context` is `summary`. */
+  /** Retrieval instead of compaction, on the session log: a Kortix session, unless the agent's `context` is `summary` or profile is `minimal`. */
   private recordContext(): boolean {
-    return this.cfg.piContext !== 'summary' && this.loggedSession() !== null
+    return this.profile === 'full' && this.cfg.piContext !== 'summary' && this.loggedSession() !== null
   }
 
   /** `extensions/context-record.ts` when `recordContext()`. */
@@ -1989,9 +2049,9 @@ export class PiRuntime {
             event.systemPrompt,
             todayLine(this.now()),
             // A router reads its roster each turn: agents change without a reboot.
-            this.subagentContext.front ? this.frontRosterSection() : null,
+            this.profile === 'full' && this.subagentContext.front ? this.frontRosterSection() : null,
             this.turnSystem,
-            this.ultracodeLine(),
+            this.profile === 'full' ? this.ultracodeLine() : null,
           ].filter(Boolean).join('\n\n'),
         }))
         // A transient model error retries inside pi's loop, so every step after the retry runs
@@ -2131,7 +2191,7 @@ export class PiRuntime {
 
   /** The session features pi serves on this box (`GET /kortix/health` `capabilities`), beyond the static list. */
   multiAgentCapabilities(): RuntimeCapability[] {
-    if (!this.controlPlane()) return []
+    if (this.profile === 'minimal' || !this.controlPlane()) return []
     return ['session.messaging', ...(this.teamListLead() ? (['session.team_tasks'] as const) : [])]
   }
 
@@ -3044,7 +3104,7 @@ export class PiRuntime {
       seq: bus.headSeq,
       built_at: new Date(this.now()).toISOString(),
       identity: {
-        harness: 'pi',
+        harness: this.profile === 'minimal' ? 'pi-minimal' : 'pi',
         runtime_session_id: this.rootId,
         harness_version: PI_HARNESS_VERSION,
         daemon_build: null,

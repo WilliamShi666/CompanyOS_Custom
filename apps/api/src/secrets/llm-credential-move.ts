@@ -43,6 +43,7 @@ import { decryptProjectSecret } from '../projects/surface';
 import { projectsView } from '../workspaces/rows';
 import { readCustomProviders, customProviderSecretName } from '../llm-gateway/custom-providers';
 import { resolveCatalogUpstream } from '../llm-gateway/models/provider-registry';
+import { listFirstClassProviders } from '../llm-gateway/providers/registry';
 import { runtimeModelCatalog } from '../llm-gateway/models/runtime-catalog';
 import { decryptAccountSecret, encryptAccountSecret } from './account-resource';
 import { objectGrantScoped } from '../iam/workspace-scope';
@@ -83,13 +84,18 @@ let catalogKeyNames: { at: number; map: Map<string, string> } | null = null;
 /** Catalog provider id per key name, as the gateway reads it (`resolveCatalogUpstream(...).envVar`). */
 function catalogProviderForName(name: string): string | null {
   const snapshot = runtimeModelCatalog.snapshot();
-  if (!catalogKeyNames || catalogKeyNames.at !== snapshot.providers.length) {
+  const firstClass = listFirstClassProviders();
+  const cacheKey = snapshot.providers.length + firstClass.length * 1000;
+  if (!catalogKeyNames || catalogKeyNames.at !== cacheKey) {
     const map = new Map<string, string>();
+    for (const adapter of firstClass) {
+      if (!map.has(adapter.envVar)) map.set(adapter.envVar, adapter.id);
+    }
     for (const provider of snapshot.providers) {
       const upstream = resolveCatalogUpstream(provider.id, undefined, snapshot);
       if (upstream && !map.has(upstream.envVar)) map.set(upstream.envVar, provider.id);
     }
-    catalogKeyNames = { at: snapshot.providers.length, map };
+    catalogKeyNames = { at: cacheKey, map };
   }
   return catalogKeyNames.map.get(name) ?? null;
 }

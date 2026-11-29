@@ -131,7 +131,7 @@ SessionLogBlockSchema = union(
   | HarnessBlockSchema
 )
 
-SessionLogHarnessSchema = enum(pi | opencode)
+SessionLogHarnessSchema = enum(pi | pi-minimal | claude-code | codex | deepseek-harness | hermes | opencode)
 
 SessionLogJournalConflictSchema = {
   generation: number(int)(min0)

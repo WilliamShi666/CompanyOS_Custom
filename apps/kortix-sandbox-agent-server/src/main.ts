@@ -6,6 +6,7 @@ import { enableDaemonLogFile, logger } from '@/lib/log/logger'
 import { startStaticWebServer } from '@/services/static-web/static-web'
 import { startProxy } from '@/app/server'
 import { installShutdownHandlers } from '@/app/shutdown'
+import { reapStaleSupervisorGroups } from '@/harness/shared/supervisor'
 import { bakeRuntimeAssetsState, registerHarnessAssets } from '@/services/runtime-assets/runtime-assets'
 
 async function main() {
@@ -39,6 +40,9 @@ async function main() {
   }
   const context: HarnessBootContext = { cfg, bootTime, bootState, bootMark, serve }
 
+  await reapStaleSupervisorGroups().catch((err) => {
+    logger.warn('[boot] failed to reap stale supervisor groups', { err: err instanceof Error ? err.message : String(err) })
+  })
   await selected.run(context)
 }
 

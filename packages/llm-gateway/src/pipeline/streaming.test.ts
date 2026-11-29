@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { relayStream } from './streaming';
+import {
+  DEFAULT_STREAM_INACTIVITY_MS,
+  REASONING_STREAM_INACTIVITY_MS,
+  relayStream,
+} from './streaming';
 
 const encoder = new TextEncoder();
 
@@ -430,5 +434,29 @@ describe('relayStream', () => {
     const body = await new Response(stream).text();
     expect(body.startsWith(text)).toBe(true);
     expect(body.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  test('exports 120s default and 300s reasoning stream inactivity constants and terminates idle streams', async () => {
+    expect(DEFAULT_STREAM_INACTIVITY_MS).toBe(120_000);
+    expect(REASONING_STREAM_INACTIVITY_MS).toBe(300_000);
+
+    let settledError: { code?: unknown } | null = null;
+    const upstream = new ReadableStream<Uint8Array>({
+      pull: () => new Promise(() => {}),
+    });
+    const stream = relayStream({
+      upstreamBody: upstream,
+      requestId: 'req_idle_timeout',
+      heartbeatMs: 5,
+      inactivityTimeoutMs: 15,
+      logger: { warn() {}, error() {} },
+      settle: async (_usage, err) => {
+        settledError = err as { code?: unknown } | null;
+      },
+      sleep: noSleep,
+    });
+    const body = await new Response(stream).text();
+    expect(body).toContain('upstream_incomplete_stream');
+    expect(settledError).toMatchObject({ code: 'upstream_incomplete_stream' });
   });
 });

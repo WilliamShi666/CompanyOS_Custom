@@ -35,6 +35,8 @@ export interface RuntimePromptInput {
    * router routes only to them (harness/pi/front-space.ts).
    */
   spaceAgents?: unknown
+  /** Inbound W3C `traceparent` header from the turn HTTP request. */
+  traceparent?: string
   /**
    * The person who wrote this prompt (`author`, KRTX-5121): the API sets it,
    * its proxy drops a client's value. The model reads the name above the
@@ -83,7 +85,7 @@ export interface HarnessTurnService {
   /** 202 `{ ok: true }`: the summary runs as a turn of its own. */
   compact(runtimeSessionId: string): Promise<HarnessTurnResponse>
   /** 202 `{ message_id }`; 400 unknown command; 403 `{ error: 'command_not_enabled', command, agent }`. */
-  command(runtimeSessionId: string, body: RuntimeCommandBody): Promise<HarnessTurnResponse>
+  command(runtimeSessionId: string, body: RuntimeCommandBody, options?: { traceparent?: string }): Promise<HarnessTurnResponse>
   /** 200 `{ grants }`: the session's grants after the change. */
   setGrants(runtimeSessionId: string, grants: string[]): Promise<HarnessTurnResponse>
   /** 200 `{ commands: RuntimeCommandInfo[] }`. */

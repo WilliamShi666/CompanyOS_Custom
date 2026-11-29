@@ -34,14 +34,14 @@ FROM oven/bun:1.4.4-debian@sha256:93d5032fe06d163427822dc1598f420363759bb18155c9
 ARG TARGETARCH
 
 # The daemon builds STANDALONE — its own package.json + bun.lock, no workspace
-# root. It does share ONE module with apps/api: the relay wire contract
-# (packages/api-contract/src/secret-relay.ts, dependency-free by design and
-# asserted so by blocked-headers.test.ts). That is reached through a tsconfig
+# root. It shares `KORTIXD_SHARED_SOURCES` modules with apps/api (including
+# `packages/api-contract/src/secret-relay.ts` and `harness-registry.ts`,
+# dependency-free / zod-only by design). Those are reached through a tsconfig
 # `paths` mapping rather than a `"workspace:*"` dependency, because a workspace
 # dependency makes `bun install --frozen-lockfile` in this directory fail
 # outright ("Workspace dependency ... not found / Searched in ./*") and no
 # sandbox image can be built at all. So mirror the repo layout here and copy the
-# one package the mapping points at.
+# shared packages the mapping points at (including `packages/api-contract/src/harness-registry.ts`).
 WORKDIR /repo/apps/kortix-sandbox-agent-server
 COPY apps/kortix-sandbox-agent-server/package.json apps/kortix-sandbox-agent-server/bun.lock ./
 COPY patches/undici@8.12.2.patch patches/@eslint%2Feslintrc@3.3.7.patch /repo/patches/
@@ -285,6 +285,13 @@ RUN PI_PACKAGES="$(node -e "console.log((require('/tmp/kortix-runtime-versions.j
          && npm install --prefix /opt/kortix/pi-agent/npm --omit=dev --ignore-scripts --no-audit --no-fund \
          && node -e "require('fs').writeFileSync('/opt/kortix/pi-agent/settings.json', JSON.stringify({ packages: require('/tmp/kortix-runtime-versions.json').piSystemPackages }))"; \
        fi
+
+# ─── Reserved External Harness Toolchain Layer (Phase 1–2) ──────────────────
+# Pinned external harness CLIs (codex -> /opt/kortix/codex, dsh -> /opt/kortix/dsh,
+# hermes -> /opt/kortix/hermes, pinned in packages/shared/src/runtime-versions.json
+# `externalHarnesses`) install STRICTLY HERE — after the ~150 MB Chromium layer
+# and BEFORE `COPY ... kortix-agent` — so harness version bumps never bust the
+# Chromium build cache.
 
 USER root
 # Modes and ownership are set BY THE COPY, never by a later chmod/chown.

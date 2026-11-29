@@ -1,4 +1,4 @@
-import type { UpstreamDescriptor } from '../domain';
+import type { ProviderKind, UpstreamDescriptor, WireDialect } from '../domain';
 
 /**
  * Per-upstream circuit breaker. An upstream (provider + base URL + model +
@@ -53,6 +53,7 @@ interface Circuit {
   lastReason?: string;
   provider: string;
   model: string;
+  protocol?: string;
   publicListing: boolean;
 }
 
@@ -79,10 +80,23 @@ function credentialId(apiKey: string): string {
   return `k${id}`;
 }
 
-export function breakerKey(descriptor: UpstreamDescriptor, model: string): string {
+export function protocolForUpstreamKind(kind: ProviderKind): WireDialect {
+  if (kind === 'anthropic') return 'anthropic-messages';
+  if (kind === 'openai-responses') return 'openai-responses';
+  return 'openai-chat';
+}
+
+export function breakerKey(
+  descriptor: UpstreamDescriptor,
+  model: string,
+  protocol?: WireDialect | string,
+): string {
   const credential = descriptor.poolSecretId ?? descriptor.credentialRef
     ?? (descriptor.apiKey ? credentialId(descriptor.apiKey) : '');
-  return [descriptor.provider, descriptor.baseUrl ?? '', descriptor.resolvedModel ?? model, credential].join('|');
+  const parts = [descriptor.provider];
+  if (protocol) parts.push(protocol);
+  parts.push(descriptor.baseUrl ?? '', descriptor.resolvedModel ?? model, credential);
+  return parts.join('|');
 }
 
 export class CircuitBreakers {
@@ -149,15 +163,20 @@ export class CircuitBreakers {
     if (circuit?.state === 'half_open') circuit.probing = false;
   }
 
-  failure(key: string, meta: { provider: string; model: string; reason: string; publicListing: boolean }): CircuitState {
+  failure(
+    key: string,
+    meta: { provider: string; model: string; protocol?: string; reason: string; publicListing: boolean },
+  ): CircuitState {
     const now = this.opts.now();
     let circuit = this.circuits.get(key);
     if (!circuit) {
       circuit = {
         state: 'closed', consecutive: 0, window: [], openedAt: 0, cooldownMs: this.opts.cooldownMs, probing: false,
-        provider: meta.provider, model: meta.model, publicListing: meta.publicListing,
+        provider: meta.provider, model: meta.model, protocol: meta.protocol, publicListing: meta.publicListing,
       };
       this.circuits.set(key, circuit);
+    } else if (meta.protocol && !circuit.protocol) {
+      circuit.protocol = meta.protocol;
     }
     circuit.lastReason = meta.reason;
     circuit.consecutive += 1;
@@ -181,16 +200,36 @@ export class CircuitBreakers {
   }
 
   /** Circuits that are not closed. `publicOnly` keeps credential-owned (BYOK) circuits out. */
-  snapshot(publicOnly = false): Array<{ provider: string; model: string; state: CircuitState; since: string; cooldownMs: number; lastReason?: string }> {
+  snapshot(publicOnly = false): Array<{ provider: string; model: string; protocol?: string; state: CircuitState; since: string; cooldownMs: number; lastReason?: string }> {
     const out = [];
     for (const circuit of this.circuits.values()) {
       if (circuit.state === 'closed' || (publicOnly && !circuit.publicListing)) continue;
       out.push({
-        provider: circuit.provider, model: circuit.model, state: circuit.state,
-        since: new Date(circuit.openedAt).toISOString(), cooldownMs: circuit.cooldownMs, lastReason: circuit.lastReason,
+        provider: circuit.provider,
+        model: circuit.model,
+        ...(circuit.protocol ? { protocol: circuit.protocol } : {}),
+        state: circuit.state,
+        since: new Date(circuit.openedAt).toISOString(),
+        cooldownMs: circuit.cooldownMs,
+        lastReason: circuit.lastReason,
       });
     }
     return out;
+  }
+
+  /** Aggregated circuit state per `(provider, protocol)` for bounded-cardinality metrics. */
+  stateSummary(): Array<{ provider: string; protocol: string; state: CircuitState }> {
+    const rank: Record<CircuitState, number> = { closed: 0, half_open: 1, open: 2 };
+    const byPair = new Map<string, { provider: string; protocol: string; state: CircuitState }>();
+    for (const circuit of this.circuits.values()) {
+      const protocol = circuit.protocol ?? 'default';
+      const pairKey = `${circuit.provider}\u0000${protocol}`;
+      const existing = byPair.get(pairKey);
+      if (!existing || rank[circuit.state] > rank[existing.state]) {
+        byPair.set(pairKey, { provider: circuit.provider, protocol, state: circuit.state });
+      }
+    }
+    return [...byPair.values()];
   }
 
   private open(circuit: Circuit, now: number): void {

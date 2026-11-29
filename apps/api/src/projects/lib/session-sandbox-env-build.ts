@@ -1,4 +1,5 @@
 
+import type { HarnessId } from '@kortix/api-contract';
 import { projectSessions, projectSpaces } from '@kortix/db';
 import { COMPILED_AGENT_CONFIG_ENV, fitsInEnvString } from '@kortix/api-contract/compiled-agent-config-env';
 import { eq } from 'drizzle-orm';
@@ -133,6 +134,10 @@ type SessionSandboxEnvInput = {
    *  grants at create)? False: only the session's own agent is compiled, and no release archive
    *  of the repository tree is signed for it. */
   repositoryAccess?: boolean;
+  /** Session harness (`pi`, `pi-minimal`, `claude-code`, `codex`, `deepseek-harness`, `hermes`). Falls back to DB row, then `'pi'`. */
+  harness?: HarnessId | string | null;
+  /** Session harness options. Falls back to DB row, then `{}`. */
+  harnessOptions?: Record<string, unknown> | null;
 };
 
 /** Compile the session's agent config and resolve its secret grant (one manifest read). */
@@ -312,16 +317,6 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
     return promise;
   };
   const agentConfigRead = started(tl.span('agent-config', () => resolveSessionAgentConfig(input)));
-  // The prebuilt bundle of the project's pi packages (one S3 HEAD + presign; none without npm packages).
-  const piPackagesRead = started(
-    agentConfigRead.then(({ manifestPackages }) =>
-      manifestPackages.length > 0
-        ? tl.span('pi-packages', () =>
-            piPackageBundleForSession(manifestPackages, { projectId: input.projectId, sessionId: input.sessionId }),
-          )
-        : null,
-    ),
-  );
 
   // Per-session secret policy, read by sessionId inside the builder so all three
   // call sites (create, restart, open/ensure) are covered — no caller can
@@ -353,6 +348,8 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
           secretsAllowlist: projectSessions.secretsAllowlist,
           createdBy: projectSessions.createdBy,
           metadata: projectSessions.metadata,
+          harness: projectSessions.harness,
+          harnessOptions: projectSessions.harnessOptions,
         })
         .from(projectSessions)
         .where(eq(projectSessions.sessionId, input.sessionId))
@@ -364,6 +361,19 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
         legacyUserId: sessionPolicyRow?.createdBy ?? input.userId,
       });
       return { sessionPolicyRow, secretsPrincipalUserId };
+    }),
+  );
+  // The prebuilt bundle of the project's pi packages (one S3 HEAD + presign; none without npm packages).
+  // Wait on `policyRead` too so non-pi sessions (whose `harness` lives in DB when `input.harness` is omitted)
+  // skip unnecessary S3 bundle reads.
+  const piPackagesRead = started(
+    Promise.all([agentConfigRead, policyRead]).then(([{ manifestPackages }, { sessionPolicyRow }]) => {
+      const effectiveHarness = (input.harness ?? sessionPolicyRow?.harness ?? 'pi') || 'pi';
+      return manifestPackages.length > 0 && effectiveHarness === 'pi'
+        ? tl.span('pi-packages', () =>
+            piPackageBundleForSession(manifestPackages, { projectId: input.projectId, sessionId: input.sessionId }),
+          )
+        : null;
     }),
   );
   const managedModelsRead = input.sessionModel ? started(accountMayUseManagedModels(input.accountId)) : null;
@@ -454,7 +464,9 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
 
   const { compiledAgentConfig, manifestPackages, manifestCodemode, manifestContext, workspaceSetup } = await agentConfigRead;
   const piPackagesBundle = await piPackagesRead;
-  await policyRead;
+  const { sessionPolicyRow } = await policyRead;
+  const effectiveHarness = ((input.harness ?? sessionPolicyRow?.harness ?? 'pi') || 'pi') as HarnessId;
+  const effectiveHarnessOptions = input.harnessOptions ?? sessionPolicyRow?.harnessOptions ?? {};
   const sessionModel = await modelRead;
   const runtimeSecrets = await secretsRead;
   const configRelease = await configReleaseRead;
@@ -495,6 +507,8 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
       // runtime's default model.
       sessionModel,
       compiledAgentConfig,
+      harness: effectiveHarness,
+      harnessOptions: effectiveHarnessOptions,
       piPackages: manifestPackages,
       piCodemode: manifestCodemode,
       piContext: manifestContext,

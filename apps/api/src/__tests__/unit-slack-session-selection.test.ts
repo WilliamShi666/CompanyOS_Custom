@@ -26,6 +26,8 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     sandboxUrl: null,
     runtimeSessionId: null,
     agentName: 'default',
+    harness: 'pi',
+    harnessOptions: {},
     status: 'queued',
     error: null,
     createdBy: 'user-1',

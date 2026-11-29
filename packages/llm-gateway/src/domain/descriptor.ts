@@ -7,6 +7,8 @@ export type ProviderKind =
   | 'bedrock'
   | 'custom';
 
+export type WireDialect = 'openai-chat' | 'anthropic-messages' | 'openai-responses';
+
 export interface UpstreamPricing {
   inputPerMillion: number;
   outputPerMillion: number;

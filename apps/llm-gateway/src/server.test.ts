@@ -261,6 +261,43 @@ describe('standalone model listing', () => {
     expect(managed.asked).toEqual([{ managedOnly: true, scope: undefined }]);
     expect(managed.body).toEqual({ models: ALL });
   });
+
+  test('forwards ?harness= to /internal/gateway/models across model routes and propagates 400 invalid_harness', async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const api = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/internal/gateway/authenticate')) {
+        return Response.json({ principal: { userId: 'u', accountId: 'a', projectId: 'p' } });
+      }
+      if (url.endsWith('/internal/gateway/models')) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        seenBodies.push(body);
+        if (body.harness === 'unknown') {
+          return Response.json({ error: 'Invalid harness: unknown', code: 'invalid_harness' }, { status: 400 });
+        }
+        return Response.json({ models: PICKER });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    }, { preconnect: globalThis.fetch.preconnect }));
+    try {
+      for (const path of ['/models?harness=pi', '/v1/models?harness=codex', '/v1/llm/models?scope=picker&harness=claude-code']) {
+        const res = await app.request(path, { headers: { authorization: 'Bearer kortix_gw_test' } });
+        expect(res.status).toBe(200);
+      }
+      expect(seenBodies.map((b) => b.harness)).toEqual(['pi', 'codex', 'claude-code']);
+
+      const bad = await app.request('/v1/llm/models?harness=unknown', {
+        headers: { authorization: 'Bearer kortix_gw_test' },
+      });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({
+        code: 'invalid_harness',
+        error: { code: 'invalid_harness', message: 'Invalid harness: unknown' },
+      });
+    } finally {
+      api.mockRestore();
+    }
+  });
 });
 
 describe('cloudflareSafe', () => {

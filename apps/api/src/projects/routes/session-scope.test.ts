@@ -31,6 +31,9 @@ let sessionRow: {
   connectorBindingsInheritUnbound: boolean;
   visibility: 'private' | 'project';
   createdBy: string | null;
+  status?: string;
+  harness?: string | null;
+  metadata?: Record<string, unknown> | null;
 };
 let agentGrant: { env: string[] | 'all'; connectors: string[] | 'all' } | null = null;
 let grantThrows = false;
@@ -65,6 +68,9 @@ beforeEach(() => {
     connectorBindingsInheritUnbound: true,
     visibility: 'private',
     createdBy: ownerId,
+    status: 'running',
+    harness: 'pi',
+    metadata: {},
   };
   agentGrant = null;
   grantThrows = false;
@@ -511,5 +517,35 @@ describe('GET scope — page-view git reads', () => {
     const response = await app.request(base);
     expect(response.status).toBe(200);
     expect(staleReadCalls).toBe(1);
+  });
+});
+
+describe('PUT model — harness compatibility gate', () => {
+  const putModel = (body: unknown) =>
+    app.request(`/${projectId}/sessions/${sessionId}/model`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  test('rejects an incompatible model switch for the session harness with 400 and suggestions', async () => {
+    sessionRow.harness = 'claude-code';
+    const response = await putModel({ model: 'aicodewith/deepseek-chat' });
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      code: 'model_incompatible_with_harness',
+      harness: 'claude-code',
+      supported_apis: ['anthropic-messages'],
+    });
+    expect(Array.isArray(body.compatible_models)).toBe(true);
+    expect(body.compatible_models.length).toBeGreaterThan(0);
+  });
+
+  test('rejects claude-agent/opus when session harness is pi-minimal', async () => {
+    sessionRow.harness = 'pi-minimal';
+    const response = await putModel({ model: 'claude-agent/opus' });
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe('model_incompatible_with_harness');
   });
 });

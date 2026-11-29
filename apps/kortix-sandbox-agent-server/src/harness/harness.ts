@@ -9,8 +9,9 @@ import type { HarnessProxyService } from './contract/proxy'
 import type { HarnessControlService } from './contract/control'
 import type { HarnessDiagnosticsService } from './contract/diagnostics'
 import type { HarnessQueryFactory } from './contract/queries'
+import { HARNESS_REGISTRY } from '@kortix/api-contract/harness-registry'
 import type { HarnessTurnService } from './contract/turns'
-import { piDefinition } from './pi/service'
+import { piDefinition, piMinimalDefinition } from './pi/service'
 
 import type { HarnessLifecycleService } from './contract/lifecycle-contract'
 
@@ -92,7 +93,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
  */
 export function resolveHarness(cfg?: Pick<Config, 'harness'>, id?: string): HarnessDefinition {
   const selected = (id ?? cfg?.harness ?? '').trim().toLowerCase()
-  if (selected === 'pi' || isOpenCodeBox(selected)) return piDefinition
+  if (selected === HARNESS_REGISTRY.pi.id || isOpenCodeBox(selected)) return piDefinition
+  if (selected === HARNESS_REGISTRY['pi-minimal'].id) return piMinimalDefinition
   throw new Error(`Unsupported harness: ${selected}`)
 }
 

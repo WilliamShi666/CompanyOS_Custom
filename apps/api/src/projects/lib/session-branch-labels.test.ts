@@ -107,6 +107,8 @@ describe('the branch label and the session read resolve the same name', () => {
     sandboxUrl: null,
     runtimeSessionId,
     agentName: 'store-builder',
+    harness: 'pi',
+    harnessOptions: {},
     status: 'stopped',
     error: null,
     labels: [],

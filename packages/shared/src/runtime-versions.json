@@ -38,5 +38,10 @@
   "voxl": "47bb94ec4d253638c1470eb81906676e1bef4b00",
   "voxlSha256Amd64": "4c222e92184712302d88e756c9004bf00ac42e4f72b6c58596313cb33ec59a45",
   "voxlSha256Arm64": "7055b349b9214b110982595dde7930e55687d6cf65f5c99cf0327f9ff46795cf",
-  "piSystemPackages": []
+  "piSystemPackages": [],
+  "externalHarnesses": {
+    "codex": null,
+    "deepseekHarness": null,
+    "hermes": null
+  }
 }

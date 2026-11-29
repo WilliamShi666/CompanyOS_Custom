@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { emitOtelSpan, isOtelTraceExporterConfigured } from '../lib/otel';
+import { emitOtelSpan, flushOtelSpans, isOtelTraceExporterConfigured } from '../lib/otel';
 import { runWithContext, setContextField } from '../lib/request-context';
 
 const originalFetch = globalThis.fetch;
@@ -19,7 +19,8 @@ describe('OTLP trace exporter', () => {
     }) as typeof fetch;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await flushOtelSpans();
     globalThis.fetch = originalFetch;
     delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
     delete process.env.OTEL_EXPORTER_OTLP_HEADERS;
@@ -51,6 +52,7 @@ describe('OTLP trace exporter', () => {
       },
       '00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01',
     );
+    await flushOtelSpans();
 
     expect(fetchCalls).toHaveLength(1);
     expect(fetchCalls[0].url).toBe('https://otel.example.test/v1/traces');

@@ -16,6 +16,7 @@
 import { MESSAGE_READ_CODE } from '@kortix/api-contract/runtime-relay'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { stripInlineAttachmentBytes } from '../shared/inline-attachments'
+import { TRACEPARENT_HEADER } from '../shared/request-trace'
 import type { HarnessForwardInput, HarnessForwardResult } from '../contract/proxy'
 import { isGitRepo, vcsDiff } from '@/lib/git/vcs-diff'
 import { CommandNotEnabled, PromptRejected, parsePromptBody, type PiRuntime } from './runtime'
@@ -213,6 +214,8 @@ export function createPiSurface(runtime: () => PiRuntime | null): PiSurface {
           try {
             const body = await readJsonBody(input.body)
             prompt = sub === 'command' ? rt.commandPrompt(body) : parsePromptBody(body)
+            const traceparent = input.headers.get(TRACEPARENT_HEADER)?.trim()
+            if (traceparent) prompt = { ...prompt, traceparent }
           } catch (err) {
             if (err instanceof CommandNotEnabled) return json(403, { error: 'command_not_enabled', command: err.command, agent: err.agent })
             return json(400, { error: err instanceof Error ? err.message : String(err) })

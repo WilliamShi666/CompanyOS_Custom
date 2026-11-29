@@ -19,6 +19,7 @@
     "./kortix-tool-card": "./src/kortix-tool-card.ts",
     "./multi-agent": "./src/multi-agent.ts",
     "./claude-agent": "./src/claude-agent.ts",
+    "./harness-registry": "./src/harness-registry.ts",
     "./wire-values": "./src/wire-values.ts"
   },
   "scripts": {

@@ -21,7 +21,7 @@ import type * as SL from '../../api-contract/src/session-log';
 import type * as MA from '../../api-contract/src/multi-agent';
 import type * as TC from '../../api-contract/src/kortix-tool-card';
 import type * as RR from '../../api-contract/src/runtime-relay';
-import type { RuntimeCapability, RuntimeThreadStatus } from './index';
+import type { HarnessId, HarnessMetadata, RuntimeCapability, RuntimeThreadStatus, WireDialect } from './index';
 import type { SessionWorkingVerdict } from './core/session/working-server';
 import type {
   PeerMessage,
@@ -107,6 +107,13 @@ export function contractDrift(): void {
   // contract file re-exports it, so the SDK's types accept the wire's sets.
   fits<RuntimeCapability>(wire<RR.RuntimeCapability>());
   fits<RuntimeThreadStatus>(wire<RR.RuntimeThreadStatus>());
+  // Harness registry mirror (`@kortix/sdk/harness-registry` <-> `@kortix/api-contract/harness-registry`).
+  fits<HarnessId>(wire<C.HarnessId>());
+  fits<C.HarnessId>(wire<HarnessId>());
+  fits<WireDialect>(wire<C.WireDialect>());
+  fits<C.WireDialect>(wire<WireDialect>());
+  fits<HarnessMetadata>(wire<C.HarnessMetadata>());
+  noPhantom<NoPhantom<HarnessMetadata, C.HarnessMetadata>>();
   // The turn verdict `kortix.control.turn` carries.
   fits<SessionWorkingVerdict>(wire<C.SessionWorking>());
   noPhantom<NoPhantom<SessionWorkingVerdict, C.SessionWorking>>();

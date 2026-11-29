@@ -12,6 +12,7 @@ import { createEnvRouter } from './env'
 import { createPartRouter } from './part'
 import { createLogsRouter } from './logs'
 import { createDiagRouter } from './diag'
+import { createMetricsRouter } from './metrics'
 import { createRuntimeRouter } from './runtime'
 import { RUNTIME_ACTIONS_CAPABILITY, RUNTIME_LOG_CAPABILITY, RUNTIME_RETRACT_CAPABILITY, RUNTIME_TURNS_CAPABILITY } from '@kortix/api-contract/runtime-relay'
 
@@ -54,6 +55,7 @@ export function createHarnessControlRouter(harness: HarnessService, context: Har
   mount('/part', createPartRouter(context.cfg, queries.attachments))
   mount('/logs', createLogsRouter(context.cfg, harness.diagnostics))
   mount('/diag', createDiagRouter(context, harness.diagnostics))
+  mount('/metrics', createMetricsRouter(context.cfg, context.resources))
   if (context.projectEnv) mount('/env', createEnvRouter(context.cfg, control))
   // The Runtime API.
   const runtimeRouter = createRuntimeRouter(context.cfg, queries, {

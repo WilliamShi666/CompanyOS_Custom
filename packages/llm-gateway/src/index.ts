@@ -23,9 +23,32 @@ export type {
 export type { AdmittedBodyResult, AdmittedBytesResult } from './pipeline/read-bounded-body';
 export { DEFAULT_IMAGE_WINDOW, applyImageWindow } from './pipeline/image-window';
 export { MAX_HOLD_SECONDS, SETUP_HOLD_SECONDS } from './pipeline/route-memory';
-export { CircuitBreakers, upstreamBreakers } from './pipeline/circuit-breaker';
+export { CircuitBreakers, breakerKey, protocolForUpstreamKind, tripsBreaker, upstreamBreakers } from './pipeline/circuit-breaker';
 export { withFailureDetail } from './pipeline/trace';
-export { readRequestOrigin, REQUEST_ORIGIN_HEADERS, type RequestOrigin } from './pipeline/request-origin';
+export { parseTraceparent, readRequestOrigin, REQUEST_ORIGIN_HEADERS, type RequestOrigin } from './pipeline/request-origin';
+export {
+  DEFAULT_STREAM_INACTIVITY_MS,
+  REASONING_STREAM_INACTIVITY_MS,
+} from './pipeline/streaming';
+export {
+  DirectSseScanner,
+  buildDirectPayload,
+  buildDirectUpstreamHeaders,
+  directEndpointUrl,
+  executeDirectDispatch,
+  extractDirectUsageFromJson,
+  protocolErrorResponse,
+  publicDirectPayload,
+  publicDirectSseLines,
+  relayDirectStream,
+  shouldDirectDispatch,
+} from './pipeline/direct-dispatch';
+export type {
+  DirectDispatchInput,
+  DirectDispatchMeta,
+  DirectFallbackHandoff,
+  DirectProtocol,
+} from './pipeline/direct-dispatch';
 export type { ImageWindowOptions, ImageWindowResult } from './pipeline/image-window';
 export type { AudioRequest, ChatCompletionRequest, GatewayDeps, VoicesRequest } from './pipeline';
 export {
@@ -119,4 +142,5 @@ export type {
   TokenCounts,
   UpstreamDescriptor,
   UsageEvent,
+  WireDialect,
 } from './domain';

@@ -408,6 +408,7 @@ async function runShutdown(signal: string): Promise<void> {
       appLogger.flush(),
       flushSentry(),
       import('./shared/product-analytics').then((m) => m.shutdownProductAnalytics()),
+      import('./lib/otel').then((m) => m.shutdownOtelSpans()),
     ]),
     WORKER_STOP_BUDGET_MS,
     'flush',

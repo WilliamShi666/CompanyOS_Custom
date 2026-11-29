@@ -76,6 +76,7 @@ type ProxyState = {
 const STRIP_REQ_HEADERS = new Set([
   'host',
   'authorization',
+  'x-api-key',
   'connection',
   'keep-alive',
   'proxy-authenticate',
@@ -86,6 +87,19 @@ const STRIP_REQ_HEADERS = new Set([
   'upgrade',
   'content-length',
 ])
+
+export type LlmProxyHeaderProvider = (req?: Request) => Record<string, string>
+
+let headerProvider: LlmProxyHeaderProvider | null = null
+
+/**
+ * Register an optional callback that injects extra outbound headers (such as
+ * `traceparent`, `x-kortix-harness`, `x-kortix-turn-id`) onto every upstream
+ * request. Keeps `services/llm-proxy` decoupled from `harness/` (ARCHITECTURE.md).
+ */
+export function setLlmProxyHeaderProvider(fn: LlmProxyHeaderProvider | null): void {
+  headerProvider = fn
+}
 
 export type CredentialProxy = {
   /** Start on a fixed port (idempotent). Best-effort: bind failure → null (caller
@@ -158,6 +172,16 @@ function createCredentialProxy(name: string, placeholderKey: string): Credential
           // Bun fetch decodes the upstream body. Prevent a compressed response
           // from retaining an incompatible content-encoding across this hop.
           headers.set('accept-encoding', 'identity')
+          if (headerProvider) {
+            try {
+              const injected = headerProvider(req)
+              for (const [key, value] of Object.entries(injected)) {
+                if (typeof value === 'string' && value.length > 0) headers.set(key, value)
+              }
+            } catch (err) {
+              logger.warn(`[${name}-proxy] header provider failed`, { err: (err as Error).message })
+            }
+          }
 
           try {
             // Model requests are windowed HERE, before they leave the sandbox

@@ -23,8 +23,13 @@ export const LEADER_ELECTION_POOL_MAX = 1;
  */
 export const PG_BROADCAST_POOL_MAX = 1;
 
-/** Production PostgreSQL exposes 240 slots and reserves 3 for superusers. */
-export const PROD_DB_USABLE_CONNECTIONS = 237;
+/**
+ * PostgreSQL exposes 400 slots and reserves 3 for superusers (397 usable slots).
+ * `DEFAULT_DB_POOL_MAX = 10` (kept for this secondary-development deployment)
+ * requires target PostgreSQL `max_connections >= 400` (397 usable slots), or an
+ * operator override via `DB_POOL_MAX` matching target DB capacity.
+ */
+export const PROD_DB_USABLE_CONNECTIONS = 397;
 
 /** ECS can autoscale the production API service to 10 tasks. */
 export const PROD_API_MAX_TASKS = 10;
@@ -53,17 +58,17 @@ export const PROD_WORKER_TASKS = 1;
 
 /**
  * The rolling peak: every web task and every worker task overlapping its
- * replacement. 10 × 2 × 9 + 1 × 2 × 10 = 200.
+ * replacement. 10 × 2 × 13 + 1 × 2 × 14 = 288.
  *
- * Two rollouts reach the same 200 and no more, because ecs-deploy.sh rolls the
+ * Two rollouts reach the same 288 and no more, because ecs-deploy.sh rolls the
  * worker before the API, one after the other:
- * - the release that switches the API to `web`: 10 old `all` tasks × 10 + 10
- *   new `web` tasks × 9 + the worker's 10 = 200;
- * - a worker roll: 10 web tasks × 9 + 2 worker tasks × 10 = 110.
+ * - the release that switches the API to `web`: 10 old `all` tasks × 14 + 10
+ *   new `web` tasks × 13 + the worker's 14 = 284;
+ * - a worker roll: 10 web tasks × 13 + 2 worker tasks × 14 = 158.
  *
  * One path goes over: a worker roll that fails while the API still runs `all`
- * and sits at 10 tasks. The API then rolls as `all` (20 × 10) beside the old
- * worker (10) = 210 until ecs-deploy.sh scales the worker to 0 after the API
+ * and sits at 10 tasks. The API then rolls as `all` (20 × 14) beside the old
+ * worker (14) = 294 until ecs-deploy.sh scales the worker to 0 after the API
  * roll.
  */
 export const PROD_DB_ROLLING_CONNECTION_CEILING =

@@ -730,7 +730,11 @@
     "GroupMember",
     "GroupProjectGrant",
     "GroupWorkspaceGrant",
+    "HARNESS_IDS",
+    "HARNESS_REGISTRY",
     "HarnessBlock",
+    "HarnessId",
+    "HarnessMetadata",
     "HeadlessAuthApi",
     "HeadlessAuthError",
     "HiddenToolRef",
@@ -1822,6 +1826,7 @@
     "WAKE_ESCALATION_COOLDOWN_MS",
     "WAKE_MAX_RESTARTS",
     "WAKE_NO_PROGRESS_MS",
+    "WIRE_DIALECTS",
     "WIRE_ID_BACKDATE_MS",
     "WIRE_ID_CLOCK_TOLERANCE",
     "WIRE_ID_TIME_MASK",
@@ -1856,6 +1861,7 @@
     "WebSearchResultItem",
     "WebSearchSource",
     "WellKnownAuth",
+    "WireDialect",
     "WorkflowAgentStatus",
     "WorkflowControlBody",
     "WorkflowControlResult",
@@ -2338,6 +2344,7 @@
     "declineAccountInvite",
     "declineInvite",
     "defaultGoalAgent",
+    "defaultHarnessDisplayName",
     "deleteAccountImmediately",
     "deleteAccountSecretResource",
     "deleteApp",
@@ -2834,6 +2841,7 @@
     "isExternalUrl",
     "isFeatureDisabledError",
     "isFilePart",
+    "isHarnessId",
     "isImpersonationSessionLive",
     "isInstanceDetailPath",
     "isInstanceScopedAppPath",
@@ -2845,6 +2853,7 @@
     "isManagedConnectorProvider",
     "isManagedGithubProject",
     "isManagedGithubWorkspace",
+    "isModelCompatibleWithHarness",
     "isNoGroupActivityTool",
     "isNoWorkspaceError",
     "isOfferedModel",
@@ -4876,10 +4885,6 @@
     "deleteSessionFromIDB",
     "indexedDBKeyValueStorage"
   ],
-  "./iam-actions": [
-    "PROJECT_ACTIONS",
-    "WORKSPACE_ACTION_BY_LEGACY"
-  ],
   "./internal/diagnostics-store": [
     "DiagnosticSeverity",
     "DiagnosticsState",
@@ -4954,6 +4959,17 @@
     "toKortixSessionStatusType",
     "toRuntimeThreadStatus"
   ],
+  "./harness-registry": [
+    "HARNESS_IDS",
+    "HARNESS_REGISTRY",
+    "HarnessId",
+    "HarnessMetadata",
+    "WIRE_DIALECTS",
+    "WireDialect",
+    "defaultHarnessDisplayName",
+    "isHarnessId",
+    "isModelCompatibleWithHarness"
+  ],
   "./capture-rules": [
     "CAPTURE_DEVICE_DEFAULTS",
     "CAPTURE_EXCLUSION_GROUPS",
@@ -4985,5 +5001,9 @@
     "toWorkspaceSearchEntry",
     "workspaceEntryMatchesQuery",
     "workspaceQueryLooksPathLike"
+  ],
+  "./iam-actions": [
+    "PROJECT_ACTIONS",
+    "WORKSPACE_ACTION_BY_LEGACY"
   ]
 }

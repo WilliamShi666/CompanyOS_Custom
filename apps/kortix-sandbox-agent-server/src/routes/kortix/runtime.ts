@@ -20,6 +20,7 @@ import { etagMatches, notModified, timedJson } from './kortix-http'
 import type { HarnessQueryService } from '@/harness/contract/queries'
 import type { HarnessReadiness } from '@/harness/contract/proxy'
 import type { HarnessTurnService, RuntimePromptInput } from '@/harness/contract/turns'
+import { TRACEPARENT_HEADER } from '@/harness/shared/request-trace'
 import { isGitRepo, vcsDiff } from '@/lib/git/vcs-diff'
 
 /** Existing transcript page-size contract. */
@@ -199,7 +200,9 @@ export function createRuntimeRouter(
       const raw = await c.req.json().catch(() => undefined)
       const input = parseRuntimePromptBody(raw)
       if (typeof input === 'string') return c.json({ error: input }, 400)
-      return answer(c, () => turns.prompt(c.req.param('sessionId'), input))
+      const traceparent = c.req.header(TRACEPARENT_HEADER)?.trim() || undefined
+      const promptInput: RuntimePromptInput = traceparent ? { ...input, traceparent } : input
+      return answer(c, () => turns.prompt(c.req.param('sessionId'), promptInput))
     })
 
     // The `/prompt` body; the running turn reads it at its next step boundary.
@@ -220,7 +223,9 @@ export function createRuntimeRouter(
       if (!input.messageId) return c.json({ error: 'message_id is required' }, 400)
       // A steer joins the running turn, which keeps its prompt's `system`: a steer's own is dropped.
       delete input.system
-      return answer(c, () => turns.steer(c.req.param('sessionId'), input))
+      const traceparent = c.req.header(TRACEPARENT_HEADER)?.trim() || undefined
+      const steerInput: RuntimePromptInput = traceparent ? { ...input, traceparent } : input
+      return answer(c, () => turns.steer(c.req.param('sessionId'), steerInput))
     })
 
     app.post('/sessions/:sessionId/abort', async (c) => {
@@ -283,7 +288,8 @@ export function createRuntimeRouter(
       if (!auth.ok) return auth.response
       const body = await parsedBody(c, RuntimeCommandBodySchema)
       if (body instanceof Response) return body
-      return answer(c, () => turns.command(c.req.param('sessionId'), body))
+      const traceparent = c.req.header(TRACEPARENT_HEADER)?.trim() || undefined
+      return answer(c, () => turns.command(c.req.param('sessionId'), body, traceparent ? { traceparent } : undefined))
     })
 
     app.put('/sessions/:sessionId/grants', async (c) => {

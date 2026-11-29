@@ -799,4 +799,29 @@ describe('ApiClient.resolveUpstream remembers a typed refusal', () => {
     await c.resolveUpstream(principal, 'inworld-tts-2');
     expect(calls).toBe(2);
   });
+
+  test('listModels forwards harness when provided and propagates 400 invalid_harness without retrying', async () => {
+    const sentBodies: Array<Record<string, unknown>> = [];
+    let calls = 0;
+    const c = client(async (_url, init) => {
+      calls += 1;
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      sentBodies.push(body);
+      if (body.harness === 'bogus') {
+        return jsonResponse({ error: 'Invalid harness: bogus', code: 'invalid_harness' }, 400);
+      }
+      return jsonResponse({ models: { 'm1': { name: 'M1' } } });
+    });
+
+    const ok = await c.listModels(principal, { managedOnly: false, scope: 'picker', harness: 'pi' });
+    expect(ok).toEqual({ m1: { name: 'M1' } });
+    expect(sentBodies[0]).toEqual({ principal, managedOnly: false, scope: 'picker', harness: 'pi' });
+
+    await expect(c.listModels(principal, { harness: 'bogus' })).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_harness',
+      message: 'Invalid harness: bogus',
+    });
+    expect(calls).toBe(2);
+  });
 });

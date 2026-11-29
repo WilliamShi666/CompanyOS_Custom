@@ -178,10 +178,18 @@ export const SessionLogRestoreTooLargeSchema = SessionLogRestoreSchema.extend({
 
 /**
  * A harness a stored log names: the adapters with a capability manifest
- * (`capabilities.ts`). Every session runs pi; `opencode` names the logs of
- * sessions that ran before 2026-10-30.
+ * (`capabilities.ts`). Every active session runs one of the registered
+ * harnesses; `opencode` names the logs of sessions that ran before 2026-10-30.
  */
-export const SessionLogHarnessSchema = z.enum(['pi', 'opencode']);
+export const SessionLogHarnessSchema = z.enum([
+  'pi',
+  'pi-minimal',
+  'claude-code',
+  'codex',
+  'deepseek-harness',
+  'hermes',
+  'opencode',
+]);
 /** A switch can only target pi: no session runs on OpenCode any more. */
 export const SessionLogSwitchPreflightRequestSchema = z.object({ to: z.literal('pi') });
 /** One thing the target harness handles worse than the source harness (`switchPreflight` in `capabilities.ts`). */

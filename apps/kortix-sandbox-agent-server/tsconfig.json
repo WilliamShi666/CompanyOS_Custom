@@ -44,6 +44,7 @@
       // The prompt envelope a cross-session message arrives in: pi reads a turn's
       // origin from it (the workflow origin gate). The file imports nothing.
       "@kortix/shared/peer-message-prompt": ["../../packages/shared/src/peer-message-prompt.ts"],
+      "@kortix/api-contract/harness-registry": ["../../packages/api-contract/src/harness-registry.ts"],
       "@kortix/api-contract/*": ["../../packages/api-contract/src/*"],
       "@kortix/voice/*": ["../../packages/voice/src/*"],
       // pi mints message ids with the platform codec. The file imports nothing;

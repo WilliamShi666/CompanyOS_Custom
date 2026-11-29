@@ -3,7 +3,9 @@
  * with. Read it, replace it, and switch the model on a live session.
  */
 
-import { SessionScopeSchema, SessionScopeInputSchema } from '@kortix/api-contract';
+import { type HarnessId, SessionScopeSchema, SessionScopeInputSchema } from '@kortix/api-contract';
+import { readCustomProviders } from '../../llm-gateway/custom-providers';
+import { checkModelCompatibilityWithHarness } from '../lib/session-harness';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
@@ -413,6 +415,17 @@ export function registerSessionScopeRoutes(): void {
       // door the PATCH guard just closed. The gateway resolver validates
       // servability and the pin is stored as `kortix/<wire>`.
       const trimmed = requested.trim();
+      const sessionHarness = ((visible.row.harness ?? 'pi') || 'pi') as HarnessId;
+      const customProviderIds = new Set(readCustomProviders(loaded.row.metadata).map((p) => p.id));
+      const compat = checkModelCompatibilityWithHarness({
+        harness: sessionHarness,
+        model: trimmed,
+        projectId,
+        customProviderIds,
+      });
+      if (!compat.ok) {
+        return c.json(compat.body, compat.status);
+      }
       let nextModel: string;
       const freeModelsOnly = !(await accountMayUseManagedModels(loaded.row.accountId));
       const owner = visible.row.createdBy ?? loaded.userId;

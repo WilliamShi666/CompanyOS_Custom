@@ -42,6 +42,7 @@
     "./internal/managed-storage": "./src/internal/managed-storage.ts",
     "./wire-message-id": "./src/core/session/wire-message-id.ts",
     "./wire-values": "./src/core/wire-values.ts",
+    "./harness-registry": "./src/core/harness-registry.ts",
     "./capture-rules": "./src/core/capture/rules.ts",
     "./workspace-search": "./src/workspace-search/index.ts",
     "./iam-actions": "./src/iam-actions.ts"
@@ -80,6 +81,10 @@
       "./wire-values": {
         "types": "./dist/core/wire-values.d.ts",
         "import": "./dist/core/wire-values.js"
+      },
+      "./harness-registry": {
+        "types": "./dist/core/harness-registry.d.ts",
+        "import": "./dist/core/harness-registry.js"
       },
       "./capture-rules": {
         "types": "./dist/core/capture/rules.d.ts",

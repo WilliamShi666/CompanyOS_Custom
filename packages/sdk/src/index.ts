@@ -136,6 +136,17 @@ export type {
   ThreadActivity,
   ThreadStatus,
 } from './core/wire-values';
+export {
+  HARNESS_IDS,
+  HARNESS_REGISTRY,
+  WIRE_DIALECTS,
+  defaultHarnessDisplayName,
+  isHarnessId,
+  isModelCompatibleWithHarness,
+  type HarnessId,
+  type HarnessMetadata,
+  type WireDialect,
+} from './core/harness-registry';
 
 /**
  * A session's resolved runtime (runtime session id + runtime URL + sandbox

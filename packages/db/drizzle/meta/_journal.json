@@ -1863,6 +1863,13 @@
       "when": 1795787123038,
       "tag": "20261127134523_humanoid_identity_and_events",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1795958112994,
+      "tag": "20261129131512_multi_harness_foundation",
+      "breakpoints": true
     }
   ]
 }

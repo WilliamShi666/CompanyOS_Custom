@@ -7,6 +7,7 @@ import type {
 import { GatewayResolutionError } from '@kortix/llm-gateway';
 import { Hono } from 'hono';
 import { z } from '@hono/zod-openapi';
+import { type HarnessId, HarnessIdSchema } from '@kortix/api-contract';
 import { logger } from '../lib/logger';
 import { admitGatewayRequest, billingVerdict, resolutionErrorBody } from './admit';
 import { checkBudget } from './budgets';
@@ -22,6 +23,7 @@ import { createFirstInWindow } from '../shared/audit-dedupe';
 import { gatewayModelCatalog } from './models/catalog-models';
 import { unavailableCatalog } from './models/picker-catalog';
 import { servableProjectCatalog } from './models/servable-catalog';
+import { filterModelsForHarness } from './models/wire-apis';
 import { codexConversationHeaders, resolveCandidates } from './resolution/resolve-candidates';
 import { MAX_ACCOUNT_SECRET_REST_SECONDS, coolDownAccountSecret } from '../secrets/account-resource';
 import { refreshRefusedCodexAccountLogin } from './credentials/codex';
@@ -285,8 +287,16 @@ export function createInternalGatewayRoutes() {
   });
 
   app.post('/models', async (c) => {
-    const { principal, managedOnly, scope } = await c.req.json();
+    const { principal, managedOnly, scope, harness } = await c.req.json();
     const p = principal as AuthedPrincipal;
+    let activeHarness: HarnessId | undefined;
+    if (harness !== undefined) {
+      const parsedHarness = HarnessIdSchema.safeParse(harness);
+      if (!parsedHarness.success) {
+        return c.json({ error: 'Invalid harness', code: 'invalid_harness' }, 400);
+      }
+      activeHarness = parsedHarness.data;
+    }
     // `scope:'picker'` backs the standalone gateway's `GET /models?scope=picker`:
     // the project's SERVABLE set (managed the account may use + connected BYOK
     // + routing-named ids, ~80KB) — what the web picker shows and what a
@@ -299,24 +309,28 @@ export function createInternalGatewayRoutes() {
         principalUserId: p.userId,
         personalUserId: p.personalUserId === undefined ? p.userId : p.personalUserId,
       });
-      return c.json({ models: catalog.models });
+      return c.json({ models: activeHarness ? filterModelsForHarness(catalog.models, activeHarness) : catalog.models });
     }
     // `managedOnly` backs the standalone gateway's `GET /models?scope=managed`
     // — the compact managed lineup a sandbox fetches on boot. Dropping the
     // projectId is what selects MANAGED_ONLY. An account without the
     // managed-models entitlement gets an empty set.
-    if (managedOnly === true || scope === 'picker') return c.json({
-      models: gatewayModelCatalog(managedOnly === true ? undefined : p.projectId, {
+    if (managedOnly === true || scope === 'picker') {
+      const models = gatewayModelCatalog(managedOnly === true ? undefined : p.projectId, {
         freeManagedOnly: !!p.freeModelsOnly,
-      }),
-    });
+      });
+      return c.json({
+        models: activeHarness ? filterModelsForHarness(models, activeHarness) : models,
+      });
+    }
     // The full catalog is discovery, not proof of a connected credential.
     // Keep plan-blocked managed entries discoverable, with an explicit reason.
     const full = gatewayModelCatalog(p.projectId);
-    const unavailable = unavailableCatalog(full, gatewayModelCatalog(undefined, {
+    const filtered = activeHarness ? filterModelsForHarness(full, activeHarness) : full;
+    const unavailable = unavailableCatalog(filtered, gatewayModelCatalog(undefined, {
       freeManagedOnly: !!p.freeModelsOnly,
     }));
-    return c.json({ models: Object.fromEntries(Object.entries(full).map(([id, model]) => [
+    return c.json({ models: Object.fromEntries(Object.entries(filtered).map(([id, model]) => [
       id, { ...model, availability: unavailable[id]?.availability ?? 'available' },
     ])) });
   });

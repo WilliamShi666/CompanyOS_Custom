@@ -88,6 +88,30 @@ describe('buildGatewayTraceRow', () => {
     const absent = buildGatewayTraceRow(baseInput());
     expect(absent.servedModel).toBeNull();
     expect(absent.usageEstimated).toBe(false);
+    expect(absent.traceId).toBeNull();
+    expect(absent.harnessId).toBeNull();
+  });
+
+  test('lifts traceId and harnessId from direct input or metadata and strips NUL bytes', () => {
+    const direct = buildGatewayTraceRow(
+      baseInput({
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+        harnessId: 'claude-code',
+      }),
+    );
+    expect(direct.traceId).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(direct.harnessId).toBe('claude-code');
+
+    const fromMetadata = buildGatewayTraceRow(
+      baseInput({
+        metadata: {
+          traceId: `trace${NUL}123`,
+          harnessId: `codex${NUL}`,
+        },
+      }),
+    );
+    expect(fromMetadata.traceId).toBe('trace123');
+    expect(fromMetadata.harnessId).toBe('codex');
   });
 
   // A served model id can carry a NUL only through a hostile upstream id: the

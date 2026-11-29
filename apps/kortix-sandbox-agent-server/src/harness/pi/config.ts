@@ -57,7 +57,10 @@ const EnvironmentSchema = z.object({
   KORTIX_WORKFLOW_MAX_CONCURRENT: z.coerce.number().int().positive().optional().catch(undefined),
 })
 
+export type PiRuntimeProfile = 'full' | 'minimal'
+
 export interface PiEnvironment {
+  piProfile: PiRuntimeProfile
   piStateDir: string
   piAgentDir: string
   piPackages?: string
@@ -91,10 +94,11 @@ export const DEFAULT_PI_STOP_SETTLE_MS = 10_000
 
 export const DEFAULT_PI_AGENT_DIR = '/opt/kortix/pi-agent'
 
-export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
+export function loadPiEnvironment(env: NodeJS.ProcessEnv, profile?: PiRuntimeProfile): PiEnvironment {
   // An API from before the gateway kept Claude logins delivered one at boot. Drop it before
   // any shell exists: Claude Code reaches its account through the gateway (claude/sdk.ts).
   delete env.KORTIX_CLAUDE_OAUTH_TOKEN
+  const resolvedProfile: PiRuntimeProfile = profile ?? (env.KORTIX_HARNESS?.trim().toLowerCase() === 'pi-minimal' ? 'minimal' : 'full')
   const parsed = EnvironmentSchema.parse({
     KORTIX_PI_STATE_DIR: env.KORTIX_PI_STATE_DIR,
     KORTIX_PI_AGENT_DIR: env.KORTIX_PI_AGENT_DIR,
@@ -114,6 +118,7 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     KORTIX_WORKFLOW_MAX_CONCURRENT: env.KORTIX_WORKFLOW_MAX_CONCURRENT?.trim() || undefined,
   })
   return {
+    piProfile: resolvedProfile,
     piStateDir: parsed.KORTIX_PI_STATE_DIR?.trim() || join(resolveKortixRuntimeStateDirectory(env), 'pi'),
     piAgentDir: parsed.KORTIX_PI_AGENT_DIR?.trim() || DEFAULT_PI_AGENT_DIR,
     piPackages: parsed.KORTIX_PI_PACKAGES,

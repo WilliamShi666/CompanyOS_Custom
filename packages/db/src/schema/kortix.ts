@@ -2067,6 +2067,8 @@ export const projectSessions = kortixSchema.table(
     sandboxUrl: text('sandbox_url'),
     runtimeSessionId: text('runtime_session_id'),
     agentName: text('agent_name').default('default').notNull(),
+    harness: text('harness').default('pi').notNull(),
+    harnessOptions: jsonb('harness_options').$type<Record<string, unknown>>().default({}).notNull(),
     status: projectSessionStatusEnum('status').default('queued').notNull(),
     error: text('error'),
     labels: jsonb('labels').$type<string[]>().default([]).notNull(),
@@ -2134,6 +2136,10 @@ export const projectSessions = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check(
+      'project_sessions_harness_check',
+      sql`${table.harness} IN ('pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes')`,
+    ),
     foreignKey({
       name: 'project_sessions_space_fk',
       columns: [table.spaceId],
@@ -3574,6 +3580,8 @@ export const sessionTurns = kortixSchema.table(
     runtimeSessionId: text('runtime_session_id'),
     // Client-minted user message id. Null for command turns.
     messageId: text('message_id'),
+    traceId: text('trace_id'),
+    harnessId: text('harness_id'),
     state: varchar('state', { length: 16 }).default('delivering').notNull(),
     endReason: text('end_reason'),
     // Why a `failed` turn ended, as the daemon reported it: `{ name, message }`.
@@ -5257,6 +5265,8 @@ export const gatewayRequestLogs = kortixSchema.table(
     // missing metadata key reads.
     servedModel: text('served_model'),
     usageEstimated: boolean('usage_estimated'),
+    traceId: text('trace_id'),
+    harnessId: text('harness_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

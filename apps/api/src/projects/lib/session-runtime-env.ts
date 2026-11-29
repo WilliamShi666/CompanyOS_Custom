@@ -1,3 +1,4 @@
+import type { HarnessId } from '@kortix/api-contract';
 import { encodeCompiledAgentConfigEnv } from '@kortix/api-contract/compiled-agent-config-env';
 import { agentConfigEtag, type SessionWorkspaceSetup } from './compile-agent-config';
 
@@ -9,6 +10,10 @@ export interface SessionRuntimeEnvInput {
   baseRef: string;
   agentName: string;
   apiUrl: string;
+  /** Which harness kortixd boots for this session (`pi`, `pi-minimal`, `claude-code`, `codex`, `deepseek-harness`, `hermes`). Defaults to `'pi'`. */
+  harness?: HarnessId | string | null;
+  /** Validated harness-specific options serialized into `KORTIX_HARNESS_OPTIONS` when non-empty. */
+  harnessOptions?: Record<string, unknown> | null;
   /** The API's release (`KORTIX_VERSION`) and build commit; sent as `KORTIX_RELEASE_VERSION` / `KORTIX_RELEASE_COMMIT`. */
   release?: { version: string; commit: string };
   /** Frontend base URL (no /v1) the sandbox surfaces as user-facing links. */
@@ -81,6 +86,14 @@ function workspaceSetupEnv(input: SessionRuntimeEnvInput): Record<string, string
 }
 
 export function buildSessionRuntimeEnv(input: SessionRuntimeEnvInput): Record<string, string> {
+  const harness = (input.harness || 'pi') as HarnessId;
+  const isFullPi = harness === 'pi';
+  const allowsPiContext = harness === 'pi' || harness === 'pi-minimal';
+  const hasHarnessOptions =
+    input.harnessOptions != null &&
+    typeof input.harnessOptions === 'object' &&
+    !Array.isArray(input.harnessOptions) &&
+    Object.keys(input.harnessOptions).length > 0;
   // A session never checks out the project repository at boot: /workspace
   // starts empty. The box still learns where the repository is and which branch
   // it may push (the Git proxy's ref policy allows the session branch only), so
@@ -113,14 +126,13 @@ export function buildSessionRuntimeEnv(input: SessionRuntimeEnvInput): Record<st
     // excludes those daemons.
     KORTIX_PROJECT_AUTO_CLONE: '0',
     ...workspaceSetupEnv(input),
-    // Which harness kortixd boots: always pi (OpenCode is deleted). Never leave it
-    // out: an unset KORTIX_HARNESS marks a box OpenCode booted before the sunset,
-    // and kortixd restores the session log into pi on it.
-    KORTIX_HARNESS: 'pi',
-    ...(input.piPackages?.length ? { KORTIX_PI_PACKAGES: JSON.stringify(input.piPackages) } : {}),
-    ...(input.piCodemode ? { KORTIX_PI_CODEMODE: input.piCodemode } : {}),
-    ...(input.piContext === 'summary' ? { KORTIX_PI_CONTEXT: 'summary' } : {}),
-    ...(input.piPackagesBundle
+    // Which harness kortixd boots: defaults to 'pi' when omitted.
+    KORTIX_HARNESS: harness,
+    ...(hasHarnessOptions ? { KORTIX_HARNESS_OPTIONS: JSON.stringify(input.harnessOptions) } : {}),
+    ...(isFullPi && input.piPackages?.length ? { KORTIX_PI_PACKAGES: JSON.stringify(input.piPackages) } : {}),
+    ...(isFullPi && input.piCodemode ? { KORTIX_PI_CODEMODE: input.piCodemode } : {}),
+    ...(allowsPiContext && input.piContext === 'summary' ? { KORTIX_PI_CONTEXT: 'summary' } : {}),
+    ...(isFullPi && input.piPackagesBundle
       ? {
           KORTIX_PI_PACKAGES_BUNDLE_URL: input.piPackagesBundle.url,
           KORTIX_PI_PACKAGES_FALLBACK_URL: input.piPackagesBundle.fallbackUrl,

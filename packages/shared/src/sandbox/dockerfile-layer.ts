@@ -303,8 +303,19 @@ export function kortixWorkstationTooling(opts: KortixToolchainLayerOpts): string
     `    && test "$(anydoc --version)" = "${ANYDOC_VERSION}"`,
     '',
     claudeCodeInstallLines(),
+    ...externalHarnessToolchainLines(),
     '',
   ].join('\n') + '\n';
+}
+
+/**
+ * Reserved external harness toolchain layer (Phase 1–2: Codex, DeepSeek Harness, Hermes).
+ * Installs strictly AFTER Chromium and BEFORE `kortixArtifactLayer` (`COPY kortix-agent.gz`)
+ * so external harness pin bumps in `runtime-versions.json` (`externalHarnesses`) never
+ * invalidate the Chromium build cache. Emits no lines in Phase 0 while pins are unset.
+ */
+export function externalHarnessToolchainLines(): string[] {
+  return [];
 }
 
 /**
