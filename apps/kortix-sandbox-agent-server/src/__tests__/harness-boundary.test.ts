@@ -19,6 +19,12 @@ describe('harness ownership boundary', () => {
     const codexCfg = loadConfig({ KORTIX_HARNESS: 'codex', KORTIX_PROJECT_AUTO_CLONE: '0' })
     expect(codexCfg.harness).toBe('codex')
     expect(resolveHarness(codexCfg).id).toBe('codex')
+    const dshCfg = loadConfig({ KORTIX_HARNESS: 'deepseek-harness', KORTIX_PROJECT_AUTO_CLONE: '0' })
+    expect(dshCfg.harness).toBe('deepseek-harness')
+    expect(resolveHarness(dshCfg).id).toBe('deepseek-harness')
+    const hermesCfg = loadConfig({ KORTIX_HARNESS: 'hermes', KORTIX_PROJECT_AUTO_CLONE: '0' })
+    expect(hermesCfg.harness).toBe('hermes')
+    expect(resolveHarness(hermesCfg).id).toBe('hermes')
     expect(() => loadConfig({ KORTIX_HARNESS: 'unknown-harness' })).toThrow('Unsupported harness: unknown-harness')
   })
 

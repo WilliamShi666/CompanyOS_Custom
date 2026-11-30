@@ -1781,5 +1781,34 @@ describe('multi-agent projection & additive multi-agent contract', () => {
         updated_at: NOW,
       }).status,
     ).toBe('failed');
+
+    const { SessionTaskCreateBodySchema, SessionTaskUpdateBodySchema } = await import('../multi-agent');
+    expect(
+      SessionTaskCreateBodySchema.parse({
+        subject: 'Failed upfront task',
+        status: 'failed',
+        summary: 'Pre-check failed',
+      }),
+    ).toEqual({
+      subject: 'Failed upfront task',
+      status: 'failed',
+      summary: 'Pre-check failed',
+    });
+    expect(
+      SessionTaskUpdateBodySchema.parse({
+        status: 'failed',
+        summary: 'Lint failed with exit code 1',
+      }),
+    ).toEqual({
+      status: 'failed',
+      summary: 'Lint failed with exit code 1',
+    });
+    expect(
+      SessionTaskUpdateBodySchema.parse({
+        summary: null,
+      }),
+    ).toEqual({
+      summary: null,
+    });
   });
 });

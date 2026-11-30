@@ -198,6 +198,8 @@ export {
   // Cross-session messages and agent-team tasks (@kortix/api-contract/multi-agent)
   sessionPeerMessages,
   sessionTasks,
+  rateLimitBuckets,
+  rateLimitLeases,
   // Artifacts: published HTML pages (flag artifacts)
   artifactFolders,
   artifacts,

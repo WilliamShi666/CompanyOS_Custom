@@ -107,6 +107,14 @@ export const ADAPTERS = {
     ...SDK_WIRE_MESSAGE_ID,
     ...PROMPT_ENVELOPES,
   ],
+  'deepseek-harness': [
+    ...SDK_WIRE_MESSAGE_ID,
+    ...PROMPT_ENVELOPES,
+  ],
+  hermes: [
+    ...SDK_WIRE_MESSAGE_ID,
+    ...PROMPT_ENVELOPES,
+  ],
 }
 
 const lib = at('src/lib/**')

@@ -224,6 +224,8 @@ export const SessionTaskCreateBodySchema = z
   .object({
     subject: z.string().trim().min(1).max(200),
     description: z.string().max(8_000).optional(),
+    status: SessionTaskStatusSchema.optional(),
+    summary: z.string().nullable().optional(),
     blocked_by: z.array(z.number().int().positive()).max(50).optional(),
     /** A teammate handle. */
     owner: z.string().trim().min(1).max(100).optional(),
@@ -234,6 +236,7 @@ export type SessionTaskCreateBody = z.infer<typeof SessionTaskCreateBodySchema>;
 export const SessionTaskUpdateBodySchema = z
   .object({
     status: SessionTaskStatusSchema.optional(),
+    summary: z.string().nullable().optional(),
     /** A teammate handle, or null to release the task. */
     owner: z.string().trim().min(1).max(100).nullable().optional(),
     subject: z.string().trim().min(1).max(200).optional(),

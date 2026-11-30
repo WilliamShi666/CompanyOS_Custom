@@ -16,7 +16,12 @@ import type { SessionTask, SessionTaskStatus } from '@kortix/sdk';
 export const TASK_GROUPS: readonly SessionTaskStatus[] = ['pending', 'in_progress', 'completed', 'failed'];
 
 export function groupTasks(tasks: readonly SessionTask[]): Record<SessionTaskStatus, SessionTask[]> {
-  const groups = { pending: [], in_progress: [], completed: [] } as unknown as Record<SessionTaskStatus, SessionTask[]>;
+  const groups: Record<SessionTaskStatus, SessionTask[]> = {
+    pending: [],
+    in_progress: [],
+    completed: [],
+    failed: [],
+  };
   for (const task of tasks) {
     (groups[task.status] ??= []).push(task);
   }
@@ -32,12 +37,19 @@ function TaskRow({ task }: { task: SessionTask }) {
     <li data-task-seq={task.seq} className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-xs">
       <SmallGlyph status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)} label={statusLabel} />
       <span className="text-muted-foreground shrink-0 tabular-nums">#{task.seq}</span>
-      <span
-        className={cn('min-w-0 flex-1 truncate', done ? 'text-muted-foreground line-through' : 'text-foreground')}
-        title={task.description || task.subject}
-      >
-        {task.subject}
-      </span>
+      <div className="min-w-0 flex-1">
+        <span
+          className={cn('block truncate', done ? 'text-muted-foreground line-through' : 'text-foreground')}
+          title={task.description || task.subject}
+        >
+          {task.subject}
+        </span>
+        {task.summary ? (
+          <span className="text-muted-foreground block truncate text-xs" title={task.summary}>
+            {task.summary}
+          </span>
+        ) : null}
+      </div>
       {task.blocked && !done && task.blocked_by.length > 0 && (
         <span className="text-muted-foreground shrink-0 tabular-nums">
           {t('blockedBy', { tasks: task.blocked_by.map((seq) => `#${seq}`).join(', ') })}

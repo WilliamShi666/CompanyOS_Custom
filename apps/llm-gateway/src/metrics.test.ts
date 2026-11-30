@@ -15,6 +15,10 @@ describe('gateway Prometheus /metrics', () => {
         { provider: 'aicodewith', protocol: 'anthropic-messages', state: 'open' },
         { provider: 'aicodewith', protocol: 'openai-responses', state: 'closed' },
       ],
+      getUpstreamConcurrency: () => ({
+        entries: [{ provider: 'aicodewith', protocol: 'anthropic-messages', inFlight: 5, window: 16 }],
+        shedCounts: { background_shed: 2, concurrency_limit: 1 },
+      }),
     });
 
     metrics.recordRequest('messages', 200);
@@ -44,6 +48,14 @@ describe('gateway Prometheus /metrics', () => {
     expect(text).toContain('gateway_stream_incomplete_total{reason="upstream_inactivity_timeout"} 1');
     expect(text).toContain('gateway_stream_incomplete_total{reason="other"} 1');
     expect(text).not.toContain('arbitrary-unbounded-reason');
+
+    expect(text).toContain('# TYPE gateway_upstream_concurrency_inflight gauge');
+    expect(text).toContain('gateway_upstream_concurrency_inflight{protocol="anthropic-messages",provider="aicodewith"} 5');
+    expect(text).toContain('# TYPE gateway_upstream_concurrency_window gauge');
+    expect(text).toContain('gateway_upstream_concurrency_window{protocol="anthropic-messages",provider="aicodewith"} 16');
+    expect(text).toContain('# TYPE gateway_upstream_concurrency_shed_total counter');
+    expect(text).toContain('gateway_upstream_concurrency_shed_total{reason="background_shed"} 2');
+    expect(text).toContain('gateway_upstream_concurrency_shed_total{reason="concurrency_limit"} 1');
   });
 
   test('GET /metrics exposes gateway metrics and tracks requests on the server', async () => {

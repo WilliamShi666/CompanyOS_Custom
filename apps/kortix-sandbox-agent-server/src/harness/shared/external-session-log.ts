@@ -5,12 +5,15 @@ import type {
   AgentExecutionKind,
   AgentLivenessState,
   AgentRoleKind,
+  PeerHandoffEvent,
+  TaskNodeStatus,
 } from '@kortix/api-contract/multi-agent-projection'
 import {
   ADAPTER_CAPABILITIES,
   SESSION_LOG_MINOR,
   SESSION_LOG_SCHEMA,
   type AdapterCapabilities,
+  type CompactionBlock,
   type ExportCursor,
   type ModelRef,
   type SessionLog,
@@ -57,8 +60,29 @@ export interface RuntimeMultiAgentNode {
   can_stop?: boolean
 }
 
+export interface RuntimeMultiAgentTask {
+  id: string
+  seq: number
+  subject: string
+  description: string
+  status: TaskNodeStatus
+  raw_status: 'pending' | 'in_progress' | 'completed' | 'failed'
+  owner_agent_id: string | null
+  owner_handle: string | null
+  owner_session_id: string | null
+  depends_on: number[]
+  blocks: number[]
+  summary: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type RuntimePeerHandoff = PeerHandoffEvent
+
 export interface RuntimeMultiAgentProjection {
   agents: RuntimeMultiAgentNode[]
+  tasks?: RuntimeMultiAgentTask[]
+  peer_handoffs?: RuntimePeerHandoff[]
 }
 
 export interface ExternalSessionLogOptions {
@@ -124,6 +148,8 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
   private readonly threads = new Map<string, StoredThread>()
   private readonly messageIndex = new Map<string, { threadId: string; index: number }>()
   private readonly agentActivity = new Map<string, RuntimeMultiAgentNode>()
+  private readonly teamTasks = new Map<string, RuntimeMultiAgentTask>()
+  private readonly peerHandoffs = new Map<string, RuntimePeerHandoff>()
   private readonly threadStatus = new Map<string, ThreadStatus>()
   private readonly liveRevSeed = { value: Date.now() * 1000 }
   private sessionTitle: string | null
@@ -510,6 +536,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
       tokensBefore?: number
       trigger?: 'auto' | 'manual' | 'overflow' | 'unknown'
       createdAt?: string
+      ext?: CompactionBlock['ext']
     },
   ): SessionLogMessage {
     const thread = this.ensureThread({ threadId })
@@ -541,6 +568,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
           ...(compaction.opaque ? { opaque: true } : {}),
           ...(compaction.tokensBefore !== undefined ? { tokens_before: compaction.tokensBefore } : {}),
           ...(compaction.trigger ? { trigger: compaction.trigger } : {}),
+          ...(compaction.ext ? { ext: compaction.ext } : {}),
         },
       ],
     }
@@ -691,8 +719,115 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     })
   }
 
+  upsertTeamTask(input: {
+    id: string
+    seq: number
+    subject: string
+    description?: string
+    status: TaskNodeStatus
+    rawStatus?: 'pending' | 'in_progress' | 'completed' | 'failed'
+    ownerAgentId?: string | null
+    ownerHandle?: string | null
+    ownerSessionId?: string | null
+    dependsOn?: number[]
+    summary?: string | null
+    createdAt?: string
+    updatedAt?: string
+  }): RuntimeMultiAgentTask {
+    const nowIso = this.nowIso()
+    const existing = this.teamTasks.get(input.id)
+    const rawStatus =
+      input.rawStatus ??
+      (input.status === 'completed'
+        ? 'completed'
+        : input.status === 'failed'
+          ? 'failed'
+          : input.status === 'in_progress'
+            ? 'in_progress'
+            : 'pending')
+    const next: RuntimeMultiAgentTask = {
+      id: input.id,
+      seq: input.seq,
+      subject: input.subject || existing?.subject || `Task #${input.seq}`,
+      description: input.description ?? existing?.description ?? '',
+      status: input.status,
+      raw_status: rawStatus,
+      owner_agent_id: input.ownerAgentId !== undefined ? input.ownerAgentId : existing?.owner_agent_id ?? null,
+      owner_handle: input.ownerHandle !== undefined ? input.ownerHandle : existing?.owner_handle ?? null,
+      owner_session_id: input.ownerSessionId !== undefined ? input.ownerSessionId : existing?.owner_session_id ?? null,
+      depends_on: input.dependsOn ? [...new Set(input.dependsOn)].sort((a, b) => a - b) : existing?.depends_on ?? [],
+      blocks: existing?.blocks ?? [],
+      summary: input.summary !== undefined ? input.summary : existing?.summary ?? null,
+      created_at: input.createdAt ?? existing?.created_at ?? nowIso,
+      updated_at: input.updatedAt ?? nowIso,
+    }
+    this.teamTasks.set(input.id, next)
+    // Recompute inverse `blocks` edges across known tasks.
+    const blocksBySeq = new Map<number, number[]>()
+    for (const task of this.teamTasks.values()) {
+      for (const dep of task.depends_on) {
+        const list = blocksBySeq.get(dep) ?? []
+        list.push(task.seq)
+        blocksBySeq.set(dep, list)
+      }
+    }
+    for (const task of this.teamTasks.values()) {
+      task.blocks = (blocksBySeq.get(task.seq) ?? []).sort((a, b) => a - b)
+    }
+    this.onProjectionChanged?.('multi-agent-task')
+    return next
+  }
+
+  recordPeerHandoff(input: {
+    id: string
+    fromId: string
+    fromHandle?: string
+    toId: string
+    toHandle?: string
+    type?: RuntimePeerHandoff['type']
+    status: RuntimePeerHandoff['status']
+    summary?: string | null
+    message: string
+    notifyWhenIdle?: boolean
+    requiresApproval?: boolean
+    createdAt?: string
+    decidedAt?: string | null
+  }): RuntimePeerHandoff {
+    const nowIso = this.nowIso()
+    const existing = this.peerHandoffs.get(input.id)
+    const next: RuntimePeerHandoff = {
+      id: input.id,
+      from_id: input.fromId,
+      from_handle: input.fromHandle ?? existing?.from_handle ?? input.fromId,
+      to_id: input.toId,
+      to_handle: input.toHandle ?? existing?.to_handle ?? input.toId,
+      type: input.type ?? existing?.type ?? 'message',
+      status: input.status,
+      summary: input.summary !== undefined ? input.summary : existing?.summary ?? null,
+      message: input.message || existing?.message || '',
+      notify_when_idle: input.notifyWhenIdle ?? existing?.notify_when_idle ?? false,
+      requires_approval: input.requiresApproval ?? input.status === 'held',
+      created_at: input.createdAt ?? existing?.created_at ?? nowIso,
+      decided_at:
+        input.decidedAt !== undefined
+          ? input.decidedAt
+          : input.status === 'held'
+            ? null
+            : existing?.decided_at ?? nowIso,
+    }
+    this.peerHandoffs.set(input.id, next)
+    this.onProjectionChanged?.('multi-agent-handoff')
+    return next
+  }
+
   multiAgentProjection(): RuntimeMultiAgentProjection {
-    return { agents: [...this.agentActivity.values()] }
+    const tasks = [...this.teamTasks.values()].sort((a, b) => a.seq - b.seq)
+    const peerHandoffs = [...this.peerHandoffs.values()]
+    return {
+      agents: [...this.agentActivity.values()],
+      ...(tasks.length > 0 ? { tasks } : {}),
+      ...(peerHandoffs.length > 0 ? { peer_handoffs: peerHandoffs } : {}),
+    }
   }
 
   getMessage(messageId: string): SessionLogMessage | null {

@@ -20,9 +20,10 @@
 import { heapStats } from 'bun:jsc'
 import { readFile, readdir, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
+import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { logger } from '@/lib/log/logger'
 import { setCgroupWorkingSetRatio } from '@/lib/metrics'
-import { DEEP_DISK_CLEANUP_PCT, knownSafeTargets, runDiskCleanup } from './disk-cleanup'
+import { DEEP_DISK_CLEANUP_PCT, enforceHarnessDiskQuotas, knownSafeTargets, runDiskCleanup } from './disk-cleanup'
 
 export interface MemorySnapshot {
   totalMb: number | null
@@ -460,7 +461,7 @@ export interface ResourceMonitorOptions {
    * pnpm store objects pruned at the deep threshold. The action logs as
    * `[resources] disk cleanup` with what it freed.
    */
-  diskCleanup?: { home?: string; workspaceRoot?: string }
+  diskCleanup?: { home?: string; workspaceRoot?: string; runtimeStateDir?: string }
 }
 
 /** The memory figure the guard judges: box used% or cgroup used%, whichever is worse. */
@@ -670,7 +671,17 @@ export function startResourceMonitor(opts: ResourceMonitorOptions): ResourceMoni
     const report = await runDiskCleanup(await knownSafeTargets(diskCleanup.home ?? homedir(), diskCleanup.workspaceRoot), {
       maxTier: tier,
     })
-    logger.warn('[resources] disk cleanup', { usedPct, tier, freedMb: report.freedMb, cleaned: report.cleaned, skipped: report.skipped })
+    const quotaReport = await enforceHarnessDiskQuotas({
+      runtimeStateDir: diskCleanup.runtimeStateDir ?? resolveKortixRuntimeStateDirectory(),
+    })
+    logger.warn('[resources] disk cleanup', {
+      usedPct,
+      tier,
+      freedMb: report.freedMb + quotaReport.freedMb,
+      cleaned: report.cleaned,
+      skipped: report.skipped,
+      harnessQuotasFreedBytes: quotaReport.freedBytes,
+    })
   }
 
   async function doTick(reason: string): Promise<ResourceSnapshot> {

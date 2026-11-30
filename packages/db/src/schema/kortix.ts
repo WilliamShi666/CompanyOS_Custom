@@ -10098,6 +10098,8 @@ export const sessionTasks = kortixSchema.table('session_tasks', {
   ownerSessionId: text('owner_session_id'),
   /** Task numbers (`seq`) of the same lead this task waits for. */
   blockedBy: integer('blocked_by').array().default(sql`'{}'::integer[]`).notNull(),
+  /** Brief completion/failure summary reported by the owning agent. */
+  summary: text('summary'),
   createdBySessionId: text('created_by_session_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -10108,7 +10110,7 @@ export const sessionTasks = kortixSchema.table('session_tasks', {
   unique('session_tasks_lead_seq_key').on(table.leadSessionId, table.seq),
   // "The tasks this teammate still owns" (the teammate notice).
   index('idx_session_tasks_owner').on(table.ownerSessionId).where(sql`${table.ownerSessionId} is not null`),
-  check('session_tasks_status_check', sql`${table.status} in ('pending', 'in_progress', 'completed')`),
+  check('session_tasks_status_check', sql`${table.status} in ('pending', 'in_progress', 'completed', 'failed')`),
   check('session_tasks_seq_check', sql`${table.seq} > 0`),
 ]).enableRLS();
 
@@ -10864,4 +10866,35 @@ export const calendarComments = kortixSchema.table('calendar_comments', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index('idx_calendar_comments_item').on(table.itemId, table.commentId),
+]).enableRLS();
+
+// ─── Cross-replica Rate Limiter L2 UNLOGGED Tables (ADR-6) ──────────────────
+
+/**
+ * Shared L2 fixed-window token bucket counters for `TieredPgRateLimiterStore`.
+ * Created as an UNLOGGED table in Postgres to avoid WAL overhead on high-churn
+ * rate-limit state; RLS enabled with no policies (privileged roles only).
+ */
+export const rateLimitBuckets = kortixSchema.table('rate_limit_buckets', {
+  bucketKey: text('bucket_key').primaryKey(),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+  windowMs: integer('window_ms').notNull(),
+  tokensUsed: integer('tokens_used').default(0).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_rate_limit_buckets_expires_at').on(table.expiresAt),
+]).enableRLS();
+
+/**
+ * Shared L2 concurrency leases for `TieredPgRateLimiterStore.acquireLease`/`releaseLease`.
+ * Created as an UNLOGGED table in Postgres; RLS enabled with no policies.
+ */
+export const rateLimitLeases = kortixSchema.table('rate_limit_leases', {
+  leaseKey: text('lease_key').notNull(),
+  ownerId: text('owner_id').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.leaseKey, table.ownerId], name: 'rate_limit_leases_pkey' }),
+  index('idx_rate_limit_leases_expires_at').on(table.expiresAt),
 ]).enableRLS();

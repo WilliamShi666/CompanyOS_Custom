@@ -13,6 +13,8 @@ import { HARNESS_REGISTRY } from '@kortix/api-contract/harness-registry'
 import type { HarnessTurnService } from './contract/turns'
 import { claudeCodeDefinition } from './claude-code/service'
 import { codexDefinition } from './codex/service'
+import { deepseekHarnessDefinition } from './deepseek-harness/service'
+import { hermesDefinition } from './hermes/service'
 import { piDefinition, piMinimalDefinition } from './pi/service'
 
 import type { HarnessLifecycleService } from './contract/lifecycle-contract'
@@ -99,6 +101,8 @@ export function resolveHarness(cfg?: Pick<Config, 'harness'>, id?: string): Harn
   if (selected === HARNESS_REGISTRY['pi-minimal'].id) return piMinimalDefinition
   if (selected === HARNESS_REGISTRY['claude-code'].id) return claudeCodeDefinition
   if (selected === HARNESS_REGISTRY.codex.id) return codexDefinition
+  if (selected === HARNESS_REGISTRY['deepseek-harness'].id) return deepseekHarnessDefinition
+  if (selected === HARNESS_REGISTRY.hermes.id) return hermesDefinition
   throw new Error(`Unsupported harness: ${selected}`)
 }
 
@@ -111,6 +115,8 @@ export function harnessProtectedPathSegments(): string[] {
     ...piDefinition.environment.protectedPathSegments,
     ...claudeCodeDefinition.environment.protectedPathSegments,
     ...codexDefinition.environment.protectedPathSegments,
+    ...deepseekHarnessDefinition.environment.protectedPathSegments,
+    ...hermesDefinition.environment.protectedPathSegments,
     '/.local/share/opencode/',
   ]
 }
@@ -124,6 +130,8 @@ export function isHarnessInternalVariable(name: string): boolean {
     piDefinition.environment.isInternalVariable(name) ||
     claudeCodeDefinition.environment.isInternalVariable(name) ||
     codexDefinition.environment.isInternalVariable(name) ||
+    deepseekHarnessDefinition.environment.isInternalVariable(name) ||
+    hermesDefinition.environment.isInternalVariable(name) ||
     name.startsWith('OPENCODE_')
   )
 }

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./audit-labels": "./src/audit-labels.ts",
     "./otel-batcher": "./src/otel-batcher.ts",
+    "./rate-limit-store": "./src/rate-limit-store.ts",
     "./my-kortix-agent": "./src/my-kortix-agent.ts",
     "./channel-descriptors": "./src/channel-descriptors.ts",
     "./artifact-doc": "./src/artifact-doc.ts",

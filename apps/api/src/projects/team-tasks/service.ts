@@ -24,7 +24,7 @@ import {
   type SessionTaskUpdateBody,
 } from '@kortix/api-contract/multi-agent';
 import { projectSessions, sessionTasks } from '@kortix/db';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { sessionAgentHandle, sessionTeamLead } from '../lib/session-board';
 
@@ -88,6 +88,15 @@ async function resolveOwner(
   return found ? { sessionId: found.sessionId, handle: teamHandle(found) } : null;
 }
 
+export type TeamTaskCreateInput = SessionTaskCreateBody & {
+  status?: SessionTask['status'];
+  summary?: string | null;
+};
+
+export type TeamTaskUpdateInput = SessionTaskUpdateBody & {
+  summary?: string | null;
+};
+
 export function serializeTask(row: TaskRow, statusBySeq: ReadonlyMap<number, string>): SessionTask {
   const blockedBy = [...(row.blockedBy ?? [])].sort((a, b) => a - b);
   return {
@@ -101,6 +110,7 @@ export function serializeTask(row: TaskRow, statusBySeq: ReadonlyMap<number, str
     blocked_by: blockedBy,
     // A blocker that was deleted no longer blocks (the delete removes it from every list).
     blocked: blockedBy.some((seq) => statusBySeq.has(seq) && statusBySeq.get(seq) !== 'completed'),
+    summary: row.summary ?? null,
     created_by_session_id: row.createdBySessionId,
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
@@ -152,7 +162,7 @@ function closesLoop(rows: readonly TaskRow[], seq: number, adding: readonly numb
 
 export async function createTask(input: {
   lead: { sessionId: string; projectId: string; agentName: string | null; metadata: unknown };
-  body: SessionTaskCreateBody;
+  body: TeamTaskCreateInput;
   createdBySessionId: string | null;
 }): Promise<SessionTask> {
   const { lead, body } = input;
@@ -160,6 +170,13 @@ export async function createTask(input: {
   if (rows.length >= TEAM_TASKS_MAX) throw new TeamTaskError(409, `A team holds at most ${TEAM_TASKS_MAX} tasks`, 'team_tasks_full');
   const blockedBy = [...new Set(body.blocked_by ?? [])];
   assertBlockers(rows, blockedBy, null);
+  if (body.status === 'in_progress') {
+    const statuses = statusMap(rows);
+    const open = blockedBy.filter((s) => statuses.has(s) && statuses.get(s) !== 'completed');
+    if (open.length > 0) {
+      throw new TeamTaskError(409, `Task waits for ${open.map((s) => `#${s}`).join(', ')}`, SESSION_TASK_BLOCKED_CODE);
+    }
+  }
   const owner = body.owner ? await resolveOwner(lead, body.owner) : null;
   if (body.owner && !owner) throw new TeamTaskError(400, `No teammate "${body.owner}" in this team`, 'unknown_teammate');
   // The next number, computed in the INSERT; a concurrent create that took it
@@ -172,6 +189,8 @@ export async function createTask(input: {
         seq: sql`(select coalesce(max(s.seq), 0) + 1 from kortix.session_tasks s where s.lead_session_id = ${lead.sessionId})`,
         subject: body.subject,
         description: body.description ?? '',
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.summary !== undefined ? { summary: body.summary } : {}),
         ownerHandle: owner?.handle ?? null,
         ownerSessionId: owner?.sessionId ?? null,
         blockedBy,
@@ -193,14 +212,14 @@ export async function createTask(input: {
 export async function updateTask(input: {
   lead: { sessionId: string; agentName: string | null; metadata: unknown };
   seq: number;
-  body: SessionTaskUpdateBody;
+  body: TeamTaskUpdateInput;
   caller: TeamCaller;
 }): Promise<SessionTask> {
   const { lead, seq, body, caller } = input;
   if (body.claim) {
     if (caller.kind !== 'session') throw new TeamTaskError(400, 'Only a session claims a task: assign it with owner', 'claim_needs_session');
-    if (body.status !== undefined || body.owner !== undefined || body.add_blocked_by !== undefined) {
-      throw new TeamTaskError(400, 'claim combines with no status, owner or add_blocked_by', 'claim_conflict');
+    if (body.status !== undefined || body.owner !== undefined || body.add_blocked_by !== undefined || body.summary !== undefined) {
+      throw new TeamTaskError(400, 'claim combines with no status, owner, add_blocked_by or summary', 'claim_conflict');
     }
     return claimTask(lead.sessionId, seq, caller);
   }
@@ -211,6 +230,7 @@ export async function updateTask(input: {
   const set: Partial<typeof sessionTasks.$inferInsert> = { updatedAt: new Date() };
   if (body.subject !== undefined) set.subject = body.subject;
   if (body.description !== undefined) set.description = body.description;
+  if (body.summary !== undefined) set.summary = body.summary;
   if (body.add_blocked_by?.length) {
     const adding = [...new Set(body.add_blocked_by)].filter((s) => !row.blockedBy.includes(s));
     assertBlockers(rows, adding, seq);
@@ -295,7 +315,7 @@ export async function deleteTask(leadSessionId: string, seq: number): Promise<vo
 export async function tasksOwnedBy(sessionId: string): Promise<Array<{ seq: number; subject: string; status: string }>> {
   return db.select({ seq: sessionTasks.seq, subject: sessionTasks.subject, status: sessionTasks.status })
     .from(sessionTasks)
-    .where(and(eq(sessionTasks.ownerSessionId, sessionId), ne(sessionTasks.status, 'completed')))
+    .where(and(eq(sessionTasks.ownerSessionId, sessionId), notInArray(sessionTasks.status, ['completed', 'failed'])))
     .orderBy(asc(sessionTasks.seq))
     .limit(20);
 }

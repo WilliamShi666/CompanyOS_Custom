@@ -1,11 +1,16 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   type AuthedPrincipal,
   DEFAULT_BODY_AMPLIFICATION,
   DEFAULT_MAX_REQUEST_BYTES,
   InflightBudget,
+  applyExternalBreakerHint,
   createGateway,
+  setBreakerHintPublisher,
   upstreamBreakers,
+  upstreamConcurrencyGate,
 } from '@kortix/llm-gateway';
+import type { RateLimiterStore } from '@kortix/shared';
 import { wellKnownResponse } from '@kortix/shared/well-known';
 import { automaticInflightBudgetBytes } from './memory-budget';
 
@@ -59,6 +64,30 @@ export interface GatewayServer {
   /** Requests still being served, including streams still relaying. */
   inflightRequests: () => number;
   metrics: GatewayMetrics;
+  /** Stops background timers (e.g., peer breaker-hint sync) cleanly on exit. */
+  shutdown: () => void;
+}
+
+function matchesInternalGatewayToken(
+  authHeader: string | undefined,
+  tokensCsv: string | undefined,
+): boolean {
+  if (!tokensCsv) return false;
+  const provided = authHeader?.match(/^Bearer\s+(\S.*)$/i)?.[1]?.trim();
+  if (!provided) return false;
+  const providedBuf = Buffer.from(provided);
+  const accepted = tokensCsv
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  let ok = false;
+  for (const token of accepted) {
+    const tokenBuf = Buffer.from(token);
+    if (tokenBuf.length === providedBuf.length && timingSafeEqual(tokenBuf, providedBuf)) {
+      ok = true;
+    }
+  }
+  return ok;
 }
 
 // Cloudflare replaces an ORIGIN 502 or 504 with its own HTML "Bad gateway"
@@ -109,14 +138,23 @@ export function buildServer(
     requestsPerMinutePerCredential?: number;
     requestsPerMinuteUnvalidated?: number;
     trustEdgeClientIp?: boolean;
+    rateLimitStore?: RateLimiterStore;
+    apiUrl?: string;
+    apiInternalUrl?: string;
+    apiToken?: string;
+    internalEdgeKey?: string;
+    breakerSyncIntervalMs?: number;
   } = {},
 ): GatewayServer {
   const inflight = options.inflight ?? defaultInflight;
+  const apiUrl = options.apiUrl ?? config.apiUrl;
+  const apiToken = options.apiToken ?? config.apiToken;
+  const internalEdgeKey = options.internalEdgeKey ?? config.internalEdgeKey;
   const api = createApiClient({
-    baseUrl: config.apiUrl,
-    internalBaseUrl: config.apiInternalUrl,
-    token: config.apiToken,
-    edgeKey: config.internalEdgeKey,
+    baseUrl: apiUrl,
+    internalBaseUrl: options.apiInternalUrl ?? config.apiInternalUrl,
+    token: apiToken,
+    edgeKey: internalEdgeKey,
   });
 
   const logger = createGatewayLogger();
@@ -139,6 +177,7 @@ export function buildServer(
   const metrics = createGatewayMetrics({
     getInflightUtilization: () => inflight.utilisation,
     getBreakerStates: () => upstreamBreakers.stateSummary(),
+    getUpstreamConcurrency: () => upstreamConcurrencyGate.metricsSummary(),
   });
   const onOutcome = (status: number, protocol?: string) => {
     recordOutcome(status);
@@ -147,7 +186,10 @@ export function buildServer(
   const rateLimit = createTokenRateLimit(
     options.requestsPerMinutePerCredential ?? config.requestsPerMinutePerCredential,
     options.requestsPerMinuteUnvalidated ?? config.requestsPerMinuteUnvalidated,
-    { trustEdgeClientIp: options.trustEdgeClientIp ?? config.trustEdgeClientIp },
+    {
+      trustEdgeClientIp: options.trustEdgeClientIp ?? config.trustEdgeClientIp,
+      store: options.rateLimitStore,
+    },
   );
   // An API answer that carries a principal means the credential is real (even
   // when a later gate denied the request: 402/403 carry the principal too). So
@@ -235,6 +277,84 @@ export function buildServer(
     c.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
     return c.body(metrics.render());
   });
+  app.post('/internal/breaker-hint', async (c) => {
+    if (
+      internalEdgeKey &&
+      !matchesInternalGatewayToken(
+        `Bearer ${c.req.header('x-kortix-internal-edge-key') ?? ''}`,
+        internalEdgeKey,
+      )
+    ) {
+      return c.json({ error: 'not found' }, 404);
+    }
+    if (!apiToken || !matchesInternalGatewayToken(c.req.header('authorization'), apiToken)) {
+      return c.json({ error: 'unauthorized' }, 401);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      key?: unknown;
+      open_until_ms?: unknown;
+      openUntilMs?: unknown;
+    } | null;
+    const key = body?.key;
+    const openUntilMs =
+      typeof body?.open_until_ms === 'number' ? body.open_until_ms : body?.openUntilMs;
+    if (
+      typeof key !== 'string' ||
+      key.length === 0 ||
+      key.length > 512 ||
+      typeof openUntilMs !== 'number' ||
+      !Number.isFinite(openUntilMs)
+    ) {
+      return c.json({ error: 'Invalid breaker hint' }, 400);
+    }
+    applyExternalBreakerHint(key, openUntilMs);
+    return c.json({ ok: true });
+  });
+
+  const hintPublisher =
+    apiUrl && apiToken
+      ? (key: string, openUntilMs: number) => {
+          api.publishBreakerHint(key, openUntilMs);
+        }
+      : null;
+  setBreakerHintPublisher(hintPublisher);
+
+  const rawSyncInterval =
+    options.breakerSyncIntervalMs ??
+    (process.env.GATEWAY_BREAKER_SYNC_MS !== undefined
+      ? Number(process.env.GATEWAY_BREAKER_SYNC_MS)
+      : 10_000);
+  let syncTimer: ReturnType<typeof setInterval> | null = null;
+  let syncInFlight = false;
+  const syncBreakerHints = async () => {
+    if (syncInFlight) return;
+    syncInFlight = true;
+    try {
+      const hints = await api.getBreakerHints();
+      for (const hint of hints) {
+        if (hint && typeof hint.key === 'string' && typeof hint.open_until_ms === 'number') {
+          applyExternalBreakerHint(hint.key, hint.open_until_ms);
+        }
+      }
+    } catch {
+      // Cross-replica sync is best-effort; never disrupt request handling.
+    } finally {
+      syncInFlight = false;
+    }
+  };
+  if (apiUrl && apiToken && Number.isFinite(rawSyncInterval) && rawSyncInterval > 0) {
+    syncTimer = setInterval(() => {
+      void syncBreakerHints();
+    }, rawSyncInterval);
+    (syncTimer as unknown as { unref?: () => void }).unref?.();
+  }
+  const shutdown = () => {
+    if (syncTimer) {
+      clearInterval(syncTimer);
+      syncTimer = null;
+    }
+    if (hintPublisher) setBreakerHintPublisher(null);
+  };
   registerRoutes(app, gateway, inflight, onOutcome, rateLimit, async (request) => {
     // A replayed Idempotency-Key answer is still a request: re-run the same
     // credential + budget composition the pipeline's admission runs before a
@@ -267,5 +387,5 @@ export function buildServer(
       return c.json({ error: { message: 'Method not allowed' } }, 405);
     });
   }
-  return { app, traces, inflightRequests, metrics };
+  return { app, traces, inflightRequests, metrics, shutdown };
 }

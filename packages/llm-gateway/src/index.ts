@@ -23,7 +23,33 @@ export type {
 export type { AdmittedBodyResult, AdmittedBytesResult } from './pipeline/read-bounded-body';
 export { DEFAULT_IMAGE_WINDOW, applyImageWindow } from './pipeline/image-window';
 export { MAX_HOLD_SECONDS, SETUP_HOLD_SECONDS } from './pipeline/route-memory';
-export { CircuitBreakers, breakerKey, protocolForUpstreamKind, tripsBreaker, upstreamBreakers } from './pipeline/circuit-breaker';
+export {
+  CircuitBreakers,
+  applyExternalBreakerHint,
+  breakerKey,
+  protocolForUpstreamKind,
+  setBreakerHintPublisher,
+  tripsBreaker,
+  upstreamBreakers,
+} from './pipeline/circuit-breaker';
+export type { BreakerHintPublisher, CircuitState } from './pipeline/circuit-breaker';
+export {
+  UpstreamConcurrencyGate,
+  concurrencyKey,
+  concurrencyKeyForDescriptor,
+  isThrottleStatus,
+  upstreamConcurrencyGate,
+} from './pipeline/upstream-concurrency';
+export type {
+  RequestPriority,
+  UpstreamConcurrencyAcquireResult,
+  UpstreamConcurrencyKeyInput,
+  UpstreamConcurrencyMetricsEntry,
+  UpstreamConcurrencyMetricsSummary,
+  UpstreamConcurrencyOptions,
+  UpstreamConcurrencySnapshotEntry,
+  UpstreamShedReason,
+} from './pipeline/upstream-concurrency';
 export { withFailureDetail } from './pipeline/trace';
 export { parseTraceparent, readRequestOrigin, REQUEST_ORIGIN_HEADERS, type RequestOrigin } from './pipeline/request-origin';
 export {

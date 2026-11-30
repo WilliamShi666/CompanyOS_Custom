@@ -78,7 +78,7 @@ export function registerHealth(
     // probe draws from the same allowance as the model routes (KRTX-4528):
     // without this, rotating made-up bearers get that work unbounded here.
     const headers = new Headers();
-    const refused = rateLimit(c.req.raw, headers, c.env?.clientIp ?? null);
+    const refused = await rateLimit(c.req.raw, headers, c.env?.clientIp ?? null);
     if (refused) {
       headers.forEach((value, name) => refused.headers.set(name, value));
       return refused;

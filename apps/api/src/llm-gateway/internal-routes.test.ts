@@ -792,3 +792,74 @@ describe('POST /internal/gateway/idempotency/{get,put} — the replay shared by 
     expect(storedReplays.size).toBe(0);
   });
 });
+
+describe('POST /internal/gateway/breaker-hint & GET /internal/gateway/breaker-hints', () => {
+  test('stores active hints, applies locally without re-publishing, and filters expired hints', async () => {
+    const { upstreamBreakers, setBreakerHintPublisher } = await import('@kortix/llm-gateway');
+    const { clearActiveBreakerHintsForTest } = await import('./breaker-hints');
+    clearActiveBreakerHintsForTest();
+
+    const republished: Array<{ key: string; openUntilMs: number }> = [];
+    setBreakerHintPublisher((key, openUntilMs) => {
+      republished.push({ key, openUntilMs });
+    });
+
+    const key = 'mock-breaker|openai-chat|https://api.test/v1|gpt-test|k1';
+    const openUntilMs = Date.now() + 30_000;
+
+    try {
+      const unauth = await app().request(new Request('http://test/breaker-hint', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key, open_until_ms: openUntilMs }),
+      }));
+      expect(unauth.status).toBe(401);
+
+      const bad = await app().request(new Request('http://test/breaker-hint', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ key: '', open_until_ms: openUntilMs }),
+      }));
+      expect(bad.status).toBe(400);
+
+      const postRes = await app().request(new Request('http://test/breaker-hint', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ key, open_until_ms: openUntilMs }),
+      }));
+      expect(postRes.status).toBe(200);
+      expect(await postRes.json()).toEqual({ ok: true });
+
+      // Applied locally without re-publishing
+      expect(upstreamBreakers.state(key)).toBe('open');
+      expect(republished).toEqual([]);
+
+      const listRes = await app().request(new Request('http://test/breaker-hints', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }));
+      expect(listRes.status).toBe(200);
+      expect(await listRes.json()).toEqual({
+        hints: [{ key, open_until_ms: openUntilMs }],
+      });
+
+      // Expired hint is ignored / pruned
+      await app().request(new Request('http://test/breaker-hint', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ key: 'expired|key', open_until_ms: Date.now() - 1_000 }),
+      }));
+      const listAfter = await app().request(new Request('http://test/breaker-hints', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }));
+      expect(await listAfter.json()).toEqual({
+        hints: [{ key, open_until_ms: openUntilMs }],
+      });
+    } finally {
+      setBreakerHintPublisher(null);
+      upstreamBreakers.success(key, Date.now() + 60_000);
+      clearActiveBreakerHintsForTest();
+    }
+  });
+});

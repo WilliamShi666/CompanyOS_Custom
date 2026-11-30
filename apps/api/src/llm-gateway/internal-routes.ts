@@ -4,12 +4,14 @@ import type {
   ModelRouteInput,
   UsageEvent,
 } from '@kortix/llm-gateway';
-import { GatewayResolutionError } from '@kortix/llm-gateway';
+import { GatewayResolutionError, applyExternalBreakerHint } from '@kortix/llm-gateway';
 import { Hono } from 'hono';
 import { z } from '@hono/zod-openapi';
 import { type HarnessId, HarnessIdSchema } from '@kortix/api-contract';
 import { logger } from '../lib/logger';
+import { publishGatewayBreakerHint } from '../shared/pg-broadcast';
 import { admitGatewayRequest, billingVerdict, resolutionErrorBody } from './admit';
+import { getActiveBreakerHints, recordActiveBreakerHint } from './breaker-hints';
 import { checkBudget } from './budgets';
 import {
   authenticatePrincipal,
@@ -371,6 +373,23 @@ export function createInternalGatewayRoutes() {
       });
     });
     return c.json({ ok: true });
+  });
+
+  app.post('/breaker-hint', async (c) => {
+    const parsed = z.object({
+      key: z.string().min(1).max(512),
+      open_until_ms: z.number().finite(),
+    }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Invalid breaker hint' }, 400);
+    const { key, open_until_ms } = parsed.data;
+    recordActiveBreakerHint(key, open_until_ms);
+    applyExternalBreakerHint(key, open_until_ms);
+    publishGatewayBreakerHint(key, open_until_ms);
+    return c.json({ ok: true });
+  });
+
+  app.get('/breaker-hints', (c) => {
+    return c.json({ hints: getActiveBreakerHints() });
   });
 
   return app;

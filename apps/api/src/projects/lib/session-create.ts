@@ -138,6 +138,11 @@ import { surfaceSessionIdOf } from './session-asks';
 import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
+import {
+  SandboxConcurrencyLimitError,
+  type SandboxAdmissionTx,
+  assertSandboxAdmission,
+} from './sandbox-admission-gate';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
 export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
@@ -220,6 +225,18 @@ export function resolveSessionInsertFailure(error: unknown): SessionCreateError 
     return {
       status: 409,
       body: { error: 'A session with this id already exists', code: 'session_already_exists' },
+    };
+  }
+  if (pg.code === '55P03' || (cause && typeof cause === 'object' && cause.code === '55P03')) {
+    return {
+      status: 503,
+      headers: { 'Retry-After': '2' },
+      body: {
+        error: 'Sandbox admission is temporarily busy; please retry.',
+        code: 'sandbox_admission_timeout',
+        message: 'Sandbox admission is temporarily busy; please retry.',
+        retry: true,
+      },
     };
   }
   if (pg.code === '42703' || pg.code === '42P01') {
@@ -1645,6 +1662,17 @@ async function insertSessionAndBindings(
   } = params;
   const { userId, body } = input;
   return db.transaction(async (tx) => {
+    if (
+      process.env.KORTIX_SANDBOX_ADMISSION_GATE !== '0' &&
+      typeof (tx as { execute?: unknown }).execute === 'function'
+    ) {
+      await assertSandboxAdmission(tx as unknown as SandboxAdmissionTx, {
+        accountId,
+        projectId,
+        harness,
+        harnessOptions,
+      });
+    }
     const [row] = await tx
     .insert(projectSessions)
     .values({
@@ -2506,6 +2534,23 @@ export async function createProjectSession(input: {
     // create on a project pinned to it.) verify-live-schema.ts now gates that drift.
     // Session, context and connection bindings are one transaction. Nothing is
     // visible and provisioning never starts when any child insert fails.
+    if (error instanceof SandboxConcurrencyLimitError) {
+      return {
+        error: {
+          status: 429,
+          headers: { 'Retry-After': '5' },
+          body: {
+            error: error.message,
+            code: error.code,
+            message: error.message,
+            scope: error.scope,
+            current_weight: error.currentWeight,
+            requested_weight: error.requestedWeight,
+            limit: error.limit,
+          },
+        },
+      };
+    }
     if (error instanceof HTTPException) {
       return {
         error: { status: sessionCreateErrorStatus(error.status), body: { error: error.message } },

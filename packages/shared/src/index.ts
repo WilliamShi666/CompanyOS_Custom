@@ -34,3 +34,4 @@ export * from './space-slug';
 export * from './workspace-actions';
 export * from './session-delivery';
 export * from './otel-batcher';
+export * from './rate-limit-store';

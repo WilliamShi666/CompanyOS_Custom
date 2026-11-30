@@ -250,6 +250,18 @@ async function startReplicaServices(kind: ProcessKind) {
     // before the LISTEN check: the handler set survives a later retry.
     const { signalSessionRuntimeActive } = await import('./projects/surface');
     m.onSessionChanged(signalSessionRuntimeActive);
+    const [{ applyExternalBreakerHint, setBreakerHintPublisher }, { recordActiveBreakerHint }] = await Promise.all([
+      import('@kortix/llm-gateway'),
+      import('./llm-gateway/breaker-hints'),
+    ]);
+    m.onGatewayBreakerHint((hint) => {
+      applyExternalBreakerHint(hint.key, hint.openUntilMs);
+      recordActiveBreakerHint(hint.key, hint.openUntilMs);
+    });
+    setBreakerHintPublisher((key, openUntilMs) => {
+      recordActiveBreakerHint(key, openUntilMs);
+      m.publishGatewayBreakerHint(key, openUntilMs);
+    });
     const listening = await m.startConfigBaseMoveBroadcast();
     if (!listening) return;
     const { useDesiredInvalidationTransport } = await import('./projects/lib/turn-start-convergence');

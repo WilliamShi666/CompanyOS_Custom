@@ -49,6 +49,7 @@ interface ResponseInput {
   resolvedCandidates: UpstreamDescriptor[];
   sentRequestBytes: number;
   outcome: DispatchOutcome;
+  heartbeatMs?: number;
 }
 export async function respond(input: ResponseInput): Promise<Response> {
   const { runtime, req, id, emit, principal, requestedModel, routeModel, streaming, promptTokenEstimate, cachedTokenEstimate, streamRedispatchBody, resolvedCandidates, sentRequestBytes, outcome } = input;
@@ -175,6 +176,7 @@ export async function respond(input: ResponseInput): Promise<Response> {
     }
   };
   if (!outcome.response) {
+    outcome.releaseConcurrencyLease?.();
     const { error } = outcome;
     refundHold(hooks, principal, logger);
     const errorText =
@@ -252,6 +254,8 @@ export async function respond(input: ResponseInput): Promise<Response> {
     });
   }
   const upstream = outcome.response;
+  const releaseConcurrencyLease = outcome.releaseConcurrencyLease;
+  let leaseTransferred = false;
 
   // Set when an upstream answered non-2xx: the trace records the error the
   // client received (the public one for a managed model).
@@ -261,63 +265,63 @@ export async function respond(input: ResponseInput): Promise<Response> {
     () => ({ served, attempts, candidatesTried, publicFailure }),
   );
 
-  if (served.publicProvider && !upstream.ok) {
-    const upstreamText = await upstream.text().catch(() => '');
-    logger.warn(
-      `[gateway] ${id}: ${served.provider} ${upstream.status} for ${served.resolvedModel ?? routedModel}: ${upstreamText.slice(0, 300)}`,
-    );
-    const classified = publicUpstreamError(upstream.status, upstreamText, routedModel, sentRequestBytes);
-    publicFailure = classified;
-    await settle(null);
-    return gatewayErrorResponse(classified.status, {
-      message: classified.message,
-      code: classified.code,
-      provider: shownProvider(served),
-      requestedModel,
-      resolvedModel: routedModel,
-      requestId: id,
-      suggestion: classified.suggestion,
-      retryAfterSeconds: clampRetryAfterSeconds(upstream.headers.get('retry-after')),
-    });
-  }
-
-  if (!upstream.ok) {
-    const upstreamText = await upstream.text().catch(() => '');
-    // The trace records the refusal the client receives, with the provider's
-    // own text. A 429 or 5xx reaches the client unchanged, as before; it is
-    // read here so its trace row names the failure (it was blank before).
-    const clientError = upstream.status < 500 && upstream.status !== 429;
-    publicFailure = {
-      status: upstream.status,
-      ...((clientError ? requestTooLarge(upstream.status, upstreamText, sentRequestBytes) : null) ?? {
-        code: providerFailureCode(upstream.status) ??
-          (upstream.status === 429 ? 'upstream_rate_limited' : upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_error'),
-        message: parseUpstreamErrorBody(upstreamText, `upstream HTTP ${upstream.status}`).message.slice(0, 500),
-      }),
-    };
-    await settle(null);
-    const headers = passthroughHeaders(upstream.headers);
-    if (clientError) headers.set('content-type', 'application/json');
-    return new Response(
-      clientError ? providerClientErrorBody(upstream.status, upstreamText, sentRequestBytes, served.provider) : upstreamText,
-      { status: upstream.status, headers },
-    );
-  }
-
-  // KRTX-3369: an answer names the model the client asked for and the model
-  // that served it. A project chain that stood in for the requested model
-  // (an unknown or retired name, a resting pool) is otherwise invisible.
-  // A name a header cannot carry is left out rather than failing the answer.
-  const nameModels = (headers: Headers): Headers => {
-    for (const [name, value] of [['x-kortix-requested-model', requestedModel], ['x-kortix-model', routedModel]] as const) {
-      if (/^[\x20-\x7e]{1,200}$/.test(value)) headers.set(name, value);
+  try {
+    if (served.publicProvider && !upstream.ok) {
+      const upstreamText = await upstream.text().catch(() => '');
+      logger.warn(
+        `[gateway] ${id}: ${served.provider} ${upstream.status} for ${served.resolvedModel ?? routedModel}: ${upstreamText.slice(0, 300)}`,
+      );
+      const classified = publicUpstreamError(upstream.status, upstreamText, routedModel, sentRequestBytes);
+      publicFailure = classified;
+      await settle(null);
+      return gatewayErrorResponse(classified.status, {
+        message: classified.message,
+        code: classified.code,
+        provider: shownProvider(served),
+        requestedModel,
+        resolvedModel: routedModel,
+        requestId: id,
+        suggestion: classified.suggestion,
+        retryAfterSeconds: clampRetryAfterSeconds(upstream.headers.get('retry-after')),
+      });
     }
-    return headers;
-  };
 
-  if (streaming && upstream.body) {
-    return new Response(
-      relayStream({
+    if (!upstream.ok) {
+      const upstreamText = await upstream.text().catch(() => '');
+      // The trace records the refusal the client receives, with the provider's
+      // own text. A 429 or 5xx reaches the client unchanged, as before; it is
+      // read here so its trace row names the failure (it was blank before).
+      const clientError = upstream.status < 500 && upstream.status !== 429;
+      publicFailure = {
+        status: upstream.status,
+        ...((clientError ? requestTooLarge(upstream.status, upstreamText, sentRequestBytes) : null) ?? {
+          code: providerFailureCode(upstream.status) ??
+            (upstream.status === 429 ? 'upstream_rate_limited' : upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_error'),
+          message: parseUpstreamErrorBody(upstreamText, `upstream HTTP ${upstream.status}`).message.slice(0, 500),
+        }),
+      };
+      await settle(null);
+      const headers = passthroughHeaders(upstream.headers);
+      if (clientError) headers.set('content-type', 'application/json');
+      return new Response(
+        clientError ? providerClientErrorBody(upstream.status, upstreamText, sentRequestBytes, served.provider) : upstreamText,
+        { status: upstream.status, headers },
+      );
+    }
+
+    // KRTX-3369: an answer names the model the client asked for and the model
+    // that served it. A project chain that stood in for the requested model
+    // (an unknown or retired name, a resting pool) is otherwise invisible.
+    // A name a header cannot carry is left out rather than failing the answer.
+    const nameModels = (headers: Headers): Headers => {
+      for (const [name, value] of [['x-kortix-requested-model', requestedModel], ['x-kortix-model', routedModel]] as const) {
+        if (/^[\x20-\x7e]{1,200}$/.test(value)) headers.set(name, value);
+      }
+      return headers;
+    };
+
+    if (streaming && upstream.body) {
+      const stream = relayStream({
         upstreamBody: upstream.body,
         requestId: id,
         upstreamProvider: served.provider,
@@ -325,7 +329,14 @@ export async function respond(input: ResponseInput): Promise<Response> {
         logger,
         signal: req.signal,
         inactivityTimeoutMs: served.reasoning ? REASONING_STREAM_INACTIVITY_MS : DEFAULT_STREAM_INACTIVITY_MS,
-        settle,
+        ...(input.heartbeatMs !== undefined ? { heartbeatMs: input.heartbeatMs } : {}),
+        settle: async (usage, streamError, observed) => {
+          try {
+            await settle(usage, streamError, observed);
+          } finally {
+            releaseConcurrencyLease?.();
+          }
+        },
         // A non-2xx upstream "stream" is an arbitrary error body, not SSE —
         // never classify it as incomplete or retry it (see `treatAsSse`'s doc
         // comment in streaming.ts). This branch already excluded the
@@ -336,59 +347,62 @@ export async function respond(input: ResponseInput): Promise<Response> {
         ...(served.publicProvider
           ? { rewriteLines: (text: string) => publicSseLines(text, routedModel) }
           : {}),
-      }),
-      {
+      });
+      leaseTransferred = true;
+      return new Response(stream, {
         status: upstream.status,
         headers: nameModels(served.publicProvider
           ? publicResponseHeaders(upstream.headers)
           : passthroughHeaders(upstream.headers)),
-      },
-    );
-  }
-
-  let responseText: string;
-  try {
-    responseText = await upstream.text();
-  } catch (error) {
-    // The provider answered 200 and bills for the prompt. A connection reset
-    // while reading the body must not leave a request with no usage row and no
-    // refund: settle the prompt estimate, then fail the request as before.
-    if (upstream.ok) await settle(null, null, { outputChars: 0, clientStopped: true });
-    throw error;
-  }
-  const data = (() => {
-    try {
-      return JSON.parse(responseText) as unknown;
-    } catch {
-      return null;
+      });
     }
-  })();
-  const reportedUsage = (data as { usage?: unknown } | null)?.usage;
-  if (upstream.ok && (reportedUsage == null || typeof reportedUsage !== 'object')) {
-    // A 200 with no usage object still generated output the provider bills.
-    // Settle the estimate, never zero.
-    const choices = (data as { choices?: Array<{ message?: unknown }> } | null)?.choices;
-    const outputChars = Array.isArray(choices)
-      ? chunkOutputChars({ choices: choices.map((choice) => ({ delta: choice?.message })) })
-      : 0;
-    await settle(null, null, { outputChars, clientStopped: false });
-  } else {
-    await settle(extractUsageFromJson(data));
-  }
-  if (served.publicProvider) {
-    const publicText =
-      data && typeof data === 'object' && !Array.isArray(data)
-        ? JSON.stringify(publicPayload(data as Record<string, unknown>, routedModel))
-        : responseText;
-    return new Response(publicText, {
+
+    let responseText: string;
+    try {
+      responseText = await upstream.text();
+    } catch (error) {
+      // The provider answered 200 and bills for the prompt. A connection reset
+      // while reading the body must not leave a request with no usage row and no
+      // refund: settle the prompt estimate, then fail the request as before.
+      if (upstream.ok) await settle(null, null, { outputChars: 0, clientStopped: true });
+      throw error;
+    }
+    const data = (() => {
+      try {
+        return JSON.parse(responseText) as unknown;
+      } catch {
+        return null;
+      }
+    })();
+    const reportedUsage = (data as { usage?: unknown } | null)?.usage;
+    if (upstream.ok && (reportedUsage == null || typeof reportedUsage !== 'object')) {
+      // A 200 with no usage object still generated output the provider bills.
+      // Settle the estimate, never zero.
+      const choices = (data as { choices?: Array<{ message?: unknown }> } | null)?.choices;
+      const outputChars = Array.isArray(choices)
+        ? chunkOutputChars({ choices: choices.map((choice) => ({ delta: choice?.message })) })
+        : 0;
+      await settle(null, null, { outputChars, clientStopped: false });
+    } else {
+      await settle(extractUsageFromJson(data));
+    }
+    if (served.publicProvider) {
+      const publicText =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? JSON.stringify(publicPayload(data as Record<string, unknown>, routedModel))
+          : responseText;
+      return new Response(publicText, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: nameModels(publicResponseHeaders(upstream.headers)),
+      });
+    }
+    return new Response(responseText, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: nameModels(publicResponseHeaders(upstream.headers)),
+      headers: nameModels(passthroughHeaders(upstream.headers)),
     });
+  } finally {
+    if (!leaseTransferred) releaseConcurrencyLease?.();
   }
-  return new Response(responseText, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: nameModels(passthroughHeaders(upstream.headers)),
-  });
 }

@@ -71,7 +71,7 @@ function inference(
       }
       try {
         const forwardHeaders: Record<string, string> = {};
-        for (const name of ['anthropic-beta', 'anthropic-version', 'openai-beta', 'x-app']) {
+        for (const name of ['anthropic-beta', 'anthropic-version', 'openai-beta', 'x-app', 'x-kortix-priority']) {
           const val = c.req.header(name);
           if (val) forwardHeaders[name] = val;
         }
@@ -207,7 +207,7 @@ export function registerRoutes(
   gateway: Gateway,
   inflight: InflightBudget,
   recordOutcome: (status: number, protocol?: string) => void,
-  rateLimit: (request: Request, headers?: Headers, source?: string | null) => Response | null,
+  rateLimit: (request: Request, headers?: Headers, source?: string | null) => Response | null | Promise<Response | null>,
   reauthorize?: (request: ReplayRequest) => Promise<boolean>,
   shared?: SharedReplayStore,
 ) {
@@ -217,7 +217,7 @@ export function registerRoutes(
   ) =>
     async (c: C) => {
       const headers = new Headers();
-      const response = rateLimit(c.req.raw, headers, c.env?.clientIp ?? null) ?? (await handler(c));
+      const response = (await rateLimit(c.req.raw, headers, c.env?.clientIp ?? null)) ?? (await handler(c));
       headers.forEach((value, name) => response.headers.set(name, value));
       return response;
     };

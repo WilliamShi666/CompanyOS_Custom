@@ -147,6 +147,8 @@ export interface SessionTask {
 export interface SessionTaskCreateBody {
   subject: string;
   description?: string;
+  status?: SessionTaskStatus;
+  summary?: string | null;
   blocked_by?: number[];
   /** A teammate handle. */
   owner?: string;
@@ -154,6 +156,7 @@ export interface SessionTaskCreateBody {
 
 export interface SessionTaskUpdateBody {
   status?: SessionTaskStatus;
+  summary?: string | null;
   /** A teammate handle, or null to release the task. */
   owner?: string | null;
   subject?: string;

@@ -3,6 +3,7 @@ import type { HarnessId } from '@kortix/api-contract/harness-registry'
 import { KORTIX_RUNTIME_SCHEMA, RUNTIME_STABLE_MESSAGE_ID_CAPABILITY, type RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { HARNESS_RUNTIME_CAPABILITIES, toV1 } from '@kortix/api-contract/session-log'
 import type { Config } from '@/lib/config/config'
+import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { readRepoInfo, refreshRepo } from '@/lib/git/git'
 import { daemonLogFilePath, logger } from '@/lib/log/logger'
 import { tailFile } from '@/lib/log/log-tail'
@@ -21,6 +22,7 @@ import type { HarnessQueryFactory } from '../contract/queries'
 import type { HarnessTurnResponse, HarnessTurnService, RuntimePromptInput } from '../contract/turns'
 import { writeAgentEnvFile } from './agent-env-file'
 import type { ExternalAskBroker } from './external-asks'
+import { createExternalBlobStore, type ExternalBlobStore } from './external-blob-store'
 import type { ExternalBootState } from './external-boot'
 import type { ExternalSessionLogAdapter } from './external-session-log'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
@@ -32,6 +34,7 @@ export interface ExternalRuntimeHandle {
   readonly harnessVersion: string
   readonly sessionLog: ExternalSessionLogAdapter
   readonly asks: ExternalAskBroker
+  readonly blobStore?: ExternalBlobStore
   getState(): HarnessState
   busy(): boolean
   pid(): number | null
@@ -384,7 +387,10 @@ export function createExternalQueryService(
   }
 }
 
-export function createExternalTurnService(runtime: () => ExternalRuntimeHandle | null): HarnessTurnService {
+export function createExternalTurnService(
+  runtime: () => ExternalRuntimeHandle | null,
+  options: { blobStore?: ExternalBlobStore } = {},
+): HarnessTurnService {
   const notStarted = () => answer(503, { error: 'runtime is not started' })
 
   return {
@@ -497,8 +503,16 @@ export function createExternalTurnService(runtime: () => ExternalRuntimeHandle |
       if (!msg) return answer(404, { error: 'unknown message' })
       return answer(200, sessionLogView().message(msg))
     },
-    async readBlob() {
-      return null
+    async readBlob(blobId) {
+      const rt = runtime()
+      if (!rt) return null
+      const store =
+        options.blobStore ??
+        rt.blobStore ??
+        createExternalBlobStore({ runtimeStateDir: resolveKortixRuntimeStateDirectory() })
+      const blob = await store.get(blobId)
+      if (!blob) return null
+      return { bytes: blob.bytes, mime: blob.mime }
     },
     async workflows() {
       return answer(200, { runs: [] })
@@ -513,7 +527,7 @@ export function createExternalBackgroundMonitor(runtime: () => ExternalRuntimeHa
   return startResourceMonitor({
     runtimePid: () => runtime()?.pid() ?? process.pid,
     runtimeState: () => runtime()?.getState() ?? 'down',
-    runtimeProcessNames: ['claude', 'codex'],
+    runtimeProcessNames: ['claude', 'codex', 'dsh', 'hermes'],
     diskPaths: [cfg.workspace, '/opt/kortix', '/tmp'],
     diskCleanup: { workspaceRoot: cfg.workspace },
   })

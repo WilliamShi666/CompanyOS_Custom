@@ -284,4 +284,60 @@ describe('ADR-9 cloud-team-bridge', () => {
     expect(stopped.ok).toBe(true)
     expect(requests.some((r) => r.method === 'POST' && r.url.endsWith('/sessions/child-2/stop'))).toBe(true)
   })
+
+  test('kortix_task_update exposes failed status and forwards status=failed and summary in PATCH body', async () => {
+    const patchCalls: Array<{ url: string; body: unknown }> = []
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      if (method === 'PATCH' && url.endsWith('/tasks/2')) {
+        patchCalls.push({ url, body })
+        return new Response(
+          JSON.stringify({
+            seq: 2,
+            subject: 'Run migration lint',
+            description: 'Validate SQL migrations',
+            status: 'failed',
+            summary: 'Migration lint failed',
+            owner_handle: 'reviewer',
+            owner_session_id: 'child-2',
+            blocked_by: [],
+            blocked: false,
+            created_at: '2026-11-29T00:00:00Z',
+            updated_at: '2026-11-29T00:02:00Z',
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+
+    const tools = createCloudTeamBridgeTools({
+      apiUrl: 'https://api.example.test',
+      projectId: 'proj-1',
+      token: 'tok-parent',
+      sessionId: 'lead-1',
+      fetchImpl: fakeFetch,
+    })
+
+    const updateTool = tools.find((t) => t.name === 'kortix_task_update')!
+    const props = updateTool.parameters.properties as Record<string, { enum?: string[]; type?: unknown }>
+    expect(props.status?.enum).toEqual(['pending', 'in_progress', 'completed', 'failed'])
+    expect(props.summary?.type).toBe('string')
+
+    const res = await updateTool.execute({
+      seq: 2,
+      status: 'failed',
+      summary: 'Migration lint failed',
+    })
+
+    expect(res.ok).toBe(true)
+    expect(res.action).toBe('failed')
+    expect(patchCalls).toHaveLength(1)
+    expect(patchCalls[0]?.body).toEqual({
+      status: 'failed',
+      summary: 'Migration lint failed',
+    })
+  })
 })

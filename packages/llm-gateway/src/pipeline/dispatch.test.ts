@@ -10,6 +10,7 @@ import {
   upstreamHeadersTimeoutMs,
   withUpstreamHeadersTimeout,
 } from './dispatch';
+import { UpstreamConcurrencyGate } from './upstream-concurrency';
 
 // Every attempt goes through the real transport (`callUpstream`): the direct
 // OpenAI-compatible request, or the AI SDK Bedrock Converse request. Only the
@@ -92,10 +93,14 @@ function harness(reply: (sent: Sent, index: number) => Response | Error, overrid
     notePoolRateLimit: async (secretId, seconds) => {
       cooldowns.push([secretId, seconds]);
     },
+    upstreamConcurrency: new UpstreamConcurrencyGate(),
     ...overrides,
   };
   const run = (plan: DispatchPlan, body: Record<string, unknown> = { messages: [{ role: 'user', content: 'hi' }] }) =>
-    dispatch(body, plan, ctx);
+    dispatch(body, plan, ctx).then((outcome) => {
+      outcome.releaseConcurrencyLease?.();
+      return outcome;
+    });
   return { run, sent, cooldowns, resolved };
 }
 

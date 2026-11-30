@@ -31,7 +31,7 @@ import {
   serializeBuildSummary,
   serializeTemplate,
 } from '../lib/serializers';
-import { sendSessionCreateError } from '../lib/sessions';
+import { SESSION_CREATE_ERROR_STATUSES, sendSessionCreateError } from '../lib/sessions';
 import { createSession } from '../session-lifecycle';
 import { rebuildFailureResponse, runProviderActions } from '../../snapshots/provider-actions';
 import { templateProviderObservation } from '../lib/template-provider-observation';
@@ -544,7 +544,7 @@ export function registerSandboxesRoutes(): void {
         },
       responses: {
           201: json(z.any(), 'OK'),
-          ...errors(404, 409),
+          ...errors(...SESSION_CREATE_ERROR_STATUSES),
       },
     }),
     async (c: any) => {

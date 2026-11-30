@@ -33,3 +33,21 @@ export type {
   DirectFallbackHandoff,
   DirectProtocol,
 } from './direct-dispatch';
+
+export {
+  UpstreamConcurrencyGate,
+  concurrencyKey,
+  concurrencyKeyForDescriptor,
+  isThrottleStatus,
+  upstreamConcurrencyGate,
+} from './upstream-concurrency';
+export type {
+  RequestPriority,
+  UpstreamConcurrencyAcquireResult,
+  UpstreamConcurrencyKeyInput,
+  UpstreamConcurrencyMetricsEntry,
+  UpstreamConcurrencyMetricsSummary,
+  UpstreamConcurrencyOptions,
+  UpstreamConcurrencySnapshotEntry,
+  UpstreamShedReason,
+} from './upstream-concurrency';

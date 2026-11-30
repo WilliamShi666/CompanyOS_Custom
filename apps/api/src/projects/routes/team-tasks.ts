@@ -9,6 +9,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import {
   SessionTaskCreateBodySchema,
   SessionTaskSchema,
+  SessionTaskStatusSchema,
   SessionTaskUpdateBodySchema,
 } from '@kortix/api-contract/multi-agent';
 import type { Context } from 'hono';
@@ -38,6 +39,16 @@ import {
 
 const LeadParams = z.object({ workspaceId: z.string().uuid(), sessionId: z.string().min(1).max(128) });
 const TaskParams = LeadParams.extend({ seq: z.coerce.number().int().positive() });
+const TASK_SUMMARY_MAX_CHARS = 2_000;
+
+const TeamTaskCreateBodySchema = SessionTaskCreateBodySchema.extend({
+  status: SessionTaskStatusSchema.optional(),
+  summary: z.string().max(TASK_SUMMARY_MAX_CHARS).nullable().optional(),
+});
+
+const TeamTaskUpdateBodySchema = SessionTaskUpdateBodySchema.extend({
+  summary: z.string().max(TASK_SUMMARY_MAX_CHARS).nullable().optional(),
+});
 
 const TEAM_TASKS_CAPABLE_HARNESSES: ReadonlySet<string> = new Set([
   'claude-code',
@@ -123,7 +134,7 @@ export function registerTeamTasksRoutes(): void {
     summary: 'Add a task to a team',
     description: '`owner` is a teammate handle; `blocked_by` lists task numbers of this team. Flag `agent_teams`.',
     ...auth,
-    request: { params: LeadParams, body: { required: true, content: { 'application/json': { schema: SessionTaskCreateBodySchema } } } },
+    request: { params: LeadParams, body: { required: true, content: { 'application/json': { schema: TeamTaskCreateBodySchema } } } },
     responses: { 201: json(SessionTaskSchema, 'The task'), ...errors(400, 403, 404, 409) },
   }), async (c) => {
     const { workspaceId: projectId, sessionId } = c.req.valid('param');
@@ -165,7 +176,7 @@ export function registerTeamTasksRoutes(): void {
       '`claim: true` takes the task for the calling session in one step: only a pending, unowned task whose blockers are all completed. ' +
       'The loser of a race gets `409 task_taken`; a blocked task gives `409 task_blocked`. Flag `agent_teams`.',
     ...auth,
-    request: { params: TaskParams, body: { required: true, content: { 'application/json': { schema: SessionTaskUpdateBodySchema } } } },
+    request: { params: TaskParams, body: { required: true, content: { 'application/json': { schema: TeamTaskUpdateBodySchema } } } },
     responses: { 200: json(SessionTaskSchema, 'The task'), ...errors(400, 403, 404, 409) },
   }), async (c) => {
     const { workspaceId: projectId, sessionId, seq } = c.req.valid('param');

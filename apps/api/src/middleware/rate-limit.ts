@@ -5,7 +5,13 @@ import { requestClientIp, requestClientKey } from './client-ip';
 import { existsPublicShare } from '../shared/session-public-shares';
 import { recordAuditEvent } from '../shared/audit';
 import { RATE_LIMIT_EXCEEDED_ACTION } from '../shared/rate-limit-audit';
-import { TokenBucketRateLimiter, type RateLimitPolicy, type RateLimitResult } from '../shared/rate-limit';
+import {
+  TokenBucketRateLimiter,
+  consumeDistributedRateLimit,
+  isDistributedRateLimitEnabled,
+  type RateLimitPolicy,
+  type RateLimitResult,
+} from '../shared/rate-limit';
 import { workspaceIdParam } from '../shared/route-params';
 
 interface AuditContext {
@@ -69,6 +75,27 @@ async function rateLimitExceededResponse(
   );
 }
 
+async function checkRateLimit(
+  limiter: TokenBucketRateLimiter,
+  namespace: string,
+  key: string,
+  policy: RateLimitPolicy,
+): Promise<RateLimitResult> {
+  if (!isDistributedRateLimitEnabled()) {
+    return limiter.check(key, policy);
+  }
+  const limit = Math.max(1, Math.floor(policy.limit));
+  const windowMs = Math.max(1000, Math.floor(policy.windowMs));
+  const res = await consumeDistributedRateLimit(`${namespace}:${key}`, { limit, windowMs });
+  return {
+    allowed: res.allowed,
+    limit,
+    remaining: res.remaining,
+    resetMs: Math.max(0, res.resetAtMs - Date.now()),
+    ...(res.allowed ? {} : { retryAfterMs: Math.max(1000, res.retryAfterMs) }),
+  };
+}
+
 export async function enforceRateLimit(
   c: Context,
   limiter: TokenBucketRateLimiter,
@@ -76,7 +103,8 @@ export async function enforceRateLimit(
   policy: RateLimitPolicy,
   auditContext: AuditContext,
 ): Promise<Response | null> {
-  const result = limiter.check(key, policy);
+  const namespace = (limiter as unknown as { namespace?: string }).namespace ?? 'rate_limit';
+  const result = await checkRateLimit(limiter, namespace, key, policy);
   setHeaders(c, result);
 
   if (result.allowed) return null;
@@ -195,7 +223,7 @@ export function createUsageRollupRateLimitMiddleware() {
     const inFlight = usageRollupInFlight.get(caller) ?? 0;
     if (inFlight >= USAGE_ROLLUPS_IN_FLIGHT_PER_CALLER) return deny(c, 1);
     // Keyed on the route pattern: every `/session-costs/{sessionId}` read spends one bucket.
-    const result = usageRollupLimiter.check(`${caller}:${c.req.routePath}`, {
+    const result = await checkRateLimit(usageRollupLimiter, 'usage_rollup', `${caller}:${c.req.routePath}`, {
       limit: positiveInt(config.KORTIX_USAGE_ROLLUPS_PER_MIN, 60),
       windowMs: 60_000,
     });
@@ -231,7 +259,7 @@ export function createProjectSecretWriteRateLimitMiddleware() {
     const method = c.req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
     const projectId = workspaceIdParam(c) || 'unknown';
-    const result = projectSecretWriteLimiter.check(projectId, {
+    const result = await checkRateLimit(projectSecretWriteLimiter, 'project_secret_write', projectId, {
       limit: positiveInt((config as any).KORTIX_PROJECT_SECRET_WRITES_PER_HOUR, 100),
       windowMs: 60 * 60_000,
     });
@@ -339,7 +367,7 @@ export function createPublicResponseRateLimitMiddleware(
   return async (c: Context, next: Next) => {
     const token = c.req.param('token') ?? '';
     const shareKey = (await resolveShareId(token).catch(() => null)) ?? `ip:${requestClientKey(c)}`;
-    const share = publicResponseLimiter.check(shareKey, {
+    const share = await checkRateLimit(publicResponseLimiter, 'public_response', shareKey, {
       limit: positiveInt(config.KORTIX_PUBLIC_RESPONSE_REQS_PER_MIN, 3000),
       windowMs: 60_000,
     });
@@ -358,9 +386,9 @@ export function createPublicResponseRateLimitMiddleware(
  */
 export function createArtifactContentRateLimitMiddleware(keyOf: (c: Context) => string | null) {
   return async (c: Context, next: Next) => {
-    const client = artifactContentLimiter.check(`client:${requestClientKey(c)}`, { limit: 3000, windowMs: 60_000 });
+    const client = await checkRateLimit(artifactContentLimiter, 'artifact_content', `client:${requestClientKey(c)}`, { limit: 3000, windowMs: 60_000 });
     if (!client.allowed) return quietRateLimited(c, client);
-    const result = artifactContentLimiter.check(keyOf(c) ?? `ip:${requestClientKey(c)}`, { limit: 3000, windowMs: 60_000 });
+    const result = await checkRateLimit(artifactContentLimiter, 'artifact_content', keyOf(c) ?? `ip:${requestClientKey(c)}`, { limit: 3000, windowMs: 60_000 });
     if (!result.allowed) return quietRateLimited(c, result);
     setHeaders(c, result);
     await next();
@@ -499,7 +527,7 @@ export function createCheckEmailRateLimitMiddleware() {
 export function createProjectWebhookRateLimitMiddleware() {
   return async (c: Context, next: Next) => {
     const projectId = workspaceIdParam(c) || 'unknown';
-    const result = projectWebhookLimiter.check(`${projectId}:${requestClientKey(c)}`, {
+    const result = await checkRateLimit(projectWebhookLimiter, 'project_webhook', `${projectId}:${requestClientKey(c)}`, {
       limit: positiveInt((config as any).KORTIX_PROJECT_WEBHOOK_REQS_PER_MIN, 120),
       windowMs: 60_000,
     });
@@ -542,7 +570,7 @@ export function appEventRateLimited(c: Context, projectId: string, appId: string
  */
 export function createDeviceTokenReleaseRateLimitMiddleware() {
   return async (c: Context, next: Next) => {
-    const result = deviceTokenReleaseLimiter.check(requestClientKey(c), { limit: 30, windowMs: 60_000 });
+    const result = await checkRateLimit(deviceTokenReleaseLimiter, 'device_token_release', requestClientKey(c), { limit: 30, windowMs: 60_000 });
     setHeaders(c, result);
     if (!result.allowed) {
       return c.json(
@@ -610,7 +638,7 @@ export function createLlmGatewayRateLimitMiddleware() {
     const key = token
       ? `tok:${createHash('sha256').update(token).digest('hex')}`
       : `ip:${requestClientKey(c)}`;
-    const result = llmGatewayLimiter.check(key, {
+    const result = await checkRateLimit(llmGatewayLimiter, 'llm_gateway', key, {
       limit: positiveInt((config as any).KORTIX_LLM_GATEWAY_REQS_PER_MIN, 600),
       windowMs: 60_000,
     });

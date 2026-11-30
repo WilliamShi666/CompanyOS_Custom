@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectSession } from '@kortix/sdk';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
+import { IntlTestProvider } from '../../test-utils/intl';
 import {
   BOARD_FOLD_LIMIT,
   BOARD_GROUPS,
+  SPLIT_PEEK_MAX_PANES,
   boardActivityAt,
   boardAgentOf,
   boardGroupOf,
@@ -12,7 +16,11 @@ import {
   compactAge,
   groupBoard,
   matchesBoardFilters,
+  resolveSplitPeekSessions,
+  seedSplitPeekIds,
+  toggleSplitPeekSession,
 } from './board-grouping';
+import { BoardStateMark } from './board-state-mark';
 
 let n = 0;
 function session(overrides: Partial<ProjectSession> = {}): ProjectSession {
@@ -76,12 +84,14 @@ describe('boardGroupOf', () => {
     expect(boardGroupOf(session({ board_state: 'idle', result_excerpt: null }))).toBe('completed');
   });
 
-  test('failed and stopped share one group', () => {
+  test('failed and stopped share one group; stalled and crashed route to needs_attention', () => {
     expect(boardGroupOf(session({ board_state: 'failed' }))).toBe('ended');
     expect(boardGroupOf(session({ board_state: 'stopped' }))).toBe('ended');
     expect(boardGroupOf(session({ board_state: 'needs_input' }))).toBe('needs_input');
     expect(boardGroupOf(session({ board_state: 'working' }))).toBe('working');
     expect(boardGroupOf(session({ board_state: 'completed' }))).toBe('completed');
+    expect(boardGroupOf(session({ board_state: 'working', liveness: 'stalled' }))).toBe('needs_attention');
+    expect(boardGroupOf(session({ board_state: 'failed', liveness: 'crashed' }))).toBe('needs_attention');
   });
 });
 
@@ -93,6 +103,7 @@ describe('groupBoard', () => {
       session({ board_state: 'idle', result_excerpt: 'Done.' }),
       session({ board_state: 'working' }),
       session({ attention: 'question' }),
+      session({ board_state: 'working', liveness: 'stalled' }),
       session({ pinned_at: '2026-10-30T10:00:00.000Z' }),
     ]);
     expect(groups.map((group) => group.id)).toEqual([...BOARD_GROUPS]);
@@ -170,5 +181,71 @@ describe('compactAge', () => {
     expect(compactAge('not a date', now)).toBe('');
     // A clock a little ahead of the server is not a negative age.
     expect(compactAge('2026-10-30T12:01:00.000Z', now)).toBe('now');
+  });
+});
+
+describe('harness filtering, liveness attention marks, and 2-4 pane Split Peek', () => {
+  test('matchesBoardFilters filters by harness cleanly', () => {
+    const dsh = session({ harness: 'deepseek-harness', board_state: 'working' });
+    const codex = session({ harness: 'codex', board_state: 'working' });
+    expect(matchesBoardFilters(dsh, { harnesses: ['deepseek-harness'] }, 'DSH')).toBe(true);
+    expect(matchesBoardFilters(codex, { harnesses: ['deepseek-harness'] }, 'Codex')).toBe(false);
+    expect(matchesBoardFilters(codex, { harnesses: ['codex', 'hermes'] }, 'Codex')).toBe(true);
+  });
+
+  test('BoardStateMark reflects stalled and crashed liveness tones and labels', () => {
+    const stalledHtml = renderToStaticMarkup(
+      createElement(
+        IntlTestProvider,
+        { locale: 'en', onError: () => {}, children: null },
+        createElement(BoardStateMark, { state: 'working', liveness: 'stalled', showLabel: true }),
+      ),
+    );
+    expect(stalledHtml).toContain('data-board-liveness="stalled"');
+    expect(stalledHtml).toContain('Stalled');
+    expect(stalledHtml).toContain('bg-kortix-orange');
+
+    const crashedHtml = renderToStaticMarkup(
+      createElement(
+        IntlTestProvider,
+        { locale: 'en', onError: () => {}, children: null },
+        createElement(BoardStateMark, { state: 'failed', liveness: 'crashed', showLabel: true }),
+      ),
+    );
+    expect(crashedHtml).toContain('data-board-liveness="crashed"');
+    expect(crashedHtml).toContain('Crashed');
+    expect(crashedHtml).toContain('bg-kortix-red');
+  });
+
+  test('toggleSplitPeekSession enforces 4-pane cap and unpins cleanly', () => {
+    let pinned: string[] = [];
+    for (const id of ['s1', 's2', 's3', 's4', 's5']) {
+      pinned = toggleSplitPeekSession(pinned, id);
+    }
+    expect(pinned).toEqual(['s1', 's2', 's3', 's4']);
+    expect(pinned).toHaveLength(SPLIT_PEEK_MAX_PANES);
+
+    // Unpinning s2 frees a slot so s5 can be pinned
+    pinned = toggleSplitPeekSession(pinned, 's2');
+    expect(pinned).toEqual(['s1', 's3', 's4']);
+    pinned = toggleSplitPeekSession(pinned, 's5');
+    expect(pinned).toEqual(['s1', 's3', 's4', 's5']);
+  });
+
+  test('seedSplitPeekIds seeds 2-4 distinct-harness sessions and resolveSplitPeekSessions drops stale IDs', () => {
+    const sessions = [
+      session({ session_id: 's-claude', harness: 'claude-code' }),
+      session({ session_id: 's-codex', harness: 'codex' }),
+      session({ session_id: 's-dsh', harness: 'deepseek-harness' }),
+      session({ session_id: 's-hermes', harness: 'hermes' }),
+      session({ session_id: 's-pi', harness: 'pi' }),
+    ];
+
+    const seeded = seedSplitPeekIds([], sessions);
+    expect(seeded).toEqual(['s-claude', 's-codex', 's-dsh', 's-hermes']);
+    expect(resolveSplitPeekSessions([...seeded, 'missing-id'], sessions)).toHaveLength(4);
+    expect(resolveSplitPeekSessions(['s-claude', 'missing-id'], sessions).map((s) => s.session_id)).toEqual([
+      's-claude',
+    ]);
   });
 });

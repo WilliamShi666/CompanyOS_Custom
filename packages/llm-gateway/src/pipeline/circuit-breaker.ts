@@ -19,6 +19,8 @@ import type { ProviderKind, UpstreamDescriptor, WireDialect } from '../domain';
 
 export type CircuitState = 'closed' | 'open' | 'half_open';
 
+export type BreakerHintPublisher = (key: string, openUntilMs: number) => void | Promise<void>;
+
 export interface BreakerOptions {
   /** Consecutive failures that open the circuit. */
   consecutiveFailures: number;
@@ -102,9 +104,58 @@ export function breakerKey(
 export class CircuitBreakers {
   private readonly circuits = new Map<string, Circuit>();
   private readonly opts: BreakerOptions;
+  private hintPublisher: BreakerHintPublisher | null = null;
 
   constructor(opts: Partial<BreakerOptions> = {}) {
     this.opts = { ...DEFAULT_BREAKER_OPTIONS, ...opts };
+  }
+
+  /** Register a hook invoked whenever a circuit transitions to `open` locally. */
+  setBreakerHintPublisher(fn: BreakerHintPublisher | null): void {
+    this.hintPublisher = fn;
+  }
+
+  /**
+   * Apply an externally broadcast open-circuit hint (e.g. from a peer replica via pg-broadcast)
+   * without re-publishing the hint back to peers.
+   */
+  applyExternalBreakerHint(
+    key: string,
+    openUntilMs: number,
+    meta?: { provider?: string; model?: string; protocol?: string; publicListing?: boolean },
+  ): void {
+    if (!key || !Number.isFinite(openUntilMs)) return;
+    const now = this.opts.now();
+    const remainingMs = Math.min(openUntilMs - now, this.opts.maxCooldownMs);
+    if (remainingMs <= 0) return;
+
+    let circuit = this.circuits.get(key);
+    if (!circuit) {
+      const parsed = parseCircuitMetaFromKey(key);
+      circuit = {
+        state: 'open',
+        consecutive: this.opts.consecutiveFailures,
+        window: [],
+        openedAt: now,
+        cooldownMs: remainingMs,
+        probing: false,
+        lastReason: 'external_breaker_hint',
+        provider: meta?.provider ?? parsed.provider,
+        model: meta?.model ?? parsed.model,
+        protocol: meta?.protocol ?? parsed.protocol,
+        publicListing: meta?.publicListing ?? false,
+      };
+      this.circuits.set(key, circuit);
+      return;
+    }
+
+    const existingOpenUntil = circuit.state === 'open' ? circuit.openedAt + circuit.cooldownMs : 0;
+    const targetOpenUntil = Math.max(existingOpenUntil, now + remainingMs);
+    circuit.state = 'open';
+    circuit.openedAt = now;
+    circuit.cooldownMs = Math.min(Math.max(1, targetOpenUntil - now), this.opts.maxCooldownMs);
+    circuit.probing = false;
+    circuit.lastReason ??= 'external_breaker_hint';
   }
 
   /** The breakers' clock; pass its reading to `success()` as `admittedAt`. */
@@ -183,14 +234,14 @@ export class CircuitBreakers {
     this.record(circuit, true);
     if (circuit.state === 'half_open') {
       circuit.cooldownMs = Math.min(circuit.cooldownMs * 2, this.opts.maxCooldownMs);
-      this.open(circuit, now);
+      this.open(key, circuit, now);
       return circuit.state;
     }
     if (circuit.state === 'closed') {
       const failed = circuit.window.filter(([, f]) => f).length;
       const ratioTripped = circuit.window.length >= this.opts.minRequests
         && failed / circuit.window.length >= this.opts.failureRatio;
-      if (circuit.consecutive >= this.opts.consecutiveFailures || ratioTripped) this.open(circuit, now);
+      if (circuit.consecutive >= this.opts.consecutiveFailures || ratioTripped) this.open(key, circuit, now);
     }
     return circuit.state;
   }
@@ -232,10 +283,23 @@ export class CircuitBreakers {
     return [...byPair.values()];
   }
 
-  private open(circuit: Circuit, now: number): void {
+  private open(key: string, circuit: Circuit, now: number): void {
     circuit.state = 'open';
     circuit.openedAt = now;
     circuit.probing = false;
+    this.publishHint(key, now + circuit.cooldownMs);
+  }
+
+  private publishHint(key: string, openUntilMs: number): void {
+    if (!this.hintPublisher) return;
+    try {
+      const pending = this.hintPublisher(key, openUntilMs);
+      if (pending && typeof (pending as Promise<unknown>).catch === 'function') {
+        void (pending as Promise<unknown>).catch(() => {});
+      }
+    } catch {
+      // Cross-replica hints are best-effort; never disrupt local request dispatch.
+    }
   }
 
   private record(circuit: Circuit, failed: boolean): void {
@@ -246,5 +310,26 @@ export class CircuitBreakers {
   }
 }
 
-/** The gateway process's breakers. replica-local: each gateway task learns on its own. */
+function parseCircuitMetaFromKey(key: string): { provider: string; model: string; protocol?: string } {
+  const parts = key.split('|');
+  if (parts.length >= 5) {
+    return { provider: parts[0] || 'unknown', protocol: parts[1] || undefined, model: parts[3] || 'unknown' };
+  }
+  if (parts.length === 4) {
+    return { provider: parts[0] || 'unknown', model: parts[2] || 'unknown' };
+  }
+  return { provider: parts[0] || 'unknown', model: 'unknown' };
+}
+
+/** The gateway process's breakers. replica-local with optional cross-replica hint hooks. */
 export const upstreamBreakers = new CircuitBreakers();
+
+/** Register a cross-replica hint publisher on the process-wide `upstreamBreakers`. */
+export function setBreakerHintPublisher(fn: BreakerHintPublisher | null): void {
+  upstreamBreakers.setBreakerHintPublisher(fn);
+}
+
+/** Apply a cross-replica open-circuit hint to the process-wide `upstreamBreakers`. */
+export function applyExternalBreakerHint(key: string, openUntilMs: number): void {
+  upstreamBreakers.applyExternalBreakerHint(key, openUntilMs);
+}

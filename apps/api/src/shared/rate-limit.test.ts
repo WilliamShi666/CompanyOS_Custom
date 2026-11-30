@@ -1,8 +1,23 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { Hono } from 'hono';
 
-import { TokenBucketRateLimiter } from './rate-limit';
-import { createProjectSecretWriteRateLimitMiddleware, createProjectWebhookRateLimitMiddleware, resetRateLimiters } from '../middleware/rate-limit';
+import {
+  MemoryRateLimiterStore,
+  type RateLimiterStore,
+  TieredPgRateLimiterStore,
+  TokenBucketRateLimiter,
+  buildParameterizedSql,
+  createDrizzlePgRateLimitExecutor,
+  createRateLimiterStore,
+  isDistributedRateLimitEnabled,
+  setRateLimiterStore,
+} from './rate-limit';
+import {
+  createLlmGatewayRateLimitMiddleware,
+  createProjectSecretWriteRateLimitMiddleware,
+  createProjectWebhookRateLimitMiddleware,
+  resetRateLimiters,
+} from '../middleware/rate-limit';
 import { config } from '../config';
 
 describe('TokenBucketRateLimiter bounded buckets', () => {
@@ -169,5 +184,97 @@ describe('IP-keyed limiters read the caller through the trusted-proxy rule', () 
     expect([first.status, second.status]).toEqual([200, 200]);
     delete (config as any).KORTIX_PROJECT_WEBHOOK_REQS_PER_MIN;
     resetRateLimiters();
+  });
+});
+
+describe('Distributed RateLimiterStore wiring', () => {
+  test('selects MemoryRateLimiterStore by default and TieredPgRateLimiterStore when KORTIX_DISTRIBUTED_RATE_LIMIT=1 or executor provided', async () => {
+    const prev = process.env.KORTIX_DISTRIBUTED_RATE_LIMIT;
+    delete process.env.KORTIX_DISTRIBUTED_RATE_LIMIT;
+    try {
+      expect(isDistributedRateLimitEnabled()).toBe(false);
+      expect(createRateLimiterStore()).toBeInstanceOf(MemoryRateLimiterStore);
+
+      process.env.KORTIX_DISTRIBUTED_RATE_LIMIT = '1';
+      expect(isDistributedRateLimitEnabled()).toBe(true);
+      expect(createRateLimiterStore()).toBeInstanceOf(TieredPgRateLimiterStore);
+    } finally {
+      if (prev === undefined) delete process.env.KORTIX_DISTRIBUTED_RATE_LIMIT;
+      else process.env.KORTIX_DISTRIBUTED_RATE_LIMIT = prev;
+    }
+  });
+
+  test('createDrizzlePgRateLimitExecutor adapts positional $N SQL and executes queries cleanly', async () => {
+    const executed: unknown[] = [];
+    const executor = createDrizzlePgRateLimitExecutor({
+      execute: async (query) => {
+        executed.push(query);
+        return [{ granted: true, tokens_used: 5, expires_at: new Date(Date.now() + 60_000).toISOString() }];
+      },
+    });
+
+    const store = createRateLimiterStore({ executor, batchSize: 10 });
+    expect(store).toBeInstanceOf(TieredPgRateLimiterStore);
+
+    const res = await store.consume('acct:1', { limit: 100, windowMs: 60_000, cost: 1 });
+    expect(res.allowed).toBe(true);
+    expect(executed).toHaveLength(1);
+
+    const sqlObj = buildParameterizedSql('SELECT $1::text, $2::int, $1::text', ['abc', 42]);
+    expect(sqlObj.queryChunks.length).toBeGreaterThan(0);
+  });
+
+  test('live rate-limit middleware delegates to getRateLimiterStore() when KORTIX_DISTRIBUTED_RATE_LIMIT=1', async () => {
+    const prev = process.env.KORTIX_DISTRIBUTED_RATE_LIMIT;
+    const calls: Array<{ key: string; limit: number; windowMs: number }> = [];
+    const memory = new MemoryRateLimiterStore();
+    const spyStore: RateLimiterStore = {
+      async consume(key, policy) {
+        calls.push({ key, limit: policy.limit, windowMs: policy.windowMs });
+        return memory.consume(key, policy);
+      },
+      acquireLease: (key, maxConcurrency, ttlMs, ownerId) =>
+        memory.acquireLease(key, maxConcurrency, ttlMs, ownerId),
+      releaseLease: (key, ownerId) => memory.releaseLease(key, ownerId),
+    };
+
+    try {
+      process.env.KORTIX_DISTRIBUTED_RATE_LIMIT = '1';
+      setRateLimiterStore(spyStore);
+      (config as any).KORTIX_PROJECT_SECRET_WRITES_PER_HOUR = 2;
+
+      const app = new Hono();
+      app.use('/:projectId/secrets/*', createProjectSecretWriteRateLimitMiddleware());
+      app.post('/:projectId/secrets', (c) => c.json({ ok: true }));
+      app.use('/v1/llm/*', createLlmGatewayRateLimitMiddleware());
+      app.post('/v1/llm/chat/completions', (c) => c.json({ ok: true }));
+
+      expect((await app.request('/proj-dist/secrets', { method: 'POST' })).status).toBe(200);
+      expect((await app.request('/proj-dist/secrets', { method: 'POST' })).status).toBe(200);
+      const blocked = await app.request('/proj-dist/secrets', { method: 'POST' });
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get('Retry-After')).toBeTruthy();
+
+      const llmRes = await app.request('/v1/llm/chat/completions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok-dist-1' },
+      });
+      expect(llmRes.status).toBe(200);
+      expect(llmRes.headers.get('X-RateLimit-Limit')).toBeTruthy();
+
+      expect(calls).toHaveLength(4);
+      expect(calls[0]).toEqual({
+        key: 'project_secret_write:proj-dist',
+        limit: 2,
+        windowMs: 60 * 60_000,
+      });
+      expect(calls[3]!.key.startsWith('llm_gateway:tok:')).toBe(true);
+    } finally {
+      delete (config as any).KORTIX_PROJECT_SECRET_WRITES_PER_HOUR;
+      setRateLimiterStore(null);
+      resetRateLimiters();
+      if (prev === undefined) delete process.env.KORTIX_DISTRIBUTED_RATE_LIMIT;
+      else process.env.KORTIX_DISTRIBUTED_RATE_LIMIT = prev;
+    }
   });
 });

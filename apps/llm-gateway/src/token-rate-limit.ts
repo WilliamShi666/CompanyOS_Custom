@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { gatewayErrorResponse } from '@kortix/llm-gateway';
+import type { RateLimiterStore, RateLimitResult as StoreRateLimitResult } from '@kortix/shared';
 import { TokenBucketRateLimiter } from '@kortix/shared/rate-limit';
 
 /**
@@ -9,7 +10,7 @@ import { TokenBucketRateLimiter } from '@kortix/shared/rate-limit';
  * address as the trusted hop reported it (`clientIp` in the Hono env, set from
  * the socket peer in `main.ts`) — null when there is none.
  */
-export type TokenRateLimit = {
+export type SyncTokenRateLimit = {
   (request: Request, headers?: Headers, source?: string | null): Response | null;
   /** The API answered this credential with a principal; it keeps its own bucket from now on. */
   validated: (credential: string) => void;
@@ -18,6 +19,15 @@ export type TokenRateLimit = {
   /** The credentials waiting for a shared-slot refund; KRTX-4528 proves a flood cannot grow it without bound. */
   chargedCount: () => number;
 };
+
+export type AsyncTokenRateLimit = {
+  (request: Request, headers?: Headers, source?: string | null): Promise<Response | null>;
+  validated: (credential: string) => void;
+  buckets: () => string[];
+  chargedCount: () => number;
+};
+
+export type TokenRateLimit = SyncTokenRateLimit | AsyncTokenRateLimit;
 
 /**
  * The per-credential request limit on every model route of this service. It
@@ -71,8 +81,23 @@ export type TokenRateLimit = {
  */
 export function createTokenRateLimit(
   limitPerMinute: number,
+  unvalidatedPerMinute?: number,
+  options?: { trustEdgeClientIp?: boolean; store?: undefined },
+): SyncTokenRateLimit;
+export function createTokenRateLimit(
+  limitPerMinute: number,
+  unvalidatedPerMinute: number | undefined,
+  options: { trustEdgeClientIp?: boolean; store: RateLimiterStore },
+): AsyncTokenRateLimit;
+export function createTokenRateLimit(
+  limitPerMinute: number,
+  unvalidatedPerMinute: number | undefined,
+  options?: { trustEdgeClientIp?: boolean; store?: RateLimiterStore },
+): TokenRateLimit;
+export function createTokenRateLimit(
+  limitPerMinute: number,
   unvalidatedPerMinute = limitPerMinute,
-  options: { trustEdgeClientIp?: boolean } = {},
+  options: { trustEdgeClientIp?: boolean; store?: RateLimiterStore } = {},
 ): TokenRateLimit {
   const limiter = new TokenBucketRateLimiter('gateway_token');
   // Per-source buckets live in their OWN limiter: source keys are caller-shaped
@@ -155,6 +180,76 @@ export function createTokenRateLimit(
     if (!bySource.has(sourceKey)) evictOldest(bySource, MAX_SOURCE_KEYS_PER_CREDENTIAL);
     bySource.set(sourceKey, Math.min((bySource.get(sourceKey) ?? 0) + 1, sourcePolicy.limit));
   };
+  const store = options.store;
+  if (store) {
+    const asyncLimit = async (
+      request: Request,
+      headers = new Headers(),
+      source?: string | null,
+    ): Promise<Response | null> => {
+      const credential = credentialOf(request);
+      if (!credential) return null;
+      const key = hashOf(credential);
+      const validated = validatedKeys.has(key);
+      const sourceKey =
+        !validated && source && (options.trustEdgeClientIp ?? true) ? source : null;
+
+      let chosen: { result: StoreRateLimitResult; limitValue: number };
+      if (!validated) {
+        const preValidation = await store.consume(
+          `gateway_prevalidation:${key}`,
+          preValidationPolicy,
+        );
+        if (!preValidation.allowed) {
+          chosen = { result: preValidation, limitValue: preValidationPolicy.limit };
+        } else {
+          const fromSource = sourceKey
+            ? await store.consume(`gateway_source:${sourceKey}`, sourcePolicy)
+            : null;
+          if (fromSource && !fromSource.allowed) {
+            chosen = { result: fromSource, limitValue: sourcePolicy.limit };
+          } else {
+            const shared = await store.consume(`gateway_token:${UNVALIDATED}`, sharedPolicy);
+            chosen = shared.allowed
+              ? { result: preValidation, limitValue: preValidationPolicy.limit }
+              : { result: shared, limitValue: sharedPolicy.limit };
+            if (shared.allowed) charge(key, sourceKey);
+          }
+        }
+      } else {
+        const res = await store.consume(`gateway_token:${key}`, policy);
+        chosen = { result: res, limitValue: policy.limit };
+      }
+
+      headers.set('RateLimit-Limit', String(chosen.limitValue));
+      headers.set('RateLimit-Remaining', String(chosen.result.remaining));
+      headers.set(
+        'RateLimit-Reset',
+        String(Math.max(0, Math.ceil((chosen.result.resetAtMs - Date.now()) / 1000))),
+      );
+      if (chosen.result.allowed) return null;
+      request.body?.cancel().catch(() => {});
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil(
+          (chosen.result.retryAfterMs || Math.max(1000, chosen.result.resetAtMs - Date.now())) / 1000,
+        ),
+      );
+      const response = rateLimitedResponse(new URL(request.url).pathname, retryAfterSeconds);
+      headers.forEach((value, name) => response.headers.set(name, value));
+      return response;
+    };
+    asyncLimit.validated = (credential: string) => {
+      const key = hashOf(credential);
+      validatedKeys.add(key);
+      chargedShared.delete(key);
+      chargedSource.delete(key);
+    };
+    asyncLimit.buckets = () => limiter.keys();
+    asyncLimit.chargedCount = () => chargedShared.size;
+    return asyncLimit;
+  }
+
   const limit = (
     request: Request,
     headers = new Headers(),

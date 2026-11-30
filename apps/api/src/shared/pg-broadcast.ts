@@ -133,6 +133,19 @@ export const BILLING_BUST_CHANNEL = 'kortix_billing_bust';
  */
 export const SESSION_SEARCH_INDEX_CHANNEL = 'kortix_session_search_index';
 
+/**
+ * A thirteenth channel: "an upstream LLM circuit breaker opened on a replica".
+ * Payload: JSON `{"key": string, "openUntilMs": number}`. Peers apply the
+ * open-circuit hint locally without re-publishing, avoiding repeated failed
+ * upstream probes across API/gateway pods.
+ */
+export const GATEWAY_BREAKER_CHANNEL = 'kortix_gateway_breaker';
+
+export interface GatewayBreakerHint {
+  key: string;
+  openUntilMs: number;
+}
+
 let listener: postgres.Sql | null = null;
 // `bun --hot` re-evaluates this module but keeps globalThis. The last evaluation's
 // stop lives there, so a re-evaluated start ends that LISTEN client first instead
@@ -195,6 +208,24 @@ function parseFiniteNumber(payload: string): number | null {
 /** A payload passed through unvalidated (a command or request id, an instance id, a frame). */
 function parseRaw(payload: string): string | null {
   return payload;
+}
+
+function parseGatewayBreakerHint(payload: string): GatewayBreakerHint | null {
+  try {
+    const parsed = JSON.parse(payload) as { key?: unknown; openUntilMs?: unknown };
+    if (
+      typeof parsed?.key !== 'string' ||
+      parsed.key.length === 0 ||
+      parsed.key.length > 512 ||
+      typeof parsed?.openUntilMs !== 'number' ||
+      !Number.isFinite(parsed.openUntilMs)
+    ) {
+      return null;
+    }
+    return { key: parsed.key, openUntilMs: parsed.openUntilMs };
+  } catch {
+    return null;
+  }
 }
 
 /** A channel's subscriber slot: the single handler the `on*` setter registered
@@ -282,6 +313,12 @@ const CHANNELS = {
   billingBust: { channel: BILLING_BUST_CHANNEL, parse: parseUuid, ...slot<string>() },
   // The payload is a session id and nothing else.
   sessionSearchIndex: { channel: SESSION_SEARCH_INDEX_CHANNEL, parse: parseUuid, ...slot<string>() },
+  // Cross-replica LLM upstream circuit breaker open hint.
+  gatewayBreaker: {
+    channel: GATEWAY_BREAKER_CHANNEL,
+    parse: parseGatewayBreakerHint,
+    ...slot<GatewayBreakerHint>(),
+  },
 };
 
 /** The drain worker registers on start. Kept across stop/start of the LISTEN. */
@@ -387,6 +424,17 @@ export function publishSessionSearchIndex(sessionId: string): void {
   if (isUuid(sessionId)) notify(SESSION_SEARCH_INDEX_CHANNEL, sessionId);
 }
 
+/** Register the handler for cross-replica LLM circuit breaker hints. Kept across stop/start. */
+export function onGatewayBreakerHint(handler: ((hint: GatewayBreakerHint) => void) | null): void {
+  CHANNELS.gatewayBreaker.set(handler);
+}
+
+/** Broadcast an opened circuit breaker hint to peer replicas. */
+export function publishGatewayBreakerHint(key: string, openUntilMs: number): void {
+  if (!key || key.length > 512 || !Number.isFinite(openUntilMs)) return;
+  notify(GATEWAY_BREAKER_CHANNEL, JSON.stringify({ key, openUntilMs }));
+}
+
 /** The forwarder registers once, at import. Kept across stop/start. */
 export function onTunnelForwardNotify(handler: (payload: string) => void): void {
   CHANNELS.tunnelForward.set(handler);
@@ -452,9 +500,10 @@ export async function startConfigBaseMoveBroadcast(): Promise<boolean> {
     await sql.listen(CHANNELS.sessionListBust.channel, wired(CHANNELS.sessionListBust));
     await sql.listen(CHANNELS.billingBust.channel, wired(CHANNELS.billingBust));
     await sql.listen(CHANNELS.sessionSearchIndex.channel, wired(CHANNELS.sessionSearchIndex));
+    await sql.listen(CHANNELS.gatewayBreaker.channel, wired(CHANNELS.gatewayBreaker));
     listener = sql;
     console.log(
-      `[config-releases] base-move broadcast listening on ${BASE_MOVE_CHANNEL}, ${TUNNEL_FORWARD_CHANNEL}, ${LIFECYCLE_COMMAND_SETTLED_CHANNEL}, ${LIFECYCLE_COMMAND_DUE_CHANNEL}, ${SESSION_PROMPTS_CHANGED_CHANNEL}, ${SESSION_CHANGED_CHANNEL}, ${IAM_CACHE_BUST_CHANNEL}, ${SPACE_ACCESS_BUST_CHANNEL}, ${SESSION_LIST_BUST_CHANNEL}, ${CHROME_COMMAND_CHANNEL}, ${BILLING_BUST_CHANNEL}`,
+      `[config-releases] base-move broadcast listening on ${BASE_MOVE_CHANNEL}, ${TUNNEL_FORWARD_CHANNEL}, ${LIFECYCLE_COMMAND_SETTLED_CHANNEL}, ${LIFECYCLE_COMMAND_DUE_CHANNEL}, ${SESSION_PROMPTS_CHANGED_CHANNEL}, ${SESSION_CHANGED_CHANNEL}, ${IAM_CACHE_BUST_CHANNEL}, ${SPACE_ACCESS_BUST_CHANNEL}, ${SESSION_LIST_BUST_CHANNEL}, ${CHROME_COMMAND_CHANNEL}, ${BILLING_BUST_CHANNEL}, ${SESSION_SEARCH_INDEX_CHANNEL}, ${GATEWAY_BREAKER_CHANNEL}`,
     );
     return true;
   } catch (error) {

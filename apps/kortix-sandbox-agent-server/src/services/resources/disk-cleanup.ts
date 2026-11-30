@@ -11,7 +11,36 @@
  * as a link — its target outside the set is never followed and never deleted.
  */
 import { lstat, readdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, relative } from 'node:path'
+
+export const DEFAULT_CLAUDE_ORPHAN_JSONL_MAX_BYTES = 100 * 1024 * 1024
+export const DEFAULT_CODEX_STATE_MAX_BYTES = 512 * 1024 * 1024
+export const DEFAULT_HERMES_STATE_MAX_BYTES = 512 * 1024 * 1024
+export const DEFAULT_DSH_BILLION_CONTEXT_MAX_BYTES = 1024 * 1024 * 1024
+
+export interface HarnessQuotaThresholds {
+  claudeOrphanJsonlMaxBytes?: number
+  codexStateMaxBytes?: number
+  hermesStateMaxBytes?: number
+  dshBillionContextMaxBytes?: number
+  activeClaudeFiles?: ReadonlySet<string>
+}
+
+export interface HarnessQuotaResult {
+  dir: string
+  freedBytes: number
+  deletedFiles: string[]
+  remainingBytes: number
+}
+
+export interface HarnessQuotaReport {
+  freedBytes: number
+  freedMb: number
+  claude: HarnessQuotaResult
+  codex: HarnessQuotaResult
+  hermes: HarnessQuotaResult
+  deepseekHarness: HarnessQuotaResult
+}
 
 export interface CleanupTarget {
   path: string
@@ -210,4 +239,205 @@ export async function runDiskCleanup(targets: readonly CleanupTarget[], opts: { 
     }
   }
   return { freedMb: MB_ROUND(totalBytes), cleaned, skipped }
+}
+
+interface RegularFileEntry {
+  path: string
+  size: number
+  lastUsedMs: number
+}
+
+async function collectRegularFiles(dir: string): Promise<RegularFileEntry[]> {
+  let entries: string[]
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return []
+  }
+  const files: RegularFileEntry[] = []
+  for (const entry of entries) {
+    const child = join(dir, entry)
+    let st
+    try {
+      st = await lstat(child)
+    } catch {
+      continue
+    }
+    if (st.isSymbolicLink()) continue
+    if (st.isDirectory()) {
+      files.push(...(await collectRegularFiles(child)))
+    } else if (st.isFile()) {
+      files.push({
+        path: child,
+        size: st.size,
+        lastUsedMs: Math.max(st.atimeMs, st.mtimeMs),
+      })
+    }
+  }
+  return files
+}
+
+/**
+ * Prune orphan `.jsonl` files under a Claude state directory that individually
+ * exceed `maxFileBytes` (default 100 MiB). Never follows symlinks and keeps any
+ * file listed in `activeFiles` (by full path, filename, or session ID stem).
+ */
+export async function pruneClaudeOrphanJsonl(
+  claudeDir: string,
+  opts: { maxFileBytes?: number; activeFiles?: ReadonlySet<string> } = {},
+): Promise<HarnessQuotaResult> {
+  const maxFileBytes = opts.maxFileBytes ?? DEFAULT_CLAUDE_ORPHAN_JSONL_MAX_BYTES
+  const active = opts.activeFiles
+  const files = await collectRegularFiles(claudeDir)
+  let freedBytes = 0
+  let remainingBytes = 0
+  const deletedFiles: string[] = []
+
+  for (const file of files) {
+    const name = basename(file.path)
+    const stem = name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : name
+    const isActive = Boolean(active && (active.has(file.path) || active.has(name) || active.has(stem)))
+    if (name.endsWith('.jsonl') && !isActive && file.size > maxFileBytes) {
+      try {
+        await rm(file.path, { force: true })
+        freedBytes += file.size
+        deletedFiles.push(file.path)
+        continue
+      } catch {
+        // best-effort: keep counting remaining bytes if removal was refused
+      }
+    }
+    remainingBytes += file.size
+  }
+
+  return { dir: claudeDir, freedBytes, deletedFiles, remainingBytes }
+}
+
+const PROTECTED_LRU_BASENAMES = new Set([
+  'config.toml',
+  'config.yaml',
+  'config.yml',
+  'config.json',
+  'settings.json',
+  'auth.json',
+  'credentials.json',
+  '.env',
+])
+
+function isProtectedLruFile(filePath: string): boolean {
+  const name = basename(filePath).toLowerCase()
+  if (PROTECTED_LRU_BASENAMES.has(name)) return true
+  if (name.startsWith('.env.')) return true
+  return name.endsWith('.key') || name.endsWith('.pem')
+}
+
+const PREFERRED_LRU_SEGMENTS = new Set(['cache', '.cache', 'caches', 'log', 'logs', 'session', 'sessions', 'tmp', 'temp'])
+
+function isPreferredLruCandidate(filePath: string, rootDir: string): boolean {
+  const rel = relative(rootDir, filePath).toLowerCase()
+  const segments = rel.split(/[\\/]+/).filter(Boolean)
+  if (segments.slice(0, -1).some((seg) => PREFERRED_LRU_SEGMENTS.has(seg))) return true
+  const name = segments.at(-1) ?? ''
+  return (
+    name.endsWith('.log') ||
+    /\.log\.\d+$/.test(name) ||
+    name.endsWith('.jsonl') ||
+    name.endsWith('.cache') ||
+    name.endsWith('.tmp')
+  )
+}
+
+/**
+ * Enforce an LRU byte cap on `dir`, evicting least-recently-used non-protected
+ * regular files (preferring cache/log/session files first) until total retained
+ * size is at or below `maxBytes`. Never follows symlinks and never deletes
+ * critical config or credential files.
+ */
+export async function enforceLruQuota(dir: string, maxBytes: number): Promise<HarnessQuotaResult> {
+  const files = await collectRegularFiles(dir)
+  let totalBytes = files.reduce((sum, f) => sum + f.size, 0)
+  if (totalBytes <= maxBytes) {
+    return { dir, freedBytes: 0, deletedFiles: [], remainingBytes: totalBytes }
+  }
+
+  const ordered = files
+    .filter((f) => !isProtectedLruFile(f.path))
+    .map((f) => ({ file: f, rank: isPreferredLruCandidate(f.path, dir) ? 0 : 1 }))
+    .sort((a, b) => a.rank - b.rank || a.file.lastUsedMs - b.file.lastUsedMs || a.file.path.localeCompare(b.file.path))
+  let freedBytes = 0
+  const deletedFiles: string[] = []
+
+  for (const { file } of ordered) {
+    if (totalBytes <= maxBytes) break
+    try {
+      await rm(file.path, { force: true })
+      totalBytes -= file.size
+      freedBytes += file.size
+      deletedFiles.push(file.path)
+    } catch {
+      // skip files that cannot be removed
+    }
+  }
+
+  return { dir, freedBytes, deletedFiles, remainingBytes: totalBytes }
+}
+
+/**
+ * Enforce per-harness disk quotas across isolated runtime state directories:
+ * - `claude`: prune orphan `.jsonl` files exceeding 100 MiB
+ * - `codex` & `hermes`: 512 MiB LRU eviction cap on state directories
+ * - `deepseek-harness`: 1 GiB LRU eviction cap on `billion-context` cache directory
+ */
+export async function enforceHarnessDiskQuotas(opts: {
+  runtimeStateDir: string
+  thresholds?: HarnessQuotaThresholds
+  claudeDir?: string
+  codexDir?: string
+  hermesDir?: string
+  dshBillionContextDir?: string
+}): Promise<HarnessQuotaReport> {
+  const t = opts.thresholds ?? {}
+  const claudeMax = t.claudeOrphanJsonlMaxBytes ?? DEFAULT_CLAUDE_ORPHAN_JSONL_MAX_BYTES
+  const codexMax = t.codexStateMaxBytes ?? DEFAULT_CODEX_STATE_MAX_BYTES
+  const hermesMax = t.hermesStateMaxBytes ?? DEFAULT_HERMES_STATE_MAX_BYTES
+  const dshMax = t.dshBillionContextMaxBytes ?? DEFAULT_DSH_BILLION_CONTEXT_MAX_BYTES
+
+  const primaryClaudeDir = opts.claudeDir ?? join(opts.runtimeStateDir, 'claude-code')
+  const claudePrimary = await pruneClaudeOrphanJsonl(primaryClaudeDir, {
+    maxFileBytes: claudeMax,
+    activeFiles: t.activeClaudeFiles,
+  })
+  const claudeLegacy =
+    opts.claudeDir === undefined
+      ? await pruneClaudeOrphanJsonl(join(opts.runtimeStateDir, 'claude'), {
+          maxFileBytes: claudeMax,
+          activeFiles: t.activeClaudeFiles,
+        })
+      : null
+
+  const claude: HarnessQuotaResult = claudeLegacy
+    ? {
+        dir: claudePrimary.dir,
+        freedBytes: claudePrimary.freedBytes + claudeLegacy.freedBytes,
+        deletedFiles: [...claudePrimary.deletedFiles, ...claudeLegacy.deletedFiles],
+        remainingBytes: claudePrimary.remainingBytes + claudeLegacy.remainingBytes,
+      }
+    : claudePrimary
+
+  const codex = await enforceLruQuota(opts.codexDir ?? join(opts.runtimeStateDir, 'codex'), codexMax)
+  const hermes = await enforceLruQuota(opts.hermesDir ?? join(opts.runtimeStateDir, 'hermes'), hermesMax)
+  const deepseekHarness = await enforceLruQuota(
+    opts.dshBillionContextDir ?? join(opts.runtimeStateDir, 'deepseek-harness', 'billion-context'),
+    dshMax,
+  )
+
+  const freedBytes = claude.freedBytes + codex.freedBytes + hermes.freedBytes + deepseekHarness.freedBytes
+  return {
+    freedBytes,
+    freedMb: MB_ROUND(freedBytes),
+    claude,
+    codex,
+    hermes,
+    deepseekHarness,
+  }
 }

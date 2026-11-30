@@ -117,6 +117,7 @@ export async function dispatchChat(
         ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
         : undefined,
       admitCharge: chargeAdmitted,
+      priority: req.headers?.['x-kortix-priority'] === 'background' ? 'background' : 'interactive',
       protocol: (d) => protocolForUpstreamKind(d.kind),
       traceparent: req.origin?.traceparent,
     },
@@ -125,12 +126,17 @@ export async function dispatchChat(
   // provider wait.
   body = null;
   const outcome = await pending;
-  if (prior) {
-    outcome.attempts += prior.attempts;
-    outcome.candidatesTried = [...prior.candidatesTried, ...outcome.candidatesTried];
-    outcome.attemptFailures = [...prior.attemptFailures, ...outcome.attemptFailures];
+  try {
+    if (prior) {
+      outcome.attempts += prior.attempts;
+      outcome.candidatesTried = [...prior.candidatesTried, ...outcome.candidatesTried];
+      outcome.attemptFailures = [...prior.attemptFailures, ...outcome.attemptFailures];
+    }
+    emit.mark('upstream_response');
+    if (outcome.response?.ok) holdAfterDispatch(outcome);
+    return { outcome, streaming, promptTokenEstimate, cachedTokenEstimate, streamRedispatchBody };
+  } catch (error) {
+    outcome.releaseConcurrencyLease?.();
+    throw error;
   }
-  emit.mark('upstream_response');
-  if (outcome.response?.ok) holdAfterDispatch(outcome);
-  return { outcome, streaming, promptTokenEstimate, cachedTokenEstimate, streamRedispatchBody };
 }

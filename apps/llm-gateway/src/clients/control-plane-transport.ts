@@ -83,6 +83,34 @@ export function createControlPlaneTransport(opts: ApiClientOptions) {
    *   5xx-answered attempt, never a silent one.
    * - `/admit` is never repeated (`once`): see `admit` below.
    */
+  const authHeaders = (contentType = false): Record<string, string> => ({
+    ...(contentType ? { 'content-type': 'application/json' } : {}),
+    authorization: `Bearer ${opts.token}`,
+    // Edge proof for /internal/* on the public API host (api-router worker).
+    ...(opts.edgeKey ? { 'x-kortix-internal-edge-key': opts.edgeKey } : {}),
+  });
+
+  const get = async <T>(path: string, requestTimeoutMs = 2_000): Promise<T> => {
+    const response = await fetchImpl(path, {
+      method: 'GET',
+      headers: authHeaders(false),
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+    if (!response.ok) {
+      throw new ApiUnavailableError(path, response.status);
+    }
+    return (await response.json()) as T;
+  };
+
+  const postFireAndForget = (path: string, payload: unknown, requestTimeoutMs = 2_000): void => {
+    void fetchImpl(path, {
+      method: 'POST',
+      headers: authHeaders(true),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    }).catch(() => {});
+  };
+
   const post = async <T>(
     path: string,
     payload: unknown,
@@ -94,12 +122,7 @@ export function createControlPlaneTransport(opts: ApiClientOptions) {
         try {
           response = await fetchImpl(path, {
             method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              authorization: `Bearer ${opts.token}`,
-              // Edge proof for /internal/* on the public API host (api-router worker).
-              ...(opts.edgeKey ? { 'x-kortix-internal-edge-key': opts.edgeKey } : {}),
-            },
+            headers: authHeaders(true),
             body: JSON.stringify(payload),
             signal,
           });
@@ -141,7 +164,7 @@ export function createControlPlaneTransport(opts: ApiClientOptions) {
     );
   };
 
-  return { post,
+  return { get, post, postFireAndForget,
     // The ping owns both attempts, each on its own signal: a private path that
     // hangs costs PRIVATE_PING_MS, trips the switch, and the public URL answers.
     ping: async () => {

@@ -3,10 +3,12 @@ import { SESSION_FIXTURE } from '@kortix/shared/session-fixture';
 import { useSessionStateStore } from '@kortix/sdk/react';
 
 import {
+  DSH_AGENT_TEAMS_FIXTURE,
   fixturePendingTurnIds,
   fixtureSessionIds,
   fixtureStatus,
   fixtureTurns,
+  seedDshAgentTeamsFixture,
   seedSessionFixture,
 } from './seed';
 
@@ -43,5 +45,18 @@ describe('/debug/session-fixture seed', () => {
     expect(turns.map((t) => t.id)).toEqual(userIds);
     expect(turns.filter((t) => t.live).map((t) => t.id)).toEqual([SESSION_FIXTURE.working.userMessageId]);
     expect([...fixturePendingTurnIds()]).toEqual(turns.filter((t) => t.queued).map((t) => t.id));
+  });
+
+  test('dsh-agent-teams fixture provides an 8-node diamond DAG, held mailbox message, and clean seed/cleanup', () => {
+    expect(DSH_AGENT_TEAMS_FIXTURE.variant).toBe('dsh-agent-teams');
+    expect(DSH_AGENT_TEAMS_FIXTURE.projection.tasks).toHaveLength(8);
+    expect(DSH_AGENT_TEAMS_FIXTURE.projection.capabilities.has_dag_edges).toBe(true);
+    expect(DSH_AGENT_TEAMS_FIXTURE.projection.handoffs.some((h) => h.status === 'held')).toBe(true);
+
+    const cleanup = seedDshAgentTeamsFixture();
+    const state = useSessionStateStore.getState();
+    expect(state.sessionStatus[DSH_AGENT_TEAMS_FIXTURE.sessionId]).toEqual({ type: 'busy' });
+    cleanup();
+    expect(useSessionStateStore.getState().getMessages(DSH_AGENT_TEAMS_FIXTURE.sessionId)).toEqual([]);
   });
 });

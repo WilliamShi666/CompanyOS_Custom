@@ -6,9 +6,12 @@ import {
   type AgentLivenessState,
   type AgentNode,
   type MultiAgentProjection,
+  type PeerHandoffEvent,
   type SessionLogBlock,
   type SessionLogMessage,
   type SessionLogThread,
+  type SessionTask,
+  type TaskNode,
   type ToolCallBlock,
 } from '@kortix/sdk';
 import { qk, useMultiAgentProjection, useNow, useSessionLog } from '@kortix/sdk/react';
@@ -20,9 +23,10 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
+import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ButtonGroup } from '../../primitives/button-group';
@@ -42,6 +46,9 @@ import {
   type LivenessUrgencyGroup,
 } from './liveness-badge';
 import { SubagentPanel } from './subagent-view';
+import { TaskDagGraph } from './task-dag-graph';
+import { TasksPanel } from './tasks-panel';
+import { TeamActivityFeed } from './team-activity-feed';
 
 export type MultiAgentPanelTab = 'agents' | 'tasks' | 'activity';
 
@@ -67,7 +74,28 @@ export interface MultiAgentDetailPanelProps {
   leading?: ReactNode;
   onStopAgent?: (agent: AgentNode) => void | Promise<void>;
   onSteerAgent?: (agent: AgentNode, message: string) => void | Promise<void>;
+  onApproveHeld?: (handoff: PeerHandoffEvent) => void | Promise<void>;
+  onRejectHeld?: (handoff: PeerHandoffEvent) => void | Promise<void>;
+  onWideSplitChange?: (wide: boolean) => void;
   onClose?: () => void;
+}
+
+function toSessionTasks(tasks: readonly TaskNode[], leadSessionId: string): SessionTask[] {
+  return tasks.map((task) => ({
+    seq: task.seq,
+    lead_session_id: leadSessionId,
+    subject: task.subject,
+    description: task.description,
+    status: task.raw_status,
+    owner_handle: task.owner_handle,
+    owner_session_id: task.owner_session_id,
+    blocked_by: task.depends_on,
+    blocked: task.status === 'blocked',
+    summary: task.summary ?? null,
+    created_by_session_id: null,
+    created_at: task.created_at,
+    updated_at: task.updated_at,
+  }));
 }
 
 type WidenedExecutionKind = AgentExecutionKind | 'cloud_team_member' | 'external_worker';
@@ -141,11 +169,13 @@ function messagePreviewLines(message: SessionLogMessage): string[] {
 
 function SubagentDetailHeader({
   agent,
+  backLabel = 'Team',
   onBack,
   onClose,
   leading,
 }: {
   agent: AgentNode;
+  backLabel?: string;
   onBack: () => void;
   onClose?: () => void;
   leading?: ReactNode;
@@ -162,7 +192,7 @@ function SubagentDetailHeader({
         className="text-muted-foreground hover:text-foreground -ml-1 gap-1 px-1.5"
       >
         <ArrowLeftIcon className="size-3.5 shrink-0" aria-hidden />
-        <span>Team</span>
+        <span>{backLabel}</span>
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <AgentFace handle={agent.handle ?? agent.name} />
@@ -190,6 +220,7 @@ function LocalSubagentView({
   agent,
   thread,
   now,
+  backLabel,
   onBack,
   onClose,
   onSteer,
@@ -198,6 +229,7 @@ function LocalSubagentView({
   agent: AgentNode;
   thread: SessionLogThread | null;
   now: number;
+  backLabel?: string;
   onBack: () => void;
   onClose?: () => void;
   onSteer?: (agent: AgentNode, message: string) => void | Promise<void>;
@@ -233,7 +265,7 @@ function LocalSubagentView({
       aria-label={agent.name}
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
-      <SubagentDetailHeader agent={agent} onBack={onBack} onClose={onClose} leading={leading} />
+      <SubagentDetailHeader agent={agent} backLabel={backLabel} onBack={onBack} onClose={onClose} leading={leading} />
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
         <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
           <LivenessBadge state={agent.liveness} durationMs={duration} />
@@ -325,12 +357,14 @@ function LocalSubagentView({
 function ExternalWorkerView({
   agent,
   now,
+  backLabel,
   onBack,
   onClose,
   leading,
 }: {
   agent: AgentNode;
   now: number;
+  backLabel?: string;
   onBack: () => void;
   onClose?: () => void;
   leading?: ReactNode;
@@ -342,7 +376,7 @@ function ExternalWorkerView({
       aria-label={agent.name}
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
-      <SubagentDetailHeader agent={agent} onBack={onBack} onClose={onClose} leading={leading} />
+      <SubagentDetailHeader agent={agent} backLabel={backLabel} onBack={onBack} onClose={onClose} leading={leading} />
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
         <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
           <LivenessBadge state={agent.liveness} durationMs={duration} />
@@ -474,9 +508,10 @@ function AgentRosterRow({
 
 /**
  * Right-panel Team / Multi-Agent surface:
- * - Phase 1 Tab 1: `Agents`, grouped by urgency (Needs attention -> Working -> Completed collapsible)
- * - Reserves clean conditional slots (`extraTabs`) for Phase 3 `Task Graph` & `Activity` tabs
- * - Click-to-drill-in into `SubagentPanel` (cloud), `LocalSubagentView` (in-process), or `ExternalWorkerView` with a `← Team` breadcrumb
+ * - Tab 1: `Agents`, grouped by urgency (Needs attention -> Working -> Completed collapsible)
+ * - Tab 2: `Task Graph` (progressive disclosure when tasks exist; defaults to Graph when DAG edges exist, with [Graph | List] toggle)
+ * - Tab 3: `Activity` (progressive disclosure when peer handoffs exist, with pinned HeldMessageCard approvals)
+ * - Click-to-drill-in into `SubagentPanel` (cloud), `LocalSubagentView` (in-process), or `ExternalWorkerView` preserving `← Team` / `← Task Graph`
  */
 export function MultiAgentDetailPanel({
   projectId,
@@ -490,6 +525,9 @@ export function MultiAgentDetailPanel({
   leading,
   onStopAgent,
   onSteerAgent,
+  onApproveHeld,
+  onRejectHeld,
+  onWideSplitChange,
   onClose,
 }: MultiAgentDetailPanelProps) {
   const queryClient = useQueryClient();
@@ -508,18 +546,65 @@ export function MultiAgentDetailPanel({
   });
   const projection = projectionOverride ?? hookResult.projection;
   const [activeTab, setActiveTab] = useState<MultiAgentPanelTab>(initialTab);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(initialAgentId);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+  const [taskViewOverride, setTaskViewOverride] = useState<'graph' | 'list' | null>(null);
+  const [selectedAgentState, setSelectedAgentState] = useState<{
+    id: string;
+    backLabel: string;
+  } | null>(() => (initialAgentId ? { id: initialAgentId, backLabel: 'Team' } : null));
   const [completedOpen, setCompletedOpen] = useState(false);
   const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const handoffs: readonly PeerHandoffEvent[] =
+    projection.handoffs ??
+    (projection as { peer_handoffs?: readonly PeerHandoffEvent[] }).peer_handoffs ??
+    [];
+  const extraById = new Map(extraTabs.map((tab) => [tab.id, tab]));
+  const showTasksTab =
+    !extraById.has('tasks') &&
+    (projection.capabilities.has_tasks === true || projection.tasks.length > 0);
+  const hasDagEdges =
+    projection.capabilities.has_dag_edges === true ||
+    projection.tasks.some((task) => task.depends_on.length > 0);
+  const showActivityTab = !extraById.has('activity') && handoffs.length > 0;
+  const taskView: 'graph' | 'list' = taskViewOverride ?? (hasDagEdges ? 'graph' : 'list');
+
+  const resolvedActiveTab: MultiAgentPanelTab =
+    activeTab === 'tasks' && !showTasksTab && !extraById.has('tasks')
+      ? 'agents'
+      : activeTab === 'activity' && !showActivityTab && !extraById.has('activity')
+        ? 'agents'
+        : activeTab;
 
   const anyActive = projection.agents.some(
     (node) => node.liveness === 'working' || node.liveness === 'starting' || node.liveness === 'stalled',
   );
   const now = useNow(1_000, anyActive);
 
-  const selectedAgent = selectedAgentId
-    ? projection.agents.find((node) => node.id === selectedAgentId) ?? null
+  const selectedAgent = selectedAgentState
+    ? projection.agents.find(
+        (node) =>
+          node.id === selectedAgentState.id ||
+          node.child_session_id === selectedAgentState.id ||
+          node.handle === selectedAgentState.id ||
+          node.name === selectedAgentState.id,
+      ) ?? null
     : null;
+
+  const isWideSplit =
+    !selectedAgent && resolvedActiveTab === 'tasks' && showTasksTab && taskView === 'graph';
+
+  useEffect(() => {
+    onWideSplitChange?.(isWideSplit);
+    if (!panel) return undefined;
+    useKortixComputerStore.getState().setPanelSplit(isWideSplit ? 70 : null);
+    if (!isWideSplit) return undefined;
+    return () => {
+      useKortixComputerStore.getState().setPanelSplit(null);
+    };
+  }, [isWideSplit, onWideSplitChange, panel]);
 
   const handleStop = async (node: AgentNode) => {
     const targetSessionId = nodeChildSessionId(node);
@@ -542,13 +627,34 @@ export function MultiAgentDetailPanel({
     }
   };
 
-  if (selectedAgent) {
+  const handleApproveHeld = async (handoff: PeerHandoffEvent) => {
+    if (onApproveHeld) {
+      await onApproveHeld(handoff);
+      return;
+    }
+    if (!projectionOverride && projectId && resolvedSessionId) {
+      await hookResult.approveMessage.mutateAsync(handoff.id);
+    }
+  };
+
+  const handleRejectHeld = async (handoff: PeerHandoffEvent) => {
+    if (onRejectHeld) {
+      await onRejectHeld(handoff);
+      return;
+    }
+    if (!projectionOverride && projectId && resolvedSessionId) {
+      await hookResult.denyMessage.mutateAsync(handoff.id);
+    }
+  };
+
+  if (selectedAgent && selectedAgentState) {
     if ((selectedAgent.execution_kind as string) === 'external_worker') {
       return (
         <ExternalWorkerView
           agent={selectedAgent}
           now={now}
-          onBack={() => setSelectedAgentId(null)}
+          backLabel={selectedAgentState.backLabel}
+          onBack={() => setSelectedAgentState(null)}
           onClose={onClose}
           leading={leading}
         />
@@ -569,7 +675,8 @@ export function MultiAgentDetailPanel({
           agent={selectedAgent}
           thread={matchedThread}
           now={now}
-          onBack={() => setSelectedAgentId(null)}
+          backLabel={selectedAgentState.backLabel}
+          onBack={() => setSelectedAgentState(null)}
           onClose={onClose}
           onSteer={onSteerAgent}
           leading={leading}
@@ -585,9 +692,9 @@ export function MultiAgentDetailPanel({
         handle={selectedAgent.handle ?? selectedAgent.name}
         task={selectedAgent.current_action ?? undefined}
         failure={selectedAgent.error_message ?? undefined}
-        onClose={onClose ?? (() => setSelectedAgentId(null))}
-        onBackToTeam={() => setSelectedAgentId(null)}
-        teamBackLabel="Team"
+        onClose={onClose ?? (() => setSelectedAgentState(null))}
+        onBackToTeam={() => setSelectedAgentState(null)}
+        teamBackLabel={selectedAgentState.backLabel}
         leading={leading}
       />
     );
@@ -626,7 +733,7 @@ export function MultiAgentDetailPanel({
                     agent={agent}
                     now={now}
                     stopping={stoppingIds.has(agent.id)}
-                    onInspect={() => setSelectedAgentId(agent.id)}
+                    onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: 'Team' })}
                   />
                 ))}
               </ul>
@@ -649,7 +756,7 @@ export function MultiAgentDetailPanel({
               agent={agent}
               now={now}
               stopping={stoppingIds.has(agent.id)}
-              onInspect={() => setSelectedAgentId(agent.id)}
+              onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: 'Team' })}
               onStop={() => void handleStop(agent)}
             />
           ))}
@@ -661,6 +768,7 @@ export function MultiAgentDetailPanel({
   return (
     <section
       data-testid="multi-agent-detail-panel"
+      data-wide-split={isWideSplit ? 'true' : 'false'}
       aria-label="Team"
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
@@ -686,7 +794,7 @@ export function MultiAgentDetailPanel({
       </header>
 
       <Tabs
-        value={activeTab}
+        value={resolvedActiveTab}
         onValueChange={(value) => setActiveTab(value as MultiAgentPanelTab)}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
@@ -700,6 +808,24 @@ export function MultiAgentDetailPanel({
                 </span>
               )}
             </TabsTrigger>
+            {showTasksTab && (
+              <TabsTrigger value="tasks" size="sm" className="gap-1.5">
+                <span>Task Graph</span>
+                {projection.tasks.length > 0 && (
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {projection.tasks.length}
+                  </span>
+                )}
+              </TabsTrigger>
+            )}
+            {showActivityTab && (
+              <TabsTrigger value="activity" size="sm" className="gap-1.5">
+                <span>Activity</span>
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {handoffs.length}
+                </span>
+              </TabsTrigger>
+            )}
             {extraTabs.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} size="sm" className="gap-1.5">
                 <span>{tab.label}</span>
@@ -726,6 +852,70 @@ export function MultiAgentDetailPanel({
             </div>
           )}
         </TabsContent>
+
+        {showTasksTab && (
+          <TabsContent value="tasks" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="border-border flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
+              <span className="text-muted-foreground text-xs">
+                {taskView === 'graph' ? 'Dependency graph' : 'Task list'}
+              </span>
+              <ButtonGroup>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={taskView === 'graph' ? 'secondary' : 'ghost'}
+                  aria-pressed={taskView === 'graph'}
+                  data-testid="tasks-view-graph"
+                  onClick={() => setTaskViewOverride('graph')}
+                >
+                  Graph
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={taskView === 'list' ? 'secondary' : 'ghost'}
+                  aria-pressed={taskView === 'list'}
+                  data-testid="tasks-view-list"
+                  onClick={() => setTaskViewOverride('list')}
+                >
+                  List
+                </Button>
+              </ButtonGroup>
+            </div>
+            {taskView === 'graph' ? (
+              <TaskDagGraph
+                tasks={projection.tasks}
+                agents={projection.agents}
+                onSelectAgent={(agentId, opts) =>
+                  setSelectedAgentState({
+                    id: agentId,
+                    backLabel: opts?.backLabel ?? 'Task Graph',
+                  })
+                }
+              />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                <TasksPanel
+                  tasks={toSessionTasks(
+                    projection.tasks,
+                    projection.session_id || resolvedSessionId || '',
+                  )}
+                />
+              </div>
+            )}
+          </TabsContent>
+        )}
+
+        {showActivityTab && (
+          <TabsContent value="activity" className="mt-0 min-h-0 flex-1 overflow-y-auto">
+            <TeamActivityFeed
+              handoffs={handoffs}
+              projectId={projectId}
+              onApproveHeld={handleApproveHeld}
+              onRejectHeld={handleRejectHeld}
+            />
+          </TabsContent>
+        )}
 
         {extraTabs.map((tab) => (
           <TabsContent key={tab.id} value={tab.id} className="mt-0 min-h-0 flex-1 overflow-y-auto">

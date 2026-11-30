@@ -946,12 +946,13 @@ export async function executeCloudTaskUpdate(
   if (!Number.isInteger(seq) || seq < 1) {
     return fail('kortix_task_update', action, 'Task unchanged', { kind: 'invalid', message: '`seq` must be a positive integer.' })
   }
-  const body: SessionTaskUpdateBody = {
+  const body: SessionTaskUpdateBody & { summary?: string | null } = {
     ...(params.claim === true ? { claim: true } : {}),
     ...(typeof params.status === 'string' ? { status: params.status as SessionTaskStatus } : {}),
     ...(params.owner === null ? { owner: null } : typeof params.owner === 'string' && params.owner.trim() ? { owner: params.owner.trim().replace(/^@/, '') } : {}),
     ...(typeof params.subject === 'string' && params.subject.trim() ? { subject: params.subject.trim() } : {}),
     ...(typeof params.description === 'string' ? { description: params.description } : {}),
+    ...(typeof params.summary === 'string' ? { summary: params.summary } : {}),
     ...(Array.isArray(params.add_blocked_by)
       ? { add_blocked_by: params.add_blocked_by.filter((n): n is number => Number.isInteger(n)) }
       : {}),
@@ -1097,16 +1098,17 @@ export function createCloudTeamBridgeTools(options: CloudTeamBridgeOptions = {})
     },
     {
       name: 'kortix_task_update',
-      description: 'Claim (`claim: true`), update status, assign owner, or add dependencies to a team task.',
+      description: 'Claim (`claim: true`), update status, assign owner, add a summary, or add dependencies to a team task.',
       parameters: {
         type: 'object',
         properties: {
           seq: { type: 'integer', minimum: 1 },
           claim: { type: 'boolean' },
-          status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+          status: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'failed'] },
           owner: { type: ['string', 'null'] },
           subject: { type: 'string' },
           description: { type: 'string' },
+          summary: { type: 'string', description: 'Optional short completion, progress, or failure summary.' },
           add_blocked_by: { type: 'array', items: { type: 'integer' } },
         },
         required: ['seq'],

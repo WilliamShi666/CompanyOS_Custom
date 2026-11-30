@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { MemoryRateLimiterStore, type RateLimiterStore } from '@kortix/shared';
 import { createTokenRateLimit } from './token-rate-limit';
 
 const request = (path: string, headers: Record<string, string>) =>
@@ -415,5 +416,47 @@ describe('the unvalidated surface advertises the allowance that enforces it (KRT
     expect(refused?.status).toBe(429);
     expect(refused?.headers.get('retry-after')).toBeTruthy();
     expect(refused?.headers.get('RateLimit-Remaining')).toBe('0');
+  });
+});
+
+describe('RateLimiterStore delegation', () => {
+  test('delegates consumption to an injected RateLimiterStore and returns 429 when store denies', async () => {
+    let nowMs = Date.parse('2026-11-02T12:00:00Z');
+    const memory = new MemoryRateLimiterStore({ now: () => nowMs });
+    const consumed: Array<{ key: string; limit: number; windowMs: number }> = [];
+    const store: RateLimiterStore = {
+      async consume(key, policy) {
+        consumed.push({ key, limit: policy.limit, windowMs: policy.windowMs });
+        return memory.consume(key, policy);
+      },
+      acquireLease: (key, maxConcurrency, ttlMs, ownerId) =>
+        memory.acquireLease(key, maxConcurrency, ttlMs, ownerId),
+      releaseLease: (key, ownerId) => memory.releaseLease(key, ownerId),
+    };
+
+    const limit = createTokenRateLimit(2, 100, { store });
+    limit.validated('kortix_store_cred');
+
+    const headers1 = new Headers();
+    expect(await limit(request('/v1/chat/completions', { authorization: 'Bearer kortix_store_cred' }), headers1)).toBeNull();
+    expect(headers1.get('RateLimit-Limit')).toBe('2');
+    expect(headers1.get('RateLimit-Remaining')).toBe('1');
+
+    const headers2 = new Headers();
+    expect(await limit(request('/v1/chat/completions', { authorization: 'Bearer kortix_store_cred' }), headers2)).toBeNull();
+    expect(headers2.get('RateLimit-Remaining')).toBe('0');
+
+    const headers3 = new Headers();
+    const denied = await limit(
+      request('/v1/chat/completions', { authorization: 'Bearer kortix_store_cred' }),
+      headers3,
+    );
+    expect(denied?.status).toBe(429);
+    expect(denied?.headers.get('retry-after')).toBe('60');
+    expect(consumed).toHaveLength(3);
+    expect(consumed[0]!.key.startsWith('gateway_token:')).toBe(true);
+
+    nowMs += 60_000;
+    expect(await limit(request('/v1/chat/completions', { authorization: 'Bearer kortix_store_cred' }))).toBeNull();
   });
 });

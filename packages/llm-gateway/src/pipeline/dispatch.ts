@@ -15,6 +15,13 @@ import { applyGenerationDefaults } from './generation-defaults';
 import { type SubscriptionUsage, subscriptionUsageFromHeaders } from '../usage/subscription-usage';
 import { type CircuitBreakers, breakerKey, tripsBreaker, upstreamBreakers } from './circuit-breaker';
 import { publicUpstreamError, shownModel, shownProvider } from './public-identity';
+import {
+  type RequestPriority,
+  type UpstreamConcurrencyGate,
+  concurrencyKeyForDescriptor,
+  isThrottleStatus,
+  upstreamConcurrencyGate,
+} from './upstream-concurrency';
 
 /**
  * Dispatch runs one request's attempt plan: the resolved candidates of the
@@ -84,6 +91,10 @@ export interface DispatchContext {
   admitCharge?: () => Promise<boolean>;
   /** Upstream circuit breakers; the gateway process's own by default. */
   breakers?: CircuitBreakers;
+  /** AIMD upstream concurrency gate; the gateway process's own by default. */
+  upstreamConcurrency?: UpstreamConcurrencyGate;
+  /** Priority tier for upstream concurrency shedding (`interactive` default). */
+  priority?: RequestPriority;
   /** Wire protocol segment included in circuit breaker keys when provided. */
   protocol?: WireDialect | ((descriptor: UpstreamDescriptor) => WireDialect);
   /** W3C traceparent forwarded upstream. */
@@ -98,6 +109,8 @@ interface DispatchProgress {
   attempts: number;
   candidatesTried: string[];
   attemptFailures: GatewayAttemptFailure[];
+  /** Releases the upstream concurrency slot held by a winning 2xx Response once its body ends. */
+  releaseConcurrencyLease?: () => void;
 }
 
 /** `response` when the last attempt answered (2xx, or the final non-2xx); `error` when it threw. */
@@ -581,6 +594,8 @@ export async function dispatch(
   };
 
   const breakers = ctx.breakers ?? upstreamBreakers;
+  const concurrencyGate = ctx.upstreamConcurrency ?? upstreamConcurrencyGate;
+  const priority: RequestPriority = ctx.priority ?? 'interactive';
   let attempt = first;
   for (;;) {
     const protocol = typeof ctx.protocol === 'function' ? ctx.protocol(attempt.descriptor) : ctx.protocol;
@@ -608,22 +623,81 @@ export async function dispatch(
         continue;
       }
     }
+    const concKey = concurrencyKeyForDescriptor(attempt.descriptor, protocol);
+    const concLease = concurrencyGate.tryAcquire(concKey, priority);
+    if (!concLease.acquired) {
+      if (admitted) breakers.release(key);
+      const shedFailure: Failure = { attempt, status: 429, error: new Error(concLease.reason) };
+      const next = await nextAttempt(shedFailure);
+      if (next) {
+        candidatesTried.push(`${label(attempt)}:${concLease.reason}`);
+        attemptFailures.push({
+          attempt: attemptFailures.length + 1,
+          provider: shownProvider(attempt.descriptor),
+          routeModel: attempt.model,
+          resolvedModel: shownModel(attempt.descriptor, attempt.model),
+          stage: 'dispatch',
+          status: 429,
+          code: concLease.reason,
+          message:
+            concLease.reason === 'background_shed'
+              ? 'Skipped: background request shed due to high upstream utilization.'
+              : 'Skipped: upstream concurrency limit reached.',
+        });
+        attempt = next;
+        continue;
+      }
+      return finish({
+        attempt,
+        status: 429,
+        response: new Response(
+          JSON.stringify({
+            error: {
+              message:
+                concLease.reason === 'background_shed'
+                  ? 'Background request shed due to high upstream utilization.'
+                  : 'Upstream concurrency limit reached.',
+              code: concLease.reason,
+              type: 'rate_limit_error',
+            },
+          }),
+          {
+            status: 429,
+            headers: { 'content-type': 'application/json', 'retry-after': '1' },
+          },
+        ),
+      });
+    }
     // Every attempt reports exactly one outcome to its circuit: success,
     // failure, or release (no verdict). A half-open probe that ends with no
     // verdict would otherwise refuse every later caller. Only an admitted
     // attempt can hold the probe, so only it releases one.
     const admittedAt = breakers.now();
     let reported = false;
+    let leaseTransferred = false;
     let result: Response | Failure;
     try {
       result = await run(attempt);
       if (result instanceof Response) {
         breakers.success(key, admittedAt);
+        concurrencyGate.onSuccess(concKey);
         reported = true;
+        leaseTransferred = true;
         const { descriptor, model: servedModel } = attempt;
-        return { descriptor, model: servedModel, attempts, candidatesTried, attemptFailures, response: result };
+        return {
+          descriptor,
+          model: servedModel,
+          attempts,
+          candidatesTried,
+          attemptFailures,
+          response: result,
+          releaseConcurrencyLease: concLease.release,
+        };
       }
       if (result.error instanceof ClientAbortError || ctx.signal?.aborted) return finish(result);
+      if (isThrottleStatus(result.status)) {
+        concurrencyGate.onThrottle(concKey);
+      }
       if (tripsBreaker(result.status)) {
         const state = breakers.failure(key, {
           provider: attempt.descriptor.provider,
@@ -636,6 +710,7 @@ export async function dispatch(
         if (state === 'open') logger.warn(`[gateway] ${requestId}: ${attempt.descriptor.provider} circuit OPEN for ${attempt.descriptor.resolvedModel ?? attempt.model} (${result.status ?? 'network error'})`);
       }
     } finally {
+      if (!leaseTransferred) concLease.release();
       if (!reported && admitted) breakers.release(key);
     }
     await notePoolRateLimit(result);

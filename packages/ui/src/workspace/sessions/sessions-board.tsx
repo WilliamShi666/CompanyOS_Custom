@@ -3,11 +3,22 @@
 import {
   createProjectSession,
   stopProjectSession,
+  type AgentLivenessState,
+  type HarnessId,
   type ProjectSession,
   type SessionBoardState,
 } from '@kortix/sdk';
 import { qk, useProjectSessions, useVisibleAgents } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, MagnifyingGlassIcon, RobotIcon, SquareIcon } from '@phosphor-icons/react';
+import {
+  ArrowSquareOutIcon,
+  ColumnsIcon,
+  MagnifyingGlassIcon,
+  PushPinIcon,
+  PushPinSlashIcon,
+  RobotIcon,
+  SquareIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
@@ -28,7 +39,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, successToast } from '../../primitives/toast';
 import { UiLink, useUiRouter } from '../../providers/ui-provider';
-import { sessionCanBeStopped, sessionDisplayLabel } from '../../session/actions/session-label';
+import {
+  harnessBadgeLabel,
+  resolveSessionHarness,
+  SESSION_HARNESS_FILTERS,
+  sessionCanBeStopped,
+  sessionDisplayLabel,
+} from '../../session/actions/session-label';
+import { LivenessBadge } from '../../session/agents/liveness-badge';
+import { SessionPeek } from '../../session/agents/session-peek';
 import { buildNewSessionCreateInput } from '../layout/new-session-create';
 import {
   boardKeyAction,
@@ -45,6 +64,10 @@ import {
   compactAge,
   groupBoard,
   matchesBoardFilters,
+  resolveSplitPeekSessions,
+  seedSplitPeekIds,
+  SPLIT_PEEK_MAX_PANES,
+  toggleSplitPeekSession,
   type BoardGroup,
   type BoardGroupId,
 } from './board-grouping';
@@ -57,6 +80,42 @@ const BOARD_POLL_MS = 5_000;
 const BOARD_PAGE_SIZE = 100;
 const ALL = 'all';
 const STATES: readonly SessionBoardState[] = ['working', 'needs_input', 'idle', 'completed', 'failed', 'stopped'];
+
+function boardGroupLabel(groupId: BoardGroupId, t: ReturnType<typeof useTranslations<'multiAgent.board'>>): string {
+  if (groupId === 'needs_attention') return 'Needs attention';
+  return t(`group.${groupId}`);
+}
+
+function sessionBoardLiveness(session: ProjectSession, boardState: SessionBoardState): AgentLivenessState {
+  if (session.liveness) return session.liveness;
+  switch (boardState) {
+    case 'needs_input':
+      return 'waiting_approval';
+    case 'working':
+      return 'working';
+    case 'failed':
+      return 'failed';
+    case 'idle':
+    case 'completed':
+    case 'stopped':
+      return 'completed';
+  }
+}
+
+function sessionModelLabel(session: ProjectSession): string | null {
+  const raw =
+    session.model ??
+    (session.metadata as { model?: unknown } | null | undefined)?.model;
+  if (typeof raw === 'string' && raw.trim()) {
+    const lastSlash = raw.lastIndexOf('/');
+    return lastSlash > 0 ? raw.slice(lastSlash + 1) : raw.trim();
+  }
+  if (raw && typeof raw === 'object' && 'modelID' in raw && typeof raw.modelID === 'string' && raw.modelID.trim()) {
+    const lastSlash = raw.modelID.lastIndexOf('/');
+    return lastSlash > 0 ? raw.modelID.slice(lastSlash + 1) : raw.modelID.trim();
+  }
+  return null;
+}
 
 /** A clock for the rows' ages, once a minute. */
 function useMinuteClock(): number {
@@ -86,9 +145,12 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
   const [inputError, setInputError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<string>(ALL);
   const [agentFilter, setAgentFilter] = useState<string>(ALL);
+  const [harnessFilter, setHarnessFilter] = useState<string>(ALL);
   const [expanded, setExpanded] = useState<ReadonlySet<BoardGroupId>>(() => new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [peekId, setPeekId] = useState<string | null>(null);
+  const [splitPeekOpen, setSplitPeekOpen] = useState(false);
+  const [splitPeekIds, setSplitPeekIds] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
 
   const sessionsQuery = useProjectSessions(projectId, {
@@ -117,10 +179,12 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
     () => ({
       states: [...tokens.states, ...(stateFilter === ALL ? [] : [stateFilter as SessionBoardState])],
       agents: [...tokens.agents, ...(agentFilter === ALL ? [] : [agentFilter])],
+      harnesses: harnessFilter === ALL ? [] : [harnessFilter as HarnessId],
     }),
-    [tokens, stateFilter, agentFilter],
+    [tokens, stateFilter, agentFilter, harnessFilter],
   );
-  const filtering = filters.states.length > 0 || filters.agents.length > 0;
+  const filtering =
+    filters.states.length > 0 || filters.agents.length > 0 || filters.harnesses.length > 0;
 
   const visible = useMemo(
     () =>
@@ -136,6 +200,10 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
   const order = useMemo(() => boardRowOrder(groups), [groups]);
   const byId = useMemo(() => new Map(sessions.map((session) => [session.session_id, session])), [sessions]);
   const peekSession = peekId ? (byId.get(peekId) ?? null) : null;
+  const splitPeekSessions = useMemo(
+    () => resolveSplitPeekSessions(splitPeekIds, sessions, SPLIT_PEEK_MAX_PANES),
+    [splitPeekIds, sessions],
+  );
   // A filter that hides the selection selects nothing: Enter must never open a row you cannot see.
   const selection = selectedId && order.includes(selectedId) ? selectedId : null;
 
@@ -219,7 +287,30 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
   const clearFilters = () => {
     setStateFilter(ALL);
     setAgentFilter(ALL);
+    setHarnessFilter(ALL);
     setInput(tokens.rest);
+  };
+
+  const toggleSplitPeekMode = () => {
+    setSplitPeekOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setSplitPeekIds((current) =>
+          seedSplitPeekIds(current, visible.length > 0 ? visible : sessions),
+        );
+      }
+      return next;
+    });
+  };
+
+  const togglePinPane = (sessionId: string) => {
+    setSplitPeekIds((prev) => {
+      const next = toggleSplitPeekSession(prev, sessionId, SPLIT_PEEK_MAX_PANES);
+      if (!splitPeekOpen && next.length > prev.length) {
+        setSplitPeekOpen(true);
+      }
+      return next;
+    });
   };
 
   const loaded = sessionsQuery.data !== undefined;
@@ -257,7 +348,38 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
               {inputError}
             </p>
           ) : null}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={splitPeekOpen ? 'secondary' : 'outline'}
+              data-testid="split-peek-toggle"
+              aria-pressed={splitPeekOpen}
+              disabled={sessions.length === 0}
+              onClick={toggleSplitPeekMode}
+              className="gap-1.5"
+            >
+              <ColumnsIcon className="size-3.5 shrink-0" aria-hidden />
+              <span>Split Peek</span>
+              {splitPeekSessions.length > 0 && (
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {splitPeekSessions.length}
+                </span>
+              )}
+            </Button>
+            <Select value={harnessFilter} onValueChange={setHarnessFilter}>
+              <SelectTrigger size="sm" aria-label="Filter by harness" className="w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value={ALL}>All harnesses</SelectItem>
+                {SESSION_HARNESS_FILTERS.map((harness) => (
+                  <SelectItem key={harness.value} value={harness.value}>
+                    {harness.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select value={stateFilter} onValueChange={setStateFilter}>
               <SelectTrigger size="sm" aria-label={t('stateFilter')} className="w-36">
                 <SelectValue />
@@ -322,50 +444,68 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
           }
         />
       ) : (
-        <div className="relative min-h-0 flex-1">
-          <div className="absolute inset-0">
-            <FadedScrollArea fadeColor="from-background" className="pt-2">
-              <div
-                ref={listRef}
-                role="listbox"
-                tabIndex={0}
-                aria-label={t('listLabel')}
-                aria-activedescendant={selection ? `board-row-${selection}` : undefined}
-                onKeyDown={onListKeyDown}
-                className="focus-visible:ring-ring space-y-4 rounded-md pb-6 outline-none focus-visible:ring-2"
-              >
-                {groups.map((group) => (
-                  <BoardGroupSection
-                    key={group.id}
-                    group={group}
-                    projectId={projectId}
-                    now={now}
-                    needsYou={needsYou}
-                    selectedId={selection}
-                    stoppingId={stop.isPending ? (stop.variables ?? null) : null}
-                    onSelect={(sessionId) => {
-                      setSelectedId(sessionId);
-                      setPeekId(sessionId);
-                    }}
-                    onStop={stopSession}
-                    onExpand={() => setExpanded((previous) => new Set(previous).add(group.id))}
-                  />
-                ))}
-                {sessionsQuery.hasNextPage ? (
-                  <div className="flex justify-center">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={sessionsQuery.isFetchingNextPage}
-                      onClick={() => sessionsQuery.fetchNextPage()}
-                    >
-                      {sessionsQuery.isFetchingNextPage ? t('loadingMore') : t('loadMore')}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </FadedScrollArea>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 pt-2 lg:flex-row">
+          <div
+            className={cn(
+              'relative min-h-0 flex-1',
+              splitPeekOpen && splitPeekSessions.length > 0 && 'lg:max-w-sm lg:flex-none lg:w-80',
+            )}
+          >
+            <div className="absolute inset-0">
+              <FadedScrollArea fadeColor="from-background">
+                <div
+                  ref={listRef}
+                  role="listbox"
+                  tabIndex={0}
+                  aria-label={t('listLabel')}
+                  aria-activedescendant={selection ? `board-row-${selection}` : undefined}
+                  onKeyDown={onListKeyDown}
+                  className="focus-visible:ring-ring space-y-4 rounded-md pb-6 outline-none focus-visible:ring-2"
+                >
+                  {groups.map((group) => (
+                    <BoardGroupSection
+                      key={group.id}
+                      group={group}
+                      projectId={projectId}
+                      now={now}
+                      needsYou={needsYou}
+                      selectedId={selection}
+                      stoppingId={stop.isPending ? (stop.variables ?? null) : null}
+                      splitPeekIds={splitPeekIds}
+                      onTogglePinPane={togglePinPane}
+                      onSelect={(sessionId) => {
+                        setSelectedId(sessionId);
+                        setPeekId(sessionId);
+                      }}
+                      onStop={stopSession}
+                      onExpand={() => setExpanded((previous) => new Set(previous).add(group.id))}
+                    />
+                  ))}
+                  {sessionsQuery.hasNextPage ? (
+                    <div className="flex justify-center">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={sessionsQuery.isFetchingNextPage}
+                        onClick={() => sessionsQuery.fetchNextPage()}
+                      >
+                        {sessionsQuery.isFetchingNextPage ? t('loadingMore') : t('loadMore')}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </FadedScrollArea>
+            </div>
           </div>
+          {splitPeekOpen && splitPeekSessions.length > 0 && (
+            <SplitPeekGrid
+              projectId={projectId}
+              sessions={splitPeekSessions}
+              needsYou={needsYou}
+              onClosePane={togglePinPane}
+              onCloseAll={() => setSplitPeekOpen(false)}
+            />
+          )}
         </div>
       )}
 
@@ -413,6 +553,8 @@ function BoardGroupSection({
   needsYou,
   selectedId,
   stoppingId,
+  splitPeekIds,
+  onTogglePinPane,
   onSelect,
   onStop,
   onExpand,
@@ -423,15 +565,19 @@ function BoardGroupSection({
   needsYou: Record<string, number>;
   selectedId: string | null;
   stoppingId: string | null;
+  splitPeekIds: readonly string[];
+  onTogglePinPane: (sessionId: string) => void;
   onSelect: (sessionId: string) => void;
   onStop: (sessionId: string) => void;
   onExpand: () => void;
 }) {
   const t = useTranslations('multiAgent.board');
+  const label = boardGroupLabel(group.id, t);
+  const canPinMore = splitPeekIds.length < SPLIT_PEEK_MAX_PANES;
   return (
-    <section role="group" aria-label={t(`group.${group.id}`)} className="space-y-0.5">
+    <section role="group" aria-label={label} className="space-y-0.5">
       <h3 className="text-muted-foreground flex h-8 items-center gap-1.5 px-3 text-sm font-medium">
-        <span className="truncate">{t(`group.${group.id}`)}</span>
+        <span className="truncate">{label}</span>
         <span className="text-xs tabular-nums">{group.total}</span>
       </h3>
       {group.sessions.map((session) => (
@@ -443,6 +589,9 @@ function BoardGroupSection({
           needsYouCount={needsYou[session.session_id] ?? 0}
           selected={selectedId === session.session_id}
           stopping={stoppingId === session.session_id}
+          pinnedInSplit={splitPeekIds.includes(session.session_id)}
+          canPinMore={canPinMore}
+          onTogglePinPane={onTogglePinPane}
           onSelect={onSelect}
           onStop={onStop}
         />
@@ -463,6 +612,9 @@ function BoardRow({
   needsYouCount,
   selected,
   stopping,
+  pinnedInSplit,
+  canPinMore,
+  onTogglePinPane,
   onSelect,
   onStop,
 }: {
@@ -472,6 +624,9 @@ function BoardRow({
   needsYouCount: number;
   selected: boolean;
   stopping: boolean;
+  pinnedInSplit: boolean;
+  canPinMore: boolean;
+  onTogglePinPane: (sessionId: string) => void;
   onSelect: (sessionId: string) => void;
   onStop: (sessionId: string) => void;
 }) {
@@ -479,8 +634,12 @@ function BoardRow({
   const state = boardStateOf(session, needsYouCount);
   const title = sessionDisplayLabel(session);
   const agent = boardAgentLabel(session);
-  const excerpt = session.result_excerpt?.replace(/\s+/g, ' ').trim();
+  const harness = resolveSessionHarness(session);
+  const excerpt =
+    session.current_action?.trim() || session.result_excerpt?.replace(/\s+/g, ' ').trim();
   const activity = boardActivityAt(session);
+  const showAttentionLiveness = session.liveness === 'stalled' || session.liveness === 'crashed';
+
   return (
     <div
       id={`board-row-${session.session_id}`}
@@ -494,10 +653,22 @@ function BoardRow({
         selected ? 'bg-muted' : 'hover:bg-muted/40',
       )}
     >
-      <BoardStateMark state={state} showLabel={false} />
+      <BoardStateMark state={state} liveness={session.liveness} showLabel={false} />
       <span className="text-foreground min-w-0 shrink truncate text-sm sm:max-w-[40%]" title={title}>
         {title}
       </span>
+      {harness ? (
+        <span
+          data-slot="session-harness-badge"
+          data-harness={harness}
+          className="border-border text-muted-foreground hidden shrink-0 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-block"
+        >
+          {harnessBadgeLabel(harness)}
+        </span>
+      ) : null}
+      {showAttentionLiveness && session.liveness ? (
+        <LivenessBadge state={session.liveness} className="shrink-0" />
+      ) : null}
       {agent ? <span className="text-muted-foreground max-w-32 shrink-0 truncate text-xs">{agent}</span> : null}
       <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs max-sm:hidden" title={excerpt}>
         {excerpt ?? ''}
@@ -509,6 +680,26 @@ function BoardRow({
         {compactAge(activity, now)}
       </time>
       <ButtonGroup className="hidden shrink-0 group-hover/board-row:flex">
+        <Hint label={pinnedInSplit ? 'Unpin from Split Peek' : canPinMore ? 'Pin to Split Peek' : 'Split Peek is full (4 panes)'}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={pinnedInSplit ? `Unpin ${title} from Split Peek` : `Pin ${title} to Split Peek`}
+            data-testid={`split-peek-pin-${session.session_id}`}
+            disabled={!pinnedInSplit && !canPinMore}
+            onClick={(event) => {
+              event.stopPropagation();
+              onTogglePinPane(session.session_id);
+            }}
+          >
+            {pinnedInSplit ? (
+              <PushPinSlashIcon className="size-3.5 shrink-0" />
+            ) : (
+              <PushPinIcon className="size-3.5 shrink-0" />
+            )}
+          </Button>
+        </Hint>
         <Hint label={t('openSession')}>
           <Button asChild variant="ghost" size="icon-sm" onClick={(event) => event.stopPropagation()}>
             <UiLink href={uiRoutes().session(projectId, session.session_id)} aria-label={t('openSession')}>
@@ -534,5 +725,118 @@ function BoardRow({
         ) : null}
       </ButtonGroup>
     </div>
+  );
+}
+
+export function SplitPeekGrid({
+  projectId,
+  sessions,
+  needsYou,
+  onClosePane,
+  onCloseAll,
+}: {
+  projectId: string;
+  sessions: readonly ProjectSession[];
+  needsYou: Record<string, number>;
+  onClosePane: (sessionId: string) => void;
+  onCloseAll: () => void;
+}) {
+  const t = useTranslations('multiAgent.board');
+  const panes = sessions.slice(0, SPLIT_PEEK_MAX_PANES);
+  return (
+    <section
+      aria-label="Split Peek"
+      data-testid="split-peek-grid"
+      className="border-border flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto border-t pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-3"
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <span className="text-muted-foreground text-xs font-medium tabular-nums">
+          Split Peek · {panes.length} {panes.length === 1 ? 'Pane' : 'Panes'}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          onClick={onCloseAll}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          Close Split Peek
+        </Button>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2">
+        {panes.map((pane) => {
+          const state = boardStateOf(pane, needsYou[pane.session_id] ?? 0);
+          const liveness = sessionBoardLiveness(pane, state);
+          const harness = resolveSessionHarness(pane);
+          const harnessLabel = harness ? harnessBadgeLabel(harness) : null;
+          const modelLabel = sessionModelLabel(pane);
+          const metaLine = [harnessLabel, modelLabel].filter(Boolean).join(' · ');
+          const title = sessionDisplayLabel(pane);
+          const actionLine = pane.current_action?.trim() || pane.result_excerpt?.trim() || null;
+
+          return (
+            <article
+              key={pane.session_id}
+              data-testid="split-peek-pane"
+              data-session-id={pane.session_id}
+              className="border-border bg-card flex min-h-0 flex-col overflow-hidden rounded-md border"
+            >
+              <header className="border-border flex shrink-0 items-start justify-between gap-2 border-b px-3 py-2">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h4 className="text-foreground truncate text-sm font-medium">{title}</h4>
+                    <LivenessBadge state={liveness} className="shrink-0" />
+                  </div>
+                  {metaLine && (
+                    <p
+                      data-testid="split-peek-harness-meta"
+                      className="text-muted-foreground truncate text-xs"
+                    >
+                      {metaLine}
+                    </p>
+                  )}
+                  {actionLine && (
+                    <p
+                      data-testid="split-peek-current-action"
+                      className="text-muted-foreground truncate text-xs"
+                    >
+                      {actionLine}
+                    </p>
+                  )}
+                </div>
+                <ButtonGroup className="shrink-0">
+                  <Hint label={t('openSession')}>
+                    <Button asChild variant="ghost" size="icon-xs">
+                      <UiLink href={uiRoutes().session(projectId, pane.session_id)} aria-label={t('openSession')}>
+                        <ArrowSquareOutIcon className="size-3.5 shrink-0" />
+                      </UiLink>
+                    </Button>
+                  </Hint>
+                  <Hint label={`Close ${title}`}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Close ${title}`}
+                      onClick={() => onClosePane(pane.session_id)}
+                    >
+                      <XIcon className="size-3.5 shrink-0" />
+                    </Button>
+                  </Hint>
+                </ButtonGroup>
+              </header>
+              <div className="flex h-48 min-h-0 flex-1 flex-col overflow-hidden">
+                <SessionPeek
+                  projectId={projectId}
+                  sessionId={pane.session_id}
+                  working={liveness === 'working'}
+                  density="compact"
+                />
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

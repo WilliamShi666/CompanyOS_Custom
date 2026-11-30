@@ -4,11 +4,15 @@
  * groups background sessions. Pure functions; the board component renders them.
  */
 import { agentDisplayName } from '../../internal/components/agent-mark';
-import type { ProjectSession, SessionBoardState } from '@kortix/sdk';
+import { matchesHarnessFilters } from '../../session/actions/session-label';
+import type { HarnessId, ProjectSession, SessionBoardState } from '@kortix/sdk';
 
 /** The board's groups, top to bottom. */
-export const BOARD_GROUPS = ['pinned', 'needs_input', 'working', 'review', 'completed', 'ended'] as const;
+export const BOARD_GROUPS = ['pinned', 'needs_attention', 'needs_input', 'working', 'review', 'completed', 'ended'] as const;
 export type BoardGroupId = (typeof BOARD_GROUPS)[number];
+
+export const SPLIT_PEEK_MIN_PANES = 2;
+export const SPLIT_PEEK_MAX_PANES = 4;
 
 /** Rows a folding group shows before "… N more". */
 export const BOARD_FOLD_LIMIT = 5;
@@ -50,6 +54,7 @@ export function boardStateOf(session: ProjectSession, needsYouCount = 0): Sessio
  */
 export function boardGroupOf(session: ProjectSession, needsYouCount = 0): BoardGroupId {
   if (session.pinned_at) return 'pinned';
+  if (session.liveness === 'stalled' || session.liveness === 'crashed') return 'needs_attention';
   const state = boardStateOf(session, needsYouCount);
   switch (state) {
     case 'needs_input':
@@ -76,6 +81,8 @@ export interface BoardFilters {
   states?: readonly SessionBoardState[];
   /** Agent names or handles to keep; empty keeps every agent. */
   agents?: readonly string[];
+  /** Harnesses to keep; empty keeps every harness. */
+  harnesses?: readonly HarnessId[];
   /** Case-insensitive text the title or result must contain. */
   text?: string;
 }
@@ -98,6 +105,7 @@ export function matchesBoardFilters(
   needsYouCount = 0,
 ): boolean {
   if (filters.states?.length && !filters.states.includes(boardStateOf(session, needsYouCount))) return false;
+  if (filters.harnesses?.length && !matchesHarnessFilters(session, filters.harnesses)) return false;
   if (filters.agents?.length) {
     const names = [session.agent_handle, session.agent_name].filter((name): name is string => !!name);
     if (!filters.agents.some((agent) => names.some((name) => name.toLowerCase() === agent.toLowerCase()))) return false;
@@ -170,4 +178,78 @@ export function compactAge(fromIso: string, nowMs: number): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   return `${Math.floor(hours / 24)}d`;
+}
+
+/** Toggle a session in or out of the 2-4 pane Split Peek selection, respecting `maxPanes`. */
+export function toggleSplitPeekSession(
+  pinnedIds: readonly string[],
+  sessionId: string,
+  maxPanes = SPLIT_PEEK_MAX_PANES,
+): string[] {
+  if (pinnedIds.includes(sessionId)) {
+    return pinnedIds.filter((id) => id !== sessionId);
+  }
+  if (pinnedIds.length >= maxPanes) {
+    return [...pinnedIds];
+  }
+  return [...pinnedIds, sessionId];
+}
+
+/** Resolve pinned IDs against available sessions while keeping pane order and `maxPanes` cap. */
+export function resolveSplitPeekSessions(
+  pinnedIds: readonly string[],
+  sessions: readonly ProjectSession[],
+  maxPanes = SPLIT_PEEK_MAX_PANES,
+): ProjectSession[] {
+  const byId = new Map(sessions.map((session) => [session.session_id, session]));
+  const resolved: ProjectSession[] = [];
+  for (const id of pinnedIds) {
+    const match = byId.get(id);
+    if (match && !resolved.some((s) => s.session_id === match.session_id)) {
+      resolved.push(match);
+      if (resolved.length >= maxPanes) break;
+    }
+  }
+  return resolved;
+}
+
+/** Seed 2-4 pane Split Peek IDs when entering Split Peek mode, preferring distinct harnesses. */
+export function seedSplitPeekIds(
+  currentIds: readonly string[],
+  sessions: readonly ProjectSession[],
+  minPanes = SPLIT_PEEK_MIN_PANES,
+  maxPanes = SPLIT_PEEK_MAX_PANES,
+): string[] {
+  const validSet = new Set(sessions.map((s) => s.session_id));
+  const next = currentIds.filter((id) => validSet.has(id)).slice(0, maxPanes);
+  const target = Math.min(maxPanes, sessions.length);
+  if (next.length >= Math.min(minPanes, target)) return next;
+
+  const picked = new Set(next);
+  const seenHarnesses = new Set(
+    next
+      .map((id) => sessions.find((s) => s.session_id === id)?.harness)
+      .filter((h): h is HarnessId => Boolean(h)),
+  );
+
+  // First pass: pick sessions with distinct harnesses so multi-harness monitoring starts diverse.
+  for (const session of sessions) {
+    if (next.length >= target) break;
+    if (picked.has(session.session_id)) continue;
+    if (session.harness && !seenHarnesses.has(session.harness)) {
+      picked.add(session.session_id);
+      seenHarnesses.add(session.harness);
+      next.push(session.session_id);
+    }
+  }
+
+  // Second pass: fill remaining slots up to target (2-4 panes).
+  for (const session of sessions) {
+    if (next.length >= target) break;
+    if (picked.has(session.session_id)) continue;
+    picked.add(session.session_id);
+    next.push(session.session_id);
+  }
+
+  return next;
 }

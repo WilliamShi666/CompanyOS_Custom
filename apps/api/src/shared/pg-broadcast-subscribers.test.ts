@@ -54,6 +54,8 @@ describe('pg-broadcast subscriber isolation', () => {
       broadcast.SPACE_ACCESS_BUST_CHANNEL,
       broadcast.SESSION_LIST_BUST_CHANNEL,
       broadcast.BILLING_BUST_CHANNEL,
+      broadcast.SESSION_SEARCH_INDEX_CHANNEL,
+      broadcast.GATEWAY_BREAKER_CHANNEL,
     ]);
   });
 
@@ -164,4 +166,18 @@ describe('pg-broadcast subscriber isolation', () => {
       expect(() => fire(channel, 'free-form')).not.toThrow();
     });
   }
+
+  test('gateway breaker hint: invalid JSON dropped, valid hint delivered, throw swallowed', () => {
+    const seen: Array<{ key: string; openUntilMs: number }> = [];
+    broadcast.onGatewayBreakerHint((hint) => seen.push(hint));
+    fire(broadcast.GATEWAY_BREAKER_CHANNEL, 'not-json');
+    fire(broadcast.GATEWAY_BREAKER_CHANNEL, JSON.stringify({ key: '', openUntilMs: 123 }));
+    fire(broadcast.GATEWAY_BREAKER_CHANNEL, JSON.stringify({ key: 'anthropic|messages|k1', openUntilMs: 999999 }));
+    expect(seen).toEqual([{ key: 'anthropic|messages|k1', openUntilMs: 999999 }]);
+    broadcast.onGatewayBreakerHint(boom);
+    expect(() =>
+      fire(broadcast.GATEWAY_BREAKER_CHANNEL, JSON.stringify({ key: 'k', openUntilMs: 1 })),
+    ).not.toThrow();
+    broadcast.onGatewayBreakerHint(null);
+  });
 });

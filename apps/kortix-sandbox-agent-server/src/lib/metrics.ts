@@ -11,6 +11,7 @@ const KNOWN_HARNESSES = new Set([
   'pi-minimal',
   'claude-code',
   'codex',
+  'deepseek-harness',
   'hermes',
 ])
 

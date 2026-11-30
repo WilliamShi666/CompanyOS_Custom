@@ -17,6 +17,13 @@ import { type SubscriptionUsage, subscriptionUsageFromHeaders } from '../usage/s
 import { passthroughHeaders } from './chat-shared';
 import { type CircuitBreakers, breakerKey, tripsBreaker, upstreamBreakers } from './circuit-breaker';
 import {
+  type RequestPriority,
+  type UpstreamConcurrencyGate,
+  concurrencyKeyForDescriptor,
+  isThrottleStatus,
+  upstreamConcurrencyGate,
+} from './upstream-concurrency';
+import {
   UPSTREAM_HEADERS_TIMEOUT_MS,
   fallbackCandidates,
   fallbackModelsOf,
@@ -768,6 +775,8 @@ export interface DirectDispatchInput {
   signal?: AbortSignal;
   fetchImpl?: FetchImpl;
   breakers?: CircuitBreakers;
+  upstreamConcurrency?: UpstreamConcurrencyGate;
+  priority?: RequestPriority;
   logger: GatewayLogger;
   inactivityTimeoutMs?: number;
   heartbeatMs?: number;
@@ -881,6 +890,10 @@ export async function executeDirectDispatch(input: DirectDispatchInput): Promise
   } = input;
   const baseFetch = input.fetchImpl ?? upstreamFetch;
   const breakers = input.breakers ?? upstreamBreakers;
+  const concurrencyGate = input.upstreamConcurrency ?? upstreamConcurrencyGate;
+  const priority: RequestPriority =
+    input.priority ??
+    (inboundHeaders?.['x-kortix-priority'] === 'background' ? 'background' : 'interactive');
   const rawInitial = input.candidates?.length ? input.candidates : [primary];
   const initialCandidates = input.onProtocolFallback
     ? rawInitial
@@ -1001,10 +1014,54 @@ export async function executeDirectDispatch(input: DirectDispatchInput): Promise
       }
     }
 
+    const concKey = concurrencyKeyForDescriptor(current, protocol);
+    const concLease = concurrencyGate.tryAcquire(concKey, priority);
+    if (!concLease.acquired) {
+      const next = await resolveNextStep(429, true);
+      if (next) {
+        candidatesTried.push(`${label(current, currentModel)}:${concLease.reason}`);
+        attemptFailures.push({
+          attempt: attemptFailures.length + 1,
+          provider: shownProvider(current),
+          routeModel: currentModel,
+          resolvedModel: shownModel(current, currentModel),
+          stage: 'dispatch',
+          status: 429,
+          code: concLease.reason,
+          message:
+            concLease.reason === 'background_shed'
+              ? 'Skipped: background request shed due to high upstream utilization.'
+              : 'Skipped: upstream concurrency limit reached.',
+        });
+        currentModel = next.model;
+        candidates = next.candidates;
+        index = next.index;
+        current = candidates[index]!;
+        continue;
+      }
+      input.onUpstreamResponse?.();
+      const message =
+        concLease.reason === 'background_shed'
+          ? 'Background request shed due to high upstream utilization.'
+          : 'Upstream concurrency limit reached.';
+      const publicFailure = { status: 429, code: concLease.reason, message };
+      await input.settle(null, null, undefined, {
+        served: current,
+        servedModel: currentModel,
+        attempts,
+        candidatesTried,
+        attemptFailures,
+        upstreamStatus: 429,
+        publicFailure,
+      });
+      return protocolErrorResponse(protocol, 429, message, 1);
+    }
+
     attempts += 1;
     candidatesTried.push(label(current, currentModel));
     const admittedAt = breakers.now();
     let reported = false;
+    let leaseTransferred = false;
     let response: Response | null = null;
     let thrown: unknown = null;
 
@@ -1015,118 +1072,137 @@ export async function executeDirectDispatch(input: DirectDispatchInput): Promise
     );
 
     try {
-      response = await sendDirectRequest(protocol, payload, current, {
-        fetchImpl: fetchWithTimeout,
-        signal,
-        requestId,
-        traceparent,
-        inboundHeaders,
-      });
-      if (response.ok) {
-        breakers.success(key, admittedAt);
-        reported = true;
-      } else if (tripsBreaker(response.status)) {
-        breakers.failure(key, {
-          provider: current.provider,
-          model: current.resolvedModel ?? currentModel,
-          protocol,
-          reason: String(response.status),
-          publicListing: current.billingMode !== 'none',
-        });
-        reported = true;
-      }
-    } catch (error) {
-      thrown = error;
-      if (!(error instanceof ClientAbortError || signal?.aborted)) {
-        const status = error instanceof UpstreamHttpError ? error.status : undefined;
-        if (tripsBreaker(status)) {
-          breakers.failure(key, {
-            provider: current.provider,
-            model: current.resolvedModel ?? currentModel,
-            protocol,
-            reason: status === undefined ? 'network_error' : String(status),
-            publicListing: current.billingMode !== 'none',
-          });
-          reported = true;
-        }
-      }
-    } finally {
-      if (!reported && admitted) breakers.release(key);
-    }
-
-    if (response?.ok) {
-      input.onUpstreamResponse?.();
-      input.onSuccess?.({
-        model: currentModel,
-        descriptor: current,
-        attemptFailures: [...attemptFailures],
-      });
-      const meta: DirectDispatchMeta = {
-        served: current,
-        servedModel: currentModel,
-        attempts,
-        candidatesTried,
-        attemptFailures,
-        upstreamStatus: response.status,
-        publicFailure: null,
-      };
-      const responseHeaders = nameModels(
-        current.publicProvider
-          ? publicResponseHeaders(response.headers)
-          : passthroughHeaders(response.headers),
-      );
-      const inactivityTimeoutMs =
-        input.inactivityTimeoutMs ??
-        (current.reasoning || hasReasoningConfig(protocol, body)
-          ? REASONING_STREAM_INACTIVITY_MS
-          : DEFAULT_STREAM_INACTIVITY_MS);
-      const contentType = response.headers.get('content-type') ?? '';
-      if (streaming && contentType.includes('text/event-stream') && response.body) {
-        const stream = relayDirectStream({
-          upstreamBody: response.body,
-          protocol,
-          inactivityTimeoutMs,
-          heartbeatMs: input.heartbeatMs,
-          maskErrorMessage: Boolean(current.publicProvider),
-          ...(current.publicProvider
-            ? { rewriteLines: (text: string) => publicDirectSseLines(protocol, text, currentModel) }
-            : {}),
+      try {
+        response = await sendDirectRequest(protocol, payload, current, {
+          fetchImpl: fetchWithTimeout,
           signal,
-          settle: (usage, streamError, observed) =>
-            input.settle(usage, streamError, observed, meta),
+          requestId,
+          traceparent,
+          inboundHeaders,
         });
-        return new Response(stream, {
+        if (response.ok) {
+          breakers.success(key, admittedAt);
+          concurrencyGate.onSuccess(concKey);
+          reported = true;
+        } else {
+          if (isThrottleStatus(response.status)) {
+            concurrencyGate.onThrottle(concKey);
+          }
+          if (tripsBreaker(response.status)) {
+            breakers.failure(key, {
+              provider: current.provider,
+              model: current.resolvedModel ?? currentModel,
+              protocol,
+              reason: String(response.status),
+              publicListing: current.billingMode !== 'none',
+            });
+            reported = true;
+          }
+        }
+      } catch (error) {
+        thrown = error;
+        if (!(error instanceof ClientAbortError || signal?.aborted)) {
+          const status = error instanceof UpstreamHttpError ? error.status : undefined;
+          if (isThrottleStatus(status)) {
+            concurrencyGate.onThrottle(concKey);
+          }
+          if (tripsBreaker(status)) {
+            breakers.failure(key, {
+              provider: current.provider,
+              model: current.resolvedModel ?? currentModel,
+              protocol,
+              reason: status === undefined ? 'network_error' : String(status),
+              publicListing: current.billingMode !== 'none',
+            });
+            reported = true;
+          }
+        }
+      } finally {
+        if (!reported && admitted) breakers.release(key);
+      }
+
+      if (response?.ok) {
+        input.onUpstreamResponse?.();
+        input.onSuccess?.({
+          model: currentModel,
+          descriptor: current,
+          attemptFailures: [...attemptFailures],
+        });
+        const meta: DirectDispatchMeta = {
+          served: current,
+          servedModel: currentModel,
+          attempts,
+          candidatesTried,
+          attemptFailures,
+          upstreamStatus: response.status,
+          publicFailure: null,
+        };
+        const responseHeaders = nameModels(
+          current.publicProvider
+            ? publicResponseHeaders(response.headers)
+            : passthroughHeaders(response.headers),
+        );
+        const inactivityTimeoutMs =
+          input.inactivityTimeoutMs ??
+          (current.reasoning || hasReasoningConfig(protocol, body)
+            ? REASONING_STREAM_INACTIVITY_MS
+            : DEFAULT_STREAM_INACTIVITY_MS);
+        const contentType = response.headers.get('content-type') ?? '';
+        if (streaming && contentType.includes('text/event-stream') && response.body) {
+          leaseTransferred = true;
+          const stream = relayDirectStream({
+            upstreamBody: response.body,
+            protocol,
+            inactivityTimeoutMs,
+            heartbeatMs: input.heartbeatMs,
+            maskErrorMessage: Boolean(current.publicProvider),
+            ...(current.publicProvider
+              ? { rewriteLines: (text: string) => publicDirectSseLines(protocol, text, currentModel) }
+              : {}),
+            signal,
+            settle: async (usage, streamError, observed) => {
+              try {
+                await input.settle(usage, streamError, observed, meta);
+              } finally {
+                concLease.release();
+              }
+            },
+          });
+          return new Response(stream, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: responseHeaders,
+          });
+        }
+
+        let responseText: string;
+        try {
+          responseText = await response.text();
+        } catch (error) {
+          await input.settle(null, null, { outputChars: 0, clientStopped: true }, meta);
+          throw error;
+        }
+        const parsed = (() => {
+          try {
+            return JSON.parse(responseText) as unknown;
+          } catch {
+            return null;
+          }
+        })();
+        const usage = extractDirectUsageFromJson(protocol, parsed);
+        await input.settle(usage, null, { outputChars: 0, clientStopped: false }, meta);
+        const bodyText =
+          current.publicProvider && parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? JSON.stringify(publicDirectPayload(protocol, parsed as Record<string, unknown>, currentModel))
+            : responseText;
+        return new Response(bodyText, {
           status: response.status,
           statusText: response.statusText,
           headers: responseHeaders,
         });
       }
-
-      let responseText: string;
-      try {
-        responseText = await response.text();
-      } catch (error) {
-        await input.settle(null, null, { outputChars: 0, clientStopped: true }, meta);
-        throw error;
-      }
-      const parsed = (() => {
-        try {
-          return JSON.parse(responseText) as unknown;
-        } catch {
-          return null;
-        }
-      })();
-      const usage = extractDirectUsageFromJson(protocol, parsed);
-      await input.settle(usage, null, { outputChars: 0, clientStopped: false }, meta);
-      const bodyText =
-        current.publicProvider && parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-          ? JSON.stringify(publicDirectPayload(protocol, parsed as Record<string, unknown>, currentModel))
-          : responseText;
-      return new Response(bodyText, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: responseHeaders,
-      });
+    } finally {
+      if (!leaseTransferred) concLease.release();
     }
 
     // Handle 401 refreshable credential once

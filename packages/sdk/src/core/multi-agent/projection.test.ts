@@ -433,4 +433,235 @@ describe('buildMultiAgentProjection', () => {
       has_mailboxes: false,
     });
   });
+
+  test('merges deepseek-harness runtimeProjection tasks and peer_handoffs when REST tasks and peerMessages are empty', () => {
+    const projection = buildMultiAgentProjection({
+      projectId: 'proj_1',
+      sessionId: 'ses_dsh_lead',
+      tasks: [],
+      peerMessages: [],
+      nowMs: NOW_MS,
+      runtimeProjection: {
+        agents: [
+          {
+            id: 'dsh-coder-1',
+            thread_id: 'dsh-worker:dsh-coder-1',
+            name: 'coder-1',
+            handle: 'coder-1',
+            role: 'teammate',
+            execution_kind: 'in_process_thread',
+            harness: 'deepseek-harness',
+            liveness: 'working',
+            working_since: isoAgo(60_000),
+            last_activity_at: isoAgo(5_000),
+          },
+        ],
+        tasks: [
+          {
+            id: '1',
+            seq: 1,
+            subject: 'Parse NDJSON stream',
+            status: 'failed',
+            raw_status: 'failed',
+            owner_agent_id: 'dsh-coder-1',
+            owner_handle: 'coder-1',
+            depends_on: [],
+            summary: 'Malformed checkpoint line 42',
+            created_at: isoAgo(60_000),
+            updated_at: isoAgo(10_000),
+          },
+          {
+            task_id: '2',
+            seq: 2,
+            title: 'Verify schema',
+            status: 'pending',
+            owner: 'dsh-qa',
+            blocked_by: [1],
+            created_at: isoAgo(30_000),
+            updated_at: isoAgo(5_000),
+          },
+        ],
+        peer_handoffs: [
+          {
+            id: 'hm-dsh-1',
+            from_id: 'dsh-coder-1',
+            from_handle: 'coder-1',
+            to_id: 'ses_dsh_lead',
+            to_handle: 'lead',
+            type: 'message',
+            status: 'held',
+            summary: 'Approve retry?',
+            body: 'Approve retry after NDJSON failure?',
+            created_at: isoAgo(15_000),
+          },
+          {
+            id: 'hm-dsh-2',
+            from_agent_id: 'ses_dsh_lead',
+            to_agent_id: 'dsh-qa',
+            status: 'delivered',
+            summary: 'Hold verification',
+            body: 'Wait for coder-1 retry',
+            created_at: isoAgo(10_000),
+          },
+        ],
+      },
+    });
+
+    expect(projection.tasks).toHaveLength(2);
+    expect(projection.tasks[0]).toMatchObject({
+      id: '1',
+      seq: 1,
+      subject: 'Parse NDJSON stream',
+      status: 'failed',
+      raw_status: 'failed',
+      owner_handle: 'coder-1',
+      summary: 'Malformed checkpoint line 42',
+      depends_on: [],
+      blocks: [2],
+    });
+    expect(projection.tasks[1]).toMatchObject({
+      id: '2',
+      seq: 2,
+      subject: 'Verify schema',
+      status: 'blocked',
+      owner_handle: 'dsh-qa',
+      depends_on: [1],
+      blocks: [],
+    });
+
+    expect(projection.handoffs).toHaveLength(2);
+    expect(projection.handoffs[0]).toMatchObject({
+      id: 'hm-dsh-1',
+      from_id: 'dsh-coder-1',
+      to_id: 'ses_dsh_lead',
+      status: 'held',
+      requires_approval: true,
+      summary: 'Approve retry?',
+      message: 'Approve retry after NDJSON failure?',
+      decided_at: null,
+    });
+    expect(projection.handoffs[1]).toMatchObject({
+      id: 'hm-dsh-2',
+      from_id: 'ses_dsh_lead',
+      to_id: 'dsh-qa',
+      status: 'delivered',
+      requires_approval: false,
+      summary: 'Hold verification',
+      message: 'Wait for coder-1 retry',
+    });
+
+    expect(projection.capabilities).toEqual({
+      has_agents: true,
+      has_tasks: true,
+      has_dag_edges: true,
+      has_mailboxes: true,
+    });
+    expect(projection.counts).toMatchObject({
+      total_tasks: 2,
+      completed_tasks: 0,
+      pending_approvals: 1,
+    });
+  });
+
+  test('deduplicates runtimeProjection tasks and peer_handoffs against REST inputs with REST taking precedence', () => {
+    const restTask: SessionTask = {
+      seq: 1,
+      lead_session_id: 'ses_dsh_lead',
+      subject: 'REST canonical subject',
+      description: 'From REST',
+      status: 'completed',
+      owner_handle: 'coder-1',
+      owner_session_id: 'ses_coder_1',
+      blocked_by: [],
+      blocked: false,
+      summary: 'Finished cleanly',
+      created_by_session_id: 'ses_dsh_lead',
+      created_at: isoAgo(120_000),
+      updated_at: isoAgo(20_000),
+    };
+    const restMsg: PeerMessage = {
+      id: 'hm-1',
+      project_id: 'proj_1',
+      from_session_id: 'ses_coder_1',
+      from_handle: 'coder-1',
+      to_session_id: 'ses_dsh_lead',
+      to_handle: 'lead',
+      type: 'message',
+      message: 'REST canonical body',
+      summary: 'Canonical',
+      status: 'delivered',
+      notify_when_idle: false,
+      created_at: isoAgo(30_000),
+      decided_at: isoAgo(25_000),
+    };
+
+    const projection = buildMultiAgentProjection({
+      projectId: 'proj_1',
+      sessionId: 'ses_dsh_lead',
+      tasks: [restTask],
+      peerMessages: [restMsg],
+      nowMs: NOW_MS,
+      runtimeProjection: {
+        tasks: [
+          {
+            id: '1',
+            seq: 1,
+            subject: 'Stale runtime subject',
+            status: 'in_progress',
+          },
+          {
+            id: '2',
+            seq: 2,
+            subject: 'Runtime-only task',
+            status: 'pending',
+            depends_on: [1],
+          },
+        ],
+        peer_handoffs: [
+          {
+            id: 'hm-1',
+            from_id: 'dsh-coder-1',
+            to_id: 'ses_dsh_lead',
+            status: 'held',
+            body: 'Stale runtime body',
+          },
+          {
+            id: 'hm-2',
+            from_id: 'dsh-qa',
+            to_id: 'ses_dsh_lead',
+            status: 'delivered',
+            body: 'Runtime-only handoff',
+          },
+        ],
+      },
+    });
+
+    expect(projection.tasks).toHaveLength(2);
+    expect(projection.tasks[0]).toMatchObject({
+      id: '1',
+      seq: 1,
+      subject: 'REST canonical subject',
+      status: 'completed',
+      summary: 'Finished cleanly',
+      blocks: [2],
+    });
+    expect(projection.tasks[1]).toMatchObject({
+      id: '2',
+      seq: 2,
+      subject: 'Runtime-only task',
+      status: 'ready',
+      depends_on: [1],
+    });
+
+    expect(projection.handoffs).toHaveLength(2);
+    expect(projection.handoffs.find((h) => h.id === 'hm-1')).toMatchObject({
+      status: 'delivered',
+      message: 'REST canonical body',
+      requires_approval: false,
+    });
+    expect(projection.handoffs.find((h) => h.id === 'hm-2')).toMatchObject({
+      status: 'delivered',
+      message: 'Runtime-only handoff',
+    });
+  });
 });

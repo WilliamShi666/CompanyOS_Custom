@@ -3,7 +3,7 @@ import { config } from './config';
 import { bunRequestBodyCeilingBytes } from './request-body-ceiling';
 import { buildServer, perRequestCapBytes } from './server';
 
-const { app, traces, inflightRequests } = buildServer();
+const { app, traces, inflightRequests, shutdown: shutdownServer } = buildServer();
 
 const server = Bun.serve({
   port: config.port,
@@ -63,6 +63,7 @@ const shutdown = async () => {
   if (remaining > 0)
     console.warn(`[gateway] drain budget expired with ${remaining} request(s) still in flight`);
   else console.log('[gateway] drained cleanly');
+  shutdownServer();
   if (traces) await traces.shutdown();
   process.exit(0);
 };

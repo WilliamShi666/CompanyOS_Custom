@@ -43,6 +43,8 @@ export interface ApiClient {
   putReplay: (key: string, answer: ReplayedResponse) => Promise<void>;
   recordTrace: (trace: GatewayTrace) => Promise<void>;
   listModels: (principal: AuthedPrincipal, opts?: ListModelsOptions) => Promise<ModelCatalog>;
+  publishBreakerHint: (key: string, openUntilMs: number) => void;
+  getBreakerHints: () => Promise<Array<{ key: string; open_until_ms: number }>>;
   ping: () => Promise<ApiPingResult>;
 }
 
@@ -122,7 +124,7 @@ function clientErrorFrom400(body: string | undefined): Error & { status: 400; co
 }
 
 export function createApiClient(opts: ApiClientOptions): ApiClient {
-  const { post, ping } = createControlPlaneTransport(opts);
+  const { get, post, postFireAndForget, ping } = createControlPlaneTransport(opts);
   // ponytail: per-process memo; a mixed fleet mid-rollout can flip it once per minute.
   let admitMissingUntil = 0;
 
@@ -324,6 +326,15 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         }
         throw error;
       }
+    },
+    publishBreakerHint: (key, openUntilMs) => {
+      postFireAndForget('/internal/gateway/breaker-hint', { key, open_until_ms: openUntilMs });
+    },
+    getBreakerHints: async () => {
+      const result = await get<{ hints?: Array<{ key: string; open_until_ms: number }> }>(
+        '/internal/gateway/breaker-hints',
+      );
+      return Array.isArray(result.hints) ? result.hints : [];
     },
     ping,
   };

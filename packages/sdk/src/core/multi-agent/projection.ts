@@ -236,8 +236,50 @@ export interface RuntimeMultiAgentNode {
   can_stop?: boolean;
 }
 
+export interface RuntimeMultiAgentTask {
+  id?: string;
+  task_id?: string;
+  seq?: number;
+  subject?: string;
+  title?: string;
+  description?: string;
+  status?: TaskNodeStatus | SessionTaskStatus;
+  raw_status?: SessionTaskStatus;
+  owner?: string | null;
+  owner_agent_id?: string | null;
+  owner_handle?: string | null;
+  owner_session_id?: string | null;
+  depends_on?: readonly number[];
+  blocked_by?: readonly number[];
+  blocks?: readonly number[];
+  summary?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface RuntimeMultiAgentHandoff {
+  id: string;
+  from_id?: string;
+  from_agent_id?: string;
+  from_handle?: string;
+  to_id?: string;
+  to_agent_id?: string;
+  to_handle?: string;
+  type?: PeerMessageType;
+  status?: PeerMessageStatus;
+  summary?: string | null;
+  body?: string | null;
+  message?: string | null;
+  notify_when_idle?: boolean;
+  requires_approval?: boolean;
+  created_at?: string;
+  decided_at?: string | null;
+}
+
 export interface RuntimeMultiAgentProjection {
   agents?: readonly RuntimeMultiAgentNode[];
+  tasks?: readonly RuntimeMultiAgentTask[];
+  peer_handoffs?: readonly RuntimeMultiAgentHandoff[];
 }
 
 export interface BuildMultiAgentProjectionInput {
@@ -592,58 +634,173 @@ function mergeOverlay(base: AgentNode, overlay: AgentNode): AgentNode {
   };
 }
 
-function buildTaskNodes(tasks: readonly SessionTask[]): TaskNode[] {
-  const bySeq = new Map<number, SessionTask>();
-  for (const task of tasks) bySeq.set(task.seq, task);
+interface NormalizedTaskInput {
+  id: string;
+  seq: number;
+  subject: string;
+  description: string;
+  explicitStatus: TaskNodeStatus | SessionTaskStatus;
+  rawStatus: SessionTaskStatus;
+  blocked: boolean;
+  ownerHandle: string | null;
+  ownerSessionId: string | null;
+  dependsOn: number[];
+  explicitBlocks: number[];
+  summary: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
-  const blocksMap = new Map<number, number[]>();
-  const dependsMap = new Map<number, number[]>();
-  for (const task of tasks) {
-    const deps = [...new Set(task.blocked_by)].sort((a, b) => a - b);
-    dependsMap.set(task.seq, deps);
-    for (const dep of deps) {
-      const list = blocksMap.get(dep) ?? [];
-      list.push(task.seq);
-      blocksMap.set(dep, list);
+function toNumericDeps(raw: readonly unknown[] | undefined): number[] {
+  if (!raw) return [];
+  const deps: number[] = [];
+  for (const item of raw) {
+    if (typeof item === 'number' && Number.isInteger(item) && item >= 0) {
+      deps.push(item);
+    } else if (typeof item === 'string') {
+      const m = item.match(/(\d+)$/);
+      if (m) deps.push(Number(m[1]));
+    }
+  }
+  return [...new Set(deps)].sort((a, b) => a - b);
+}
+
+function resolveRuntimeTaskSeq(id: string, seqRaw: number | undefined, fallbackSeq: number): number {
+  if (typeof seqRaw === 'number' && Number.isInteger(seqRaw) && seqRaw >= 0) return seqRaw;
+  const m = id.match(/(\d+)$/);
+  if (m) return Number(m[1]);
+  return fallbackSeq;
+}
+
+function toRawTaskStatus(status: TaskNodeStatus | SessionTaskStatus | undefined, rawStatus?: SessionTaskStatus): SessionTaskStatus {
+  if (rawStatus) return rawStatus;
+  if (status === 'completed' || status === 'failed' || status === 'in_progress') return status;
+  return 'pending';
+}
+
+function buildTaskNodes(
+  restTasks: readonly SessionTask[],
+  runtimeTasks: readonly RuntimeMultiAgentTask[],
+  nowIso: string,
+): TaskNode[] {
+  const byId = new Map<string, NormalizedTaskInput>();
+  let maxSeq = 0;
+
+  for (const task of restTasks) {
+    const id = String(task.seq);
+    if (task.seq > maxSeq) maxSeq = task.seq;
+    byId.set(id, {
+      id,
+      seq: task.seq,
+      subject: task.subject,
+      description: task.description,
+      explicitStatus: task.status,
+      rawStatus: task.status,
+      blocked: task.blocked,
+      ownerHandle: task.owner_handle,
+      ownerSessionId: task.owner_session_id,
+      dependsOn: [...new Set(task.blocked_by)].sort((a, b) => a - b),
+      explicitBlocks: [],
+      summary: task.summary ?? null,
+      createdAt: task.created_at,
+      updatedAt: task.updated_at,
+    });
+  }
+
+  for (const rt of runtimeTasks) {
+    const candidateId = rt.id ?? rt.task_id ?? (rt.seq !== undefined ? String(rt.seq) : '');
+    if (candidateId && byId.has(candidateId)) continue;
+    const seq = resolveRuntimeTaskSeq(candidateId, rt.seq, maxSeq + 1);
+    if (seq > maxSeq) maxSeq = seq;
+    const id = candidateId || String(seq);
+    if (byId.has(id)) continue;
+
+    const explicitStatus = rt.status ?? 'pending';
+    byId.set(id, {
+      id,
+      seq,
+      subject: rt.subject ?? rt.title ?? `Task #${seq}`,
+      description: rt.description ?? '',
+      explicitStatus,
+      rawStatus: toRawTaskStatus(explicitStatus, rt.raw_status),
+      blocked: explicitStatus === 'blocked',
+      ownerHandle: rt.owner_handle ?? rt.owner ?? rt.owner_agent_id ?? null,
+      ownerSessionId: rt.owner_session_id ?? null,
+      dependsOn: toNumericDeps(rt.depends_on ?? rt.blocked_by),
+      explicitBlocks: toNumericDeps(rt.blocks),
+      summary: rt.summary ?? null,
+      createdAt: rt.created_at ?? nowIso,
+      updatedAt: rt.updated_at ?? rt.created_at ?? nowIso,
+    });
+  }
+
+  const merged = [...byId.values()];
+  const blocksMap = new Map<number, Set<number>>();
+  const statusBySeq = new Map<number, TaskNodeStatus | SessionTaskStatus>();
+
+  for (const task of merged) {
+    if (!statusBySeq.has(task.seq)) {
+      statusBySeq.set(task.seq, task.explicitStatus);
+    }
+    if (task.explicitBlocks.length > 0) {
+      let set = blocksMap.get(task.seq);
+      if (!set) {
+        set = new Set<number>();
+        blocksMap.set(task.seq, set);
+      }
+      for (const b of task.explicitBlocks) set.add(b);
+    }
+    for (const dep of task.dependsOn) {
+      let set = blocksMap.get(dep);
+      if (!set) {
+        set = new Set<number>();
+        blocksMap.set(dep, set);
+      }
+      set.add(task.seq);
     }
   }
 
-  return [...bySeq.values()]
-    .sort((a, b) => a.seq - b.seq)
+  return merged
+    .sort((a, b) => a.seq - b.seq || a.id.localeCompare(b.id))
     .map((task) => {
-      const dependsOn = dependsMap.get(task.seq) ?? [];
-      const blocks = (blocksMap.get(task.seq) ?? []).sort((a, b) => a - b);
+      const blocks = [...(blocksMap.get(task.seq) ?? [])].sort((a, b) => a - b);
       let status: TaskNodeStatus;
-      if (task.status === 'completed') status = 'completed';
-      else if (task.status === 'failed') status = 'failed';
-      else if (task.status === 'in_progress') status = 'in_progress';
+      if (task.explicitStatus === 'completed') status = 'completed';
+      else if (task.explicitStatus === 'failed') status = 'failed';
+      else if (task.explicitStatus === 'in_progress') status = 'in_progress';
+      else if (task.explicitStatus === 'blocked') status = 'blocked';
+      else if (task.explicitStatus === 'ready') status = 'ready';
       else {
         const hasOpenDep =
-          task.blocked || dependsOn.some((depSeq) => bySeq.get(depSeq)?.status !== 'completed');
+          task.blocked || task.dependsOn.some((depSeq) => statusBySeq.get(depSeq) !== 'completed');
         status = hasOpenDep ? 'blocked' : 'ready';
       }
       return {
-        id: String(task.seq),
+        id: task.id,
         seq: task.seq,
         subject: task.subject,
         description: task.description,
         status,
-        raw_status: task.status,
-        owner_handle: task.owner_handle,
-        owner_session_id: task.owner_session_id,
-        depends_on: dependsOn,
+        raw_status: task.rawStatus,
+        owner_handle: task.ownerHandle,
+        owner_session_id: task.ownerSessionId,
+        depends_on: task.dependsOn,
         blocks,
-        summary: task.summary ?? null,
-        created_at: task.created_at,
-        updated_at: task.updated_at,
+        summary: task.summary,
+        created_at: task.createdAt,
+        updated_at: task.updatedAt,
       };
     });
 }
 
-function buildPeerHandoffs(messages: readonly PeerMessage[]): PeerHandoffEvent[] {
+function buildPeerHandoffs(
+  restMessages: readonly PeerMessage[],
+  runtimeHandoffs: readonly RuntimeMultiAgentHandoff[],
+  nowIso: string,
+): PeerHandoffEvent[] {
   const seen = new Set<string>();
   const out: PeerHandoffEvent[] = [];
-  for (const msg of messages) {
+  for (const msg of restMessages) {
     if (seen.has(msg.id)) continue;
     seen.add(msg.id);
     out.push({
@@ -660,6 +817,34 @@ function buildPeerHandoffs(messages: readonly PeerMessage[]): PeerHandoffEvent[]
       requires_approval: msg.status === 'held',
       created_at: msg.created_at,
       decided_at: msg.decided_at,
+    });
+  }
+  for (const handoff of runtimeHandoffs) {
+    if (seen.has(handoff.id)) continue;
+    seen.add(handoff.id);
+    const status: PeerMessageStatus = handoff.status ?? 'delivered';
+    const fromId = handoff.from_id ?? handoff.from_agent_id ?? '';
+    const toId = handoff.to_id ?? handoff.to_agent_id ?? '';
+    const createdAt = handoff.created_at ?? nowIso;
+    out.push({
+      id: handoff.id,
+      from_id: fromId,
+      from_handle: handoff.from_handle ?? fromId,
+      to_id: toId,
+      to_handle: handoff.to_handle ?? toId,
+      type: handoff.type ?? 'message',
+      status,
+      summary: handoff.summary ?? null,
+      message: handoff.message ?? handoff.body ?? '',
+      notify_when_idle: handoff.notify_when_idle ?? false,
+      requires_approval: handoff.requires_approval ?? status === 'held',
+      created_at: createdAt,
+      decided_at:
+        handoff.decided_at !== undefined
+          ? handoff.decided_at
+          : status === 'held'
+            ? null
+            : createdAt,
     });
   }
   return out;
@@ -771,8 +956,9 @@ export function buildMultiAgentProjection(
     }
   }
 
-  const tasks = buildTaskNodes(input.tasks ?? []);
-  const handoffs = buildPeerHandoffs(input.peerMessages ?? []);
+  const nowIso = new Date(nowMs).toISOString();
+  const tasks = buildTaskNodes(input.tasks ?? [], input.runtimeProjection?.tasks ?? [], nowIso);
+  const handoffs = buildPeerHandoffs(input.peerMessages ?? [], input.runtimeProjection?.peer_handoffs ?? [], nowIso);
 
   const capabilities: MultiAgentCapabilities = {
     has_agents: agents.length > 0,

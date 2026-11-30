@@ -67,7 +67,7 @@ import {
   useState,
 } from 'react';
 import { AppPreview, AppPreviewBooting } from './easy/app-preview';
-import type { Detail } from './easy/detail-view';
+import { DetailSidebarToggle, type Detail } from './easy/detail-view';
 import {
   isWideDeliverable,
   neighborOutputs,
@@ -647,6 +647,7 @@ export function SessionPanelProvider({
             sessionId={projectSessionId ?? sessionId}
             live={isSessionBusy}
             initialTab={tab}
+            leading={<DetailSidebarToggle className="size-7" />}
             onClose={closeDetail}
           />
         ),

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { GatewayLogger, UpstreamDescriptor } from '../domain';
 import { CircuitBreakers, breakerKey, tripsBreaker } from './circuit-breaker';
 import { dispatch } from './dispatch';
+import { UpstreamConcurrencyGate } from './upstream-concurrency';
 
 const logger: GatewayLogger = { info() {}, warn() {}, error() {} } as unknown as GatewayLogger;
 const meta = { provider: 'p', model: 'm', reason: '503', publicListing: true };
@@ -84,10 +85,12 @@ describe('dispatch with an open circuit', () => {
       { model: 'model-a', candidates: [a], fallbackModels: ['model-b'], fallbackOn: 'transient' } as never,
       {
         requestId: 'r', logger, breakers,
+        upstreamConcurrency: new UpstreamConcurrencyGate(),
         fetchImpl: async (url: string) => { hits.push(new URL(url).host); return ok(); },
         resolveCandidates: async () => [upstream('b')],
       },
     );
+    outcome.releaseConcurrencyLease?.();
     expect('response' in outcome && outcome.response?.status).toBe(200);
     expect(hits).toEqual(['b.test']);
     expect(outcome.attempts).toBe(1);
@@ -102,8 +105,9 @@ describe('dispatch with an open circuit', () => {
     const outcome = await dispatch(
       { model: 'model-a', messages: [] },
       { model: 'model-a', candidates: [a], fallbackModels: [] } as never,
-      { requestId: 'r', logger, breakers, fetchImpl: async (url: string) => { hits.push(new URL(url).host); return ok(); }, resolveCandidates: async () => [] },
+      { requestId: 'r', logger, breakers, upstreamConcurrency: new UpstreamConcurrencyGate(), fetchImpl: async (url: string) => { hits.push(new URL(url).host); return ok(); }, resolveCandidates: async () => [] },
     );
+    outcome.releaseConcurrencyLease?.();
     expect('response' in outcome && outcome.response?.status).toBe(200);
     expect(hits).toEqual(['a.test']);
     expect(breakers.state(breakerKey(a, 'model-a'))).toBe('closed');
@@ -112,10 +116,11 @@ describe('dispatch with an open circuit', () => {
   test('repeated 503s open the circuit for the next request; a 400 never does', async () => {
     const breakers = new CircuitBreakers({ now: clock().now });
     const a = upstream('a');
+    const upstreamConcurrency = new UpstreamConcurrencyGate();
     const run = (status: number) => dispatch(
       { model: 'model-a', messages: [] },
       { model: 'model-a', candidates: [a], fallbackModels: [] } as never,
-      { requestId: 'r', logger, breakers, fetchImpl: async () => new Response('{}', { status }), resolveCandidates: async () => [] },
+      { requestId: 'r', logger, breakers, upstreamConcurrency, fetchImpl: async () => new Response('{}', { status }), resolveCandidates: async () => [] },
     );
     for (let i = 0; i < 6; i++) await run(400);
     expect(breakers.state(breakerKey(a, 'model-a'))).toBe('closed');
@@ -222,10 +227,11 @@ describe('the half-open probe always ends', () => {
 
     const next: string[] = [];
     const outcome = await dispatch({ model: 'model-a', messages: [] }, plan(a), {
-      requestId: 'next', logger, breakers,
+      requestId: 'next', logger, breakers, upstreamConcurrency: new UpstreamConcurrencyGate(),
       fetchImpl: async (url: string) => { next.push(new URL(url).host); return ok(); },
       resolveCandidates: async () => [upstream('b')],
     });
+    outcome.releaseConcurrencyLease?.();
     expect('response' in outcome && outcome.response?.status).toBe(200);
     expect(next).toEqual(['a.test']); // probed again instead of skipping to the fallback
     expect(breakers.state(key)).toBe('closed');
@@ -234,7 +240,7 @@ describe('the half-open probe always ends', () => {
   test('a non-tripping 4xx probe releases it without closing or re-opening', async () => {
     const { breakers, a, key } = trippedPastCooldown();
     await dispatch({ model: 'model-a', messages: [] }, { model: 'model-a', candidates: [a], fallbackModels: [] } as never, {
-      requestId: 'probe', logger, breakers,
+      requestId: 'probe', logger, breakers, upstreamConcurrency: new UpstreamConcurrencyGate(),
       fetchImpl: async () => new Response('{"error":"bad"}', { status: 400 }),
       resolveCandidates: async () => [],
     });

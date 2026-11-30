@@ -21,6 +21,19 @@ const KNOWN_BREAKER_PROTOCOLS = new Set([
   'default',
 ]);
 
+const KNOWN_CONCURRENCY_PROTOCOLS = new Set([
+  'openai-chat',
+  'anthropic-messages',
+  'openai-responses',
+  'openai-compat',
+  'anthropic',
+  'bedrock',
+  'custom',
+  'default',
+]);
+
+const KNOWN_SHED_REASONS = new Set(['background_shed', 'concurrency_limit']);
+
 const KNOWN_INCOMPLETE_REASONS = new Set([
   'upstream_incomplete_stream',
   'upstream_inactivity_timeout',
@@ -138,9 +151,25 @@ export type BreakerStateInput = {
   state: 'closed' | 'half_open' | 'open';
 };
 
+export type UpstreamConcurrencyEntryInput = {
+  provider: string;
+  protocol: string;
+  inFlight: number;
+  window: number;
+};
+
+export type UpstreamConcurrencySnapshotInput = {
+  entries: UpstreamConcurrencyEntryInput[];
+  shedCounts: {
+    background_shed: number;
+    concurrency_limit: number;
+  };
+};
+
 export interface GatewayMetricsDeps {
   getInflightUtilization?: () => number;
   getBreakerStates?: () => BreakerStateInput[];
+  getUpstreamConcurrency?: () => UpstreamConcurrencySnapshotInput;
 }
 
 function normalizeProtocol(protocol: string | undefined): string {
@@ -189,6 +218,20 @@ export function createGatewayMetrics(deps: GatewayMetricsDeps = {}) {
     'gateway_stream_incomplete_total',
     'Total incomplete or prematurely terminated streams by reason.',
   );
+  const upstreamConcurrencyInflight = new Gauge(
+    'gateway_upstream_concurrency_inflight',
+    'Current in-flight upstream requests by provider and protocol.',
+  );
+  const upstreamConcurrencyWindow = new Gauge(
+    'gateway_upstream_concurrency_window',
+    'Current AIMD upstream concurrency window by provider and protocol.',
+  );
+  const upstreamConcurrencyShedTotal = new Counter(
+    'gateway_upstream_concurrency_shed_total',
+    'Total upstream requests shed by the concurrency gate by reason.',
+  );
+
+  const syncedShedCounts = { background_shed: 0, concurrency_limit: 0 };
 
   inflightUtilization.set(0);
 
@@ -208,6 +251,11 @@ export function createGatewayMetrics(deps: GatewayMetricsDeps = {}) {
       if (!metricsEnabled()) return;
       streamIncompleteTotal.inc({ reason: normalizeIncompleteReason(reason) });
     },
+    recordUpstreamShed(reason: string | undefined): void {
+      if (!metricsEnabled()) return;
+      const normalized = reason && KNOWN_SHED_REASONS.has(reason) ? reason : 'other';
+      upstreamConcurrencyShedTotal.inc({ reason: normalized });
+    },
     render(): string {
       const rawUtil = deps.getInflightUtilization ? deps.getInflightUtilization() : 0;
       const clampedUtil = Number.isFinite(rawUtil) ? Math.min(1, Math.max(0, rawUtil)) : 0;
@@ -224,6 +272,29 @@ export function createGatewayMetrics(deps: GatewayMetricsDeps = {}) {
         emitted += 1;
       }
 
+      upstreamConcurrencyInflight.clear();
+      upstreamConcurrencyWindow.clear();
+      const conc = deps.getUpstreamConcurrency ? deps.getUpstreamConcurrency() : null;
+      if (conc) {
+        let concEmitted = 0;
+        for (const entry of conc.entries) {
+          if (concEmitted >= MAX_BREAKER_SERIES) break;
+          const provider = sanitizeProvider(entry.provider);
+          const protocol = KNOWN_CONCURRENCY_PROTOCOLS.has(entry.protocol) ? entry.protocol : 'other';
+          upstreamConcurrencyInflight.set(Math.max(0, entry.inFlight), { provider, protocol });
+          upstreamConcurrencyWindow.set(Math.max(0, entry.window), { provider, protocol });
+          concEmitted += 1;
+        }
+        for (const reason of ['background_shed', 'concurrency_limit'] as const) {
+          const current = conc.shedCounts[reason] ?? 0;
+          const delta = current - syncedShedCounts[reason];
+          if (delta > 0) {
+            upstreamConcurrencyShedTotal.inc({ reason }, delta);
+            syncedShedCounts[reason] = current;
+          }
+        }
+      }
+
       return (
         [
           requestsTotal.render(),
@@ -231,6 +302,9 @@ export function createGatewayMetrics(deps: GatewayMetricsDeps = {}) {
           inflightUtilization.render(),
           circuitBreakerState.render(),
           streamIncompleteTotal.render(),
+          upstreamConcurrencyInflight.render(),
+          upstreamConcurrencyWindow.render(),
+          upstreamConcurrencyShedTotal.render(),
         ].join('\n\n') + '\n'
       );
     },
