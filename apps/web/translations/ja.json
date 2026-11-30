@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "保留中",
         "in_progress": "進行中",
-        "completed": "完了"
+        "completed": "完了",
+        "failed": "失敗"
       },
       "blockedBy": "{tasks} によりブロック中",
       "unowned": "未割り当て"
@@ -26783,7 +26784,8 @@
         "working": "作業中",
         "review": "レビュー待ち",
         "completed": "完了",
-        "ended": "失敗 · 停止"
+        "ended": "失敗 · 停止",
+        "needs_attention": "要確認"
       },
       "state": {
         "working": "作業中",
@@ -26791,17 +26793,107 @@
         "idle": "待機中",
         "completed": "完了",
         "failed": "失敗",
-        "stopped": "停止"
+        "stopped": "停止",
+        "stalled": "停滞",
+        "crashed": "クラッシュ"
       },
       "replyPlaceholder": "返信します。エージェントの次のステップで届きます。",
       "replyLabel": "{title} に返信",
       "sendReply": "返信を送信",
       "replySent": "返信を送信しました",
-      "replyFailed": "返信を送信できませんでした"
+      "replyFailed": "返信を送信できませんでした",
+      "harnessFilter": "ハーネスで絞り込み",
+      "allHarnesses": "すべてのハーネス",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count} ペイン",
+      "closeSplitPeek": "Split Peek を閉じる",
+      "pinToSplitPeek": "Split Peek に固定",
+      "unpinFromSplitPeek": "Split Peek から解除",
+      "splitPeekFull": "Split Peek が上限です（{count} ペイン）",
+      "pinSessionToSplitPeek": "{title} を Split Peek に固定",
+      "unpinSessionFromSplitPeek": "{title} を Split Peek から解除",
+      "closePane": "{title} を閉じる"
     },
     "ultracode": {
       "hint": "エージェントのワークフローとして実行されます",
       "dismiss": "{key} で通常のプロンプトとして送信"
+    },
+    "dag": {
+      "emptyTitle": "タスクはまだありません",
+      "emptyDescription": "このチームで計画されたタスクがここに表示されます。",
+      "taskCount": "{count} 件のタスク",
+      "zoomOut": "縮小",
+      "resetZoom": "ズームをリセット",
+      "zoomIn": "拡大",
+      "fitGraph": "グラフを合わせる",
+      "inspectOwner": "@{handle} を表示",
+      "backLabel": "タスクグラフ",
+      "unowned": "未割り当て",
+      "status": {
+        "pending": "待機中",
+        "in_progress": "進行中",
+        "completed": "完了",
+        "failed": "失敗",
+        "blocked": "ブロック中"
+      }
+    },
+    "activity": {
+      "emptyTitle": "チームアクティビティはまだありません",
+      "emptyDescription": "ピア間の引き継ぎや承認待ちメッセージがここに表示されます。",
+      "approveFailed": "メッセージを配信できませんでした",
+      "rejectFailed": "メッセージを却下できませんでした",
+      "heldSectionLabel": "承認待ちメッセージ",
+      "waitingForApprovalCount": "承認待ち ({count})",
+      "status": {
+        "delivered": "配信済み",
+        "held": "承認待ち",
+        "denied": "却下",
+        "refused": "拒否",
+        "expired": "期限切れ",
+        "dropped": "破棄"
+      }
+    },
+    "detail": {
+      "team": "チーム",
+      "close": "閉じる",
+      "currentAction": "現在のアクション",
+      "currentTool": "現在のツール",
+      "summary": "概要",
+      "error": "エラー",
+      "threadActivity": "スレッドアクティビティ",
+      "steer": "指示",
+      "steerPlaceholder": "{name} に指示…",
+      "steerLabel": "{name} に指示",
+      "steerFailed": "{name} への指示に失敗しました",
+      "stopFailed": "{name} の停止に失敗しました",
+      "inProcessSteerHint": "インプロセスサブエージェントは親セッションスレッド内で動作します。メインのチャット入力欄から指示してください。",
+      "inProcessInactive": "このインプロセスサブエージェントはすでに停止しています。",
+      "externalWorkerHint": "外部ワーカーはワークスペースサンドボックス外で実行され、ステータスチェックポイントのみを報告します。",
+      "inspectAgent": "{name} を表示",
+      "stopAgent": "{name} を停止",
+      "emptyAgentsTitle": "エージェントはまだいません",
+      "emptyAgentsDescription": "このセッションで開始されたサブエージェントやチームメイトがここに表示されます。",
+      "dependencyGraph": "依存関係グラフ",
+      "taskList": "タスクリスト",
+      "viewGraph": "グラフ",
+      "viewList": "リスト",
+      "tabs": {
+        "agents": "エージェント",
+        "tasks": "タスクグラフ",
+        "activity": "アクティビティ"
+      },
+      "urgency": {
+        "needs_attention": "要確認",
+        "working": "作業中",
+        "completed": "完了"
+      },
+      "executionKind": {
+        "cloud_session": "クラウドサンドボックス",
+        "cloud_team_member": "クラウドチームメイト",
+        "in_process_thread": "インプロセス",
+        "local_subagent": "ローカルサブエージェント",
+        "external_worker": "外部ワーカー"
+      }
     }
   },
   "claudeSubscription": {

@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "待处理",
         "in_progress": "进行中",
-        "completed": "已完成"
+        "completed": "已完成",
+        "failed": "失败"
       },
       "blockedBy": "被 {tasks} 阻塞",
       "unowned": "未分配"
@@ -26783,7 +26784,8 @@
         "working": "工作中",
         "review": "待审核",
         "completed": "已完成",
-        "ended": "失败 · 已停止"
+        "ended": "失败 · 已停止",
+        "needs_attention": "需要注意"
       },
       "state": {
         "working": "工作中",
@@ -26791,17 +26793,107 @@
         "idle": "空闲",
         "completed": "已完成",
         "failed": "失败",
-        "stopped": "已停止"
+        "stopped": "已停止",
+        "stalled": "已停滞",
+        "crashed": "已崩溃"
       },
       "replyPlaceholder": "回复。智能体会在下一步收到。",
       "replyLabel": "回复 {title}",
       "sendReply": "发送回复",
       "replySent": "回复已发送",
-      "replyFailed": "无法发送回复"
+      "replyFailed": "无法发送回复",
+      "harnessFilter": "按 Harness 筛选",
+      "allHarnesses": "全部 Harness",
+      "splitPeek": "分屏预览",
+      "splitPeekCount": "分屏预览 · {count} 个窗格",
+      "closeSplitPeek": "关闭分屏预览",
+      "pinToSplitPeek": "固定到分屏预览",
+      "unpinFromSplitPeek": "从分屏预览取消固定",
+      "splitPeekFull": "分屏预览已满（{count} 个窗格）",
+      "pinSessionToSplitPeek": "将 {title} 固定到分屏预览",
+      "unpinSessionFromSplitPeek": "将 {title} 从分屏预览取消固定",
+      "closePane": "关闭 {title}"
     },
     "ultracode": {
       "hint": "以智能体工作流的方式运行",
       "dismiss": "{key} 作为普通提示词发送"
+    },
+    "dag": {
+      "emptyTitle": "暂无任务",
+      "emptyDescription": "为此团队规划的任务将显示在此处。",
+      "taskCount": "{count} 个任务",
+      "zoomOut": "缩小",
+      "resetZoom": "重置缩放",
+      "zoomIn": "放大",
+      "fitGraph": "适应视图",
+      "inspectOwner": "查看 @{handle}",
+      "backLabel": "任务图",
+      "unowned": "未分配",
+      "status": {
+        "pending": "待处理",
+        "in_progress": "进行中",
+        "completed": "已完成",
+        "failed": "失败",
+        "blocked": "已阻塞"
+      }
+    },
+    "activity": {
+      "emptyTitle": "暂无团队活动",
+      "emptyDescription": "同伴交接与邮箱审批将显示在此处。",
+      "approveFailed": "无法投递消息",
+      "rejectFailed": "无法拒绝消息",
+      "heldSectionLabel": "等待审批的消息",
+      "waitingForApprovalCount": "等待审批（{count}）",
+      "status": {
+        "delivered": "已投递",
+        "held": "等待审批",
+        "denied": "已拒绝",
+        "refused": "已拒收",
+        "expired": "已过期",
+        "dropped": "已丢弃"
+      }
+    },
+    "detail": {
+      "team": "团队",
+      "close": "关闭",
+      "currentAction": "当前操作",
+      "currentTool": "当前工具",
+      "summary": "摘要",
+      "error": "错误",
+      "threadActivity": "线程活动",
+      "steer": "引导",
+      "steerPlaceholder": "引导 {name}…",
+      "steerLabel": "引导 {name}",
+      "steerFailed": "引导 {name} 失败",
+      "stopFailed": "停止 {name} 失败",
+      "inProcessSteerHint": "进程内子代理在主会话线程中运行，请从主聊天输入框引导它们。",
+      "inProcessInactive": "此进程内子代理已不再活跃。",
+      "externalWorkerHint": "外部工作者在工作区沙盒外运行，仅上报状态检查点。",
+      "inspectAgent": "查看 {name}",
+      "stopAgent": "停止 {name}",
+      "emptyAgentsTitle": "暂无代理",
+      "emptyAgentsDescription": "在此会话中启动的子代理和团队成员将显示在此处。",
+      "dependencyGraph": "依赖关系图",
+      "taskList": "任务列表",
+      "viewGraph": "关系图",
+      "viewList": "列表",
+      "tabs": {
+        "agents": "代理",
+        "tasks": "任务图",
+        "activity": "活动"
+      },
+      "urgency": {
+        "needs_attention": "需要注意",
+        "working": "运行中",
+        "completed": "已完成"
+      },
+      "executionKind": {
+        "cloud_session": "云端沙盒",
+        "cloud_team_member": "云端成员",
+        "in_process_thread": "进程内",
+        "local_subagent": "本地子代理",
+        "external_worker": "外部工作者"
+      }
     }
   },
   "claudeSubscription": {

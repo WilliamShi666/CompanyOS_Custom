@@ -82,7 +82,6 @@ const ALL = 'all';
 const STATES: readonly SessionBoardState[] = ['working', 'needs_input', 'idle', 'completed', 'failed', 'stopped'];
 
 function boardGroupLabel(groupId: BoardGroupId, t: ReturnType<typeof useTranslations<'multiAgent.board'>>): string {
-  if (groupId === 'needs_attention') return 'Needs attention';
   return t(`group.${groupId}`);
 }
 
@@ -360,7 +359,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
               className="gap-1.5"
             >
               <ColumnsIcon className="size-3.5 shrink-0" aria-hidden />
-              <span>Split Peek</span>
+              <span>{t('splitPeek')}</span>
               {splitPeekSessions.length > 0 && (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {splitPeekSessions.length}
@@ -368,11 +367,11 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
               )}
             </Button>
             <Select value={harnessFilter} onValueChange={setHarnessFilter}>
-              <SelectTrigger size="sm" aria-label="Filter by harness" className="w-36">
+              <SelectTrigger size="sm" aria-label={t('harnessFilter')} className="w-36">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end">
-                <SelectItem value={ALL}>All harnesses</SelectItem>
+                <SelectItem value={ALL}>{t('allHarnesses')}</SelectItem>
                 {SESSION_HARNESS_FILTERS.map((harness) => (
                   <SelectItem key={harness.value} value={harness.value}>
                     {harness.label}
@@ -680,12 +679,24 @@ function BoardRow({
         {compactAge(activity, now)}
       </time>
       <ButtonGroup className="hidden shrink-0 group-hover/board-row:flex">
-        <Hint label={pinnedInSplit ? 'Unpin from Split Peek' : canPinMore ? 'Pin to Split Peek' : 'Split Peek is full (4 panes)'}>
+        <Hint
+          label={
+            pinnedInSplit
+              ? t('unpinFromSplitPeek')
+              : canPinMore
+                ? t('pinToSplitPeek')
+                : t('splitPeekFull', { count: SPLIT_PEEK_MAX_PANES })
+          }
+        >
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={pinnedInSplit ? `Unpin ${title} from Split Peek` : `Pin ${title} to Split Peek`}
+            aria-label={
+              pinnedInSplit
+                ? t('unpinSessionFromSplitPeek', { title })
+                : t('pinSessionToSplitPeek', { title })
+            }
             data-testid={`split-peek-pin-${session.session_id}`}
             disabled={!pinnedInSplit && !canPinMore}
             onClick={(event) => {
@@ -745,13 +756,13 @@ export function SplitPeekGrid({
   const panes = sessions.slice(0, SPLIT_PEEK_MAX_PANES);
   return (
     <section
-      aria-label="Split Peek"
+      aria-label={t('splitPeek')}
       data-testid="split-peek-grid"
       className="border-border flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto border-t pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-3"
     >
       <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="text-muted-foreground text-xs font-medium tabular-nums">
-          Split Peek · {panes.length} {panes.length === 1 ? 'Pane' : 'Panes'}
+          {t('splitPeekCount', { count: panes.length })}
         </span>
         <Button
           type="button"
@@ -760,7 +771,7 @@ export function SplitPeekGrid({
           onClick={onCloseAll}
           className="text-muted-foreground hover:text-foreground"
         >
-          Close Split Peek
+          {t('closeSplitPeek')}
         </Button>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2">
@@ -812,12 +823,12 @@ export function SplitPeekGrid({
                       </UiLink>
                     </Button>
                   </Hint>
-                  <Hint label={`Close ${title}`}>
+                  <Hint label={t('closePane', { title })}>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={`Close ${title}`}
+                      aria-label={t('closePane', { title })}
                       onClick={() => onClosePane(pane.session_id)}
                     >
                       <XIcon className="size-3.5 shrink-0" />

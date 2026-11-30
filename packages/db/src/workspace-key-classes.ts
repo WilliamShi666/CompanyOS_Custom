@@ -133,6 +133,7 @@ export const WORKSPACE_KEY_CLASSES = {
     'session_content_purges',
     'session_idle_watches',
     'session_lifecycle_commands',
+    'session_log_search_entries',
     'session_logs',
     'session_pending_permissions',
     'session_pending_questions',

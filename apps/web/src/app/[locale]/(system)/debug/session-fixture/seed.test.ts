@@ -8,6 +8,7 @@ import {
   fixtureSessionIds,
   fixtureStatus,
   fixtureTurns,
+  resolveSessionFixtureVariant,
   seedDshAgentTeamsFixture,
   seedSessionFixture,
 } from './seed';
@@ -58,5 +59,15 @@ describe('/debug/session-fixture seed', () => {
     expect(state.sessionStatus[DSH_AGENT_TEAMS_FIXTURE.sessionId]).toEqual({ type: 'busy' });
     cleanup();
     expect(useSessionStateStore.getState().getMessages(DSH_AGENT_TEAMS_FIXTURE.sessionId)).toEqual([]);
+  });
+
+  test('resolveSessionFixtureVariant selects dsh-agent-teams when requested and falls back to default', () => {
+    expect(resolveSessionFixtureVariant(undefined)).toBe('default');
+    expect(resolveSessionFixtureVariant(null)).toBe('default');
+    expect(resolveSessionFixtureVariant('')).toBe('default');
+    expect(resolveSessionFixtureVariant('unknown')).toBe('default');
+    expect(resolveSessionFixtureVariant('dsh-agent-teams')).toBe('dsh-agent-teams');
+    expect(resolveSessionFixtureVariant(['dsh-agent-teams', 'other'])).toBe('dsh-agent-teams');
+    expect(resolveSessionFixtureVariant(['other'])).toBe('default');
   });
 });

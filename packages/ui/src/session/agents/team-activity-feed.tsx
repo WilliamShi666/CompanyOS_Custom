@@ -10,6 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 
+import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { EmptyState } from '../../primitives/empty-state';
 import { STATUS_TEXT } from '../../primitives/status';
@@ -41,23 +42,6 @@ function toPeerMessage(handoff: PeerHandoffEvent, projectId: string): PeerMessag
     created_at: handoff.created_at,
     decided_at: handoff.decided_at,
   };
-}
-
-function statusLabel(status: PeerMessageStatus): string {
-  switch (status) {
-    case 'delivered':
-      return 'Delivered';
-    case 'held':
-      return 'Waiting for approval';
-    case 'denied':
-      return 'Rejected';
-    case 'refused':
-      return 'Refused';
-    case 'expired':
-      return 'Expired';
-    case 'dropped':
-      return 'Dropped';
-  }
 }
 
 function StatusGlyph({ status }: { status: PeerMessageStatus }) {
@@ -99,6 +83,7 @@ export function TeamActivityFeed({
   onRejectHeld,
   className,
 }: TeamActivityFeedProps) {
+  const t = useTranslations('multiAgent.activity');
   const [optimisticStatus, setOptimisticStatus] = useState<Record<string, PeerMessageStatus>>({});
   const [pendingById, setPendingById] = useState<Record<string, 'approve' | 'deny'>>({});
 
@@ -107,8 +92,8 @@ export function TeamActivityFeed({
       <div className={cn('p-6', className)}>
         <EmptyState
           size="sm"
-          title="No team activity yet"
-          description="Peer handoffs and mailbox approvals appear here."
+          title={t('emptyTitle')}
+          description={t('emptyDescription')}
         />
       </div>
     );
@@ -142,8 +127,8 @@ export function TeamActivityFeed({
         error instanceof Error
           ? error.message
           : decision === 'approve'
-            ? 'Could not deliver the message'
-            : 'Could not reject the message',
+            ? t('approveFailed')
+            : t('rejectFailed'),
       );
     } finally {
       setPendingById((prev) => {
@@ -161,12 +146,12 @@ export function TeamActivityFeed({
     >
       {heldEntries.length > 0 && (
         <section
-          aria-label="Messages waiting for approval"
+          aria-label={t('heldSectionLabel')}
           data-testid="held-messages-pinned"
           className="border-border flex flex-col gap-2 border-b p-3"
         >
           <span className="text-muted-foreground text-xs font-medium">
-            Waiting for approval ({heldEntries.length})
+            {t('waitingForApprovalCount', { count: heldEntries.length })}
           </span>
           {heldEntries.map(({ handoff }) => (
             <HeldMessageCard
@@ -209,7 +194,7 @@ export function TeamActivityFeed({
                         isRejected ? 'text-foreground' : 'text-muted-foreground',
                       )}
                     >
-                      {statusLabel(status)}
+                      {t(`status.${status}`)}
                     </span>
                   </div>
                   {preview && (

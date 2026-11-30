@@ -32,7 +32,7 @@ export function groupTasks(tasks: readonly SessionTask[]): Record<SessionTaskSta
 function TaskRow({ task }: { task: SessionTask }) {
   const t = useTranslations('multiAgent.tasks');
   const done = task.status === 'completed';
-  const statusLabel = task.status === 'failed' ? 'Failed' : t(`group.${task.status}`);
+  const statusLabel = t(`group.${task.status}`);
   return (
     <li data-task-seq={task.seq} className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-xs">
       <SmallGlyph status={task.blocked && !done ? 'stopped' : taskGlyphStatus(task.status)} label={statusLabel} />
@@ -76,7 +76,7 @@ export function TasksPanel({ tasks, id }: { tasks: readonly SessionTask[]; id?: 
           !groups[status]?.length ? null : (
             <div key={status}>
               <div className="text-muted-foreground flex items-center gap-1.5 px-2 pt-1 text-xs font-medium">
-                {status === 'failed' ? 'Failed' : t(`group.${status}`)}
+                {t(`group.${status}`)}
                 <CountBadge count={groups[status].length} />
               </div>
               <ul>

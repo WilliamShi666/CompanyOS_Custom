@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "Pendientes",
         "in_progress": "En curso",
-        "completed": "Completadas"
+        "completed": "Completadas",
+        "failed": "Con errores"
       },
       "blockedBy": "Bloqueada por {tasks}",
       "unowned": "Sin asignar"
@@ -26783,7 +26784,8 @@
         "working": "Trabajando",
         "review": "Listas para revisar",
         "completed": "Completadas",
-        "ended": "Fallidas · Detenidas"
+        "ended": "Fallidas · Detenidas",
+        "needs_attention": "Requiere atención"
       },
       "state": {
         "working": "Trabajando",
@@ -26791,17 +26793,107 @@
         "idle": "Inactiva",
         "completed": "Completada",
         "failed": "Fallida",
-        "stopped": "Detenida"
+        "stopped": "Detenida",
+        "stalled": "Detenido",
+        "crashed": "Bloqueado por fallo"
       },
       "replyPlaceholder": "Responde. Le llega al agente en su siguiente paso.",
       "replyLabel": "Responder a {title}",
       "sendReply": "Enviar respuesta",
       "replySent": "Respuesta enviada",
-      "replyFailed": "No se pudo enviar la respuesta"
+      "replyFailed": "No se pudo enviar la respuesta",
+      "harnessFilter": "Filtrar por harness",
+      "allHarnesses": "Todos los harnesses",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# panel} other {# paneles}}",
+      "closeSplitPeek": "Cerrar Split Peek",
+      "pinToSplitPeek": "Fijar en Split Peek",
+      "unpinFromSplitPeek": "Desfijar de Split Peek",
+      "splitPeekFull": "Split Peek está lleno ({count} paneles)",
+      "pinSessionToSplitPeek": "Fijar {title} en Split Peek",
+      "unpinSessionFromSplitPeek": "Desfijar {title} de Split Peek",
+      "closePane": "Cerrar {title}"
     },
     "ultracode": {
       "hint": "Se ejecuta como un flujo de trabajo de agentes",
       "dismiss": "{key} para enviarlo como un prompt normal"
+    },
+    "dag": {
+      "emptyTitle": "Sin tareas aún",
+      "emptyDescription": "Las tareas planificadas para este equipo aparecen aquí.",
+      "taskCount": "{count, plural, one {# tarea} other {# tareas}}",
+      "zoomOut": "Alejar",
+      "resetZoom": "Restablecer zoom",
+      "zoomIn": "Acercar",
+      "fitGraph": "Ajustar gráfico",
+      "inspectOwner": "Inspeccionar @{handle}",
+      "backLabel": "Grafo de tareas",
+      "unowned": "Sin asignar",
+      "status": {
+        "pending": "Pendiente",
+        "in_progress": "En curso",
+        "completed": "Hecho",
+        "failed": "Con errores",
+        "blocked": "Bloqueada"
+      }
+    },
+    "activity": {
+      "emptyTitle": "Sin actividad de equipo aún",
+      "emptyDescription": "Los traspasos y aprobaciones de buzón aparecen aquí.",
+      "approveFailed": "No se pudo entregar el mensaje",
+      "rejectFailed": "No se pudo rechazar el mensaje",
+      "heldSectionLabel": "Mensajes esperando aprobación",
+      "waitingForApprovalCount": "Esperando aprobación ({count})",
+      "status": {
+        "delivered": "Entregado",
+        "held": "Esperando aprobación",
+        "denied": "Rechazado",
+        "refused": "Rehusado",
+        "expired": "Expirado",
+        "dropped": "Descartado"
+      }
+    },
+    "detail": {
+      "team": "Equipo",
+      "close": "Cerrar",
+      "currentAction": "Acción actual",
+      "currentTool": "Herramienta actual",
+      "summary": "Resumen",
+      "error": "Error",
+      "threadActivity": "Actividad del hilo",
+      "steer": "Dirigir",
+      "steerPlaceholder": "Dirigir a {name}…",
+      "steerLabel": "Dirigir a {name}",
+      "steerFailed": "No se pudo dirigir a {name}",
+      "stopFailed": "No se pudo detener a {name}",
+      "inProcessSteerHint": "Los subagentes en proceso se ejecutan dentro del hilo principal. Dirígelos desde el compositor principal.",
+      "inProcessInactive": "Este subagente en proceso ya no está activo.",
+      "externalWorkerHint": "Los workers externos se ejecutan fuera del sandbox del workspace y solo reportan puntos de control.",
+      "inspectAgent": "Inspeccionar {name}",
+      "stopAgent": "Detener {name}",
+      "emptyAgentsTitle": "Sin agentes aún",
+      "emptyAgentsDescription": "Los subagentes y compañeros iniciados en esta sesión aparecen aquí.",
+      "dependencyGraph": "Grafo de dependencias",
+      "taskList": "Lista de tareas",
+      "viewGraph": "Grafo",
+      "viewList": "Lista",
+      "tabs": {
+        "agents": "Agentes",
+        "tasks": "Grafo de tareas",
+        "activity": "Actividad"
+      },
+      "urgency": {
+        "needs_attention": "Requiere atención",
+        "working": "En curso",
+        "completed": "Completado"
+      },
+      "executionKind": {
+        "cloud_session": "Sandbox en la nube",
+        "cloud_team_member": "Compañero en la nube",
+        "in_process_thread": "En proceso",
+        "local_subagent": "Subagente local",
+        "external_worker": "Worker externo"
+      }
     }
   },
   "claudeSubscription": {

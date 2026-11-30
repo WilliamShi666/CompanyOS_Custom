@@ -9748,7 +9748,7 @@ export const sessionLogSearchEntries = kortixSchema.table(
     filePaths: text('file_paths').array().default(sql`'{}'::text[]`).notNull(),
     toolNames: text('tool_names').array().default(sql`'{}'::text[]`).notNull(),
     search: tsvector('search').generatedAlwaysAs(
-      sql`setweight(to_tsvector('simple'::regconfig, regexp_replace(title_text, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(array_to_string(file_paths, ' '), '[^[:alnum:]]+', ' ', 'g')), 'B') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body_text, '[^[:alnum:]]+', ' ', 'g')), 'D')`,
+      sql`setweight(to_tsvector('simple'::regconfig, regexp_replace(title_text, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(kortix.immutable_text_array_to_string(file_paths, ' '), '[^[:alnum:]]+', ' ', 'g')), 'B') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body_text, '[^[:alnum:]]+', ' ', 'g')), 'D')`,
     ),
     indexedAt: timestamp('indexed_at', { withTimezone: true }).defaultNow().notNull(),
   },

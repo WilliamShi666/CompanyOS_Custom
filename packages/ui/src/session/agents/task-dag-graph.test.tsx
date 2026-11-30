@@ -1,12 +1,15 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import {
+  configureKortix,
   MULTI_AGENT_PROJECTION_SCHEMA_VERSION,
+  platformConfig,
   SESSION_LOG_SCHEMA,
   type MultiAgentProjection,
   type PeerHandoffEvent,
   type SessionLogThread,
   type TaskNode,
 } from '@kortix/sdk';
+import { qk } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act, createElement, type ReactNode } from 'react';
@@ -60,31 +63,31 @@ const { MultiAgentDetailPanel } = await import('./multi-agent-detail-panel');
 
 const roots: Root[] = [];
 
-function wrap(node: ReactNode) {
+function wrap(node: ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return createElement(
     IntlTestProvider,
     { locale: 'en', onError: () => {}, children: null },
     createElement(
       QueryClientProvider,
-      { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+      { client },
       createElement(TooltipProvider, null, node),
     ),
   );
 }
 
-async function mount(node: ReactNode) {
+async function mount(node: ReactNode, client?: QueryClient) {
   const host = windowObject.document.createElement('div');
   windowObject.document.body.appendChild(host);
   const root = createRoot(host as unknown as Container);
   roots.push(root);
   await act(async () => {
-    root.render(wrap(node));
+    root.render(wrap(node, client));
   });
   return {
     host,
     rerender: async (next: ReactNode) => {
       await act(async () => {
-        root.render(wrap(next));
+        root.render(wrap(next, client));
       });
     },
     unmount: async () => {
@@ -543,5 +546,128 @@ describe('MultiAgentDetailPanel progressive disclosure, TaskDagGraph & TeamActiv
 
     await unmount();
     expect(useKortixComputerStore.getState().panelSplit).toBeNull();
+  });
+
+  test('approving and denying a teammate->teammate held message from the lead panel targets receiver to_id', async () => {
+    const prevConfig = platformConfig();
+    const requests: Array<{ url: string; method: string }> = [];
+    const invalidatedKeys: unknown[] = [];
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = ((filters?: { queryKey?: unknown }) => {
+      if (filters?.queryKey) invalidatedKeys.push(filters.queryKey);
+      return origInvalidate(filters as never);
+    }) as typeof queryClient.invalidateQueries;
+
+    configureKortix({
+      backendUrl: 'http://test.local',
+      getToken: async () => 'tok',
+      fetch: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        requests.push({ url, method });
+        if (method === 'GET' && url.includes('/peer-messages')) {
+          return new Response(JSON.stringify({ messages: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        const status = url.endsWith('/deny') ? 'denied' : 'delivered';
+        return new Response(
+          JSON.stringify({
+            id: url.includes('hm-peer-deny') ? 'hm-peer-deny' : 'hm-peer-approve',
+            project_id: 'proj-1',
+            from_session_id: 'sess-worker-a',
+            from_handle: 'worker-a',
+            to_session_id: 'sess-worker-b',
+            to_handle: 'worker-b',
+            type: 'message',
+            message: 'Peer handoff payload',
+            summary: 'Peer handoff',
+            status,
+            notify_when_idle: false,
+            created_at: TS,
+            decided_at: TS,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+    });
+
+    try {
+      const projection: MultiAgentProjection = {
+        ...buildDshProjection(),
+        session_id: 'sess-lead',
+        handoffs: [
+          {
+            id: 'hm-peer-approve',
+            from_id: 'sess-worker-a',
+            from_handle: 'worker-a',
+            to_id: 'sess-worker-b',
+            to_handle: 'worker-b',
+            type: 'message',
+            status: 'held',
+            summary: 'Handoff 1',
+            message: 'Please review schema changes.',
+            notify_when_idle: false,
+            requires_approval: true,
+            created_at: TS,
+            decided_at: null,
+          },
+          {
+            id: 'hm-peer-deny',
+            from_id: 'sess-worker-a',
+            from_handle: 'worker-a',
+            to_id: 'sess-worker-b',
+            to_handle: 'worker-b',
+            type: 'message',
+            status: 'held',
+            summary: 'Handoff 2',
+            message: 'Please reset staging cache.',
+            notify_when_idle: false,
+            requires_approval: true,
+            created_at: TS,
+            decided_at: null,
+          },
+        ],
+      };
+
+      const { host } = await mount(
+        createElement(MultiAgentDetailPanel, {
+          projectId: 'proj-1',
+          sessionId: 'sess-lead',
+          projection,
+          initialTab: 'activity',
+        }),
+        queryClient,
+      );
+
+      const firstCard = host.querySelector('[data-held-message="hm-peer-approve"]');
+      const approveBtn = [...(firstCard?.querySelectorAll('button') ?? [])].find(
+        (btn) => btn.textContent?.trim() === 'Approve',
+      );
+      await act(async () => click(approveBtn));
+
+      const secondCard = host.querySelector('[data-held-message="hm-peer-deny"]');
+      const denyBtn = [...(secondCard?.querySelectorAll('button') ?? [])].find(
+        (btn) => btn.textContent?.trim() === 'Deny',
+      );
+      await act(async () => click(denyBtn));
+
+      expect(requests.filter((r) => r.method === 'POST')).toEqual([
+        {
+          method: 'POST',
+          url: 'http://test.local/workspaces/proj-1/sessions/sess-worker-b/peer-messages/hm-peer-approve/approve',
+        },
+        {
+          method: 'POST',
+          url: 'http://test.local/workspaces/proj-1/sessions/sess-worker-b/peer-messages/hm-peer-deny/deny',
+        },
+      ]);
+      expect(invalidatedKeys).toContainEqual(qk.project.sessionAgents('proj-1', 'sess-worker-b'));
+      expect(invalidatedKeys).toContainEqual(qk.project.sessionAgents('proj-1', 'sess-lead'));
+    } finally {
+      configureKortix(prevConfig);
+    }
   });
 });

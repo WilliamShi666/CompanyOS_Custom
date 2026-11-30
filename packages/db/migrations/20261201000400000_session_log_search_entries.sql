@@ -12,6 +12,17 @@ set statement_timeout = '30s';
 -- the new empty table; RLS enabled with no policies and anon/authenticated
 -- revoked so only the API's privileged connection accesses it.
 
+CREATE OR REPLACE FUNCTION "kortix"."immutable_text_array_to_string"(arr text[], sep text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+SET search_path = pg_catalog
+AS $$
+  SELECT pg_catalog.array_to_string(arr, sep);
+$$;
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "kortix"."session_log_search_entries" (
 	"session_id" text NOT NULL,
 	"message_id" text NOT NULL,
@@ -26,7 +37,7 @@ CREATE TABLE IF NOT EXISTS "kortix"."session_log_search_entries" (
 	"body_text" text DEFAULT '' NOT NULL,
 	"file_paths" text[] DEFAULT '{}'::text[] NOT NULL,
 	"tool_names" text[] DEFAULT '{}'::text[] NOT NULL,
-	"search" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('simple'::regconfig, regexp_replace(title_text, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(array_to_string(file_paths, ' '), '[^[:alnum:]]+', ' ', 'g')), 'B') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body_text, '[^[:alnum:]]+', ' ', 'g')), 'D')) STORED,
+	"search" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('simple'::regconfig, regexp_replace(title_text, '[^[:alnum:]]+', ' ', 'g')), 'A') || setweight(to_tsvector('simple'::regconfig, regexp_replace(kortix.immutable_text_array_to_string(file_paths, ' '), '[^[:alnum:]]+', ' ', 'g')), 'B') || setweight(to_tsvector('simple'::regconfig, regexp_replace(body_text, '[^[:alnum:]]+', ' ', 'g')), 'D')) STORED,
 	"indexed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_log_search_entries_pkey" PRIMARY KEY("session_id","message_id"),
 	CONSTRAINT "session_log_search_entries_role_check" CHECK ("kortix"."session_log_search_entries"."role" IN ('user', 'assistant', 'system'))

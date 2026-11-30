@@ -286,12 +286,73 @@ RUN PI_PACKAGES="$(node -e "console.log((require('/tmp/kortix-runtime-versions.j
          && node -e "require('fs').writeFileSync('/opt/kortix/pi-agent/settings.json', JSON.stringify({ packages: require('/tmp/kortix-runtime-versions.json').piSystemPackages }))"; \
        fi
 
-# ─── Reserved External Harness Toolchain Layer (Phase 1–2) ──────────────────
-# Pinned external harness CLIs (codex -> /opt/kortix/codex, dsh -> /opt/kortix/dsh,
-# hermes -> /opt/kortix/hermes, pinned in packages/shared/src/runtime-versions.json
-# `externalHarnesses`) install STRICTLY HERE — after the ~150 MB Chromium layer
-# and BEFORE `COPY ... kortix-agent` — so harness version bumps never bust the
+# ─── External Harness Toolchain Layer ───────────────────────────────────────
+# Pinned external harness CLIs (claude -> /opt/kortix/claude/bin/claude,
+# codex -> /opt/kortix/codex/bin/codex, dsh -> /opt/kortix/dsh/bin/dsh +
+# prebaked plugins, hermes -> /opt/kortix/hermes/venv/bin/hermes) install
+# STRICTLY HERE — after the ~150 MB Chromium layer and BEFORE
+# `COPY ... kortix-agent` — so harness version bumps never bust the
 # Chromium build cache.
+ARG INSTALL_EXTERNAL_HARNESSES=1
+ARG CLAUDE_CODE_VERSION=2.1.316
+ARG CODEX_VERSION=0.172.0
+ARG DSH_PACKAGE=@deepseek-ai/dsh
+ARG DSH_VERSION=0.2.2-rc.5
+ARG DSH_AGENT_TEAMS_VERSION=0.1.31
+ARG DSH_BILLION_CONTEXT_VERSION=0.1.218
+ARG HERMES_VERSION=0.19.0
+
+RUN if [ "${INSTALL_EXTERNAL_HARNESSES}" = "1" ]; then \
+        test -n "${CLAUDE_CODE_VERSION}" \
+        && test -n "${CODEX_VERSION}" \
+        && test -n "${DSH_PACKAGE}" \
+        && test -n "${DSH_VERSION}" \
+        && test -n "${DSH_AGENT_TEAMS_VERSION}" \
+        && test -n "${DSH_BILLION_CONTEXT_VERSION}" \
+        && test -n "${HERMES_VERSION}" \
+        && case "$(uname -m)" in x86_64) claude_arch=x64 ;; aarch64|arm64) claude_arch=arm64 ;; *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;; esac \
+        && mkdir -p /opt/kortix/claude /opt/kortix/claude/bin /opt/kortix/claude-code \
+            /opt/kortix/codex /opt/kortix/codex/bin \
+            /opt/kortix/dsh /opt/kortix/dsh/bin /opt/kortix/dsh/plugins/dsh-agent-teams /opt/kortix/dsh/plugins/billion-context \
+            /opt/kortix/hermes \
+        && if [ ! -x /opt/kortix/claude/bin/claude ]; then \
+            npm install --prefix /opt/kortix/claude-code --no-save --ignore-scripts --no-audit --no-fund \
+                "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+            && if [ -x "/opt/kortix/claude-code/node_modules/@anthropic-ai/claude-code-linux-${claude_arch}/claude" ]; then \
+                ln -sf "/opt/kortix/claude-code/node_modules/@anthropic-ai/claude-code-linux-${claude_arch}/claude" /opt/kortix/claude/bin/claude; \
+            else \
+                ln -sf /opt/kortix/claude-code/node_modules/.bin/claude /opt/kortix/claude/bin/claude; \
+            fi; \
+           fi \
+        && npm install --prefix /opt/kortix/codex --no-save --ignore-scripts --no-audit --no-fund \
+            "@openai/codex@${CODEX_VERSION}" \
+        && ln -sf /opt/kortix/codex/node_modules/.bin/codex /opt/kortix/codex/bin/codex \
+        && npm install --prefix /opt/kortix/dsh --no-save --ignore-scripts --no-audit --no-fund \
+            "${DSH_PACKAGE}@${DSH_VERSION}" \
+            "@nanmicoder/dsh-agent-teams@${DSH_AGENT_TEAMS_VERSION}" \
+            "billion-context@${DSH_BILLION_CONTEXT_VERSION}" \
+        && ln -sf /opt/kortix/dsh/node_modules/.bin/dsh /opt/kortix/dsh/bin/dsh \
+        && cp -a /opt/kortix/dsh/node_modules/@nanmicoder/dsh-agent-teams/. /opt/kortix/dsh/plugins/dsh-agent-teams/ \
+        && if [ ! -e /opt/kortix/dsh/plugins/dsh-agent-teams/node_modules ]; then \
+            ln -s /opt/kortix/dsh/node_modules /opt/kortix/dsh/plugins/dsh-agent-teams/node_modules; \
+           fi \
+        && cp -a /opt/kortix/dsh/node_modules/billion-context/. /opt/kortix/dsh/plugins/billion-context/ \
+        && if [ ! -e /opt/kortix/dsh/plugins/billion-context/node_modules ]; then \
+            ln -s /opt/kortix/dsh/node_modules /opt/kortix/dsh/plugins/billion-context/node_modules; \
+           fi \
+        && uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv \
+        && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent==${HERMES_VERSION}" \
+        && test -x /opt/kortix/claude/bin/claude \
+        && test -x /opt/kortix/codex/bin/codex \
+        && test -x /opt/kortix/dsh/bin/dsh \
+        && test -f /opt/kortix/dsh/plugins/dsh-agent-teams/package.json \
+        && test -f /opt/kortix/dsh/plugins/billion-context/package.json \
+        && test -x /opt/kortix/hermes/venv/bin/hermes \
+        && chmod -R a+rX /opt/kortix/claude /opt/kortix/claude-code /opt/kortix/codex /opt/kortix/dsh /opt/kortix/hermes \
+        && { npm cache clean --force >/dev/null 2>&1 || true; } \
+        && { uv cache clean >/dev/null 2>&1 || true; } \
+        && rm -rf /home/kortix/.npm/_cacache /home/kortix/.cache/uv /home/kortix/.cache/pip /tmp/npm-*; \
+    fi
 
 USER root
 # Modes and ownership are set BY THE COPY, never by a later chmod/chown.

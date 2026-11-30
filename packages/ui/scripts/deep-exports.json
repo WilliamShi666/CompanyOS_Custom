@@ -250,6 +250,7 @@
     "./providers/ui-provider",
     "./session/actions/project-session-list-helpers",
     "./session/actions/session-label",
+    "./session/agents/multi-agent-detail-panel",
     "./session/composer/attachment-tiles",
     "./session/composer/composer-agent-access",
     "./session/composer/composer-chat-input",

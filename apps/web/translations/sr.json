@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "На чекању",
         "in_progress": "У току",
-        "completed": "Завршено"
+        "completed": "Завршено",
+        "failed": "Неуспело"
       },
       "blockedBy": "Чека на {tasks}",
       "unowned": "Недодељено"
@@ -26783,7 +26784,8 @@
         "working": "Ради",
         "review": "Спремно за преглед",
         "completed": "Завршено",
-        "ended": "Неуспело · Заустављено"
+        "ended": "Неуспело · Заустављено",
+        "needs_attention": "Захтева пажњу"
       },
       "state": {
         "working": "Ради",
@@ -26791,17 +26793,107 @@
         "idle": "Неактивно",
         "completed": "Завршено",
         "failed": "Неуспело",
-        "stopped": "Заустављено"
+        "stopped": "Заустављено",
+        "stalled": "Застао",
+        "crashed": "Срушен"
       },
       "replyPlaceholder": "Одговори. Одговор стиже до агента при његовом следећем кораку.",
       "replyLabel": "Одговори на {title}",
       "sendReply": "Пошаљи одговор",
       "replySent": "Одговор је послат",
-      "replyFailed": "Није могуће послати одговор"
+      "replyFailed": "Није могуће послати одговор",
+      "harnessFilter": "Филтрирај по харнесу",
+      "allHarnesses": "Сви харнеси",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# окно} few {# окна} other {# окана}}",
+      "closeSplitPeek": "Затвори Split Peek",
+      "pinToSplitPeek": "Закачи у Split Peek",
+      "unpinFromSplitPeek": "Откачи из Split Peek",
+      "splitPeekFull": "Split Peek је пун ({count} окана)",
+      "pinSessionToSplitPeek": "Закачи {title} у Split Peek",
+      "unpinSessionFromSplitPeek": "Откачи {title} из Split Peek",
+      "closePane": "Затвори {title}"
     },
     "ultracode": {
       "hint": "Покреће се као ток рада агената",
       "dismiss": "{key} да га пошаљеш као обичан упит"
+    },
+    "dag": {
+      "emptyTitle": "Још нема задатака",
+      "emptyDescription": "Задаци планирани за овај тим појављују се овде.",
+      "taskCount": "{count, plural, one {# задатак} few {# задатка} other {# задатака}}",
+      "zoomOut": "Умањи",
+      "resetZoom": "Ресетуј зум",
+      "zoomIn": "Увећај",
+      "fitGraph": "Прилагоди граф",
+      "inspectOwner": "Прегледај @{handle}",
+      "backLabel": "Граф задатака",
+      "unowned": "Недодељено",
+      "status": {
+        "pending": "На чекању",
+        "in_progress": "У току",
+        "completed": "Готово",
+        "failed": "Неуспело",
+        "blocked": "Блокирано"
+      }
+    },
+    "activity": {
+      "emptyTitle": "Још нема активности тима",
+      "emptyDescription": "Предаје између агената и одобрења сандучета појављују се овде.",
+      "approveFailed": "Није могуће испоручити поруку",
+      "rejectFailed": "Није могуће одбити поруку",
+      "heldSectionLabel": "Поруке које чекају одобрење",
+      "waitingForApprovalCount": "Чека одобрење ({count})",
+      "status": {
+        "delivered": "Испоручено",
+        "held": "Чека одобрење",
+        "denied": "Одбијено",
+        "refused": "Одбачено",
+        "expired": "Истекло",
+        "dropped": "Одбачено"
+      }
+    },
+    "detail": {
+      "team": "Тим",
+      "close": "Затвори",
+      "currentAction": "Тренутна радња",
+      "currentTool": "Тренутни алат",
+      "summary": "Резиме",
+      "error": "Грешка",
+      "threadActivity": "Активност нити",
+      "steer": "Усмери",
+      "steerPlaceholder": "Усмери {name}…",
+      "steerLabel": "Усмери {name}",
+      "steerFailed": "Неуспешно усмеравање {name}",
+      "stopFailed": "Неуспешно заустављање {name}",
+      "inProcessSteerHint": "Подагенти у процесу раде унутар главне нити сесије. Усмерите их из главног поља за ћаскање.",
+      "inProcessInactive": "Овај подагент у процесу више није активан.",
+      "externalWorkerHint": "Спољни радници раде ван радног песковника и шаљу само контролне тачке статуса.",
+      "inspectAgent": "Прегледај {name}",
+      "stopAgent": "Заустави {name}",
+      "emptyAgentsTitle": "Још нема агената",
+      "emptyAgentsDescription": "Подагенти и сарадници покренути у овој сесији појављују се овде.",
+      "dependencyGraph": "Граф зависности",
+      "taskList": "Листа задатака",
+      "viewGraph": "Граф",
+      "viewList": "Листа",
+      "tabs": {
+        "agents": "Агенти",
+        "tasks": "Граф задатака",
+        "activity": "Активност"
+      },
+      "urgency": {
+        "needs_attention": "Захтева пажњу",
+        "working": "Ради",
+        "completed": "Завршено"
+      },
+      "executionKind": {
+        "cloud_session": "Облак песковник",
+        "cloud_team_member": "Облак сарадник",
+        "in_process_thread": "У процесу",
+        "local_subagent": "Локални подагент",
+        "external_worker": "Спољни радник"
+      }
     }
   },
   "claudeSubscription": {

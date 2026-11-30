@@ -25,6 +25,19 @@ import type { SessionStatus } from '@/ui';
 
 export type FixtureStatusMode = 'busy' | 'retry';
 
+export type SessionFixtureVariant = 'default' | 'dsh-agent-teams';
+
+/**
+ * Resolves the `/debug/session-fixture?variant=` query parameter to a supported
+ * fixture variant, falling back to `'default'` when omitted or unrecognized.
+ */
+export function resolveSessionFixtureVariant(
+  variant: string | string[] | null | undefined,
+): SessionFixtureVariant {
+  const value = Array.isArray(variant) ? variant[0] : variant;
+  return value === 'dsh-agent-teams' ? 'dsh-agent-teams' : 'default';
+}
+
 export function fixtureSessionIds(fixture: SessionFixture = SESSION_FIXTURE): string[] {
   return [fixture.sessionId, ...Object.keys(fixture.childSessions)];
 }

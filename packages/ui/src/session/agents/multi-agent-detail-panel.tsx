@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  approvePeerMessage,
+  denyPeerMessage,
   stopProjectSession,
   type AgentExecutionKind,
   type AgentLivenessState,
@@ -25,6 +27,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 
+import { useTranslations } from '../../i18n';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
@@ -40,7 +43,6 @@ import { useOptionalSessionPanel } from '../panel/session-panel-provider';
 import { AgentFace } from './agent-surface';
 import {
   groupAgentsByUrgency,
-  LIVENESS_URGENCY_LABELS,
   LIVENESS_URGENCY_ORDER,
   LivenessBadge,
   type LivenessUrgencyGroup,
@@ -112,6 +114,15 @@ export function executionKindLabel(kind: AgentExecutionKind | string): string {
   return EXECUTION_KIND_LABELS[kind as WidenedExecutionKind] ?? kind;
 }
 
+function translatedExecutionKind(
+  kind: AgentExecutionKind | string,
+  t: ReturnType<typeof useTranslations<'multiAgent.detail'>>,
+): string {
+  return kind in EXECUTION_KIND_LABELS
+    ? t(`executionKind.${kind as WidenedExecutionKind}`)
+    : kind;
+}
+
 function isCloudExecutionKind(kind: AgentExecutionKind | string): boolean {
   return kind === 'cloud_session' || kind === 'cloud_team_member';
 }
@@ -169,7 +180,7 @@ function messagePreviewLines(message: SessionLogMessage): string[] {
 
 function SubagentDetailHeader({
   agent,
-  backLabel = 'Team',
+  backLabel,
   onBack,
   onClose,
   leading,
@@ -180,6 +191,8 @@ function SubagentDetailHeader({
   onClose?: () => void;
   leading?: ReactNode;
 }) {
+  const t = useTranslations('multiAgent.detail');
+  const resolvedBackLabel = backLabel ?? t('team');
   return (
     <header className={cn(SESSION_BAR_CLASS, 'gap-2 px-3')}>
       {leading}
@@ -192,19 +205,19 @@ function SubagentDetailHeader({
         className="text-muted-foreground hover:text-foreground -ml-1 gap-1 px-1.5"
       >
         <ArrowLeftIcon className="size-3.5 shrink-0" aria-hidden />
-        <span>{backLabel}</span>
+        <span>{resolvedBackLabel}</span>
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <AgentFace handle={agent.handle ?? agent.name} />
         <span className="text-foreground truncate text-sm font-medium">{agent.name}</span>
       </div>
       {onClose && (
-        <Hint label="Close" side="bottom">
+        <Hint label={t('close')} side="bottom">
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Close"
+            aria-label={t('close')}
             onClick={onClose}
             className="text-muted-foreground hover:text-foreground shrink-0"
           >
@@ -235,6 +248,7 @@ function LocalSubagentView({
   onSteer?: (agent: AgentNode, message: string) => void | Promise<void>;
   leading?: ReactNode;
 }) {
+  const t = useTranslations('multiAgent.detail');
   const duration = agentDurationMs(agent, now);
   const [steerInput, setSteerInput] = useState('');
   const [steering, setSteering] = useState(false);
@@ -253,7 +267,7 @@ function LocalSubagentView({
       await onSteer(agent, text);
       setSteerInput('');
     } catch (error) {
-      errorToast(error instanceof Error ? error.message : `Failed to steer ${agent.name}`);
+      errorToast(error instanceof Error ? error.message : t('steerFailed', { name: agent.name }));
     } finally {
       setSteering(false);
     }
@@ -270,7 +284,7 @@ function LocalSubagentView({
         <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
           <LivenessBadge state={agent.liveness} durationMs={duration} />
           <span className="text-muted-foreground text-xs">
-            {executionKindLabel(agent.execution_kind)}
+            {translatedExecutionKind(agent.execution_kind, t)}
           </span>
         </div>
         {(agent.harness || agent.model) && (
@@ -282,25 +296,25 @@ function LocalSubagentView({
         )}
         {agent.current_action && (
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs">Current action</span>
+            <span className="text-muted-foreground text-xs">{t('currentAction')}</span>
             <p className="text-foreground text-sm text-pretty">{agent.current_action}</p>
           </div>
         )}
         {agent.current_tool && (
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs">Current tool</span>
+            <span className="text-muted-foreground text-xs">{t('currentTool')}</span>
             <p className="text-muted-foreground font-mono text-xs">{agent.current_tool}</p>
           </div>
         )}
         {agent.summary && (
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs">Summary</span>
+            <span className="text-muted-foreground text-xs">{t('summary')}</span>
             <p className="text-foreground text-sm text-pretty">{agent.summary}</p>
           </div>
         )}
         {(agent.error_message || agent.error_code) && (
           <div className="border-border flex flex-col gap-1 border-t pt-3">
-            <span className="text-muted-foreground text-xs">Error</span>
+            <span className="text-muted-foreground text-xs">{t('error')}</span>
             <p className="text-foreground text-xs text-pretty">
               {[agent.error_code, agent.error_message].filter(Boolean).join(': ')}
             </p>
@@ -308,7 +322,7 @@ function LocalSubagentView({
         )}
         {recentMessages.length > 0 && (
           <div className="border-border flex flex-col gap-2 border-t pt-3">
-            <span className="text-muted-foreground text-xs font-medium">Thread activity</span>
+            <span className="text-muted-foreground text-xs font-medium">{t('threadActivity')}</span>
             <ul className="flex flex-col gap-2">
               {recentMessages.map(({ msg, lines }) => (
                 <li key={msg.message_id} className="flex flex-col gap-0.5 text-xs">
@@ -328,8 +342,8 @@ function LocalSubagentView({
                 size="xs"
                 value={steerInput}
                 disabled={steering}
-                placeholder={`Steer ${agent.name}…`}
-                aria-label={`Steer ${agent.name}`}
+                placeholder={t('steerPlaceholder', { name: agent.name })}
+                aria-label={t('steerLabel', { name: agent.name })}
                 onChange={(e) => setSteerInput(e.target.value)}
               />
               <Button
@@ -338,14 +352,14 @@ function LocalSubagentView({
                 variant="secondary"
                 disabled={steering || !steerInput.trim()}
               >
-                Steer
+                {t('steer')}
               </Button>
             </form>
           ) : (
             <p className="text-muted-foreground text-xs text-pretty">
               {agent.can_steer
-                ? 'In-process subagents run inside the parent session thread. Steer them from the main chat composer.'
-                : 'This in-process subagent is no longer active.'}
+                ? t('inProcessSteerHint')
+                : t('inProcessInactive')}
             </p>
           )}
         </div>
@@ -369,6 +383,7 @@ function ExternalWorkerView({
   onClose?: () => void;
   leading?: ReactNode;
 }) {
+  const t = useTranslations('multiAgent.detail');
   const duration = agentDurationMs(agent, now);
   return (
     <section
@@ -381,25 +396,25 @@ function ExternalWorkerView({
         <div className="border-border flex items-center justify-between gap-2 border-b pb-3">
           <LivenessBadge state={agent.liveness} durationMs={duration} />
           <span className="text-muted-foreground text-xs">
-            {executionKindLabel(agent.execution_kind)}
+            {translatedExecutionKind(agent.execution_kind, t)}
           </span>
         </div>
         {agent.current_action && (
           <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs">Current action</span>
+            <span className="text-muted-foreground text-xs">{t('currentAction')}</span>
             <p className="text-foreground text-sm text-pretty">{agent.current_action}</p>
           </div>
         )}
         {(agent.error_message || agent.error_code) && (
           <div className="border-border flex flex-col gap-1 border-t pt-3">
-            <span className="text-muted-foreground text-xs">Error</span>
+            <span className="text-muted-foreground text-xs">{t('error')}</span>
             <p className="text-foreground text-xs text-pretty">
               {[agent.error_code, agent.error_message].filter(Boolean).join(': ')}
             </p>
           </div>
         )}
         <p className="text-muted-foreground text-xs text-pretty">
-          External workers run outside the workspace sandbox and report status checkpoints only.
+          {t('externalWorkerHint')}
         </p>
       </div>
     </section>
@@ -419,6 +434,7 @@ function AgentRosterRow({
   onInspect: () => void;
   onStop?: () => void;
 }) {
+  const t = useTranslations('multiAgent.detail');
   const duration = agentDurationMs(agent, now);
   const targetSessionId = nodeChildSessionId(agent);
   const canStop =
@@ -447,7 +463,7 @@ function AgentRosterRow({
             <LivenessBadge state={agent.liveness} durationMs={duration} className="shrink-0" />
           </span>
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="shrink-0">{executionKindLabel(agent.execution_kind)}</span>
+            <span className="shrink-0">{translatedExecutionKind(agent.execution_kind, t)}</span>
             {agent.current_action ? (
               <>
                 <span aria-hidden>·</span>
@@ -461,25 +477,25 @@ function AgentRosterRow({
       <div className="flex shrink-0 items-center pt-0.5">
         {canStop ? (
           <ButtonGroup>
-            <Hint label={`Inspect ${agent.name}`} side="top">
+            <Hint label={t('inspectAgent', { name: agent.name })} side="top">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label={`Inspect ${agent.name}`}
+                aria-label={t('inspectAgent', { name: agent.name })}
                 onClick={onInspect}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <EyeIcon className="size-3.5" aria-hidden />
               </Button>
             </Hint>
-            <Hint label={`Stop ${agent.name}`} side="top">
+            <Hint label={t('stopAgent', { name: agent.name })} side="top">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
                 disabled={stopping}
-                aria-label={`Stop ${agent.name}`}
+                aria-label={t('stopAgent', { name: agent.name })}
                 onClick={onStop}
                 className="text-muted-foreground hover:text-foreground"
               >
@@ -488,12 +504,12 @@ function AgentRosterRow({
             </Hint>
           </ButtonGroup>
         ) : (
-          <Hint label={`Inspect ${agent.name}`} side="top">
+          <Hint label={t('inspectAgent', { name: agent.name })} side="top">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={`Inspect ${agent.name}`}
+              aria-label={t('inspectAgent', { name: agent.name })}
               onClick={onInspect}
               className="text-muted-foreground hover:text-foreground"
             >
@@ -530,6 +546,7 @@ export function MultiAgentDetailPanel({
   onWideSplitChange,
   onClose,
 }: MultiAgentDetailPanelProps) {
+  const t = useTranslations('multiAgent.detail');
   const queryClient = useQueryClient();
   const panel = useOptionalSessionPanel();
   const resolvedSessionId = sessionId ?? panel?.projectSessionId;
@@ -553,7 +570,7 @@ export function MultiAgentDetailPanel({
   const [selectedAgentState, setSelectedAgentState] = useState<{
     id: string;
     backLabel: string;
-  } | null>(() => (initialAgentId ? { id: initialAgentId, backLabel: 'Team' } : null));
+  } | null>(() => (initialAgentId ? { id: initialAgentId, backLabel: t('team') } : null));
   const [completedOpen, setCompletedOpen] = useState(false);
   const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -617,7 +634,7 @@ export function MultiAgentDetailPanel({
         await queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(projectId) });
       }
     } catch (error) {
-      errorToast(error instanceof Error ? error.message : `Failed to stop ${node.name}`);
+      errorToast(error instanceof Error ? error.message : t('stopFailed', { name: node.name }));
     } finally {
       setStoppingIds((prev) => {
         const next = new Set(prev);
@@ -627,23 +644,29 @@ export function MultiAgentDetailPanel({
     }
   };
 
-  const handleApproveHeld = async (handoff: PeerHandoffEvent) => {
-    if (onApproveHeld) {
+  const decideHeldMessage = async (handoff: PeerHandoffEvent, decision: 'approve' | 'deny') => {
+    if (decision === 'approve' && onApproveHeld) {
       await onApproveHeld(handoff);
       return;
     }
-    if (!projectionOverride && projectId && resolvedSessionId) {
-      await hookResult.approveMessage.mutateAsync(handoff.id);
-    }
-  };
-
-  const handleRejectHeld = async (handoff: PeerHandoffEvent) => {
-    if (onRejectHeld) {
+    if (decision === 'deny' && onRejectHeld) {
       await onRejectHeld(handoff);
       return;
     }
-    if (!projectionOverride && projectId && resolvedSessionId) {
-      await hookResult.denyMessage.mutateAsync(handoff.id);
+    const targetSessionId = handoff.to_id?.trim() || resolvedSessionId;
+    if (!projectId || !targetSessionId) return;
+    if (decision === 'approve') {
+      await approvePeerMessage(projectId, targetSessionId, handoff.id);
+    } else {
+      await denyPeerMessage(projectId, targetSessionId, handoff.id);
+    }
+    await queryClient.invalidateQueries({
+      queryKey: qk.project.sessionAgents(projectId, targetSessionId),
+    });
+    if (resolvedSessionId && resolvedSessionId !== targetSessionId) {
+      await queryClient.invalidateQueries({
+        queryKey: qk.project.sessionAgents(projectId, resolvedSessionId),
+      });
     }
   };
 
@@ -720,7 +743,7 @@ export function MultiAgentDetailPanel({
                     )}
                     aria-hidden
                   />
-                  <span>{LIVENESS_URGENCY_LABELS[bucket]}</span>
+                  <span>{t(`urgency.${bucket}`)}</span>
                 </span>
                 <span className="tabular-nums">{items.length}</span>
               </div>
@@ -733,7 +756,7 @@ export function MultiAgentDetailPanel({
                     agent={agent}
                     now={now}
                     stopping={stoppingIds.has(agent.id)}
-                    onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: 'Team' })}
+                    onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: t('team') })}
                   />
                 ))}
               </ul>
@@ -744,9 +767,9 @@ export function MultiAgentDetailPanel({
     }
 
     return (
-      <section key={bucket} aria-label={LIVENESS_URGENCY_LABELS[bucket]} className="border-border border-b last:border-b-0">
+      <section key={bucket} aria-label={t(`urgency.${bucket}`)} className="border-border border-b last:border-b-0">
         <div className="text-muted-foreground flex items-center justify-between px-3 pt-3 pb-1 text-xs font-medium">
-          <span>{LIVENESS_URGENCY_LABELS[bucket]}</span>
+          <span>{t(`urgency.${bucket}`)}</span>
           <span className="tabular-nums">{items.length}</span>
         </div>
         <ul className="flex flex-col">
@@ -756,7 +779,7 @@ export function MultiAgentDetailPanel({
               agent={agent}
               now={now}
               stopping={stoppingIds.has(agent.id)}
-              onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: 'Team' })}
+              onInspect={() => setSelectedAgentState({ id: agent.id, backLabel: t('team') })}
               onStop={() => void handleStop(agent)}
             />
           ))}
@@ -769,21 +792,21 @@ export function MultiAgentDetailPanel({
     <section
       data-testid="multi-agent-detail-panel"
       data-wide-split={isWideSplit ? 'true' : 'false'}
-      aria-label="Team"
+      aria-label={t('team')}
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
       <header className={cn(SESSION_BAR_CLASS, 'justify-between gap-2 px-3')}>
         <div className="flex min-w-0 items-center gap-2">
           {leading}
-          <h2 className="text-foreground truncate text-sm font-medium">Team</h2>
+          <h2 className="text-foreground truncate text-sm font-medium">{t('team')}</h2>
         </div>
         {onClose && (
-          <Hint label="Close" side="bottom">
+          <Hint label={t('close')} side="bottom">
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Close"
+              aria-label={t('close')}
               onClick={onClose}
               className="text-muted-foreground hover:text-foreground shrink-0"
             >
@@ -801,7 +824,7 @@ export function MultiAgentDetailPanel({
         <div className="border-border shrink-0 border-b px-3">
           <TabsList type="underline" underlineSize="md" className="w-full justify-start">
             <TabsTrigger value="agents" size="sm" className="gap-1.5">
-              <span>Agents</span>
+              <span>{t('tabs.agents')}</span>
               {projection.agents.length > 0 && (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {projection.agents.length}
@@ -810,7 +833,7 @@ export function MultiAgentDetailPanel({
             </TabsTrigger>
             {showTasksTab && (
               <TabsTrigger value="tasks" size="sm" className="gap-1.5">
-                <span>Task Graph</span>
+                <span>{t('tabs.tasks')}</span>
                 {projection.tasks.length > 0 && (
                   <span className="text-muted-foreground text-xs tabular-nums">
                     {projection.tasks.length}
@@ -820,7 +843,7 @@ export function MultiAgentDetailPanel({
             )}
             {showActivityTab && (
               <TabsTrigger value="activity" size="sm" className="gap-1.5">
-                <span>Activity</span>
+                <span>{t('tabs.activity')}</span>
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {handoffs.length}
                 </span>
@@ -842,8 +865,8 @@ export function MultiAgentDetailPanel({
             <div className="p-6">
               <EmptyState
                 size="sm"
-                title="No agents yet"
-                description="Subagents and teammates started in this session appear here."
+                title={t('emptyAgentsTitle')}
+                description={t('emptyAgentsDescription')}
               />
             </div>
           ) : (
@@ -857,7 +880,7 @@ export function MultiAgentDetailPanel({
           <TabsContent value="tasks" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="border-border flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
               <span className="text-muted-foreground text-xs">
-                {taskView === 'graph' ? 'Dependency graph' : 'Task list'}
+                {taskView === 'graph' ? t('dependencyGraph') : t('taskList')}
               </span>
               <ButtonGroup>
                 <Button
@@ -868,7 +891,7 @@ export function MultiAgentDetailPanel({
                   data-testid="tasks-view-graph"
                   onClick={() => setTaskViewOverride('graph')}
                 >
-                  Graph
+                  {t('viewGraph')}
                 </Button>
                 <Button
                   type="button"
@@ -878,7 +901,7 @@ export function MultiAgentDetailPanel({
                   data-testid="tasks-view-list"
                   onClick={() => setTaskViewOverride('list')}
                 >
-                  List
+                  {t('viewList')}
                 </Button>
               </ButtonGroup>
             </div>
@@ -889,7 +912,7 @@ export function MultiAgentDetailPanel({
                 onSelectAgent={(agentId, opts) =>
                   setSelectedAgentState({
                     id: agentId,
-                    backLabel: opts?.backLabel ?? 'Task Graph',
+                    backLabel: opts?.backLabel ?? t('tabs.tasks'),
                   })
                 }
               />
@@ -911,8 +934,8 @@ export function MultiAgentDetailPanel({
             <TeamActivityFeed
               handoffs={handoffs}
               projectId={projectId}
-              onApproveHeld={handleApproveHeld}
-              onRejectHeld={handleRejectHeld}
+              onApproveHeld={(handoff) => decideHeldMessage(handoff, 'approve')}
+              onRejectHeld={(handoff) => decideHeldMessage(handoff, 'deny')}
             />
           </TabsContent>
         )}

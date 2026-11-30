@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "In attesa",
         "in_progress": "In corso",
-        "completed": "Completate"
+        "completed": "Completate",
+        "failed": "Non riuscito"
       },
       "blockedBy": "Bloccata da {tasks}",
       "unowned": "Non assegnata"
@@ -26783,7 +26784,8 @@
         "working": "Al lavoro",
         "review": "Pronte da rivedere",
         "completed": "Completate",
-        "ended": "Non riuscite · Interrotte"
+        "ended": "Non riuscite · Interrotte",
+        "needs_attention": "Richiede attenzione"
       },
       "state": {
         "working": "Al lavoro",
@@ -26791,17 +26793,107 @@
         "idle": "Inattiva",
         "completed": "Completata",
         "failed": "Non riuscita",
-        "stopped": "Interrotta"
+        "stopped": "Interrotta",
+        "stalled": "Bloccato",
+        "crashed": "Interrotto in errore"
       },
       "replyPlaceholder": "Rispondi. La risposta arriva all’agente al suo prossimo passo.",
       "replyLabel": "Rispondi a {title}",
       "sendReply": "Invia risposta",
       "replySent": "Risposta inviata",
-      "replyFailed": "Impossibile inviare la risposta"
+      "replyFailed": "Impossibile inviare la risposta",
+      "harnessFilter": "Filtra per harness",
+      "allHarnesses": "Tutti gli harness",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# riquadro} other {# riquadri}}",
+      "closeSplitPeek": "Chiudi Split Peek",
+      "pinToSplitPeek": "Fissa in Split Peek",
+      "unpinFromSplitPeek": "Rimuovi da Split Peek",
+      "splitPeekFull": "Split Peek è pieno ({count} riquadri)",
+      "pinSessionToSplitPeek": "Fissa {title} in Split Peek",
+      "unpinSessionFromSplitPeek": "Rimuovi {title} da Split Peek",
+      "closePane": "Chiudi {title}"
     },
     "ultracode": {
       "hint": "Viene eseguito come workflow di agenti",
       "dismiss": "{key} per inviarlo come prompt normale"
+    },
+    "dag": {
+      "emptyTitle": "Nessuna attività ancora",
+      "emptyDescription": "Le attività pianificate per questo team compaiono qui.",
+      "taskCount": "{count, plural, one {# attività} other {# attività}}",
+      "zoomOut": "Riduci",
+      "resetZoom": "Reimposta zoom",
+      "zoomIn": "Ingrandisci",
+      "fitGraph": "Adatta grafico",
+      "inspectOwner": "Ispeziona @{handle}",
+      "backLabel": "Grafo attività",
+      "unowned": "Non assegnata",
+      "status": {
+        "pending": "In attesa",
+        "in_progress": "In corso",
+        "completed": "Completata",
+        "failed": "Non riuscita",
+        "blocked": "Bloccata"
+      }
+    },
+    "activity": {
+      "emptyTitle": "Nessuna attività del team ancora",
+      "emptyDescription": "I passaggi e le approvazioni della casella compaiono qui.",
+      "approveFailed": "Impossibile recapitare il messaggio",
+      "rejectFailed": "Impossibile rifiutare il messaggio",
+      "heldSectionLabel": "Messaggi in attesa di approvazione",
+      "waitingForApprovalCount": "In attesa di approvazione ({count})",
+      "status": {
+        "delivered": "Recapitato",
+        "held": "In attesa di approvazione",
+        "denied": "Rifiutato",
+        "refused": "Respinto",
+        "expired": "Scaduto",
+        "dropped": "Scartato"
+      }
+    },
+    "detail": {
+      "team": "Team",
+      "close": "Chiudi",
+      "currentAction": "Azione corrente",
+      "currentTool": "Strumento corrente",
+      "summary": "Riepilogo",
+      "error": "Errore",
+      "threadActivity": "Attività del thread",
+      "steer": "Indirizza",
+      "steerPlaceholder": "Indirizza {name}…",
+      "steerLabel": "Indirizza {name}",
+      "steerFailed": "Impossibile indirizzare {name}",
+      "stopFailed": "Impossibile fermare {name}",
+      "inProcessSteerHint": "I subagenti in-process girano nel thread principale della sessione. Indirizzali dal campo chat principale.",
+      "inProcessInactive": "Questo subagente in-process non è più attivo.",
+      "externalWorkerHint": "I worker esterni girano fuori dalla sandbox del workspace e inviano solo checkpoint di stato.",
+      "inspectAgent": "Ispeziona {name}",
+      "stopAgent": "Ferma {name}",
+      "emptyAgentsTitle": "Nessun agente ancora",
+      "emptyAgentsDescription": "I subagenti e i compagni avviati in questa sessione compaiono qui.",
+      "dependencyGraph": "Grafo delle dipendenze",
+      "taskList": "Elenco attività",
+      "viewGraph": "Grafo",
+      "viewList": "Elenco",
+      "tabs": {
+        "agents": "Agenti",
+        "tasks": "Grafo attività",
+        "activity": "Attività"
+      },
+      "urgency": {
+        "needs_attention": "Richiede attenzione",
+        "working": "In corso",
+        "completed": "Completato"
+      },
+      "executionKind": {
+        "cloud_session": "Sandbox cloud",
+        "cloud_team_member": "Membro team cloud",
+        "in_process_thread": "In-process",
+        "local_subagent": "Subagente locale",
+        "external_worker": "Worker esterno"
+      }
     }
   },
   "claudeSubscription": {

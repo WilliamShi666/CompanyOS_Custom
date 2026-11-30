@@ -16,7 +16,8 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 
 // Register the tool renderers. Without this every tool part on the fixture
 // page renders the GenericTool fallback, so the parity view shows no tool
@@ -24,15 +25,20 @@ import { useEffect, useMemo, useState } from 'react';
 import '@kortix/ui/session/tool/tools/register';
 
 import { QuestionPrompt, SessionTurn, ToolPartRenderer, TurnViewport } from '@kortix/ui/session';
+import { MultiAgentDetailPanel } from '@kortix/ui/session/agents/multi-agent-detail-panel';
 import { SESSION_TRANSCRIPT_CLASS } from '@kortix/ui/session/thread/session-body';
 import { FOREIGN_TOOL_CALLS } from '@kortix/ui/session/tool/foreign-tool-calls';
+import { TooltipProvider } from '@kortix/ui/tooltip';
 import { SESSION_FIXTURE } from '@kortix/shared/session-fixture';
 
 import {
+  buildDshAgentTeamsFixture,
   type FixtureStatusMode,
   fixturePendingTurnIds,
   fixtureStatus,
   fixtureTurns,
+  resolveSessionFixtureVariant,
+  seedDshAgentTeamsFixture,
   seedSessionFixture,
 } from './seed';
 
@@ -55,7 +61,7 @@ function ControlButton({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-export default function SessionFixturePage() {
+function DefaultSessionFixtureView() {
   const [mode, setMode] = useState<FixtureStatusMode>('busy');
   const [showQuestion, setShowQuestion] = useState(true);
   const [queryClient] = useState(
@@ -161,5 +167,56 @@ export default function SessionFixturePage() {
         </div>
       </div>
     </QueryClientProvider>
+  );
+}
+
+function DshAgentTeamsFixtureView() {
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } }),
+  );
+  const fixture = useMemo(() => buildDshAgentTeamsFixture(), []);
+
+  useEffect(() => seedDshAgentTeamsFixture(queryClient), [queryClient]);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <div
+          data-testid="dsh-agent-teams-fixture"
+          data-fixture-variant="dsh-agent-teams"
+          className="bg-background flex min-h-dvh flex-col"
+        >
+          <div className="border-border mx-auto flex min-h-dvh w-full max-w-5xl flex-col border-x">
+            <MultiAgentDetailPanel
+              projectId={fixture.projectId}
+              sessionId={fixture.sessionId}
+              projection={fixture.projection}
+              threads={fixture.threads}
+              initialTab="tasks"
+              onApproveHeld={noopAsync}
+              onRejectHeld={noopAsync}
+            />
+          </div>
+        </div>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
+function SessionFixtureContent() {
+  const searchParams = useSearchParams();
+  const variant = resolveSessionFixtureVariant(searchParams?.get('variant'));
+  return variant === 'dsh-agent-teams' ? (
+    <DshAgentTeamsFixtureView />
+  ) : (
+    <DefaultSessionFixtureView />
+  );
+}
+
+export default function SessionFixturePage() {
+  return (
+    <Suspense fallback={null}>
+      <SessionFixtureContent />
+    </Suspense>
   );
 }

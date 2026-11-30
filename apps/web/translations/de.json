@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "Ausstehend",
         "in_progress": "In Bearbeitung",
-        "completed": "Abgeschlossen"
+        "completed": "Abgeschlossen",
+        "failed": "Fehlgeschlagen"
       },
       "blockedBy": "Blockiert durch {tasks}",
       "unowned": "Offen"
@@ -26783,7 +26784,8 @@
         "working": "Arbeitet",
         "review": "Bereit zur Prüfung",
         "completed": "Abgeschlossen",
-        "ended": "Fehlgeschlagen · Gestoppt"
+        "ended": "Fehlgeschlagen · Gestoppt",
+        "needs_attention": "Aufmerksamkeit erforderlich"
       },
       "state": {
         "working": "Arbeitet",
@@ -26791,17 +26793,107 @@
         "idle": "Inaktiv",
         "completed": "Abgeschlossen",
         "failed": "Fehlgeschlagen",
-        "stopped": "Gestoppt"
+        "stopped": "Gestoppt",
+        "stalled": "Stockend",
+        "crashed": "Abgestürzt"
       },
       "replyPlaceholder": "Antworte. Die Antwort erreicht den Agenten bei seinem nächsten Schritt.",
       "replyLabel": "Auf {title} antworten",
       "sendReply": "Antwort senden",
       "replySent": "Antwort gesendet",
-      "replyFailed": "Die Antwort konnte nicht gesendet werden"
+      "replyFailed": "Die Antwort konnte nicht gesendet werden",
+      "harnessFilter": "Nach Harness filtern",
+      "allHarnesses": "Alle Harnesses",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# Bereich} other {# Bereiche}}",
+      "closeSplitPeek": "Split Peek schließen",
+      "pinToSplitPeek": "An Split Peek anheften",
+      "unpinFromSplitPeek": "Von Split Peek lösen",
+      "splitPeekFull": "Split Peek ist voll ({count} Bereiche)",
+      "pinSessionToSplitPeek": "{title} an Split Peek anheften",
+      "unpinSessionFromSplitPeek": "{title} von Split Peek lösen",
+      "closePane": "{title} schließen"
     },
     "ultracode": {
       "hint": "Läuft als Workflow aus Agenten",
       "dismiss": "{key}, um es als normalen Prompt zu senden"
+    },
+    "dag": {
+      "emptyTitle": "Noch keine Aufgaben",
+      "emptyDescription": "Geplante Aufgaben dieses Teams erscheinen hier.",
+      "taskCount": "{count, plural, one {# Aufgabe} other {# Aufgaben}}",
+      "zoomOut": "Verkleinern",
+      "resetZoom": "Zoom zurücksetzen",
+      "zoomIn": "Vergrößern",
+      "fitGraph": "Graph einpassen",
+      "inspectOwner": "@{handle} ansehen",
+      "backLabel": "Aufgabengraph",
+      "unowned": "Nicht zugewiesen",
+      "status": {
+        "pending": "Ausstehend",
+        "in_progress": "In Bearbeitung",
+        "completed": "Fertig",
+        "failed": "Fehlgeschlagen",
+        "blocked": "Blockiert"
+      }
+    },
+    "activity": {
+      "emptyTitle": "Noch keine Teamaktivität",
+      "emptyDescription": "Übergaben und Postfach-Freigaben erscheinen hier.",
+      "approveFailed": "Nachricht konnte nicht zugestellt werden",
+      "rejectFailed": "Nachricht konnte nicht abgelehnt werden",
+      "heldSectionLabel": "Nachrichten warten auf Freigabe",
+      "waitingForApprovalCount": "Wartet auf Freigabe ({count})",
+      "status": {
+        "delivered": "Zugestellt",
+        "held": "Wartet auf Freigabe",
+        "denied": "Abgelehnt",
+        "refused": "Zurückgewiesen",
+        "expired": "Abgelaufen",
+        "dropped": "Verworfen"
+      }
+    },
+    "detail": {
+      "team": "Team",
+      "close": "Schließen",
+      "currentAction": "Aktuelle Aktion",
+      "currentTool": "Aktuelles Werkzeug",
+      "summary": "Zusammenfassung",
+      "error": "Fehler",
+      "threadActivity": "Thread-Aktivität",
+      "steer": "Steuern",
+      "steerPlaceholder": "{name} steuern…",
+      "steerLabel": "{name} steuern",
+      "steerFailed": "{name} konnte nicht gesteuert werden",
+      "stopFailed": "{name} konnte nicht gestoppt werden",
+      "inProcessSteerHint": "In-Process-Subagenten laufen im Hauptthread der Sitzung. Steuern Sie sie über das Haupt-Eingabefeld.",
+      "inProcessInactive": "Dieser In-Process-Subagent ist nicht mehr aktiv.",
+      "externalWorkerHint": "Externe Worker laufen außerhalb der Workspace-Sandbox und melden nur Status-Checkpoints.",
+      "inspectAgent": "{name} ansehen",
+      "stopAgent": "{name} stoppen",
+      "emptyAgentsTitle": "Noch keine Agenten",
+      "emptyAgentsDescription": "Subagenten und Teammitglieder dieser Sitzung erscheinen hier.",
+      "dependencyGraph": "Abhängigkeitsgraph",
+      "taskList": "Aufgabenliste",
+      "viewGraph": "Graph",
+      "viewList": "Liste",
+      "tabs": {
+        "agents": "Agenten",
+        "tasks": "Aufgabengraph",
+        "activity": "Aktivität"
+      },
+      "urgency": {
+        "needs_attention": "Aufmerksamkeit erforderlich",
+        "working": "Aktiv",
+        "completed": "Abgeschlossen"
+      },
+      "executionKind": {
+        "cloud_session": "Cloud-Sandbox",
+        "cloud_team_member": "Cloud-Teammitglied",
+        "in_process_thread": "In-Process",
+        "local_subagent": "Lokaler Subagent",
+        "external_worker": "Externer Worker"
+      }
     }
   },
   "claudeSubscription": {

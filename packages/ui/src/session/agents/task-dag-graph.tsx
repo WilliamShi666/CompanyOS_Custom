@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ButtonGroup } from '../../primitives/button-group';
@@ -55,20 +56,10 @@ function resolveTaskAgentId(
   return task.owner_session_id ?? task.owner_handle ?? null;
 }
 
-function taskStatusLabel(status: TaskNode['status']): string {
-  switch (status) {
-    case 'in_progress':
-      return 'In progress';
-    case 'completed':
-      return 'Done';
-    case 'failed':
-      return 'Failed';
-    case 'blocked':
-      return 'Blocked';
-    case 'ready':
-    case 'pending':
-      return 'Pending';
-  }
+type DagStatusTranslationKey = 'pending' | 'in_progress' | 'completed' | 'failed' | 'blocked';
+
+function taskStatusKey(status: TaskNode['status']): DagStatusTranslationKey {
+  return status === 'ready' ? 'pending' : status;
 }
 
 /**
@@ -84,6 +75,7 @@ export function TaskDagGraph({
   onSelectAgent,
   className,
 }: TaskDagGraphProps) {
+  const t = useTranslations('multiAgent.dag');
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
@@ -208,8 +200,8 @@ export function TaskDagGraph({
       <div className={cn('p-6', className)}>
         <EmptyState
           size="sm"
-          title="No tasks yet"
-          description="Tasks planned for this team appear here."
+          title={t('emptyTitle')}
+          description={t('emptyDescription')}
         />
       </div>
     );
@@ -223,15 +215,15 @@ export function TaskDagGraph({
     >
       <div className="border-border flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
         <span className="text-muted-foreground text-xs tabular-nums">
-          {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+          {t('taskCount', { count: tasks.length })}
         </span>
         <ButtonGroup>
-          <Hint label="Zoom out" side="bottom">
+          <Hint label={t('zoomOut')} side="bottom">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Zoom out"
+              aria-label={t('zoomOut')}
               data-testid="dag-zoom-out"
               onClick={() => handleZoomStep(0.85)}
               className="text-muted-foreground hover:text-foreground"
@@ -243,19 +235,19 @@ export function TaskDagGraph({
             type="button"
             variant="ghost"
             size="xs"
-            aria-label="Reset zoom"
+            aria-label={t('resetZoom')}
             data-testid="dag-zoom-reset"
             onClick={handleReset}
             className="text-muted-foreground hover:text-foreground px-2 tabular-nums"
           >
             {Math.round(zoom * 100)}%
           </Button>
-          <Hint label="Zoom in" side="bottom">
+          <Hint label={t('zoomIn')} side="bottom">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Zoom in"
+              aria-label={t('zoomIn')}
               data-testid="dag-zoom-in"
               onClick={() => handleZoomStep(1.15)}
               className="text-muted-foreground hover:text-foreground"
@@ -263,12 +255,12 @@ export function TaskDagGraph({
               <MagnifyingGlassPlusIcon className="size-3.5" aria-hidden />
             </Button>
           </Hint>
-          <Hint label="Fit graph" side="bottom">
+          <Hint label={t('fitGraph')} side="bottom">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Fit graph"
+              aria-label={t('fitGraph')}
               data-testid="dag-zoom-fit"
               onClick={handleFit}
               className="text-muted-foreground hover:text-foreground"
@@ -388,7 +380,7 @@ export function TaskDagGraph({
                 )}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <SmallGlyph status={glyphStatus} label={taskStatusLabel(task.status)} />
+                  <SmallGlyph status={glyphStatus} label={t(`status.${taskStatusKey(task.status)}`)} />
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                     #{task.seq}
                   </span>
@@ -413,7 +405,7 @@ export function TaskDagGraph({
                   </p>
                 ) : (
                   <span className="text-muted-foreground truncate text-xs">
-                    {taskStatusLabel(task.status)}
+                    {t(`status.${taskStatusKey(task.status)}`)}
                   </span>
                 )}
 
@@ -424,10 +416,10 @@ export function TaskDagGraph({
                         type="button"
                         data-dag-interactive
                         data-testid={`dag-owner-${task.seq}`}
-                        aria-label={`Inspect @${task.owner_handle}`}
+                        aria-label={t('inspectOwner', { handle: task.owner_handle })}
                         onClick={(event) => {
                           event.stopPropagation();
-                          onSelectAgent(ownerAgentId, { backLabel: 'Task Graph' });
+                          onSelectAgent(ownerAgentId, { backLabel: t('backLabel') });
                         }}
                         className="focus-visible:ring-ring hover:bg-hover duration-fast -mx-1 cursor-pointer rounded-sm px-1 text-left transition-colors outline-none motion-reduce:transition-none focus-visible:ring-2"
                       >
@@ -437,7 +429,7 @@ export function TaskDagGraph({
                       <AgentHandle handle={task.owner_handle} />
                     )
                   ) : (
-                    <span className="text-muted-foreground text-xs">Unowned</span>
+                    <span className="text-muted-foreground text-xs">{t('unowned')}</span>
                   )}
                 </div>
               </div>

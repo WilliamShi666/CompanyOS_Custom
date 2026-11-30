@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "Pending",
         "in_progress": "In progress",
-        "completed": "Completed"
+        "completed": "Completed",
+        "failed": "Failed"
       },
       "blockedBy": "Blocked by {tasks}",
       "unowned": "Open"
@@ -26783,7 +26784,8 @@
         "working": "Working",
         "review": "Ready for review",
         "completed": "Completed",
-        "ended": "Failed · Stopped"
+        "ended": "Failed · Stopped",
+        "needs_attention": "Needs attention"
       },
       "state": {
         "working": "Working",
@@ -26791,17 +26793,107 @@
         "idle": "Idle",
         "completed": "Completed",
         "failed": "Failed",
-        "stopped": "Stopped"
+        "stopped": "Stopped",
+        "stalled": "Stalled",
+        "crashed": "Crashed"
       },
       "replyPlaceholder": "Reply. It reaches the agent at its next step.",
       "replyLabel": "Reply to {title}",
       "sendReply": "Send reply",
       "replySent": "Reply sent",
-      "replyFailed": "Could not send the reply"
+      "replyFailed": "Could not send the reply",
+      "harnessFilter": "Filter by harness",
+      "allHarnesses": "All harnesses",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# Pane} other {# Panes}}",
+      "closeSplitPeek": "Close Split Peek",
+      "pinToSplitPeek": "Pin to Split Peek",
+      "unpinFromSplitPeek": "Unpin from Split Peek",
+      "splitPeekFull": "Split Peek is full ({count} panes)",
+      "pinSessionToSplitPeek": "Pin {title} to Split Peek",
+      "unpinSessionFromSplitPeek": "Unpin {title} from Split Peek",
+      "closePane": "Close {title}"
     },
     "ultracode": {
       "hint": "Runs as a workflow of agents",
       "dismiss": "{key} to send it as a normal prompt"
+    },
+    "dag": {
+      "emptyTitle": "No tasks yet",
+      "emptyDescription": "Tasks planned for this team appear here.",
+      "taskCount": "{count, plural, one {# task} other {# tasks}}",
+      "zoomOut": "Zoom out",
+      "resetZoom": "Reset zoom",
+      "zoomIn": "Zoom in",
+      "fitGraph": "Fit graph",
+      "inspectOwner": "Inspect @{handle}",
+      "backLabel": "Task Graph",
+      "unowned": "Unowned",
+      "status": {
+        "pending": "Pending",
+        "in_progress": "In progress",
+        "completed": "Done",
+        "failed": "Failed",
+        "blocked": "Blocked"
+      }
+    },
+    "activity": {
+      "emptyTitle": "No team activity yet",
+      "emptyDescription": "Peer handoffs and mailbox approvals appear here.",
+      "approveFailed": "Could not deliver the message",
+      "rejectFailed": "Could not reject the message",
+      "heldSectionLabel": "Messages waiting for approval",
+      "waitingForApprovalCount": "Waiting for approval ({count})",
+      "status": {
+        "delivered": "Delivered",
+        "held": "Waiting for approval",
+        "denied": "Rejected",
+        "refused": "Refused",
+        "expired": "Expired",
+        "dropped": "Dropped"
+      }
+    },
+    "detail": {
+      "team": "Team",
+      "close": "Close",
+      "currentAction": "Current action",
+      "currentTool": "Current tool",
+      "summary": "Summary",
+      "error": "Error",
+      "threadActivity": "Thread activity",
+      "steer": "Steer",
+      "steerPlaceholder": "Steer {name}…",
+      "steerLabel": "Steer {name}",
+      "steerFailed": "Failed to steer {name}",
+      "stopFailed": "Failed to stop {name}",
+      "inProcessSteerHint": "In-process subagents run inside the parent session thread. Steer them from the main chat composer.",
+      "inProcessInactive": "This in-process subagent is no longer active.",
+      "externalWorkerHint": "External workers run outside the workspace sandbox and report status checkpoints only.",
+      "inspectAgent": "Inspect {name}",
+      "stopAgent": "Stop {name}",
+      "emptyAgentsTitle": "No agents yet",
+      "emptyAgentsDescription": "Subagents and teammates started in this session appear here.",
+      "dependencyGraph": "Dependency graph",
+      "taskList": "Task list",
+      "viewGraph": "Graph",
+      "viewList": "List",
+      "tabs": {
+        "agents": "Agents",
+        "tasks": "Task Graph",
+        "activity": "Activity"
+      },
+      "urgency": {
+        "needs_attention": "Needs attention",
+        "working": "Working",
+        "completed": "Completed"
+      },
+      "executionKind": {
+        "cloud_session": "Cloud sandbox",
+        "cloud_team_member": "Cloud teammate",
+        "in_process_thread": "In-process",
+        "local_subagent": "Local subagent",
+        "external_worker": "External worker"
+      }
     }
   },
   "claudeSubscription": {

@@ -26690,7 +26690,8 @@
       "group": {
         "pending": "En attente",
         "in_progress": "En cours",
-        "completed": "Terminées"
+        "completed": "Terminées",
+        "failed": "Échoué"
       },
       "blockedBy": "Bloquée par {tasks}",
       "unowned": "Non assignée"
@@ -26783,7 +26784,8 @@
         "working": "En cours",
         "review": "Prêtes à vérifier",
         "completed": "Terminées",
-        "ended": "Échouées · Arrêtées"
+        "ended": "Échouées · Arrêtées",
+        "needs_attention": "Requiert votre attention"
       },
       "state": {
         "working": "En cours",
@@ -26791,17 +26793,107 @@
         "idle": "Inactive",
         "completed": "Terminée",
         "failed": "Échouée",
-        "stopped": "Arrêtée"
+        "stopped": "Arrêtée",
+        "stalled": "Bloqué",
+        "crashed": "Planté"
       },
       "replyPlaceholder": "Répondez. Votre réponse parvient à l’agent à sa prochaine étape.",
       "replyLabel": "Répondre à {title}",
       "sendReply": "Envoyer la réponse",
       "replySent": "Réponse envoyée",
-      "replyFailed": "Impossible d’envoyer la réponse"
+      "replyFailed": "Impossible d’envoyer la réponse",
+      "harnessFilter": "Filtrer par harness",
+      "allHarnesses": "Tous les harnesses",
+      "splitPeek": "Split Peek",
+      "splitPeekCount": "Split Peek · {count, plural, one {# volet} other {# volets}}",
+      "closeSplitPeek": "Fermer Split Peek",
+      "pinToSplitPeek": "Épingler dans Split Peek",
+      "unpinFromSplitPeek": "Détacher de Split Peek",
+      "splitPeekFull": "Split Peek est plein ({count} volets)",
+      "pinSessionToSplitPeek": "Épingler {title} dans Split Peek",
+      "unpinSessionFromSplitPeek": "Détacher {title} de Split Peek",
+      "closePane": "Fermer {title}"
     },
     "ultracode": {
       "hint": "S’exécute comme un workflow d’agents",
       "dismiss": "{key} pour l’envoyer comme un prompt normal"
+    },
+    "dag": {
+      "emptyTitle": "Aucune tâche pour le moment",
+      "emptyDescription": "Les tâches planifiées pour cette équipe s’affichent ici.",
+      "taskCount": "{count, plural, one {# tâche} other {# tâches}}",
+      "zoomOut": "Dézoomer",
+      "resetZoom": "Réinitialiser le zoom",
+      "zoomIn": "Zoomer",
+      "fitGraph": "Ajuster le graphe",
+      "inspectOwner": "Inspecter @{handle}",
+      "backLabel": "Graphe des tâches",
+      "unowned": "Non attribuée",
+      "status": {
+        "pending": "En attente",
+        "in_progress": "En cours",
+        "completed": "Terminé",
+        "failed": "Échoué",
+        "blocked": "Bloqué"
+      }
+    },
+    "activity": {
+      "emptyTitle": "Aucune activité d’équipe pour le moment",
+      "emptyDescription": "Les transferts et approbations de messagerie apparaissent ici.",
+      "approveFailed": "Impossible de distribuer le message",
+      "rejectFailed": "Impossible de rejeter le message",
+      "heldSectionLabel": "Messages en attente d’approbation",
+      "waitingForApprovalCount": "En attente d’approbation ({count})",
+      "status": {
+        "delivered": "Distribué",
+        "held": "En attente d’approbation",
+        "denied": "Rejeté",
+        "refused": "Refusé",
+        "expired": "Expiré",
+        "dropped": "Abandonné"
+      }
+    },
+    "detail": {
+      "team": "Équipe",
+      "close": "Fermer",
+      "currentAction": "Action en cours",
+      "currentTool": "Outil actuel",
+      "summary": "Résumé",
+      "error": "Erreur",
+      "threadActivity": "Activité du fil",
+      "steer": "Orienter",
+      "steerPlaceholder": "Orienter {name}…",
+      "steerLabel": "Orienter {name}",
+      "steerFailed": "Impossible d’orienter {name}",
+      "stopFailed": "Impossible d’arrêter {name}",
+      "inProcessSteerHint": "Les sous-agents intégrés s’exécutent dans le fil principal. Orientez-les depuis la barre de saisie principale.",
+      "inProcessInactive": "Ce sous-agent intégré n’est plus actif.",
+      "externalWorkerHint": "Les workers externes s’exécutent hors du bac à sable du workspace et ne signalent que des jalons.",
+      "inspectAgent": "Inspecter {name}",
+      "stopAgent": "Arrêter {name}",
+      "emptyAgentsTitle": "Aucun agent pour le moment",
+      "emptyAgentsDescription": "Les sous-agents et coéquipiers lancés dans cette session apparaissent ici.",
+      "dependencyGraph": "Graphe de dépendances",
+      "taskList": "Liste des tâches",
+      "viewGraph": "Graphe",
+      "viewList": "Liste",
+      "tabs": {
+        "agents": "Agents",
+        "tasks": "Graphe des tâches",
+        "activity": "Activité"
+      },
+      "urgency": {
+        "needs_attention": "Requiert votre attention",
+        "working": "En cours",
+        "completed": "Terminé"
+      },
+      "executionKind": {
+        "cloud_session": "Sandbox cloud",
+        "cloud_team_member": "Coéquipier cloud",
+        "in_process_thread": "Intégré",
+        "local_subagent": "Sous-agent local",
+        "external_worker": "Worker externe"
+      }
     }
   },
   "claudeSubscription": {

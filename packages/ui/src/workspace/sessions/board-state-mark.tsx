@@ -42,9 +42,9 @@ export function BoardStateMark({
         : BOARD_STATE_TONE[state];
   const label =
     liveness === 'stalled'
-      ? 'Stalled'
+      ? t('stalled')
       : liveness === 'crashed'
-        ? 'Crashed'
+        ? t('crashed')
         : t(state);
   const pulse = state === 'working' && liveness !== 'stalled' && liveness !== 'crashed';
   return (
