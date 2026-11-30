@@ -29,8 +29,9 @@ import { useIsMobile } from '../../../internal/hooks';
 import { cn } from '../../../lib/utils';
 import { hasOpenFloatingLayer } from '../../../lib/z-stack';
 import { focusWithoutScroll } from '../../../internal/lib/utils/focus-without-scroll';
+import { HarnessIcon } from '../../../internal/icons/harness-icon';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import type { ToolCallBlock } from '@kortix/sdk';
+import type { HarnessId, ToolCallBlock } from '@kortix/sdk';
 import {
   CaretLeftIcon as ChevronLeft,
   CaretRightIcon as ChevronRight,
@@ -384,6 +385,7 @@ export function DetailLayer({
   isMobile,
   persistentLayer,
   sessionMeta,
+  harness,
   children,
 }: {
   detail: Detail | null;
@@ -397,6 +399,8 @@ export function DetailLayer({
   persistentLayer?: PersistentLayer;
   /** Optional `<Harness> · <Model>` label shown in the header meta slot. */
   sessionMeta?: string | null;
+  /** Optional harness id for the header brand icon beside `sessionMeta`. */
+  harness?: HarnessId | null;
   /** The home view. Empty on desktop since the cards moved to the floating
    *  overlay; still the three cards on mobile, where panel and overlay are one
    *  drawer. */
@@ -620,9 +624,10 @@ export function DetailLayer({
                       {sessionMeta && (
                         <span
                           data-testid="right-panel-harness-meta"
-                          className="text-muted-foreground hidden truncate text-xs sm:inline"
+                          className="text-muted-foreground hidden items-center gap-1.5 truncate text-xs sm:inline-flex"
                         >
-                          {sessionMeta}
+                          {harness && <HarnessIcon harness={harness} className="size-3.5" />}
+                          <span className="truncate">{sessionMeta}</span>
                         </span>
                       )}
                     </span>

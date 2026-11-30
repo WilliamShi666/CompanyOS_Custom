@@ -73,7 +73,7 @@ export function SessionDetailPanel() {
   if (isMobile) {
     return (
       <div className="relative h-full w-full">
-        <DetailLayer detail={detail} onBack={closeDetail} isMobile sessionMeta={sessionMeta}>
+        <DetailLayer detail={detail} onBack={closeDetail} isMobile sessionMeta={sessionMeta} harness={harness}>
           <div className="h-full overflow-auto p-3">
             <EasyPanel />
           </div>
@@ -115,6 +115,7 @@ export function SessionDetailPanel() {
         isMobile={false}
         persistentLayer={terminalLayer}
         sessionMeta={sessionMeta}
+        harness={harness}
       >
         {/* Only while nothing covers the home: one wake status mounted at a time. */}
         {booting && !detail && !terminalOpen ? (

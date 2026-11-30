@@ -78,6 +78,7 @@ import {
 } from '@phosphor-icons/react';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { CountBadge } from '../../primitives/count-badge';
 import {
   groupSessions,
@@ -646,6 +647,7 @@ export function SessionFilterMenu({
                   checked={harnessFilterSet.has(option.value)}
                   onCheckedChange={() => toggleHarnessFilter(projectId, option.value, surface)}
                 >
+                  <HarnessIcon harness={option.value} className="size-3.5" />
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   <CountBadge count={option.count} className="ml-auto" />
                 </FilterCheckboxItem>

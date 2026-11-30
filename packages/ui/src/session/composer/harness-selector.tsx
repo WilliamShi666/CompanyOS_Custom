@@ -20,6 +20,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -344,13 +345,14 @@ export function HarnessSelector({
         data-harness-locked="true"
         aria-label={`${displayName} (${LOCKED_HARNESS_TOOLTIP})`}
         className={cn(
-          'text-muted-foreground border-border inline-flex h-7 max-w-32 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs select-none',
+          'text-muted-foreground border-border inline-flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs select-none',
           onStartNewWithHarness && 'hover:bg-hover hover:text-foreground duration-fast cursor-pointer transition-colors motion-reduce:transition-none',
           className,
         )}
       >
-        <LockSimpleIcon className="size-3 shrink-0" aria-hidden />
+        <HarnessIcon harness={activeHarness} className="size-3.5" />
         <span className="truncate">{displayName}</span>
+        <LockSimpleIcon className="size-3 shrink-0" aria-hidden />
       </span>
     );
 
@@ -374,12 +376,13 @@ export function HarnessSelector({
               data-harness-locked="true"
               aria-label={`${displayName}. ${LOCKED_HARNESS_TOOLTIP}`}
               className={cn(
-                'text-muted-foreground border-border hover:bg-hover hover:text-foreground duration-fast inline-flex h-7 max-w-32 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors outline-none motion-reduce:transition-none focus-visible:ring-ring focus-visible:ring-2',
+                'text-muted-foreground border-border hover:bg-hover hover:text-foreground duration-fast inline-flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors outline-none motion-reduce:transition-none focus-visible:ring-ring focus-visible:ring-2',
                 className,
               )}
             >
-              <LockSimpleIcon className="size-3 shrink-0" aria-hidden />
+              <HarnessIcon harness={activeHarness} className="size-3.5" />
               <span className="truncate">{displayName}</span>
+              <LockSimpleIcon className="size-3 shrink-0" aria-hidden />
             </button>
           </PopoverTrigger>
         </Hint>
@@ -405,7 +408,10 @@ export function HarnessSelector({
                 }}
                 className="hover:bg-hover text-foreground focus-visible:ring-ring flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:ring-2"
               >
-                <span className="min-w-0 truncate">{choice.displayName}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <HarnessIcon harness={choice.id} className="size-3.5" />
+                  <span className="min-w-0 truncate">{choice.displayName}</span>
+                </span>
                 <ArrowSquareOutIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
               </button>
             ))}
@@ -427,10 +433,11 @@ export function HarnessSelector({
           data-harness={activeHarness}
           aria-label={`Harness: ${displayName}`}
           className={cn(
-            'text-muted-foreground hover:text-foreground min-w-0 shrink rounded-lg hit-area-y-3 gap-1 px-2',
+            'text-muted-foreground hover:text-foreground min-w-0 shrink rounded-lg hit-area-y-3 gap-1.5 px-2',
             className,
           )}
         >
+          <HarnessIcon harness={activeHarness} className="size-3.5" />
           <span className="max-w-28 truncate">{displayName}</span>
           {activeOptionCount > 0 && (
             <span
@@ -474,12 +481,15 @@ export function HarnessSelector({
                   selected ? 'bg-active' : 'hover:bg-hover',
                 )}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="text-foreground block truncate text-sm font-normal">
-                    {choice.displayName}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {choice.subtitle}
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <HarnessIcon harness={choice.id} className="mt-0.5 size-4" />
+                  <span className="min-w-0 flex-1">
+                    <span className="text-foreground block truncate text-sm font-normal">
+                      {choice.displayName}
+                    </span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {choice.subtitle}
+                    </span>
                   </span>
                 </span>
                 {selected && (

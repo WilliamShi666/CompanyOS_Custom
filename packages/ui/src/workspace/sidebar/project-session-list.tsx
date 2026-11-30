@@ -99,6 +99,7 @@ import { useSessionOpenIntent } from './session-open-intent';
 import { GoalStatusMark, isReviewOverdue, SessionStatusMark } from '../../session/list/session-status-mark';
 import { SessionTitle } from './session-title';
 import { useMediaQuery } from '../../internal/hooks';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { cn } from '../../internal/lib/utils';
 import {
   firstChatHref,
@@ -1637,9 +1638,10 @@ function ProjectSessionRow({
             <span
               data-slot="session-harness-badge"
               data-harness={harness}
-              className="text-muted-foreground shrink-0 truncate px-1 text-xs"
+              className="text-muted-foreground inline-flex shrink-0 items-center gap-1 truncate px-1 text-xs"
             >
-              {harnessBadgeLabel(harness)}
+              <HarnessIcon harness={harness} className="size-3" />
+              <span className="truncate">{harnessBadgeLabel(harness)}</span>
             </span>
           )}
           {showStarter && (

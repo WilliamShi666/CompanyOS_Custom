@@ -382,4 +382,88 @@ describe('HarnessSelector and HarnessOptionsPopover', () => {
       reasoning_effort: 'low',
     });
   });
+
+  test('renders matching [data-harness-icon] in unlocked trigger, dropdown options, and locked pill across harnesses', async () => {
+    const testedHarnesses: HarnessId[] = [
+      'claude-code',
+      'codex',
+      'pi-minimal',
+      'deepseek-harness',
+      'hermes',
+    ];
+
+    let picked: HarnessId | null = null;
+    const host = windowObject.document.createElement('div');
+    windowObject.document.body.appendChild(host);
+    const root = createRoot(host as unknown as Container);
+    roots.push(root);
+
+    const renderSelector = async (nextHarness: HarnessId) => {
+      await act(async () =>
+        root.render(
+          wrap(
+            createElement(HarnessSelector, {
+              harness: nextHarness,
+              onSelect: (next) => {
+                picked = next;
+              },
+            }),
+          ),
+        ),
+      );
+    };
+
+    await renderSelector('pi');
+    const trigger = () =>
+      windowObject.document.body.querySelector(
+        '[data-testid="harness-selector-trigger"]',
+      ) as HTMLButtonElement | null;
+    expect(trigger()?.querySelector('[data-harness-icon="pi"] svg')).not.toBeNull();
+
+    // Open dropdown and verify every option displays its own harness icon.
+    await act(async () => trigger()?.click());
+    await until(
+      () => windowObject.document.body.querySelectorAll('[role="option"]').length === HARNESS_IDS.length,
+    );
+    for (const id of HARNESS_IDS) {
+      const option = windowObject.document.body.querySelector(`[data-harness-option="${id}"]`);
+      expect(option?.querySelector(`[data-harness-icon="${id}"] svg`)).not.toBeNull();
+    }
+
+    // Select each target harness through the dropdown and verify trigger + locked pill icons update.
+    for (const id of testedHarnesses) {
+      await act(async () => {
+        const opt = windowObject.document.body.querySelector(
+          `[data-harness-option="${id}"]`,
+        ) as HTMLButtonElement | null;
+        opt?.click();
+      });
+      expect(picked as HarnessId | null).toBe(id);
+      await renderSelector(id);
+      expect(trigger()?.querySelector(`[data-harness-icon="${id}"] svg`)).not.toBeNull();
+
+      const lockedHtml = renderToStaticMarkup(
+        wrap(createElement(HarnessSelector, { harness: id, locked: true })),
+      );
+      expect(lockedHtml).toContain(`data-harness-icon="${id}"`);
+
+      const lockedPopoverHtml = renderToStaticMarkup(
+        wrap(
+          createElement(HarnessSelector, {
+            harness: id,
+            locked: true,
+            onStartNewWithHarness: () => {},
+          }),
+        ),
+      );
+      expect(lockedPopoverHtml).toContain(`data-harness-icon="${id}"`);
+
+      // Re-open dropdown for next selection.
+      await act(async () => trigger()?.click());
+      await until(
+        () =>
+          windowObject.document.body.querySelectorAll('[role="option"]').length === HARNESS_IDS.length,
+      );
+    }
+  });
 });

@@ -23,6 +23,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { useSessionNeedsYouCounts } from '../../internal/hooks/use-review-session-summary';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
@@ -373,8 +374,11 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
               <SelectContent align="end">
                 <SelectItem value={ALL}>{t('allHarnesses')}</SelectItem>
                 {SESSION_HARNESS_FILTERS.map((harness) => (
-                  <SelectItem key={harness.value} value={harness.value}>
-                    {harness.label}
+                  <SelectItem key={harness.value} value={harness.value} textValue={harness.label}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <HarnessIcon harness={harness.value} className="size-3" />
+                      <span>{harness.label}</span>
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -660,9 +664,10 @@ function BoardRow({
         <span
           data-slot="session-harness-badge"
           data-harness={harness}
-          className="border-border text-muted-foreground hidden shrink-0 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-block"
+          className="border-border text-muted-foreground hidden shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-flex"
         >
-          {harnessBadgeLabel(harness)}
+          <HarnessIcon harness={harness} className="size-3" />
+          <span>{harnessBadgeLabel(harness)}</span>
         </span>
       ) : null}
       {showAttentionLiveness && session.liveness ? (
@@ -801,9 +806,10 @@ export function SplitPeekGrid({
                   {metaLine && (
                     <p
                       data-testid="split-peek-harness-meta"
-                      className="text-muted-foreground truncate text-xs"
+                      className="text-muted-foreground flex items-center gap-1.5 truncate text-xs"
                     >
-                      {metaLine}
+                      {harness && <HarnessIcon harness={harness} className="size-3" />}
+                      <span className="truncate">{metaLine}</span>
                     </p>
                   )}
                   {actionLine && (

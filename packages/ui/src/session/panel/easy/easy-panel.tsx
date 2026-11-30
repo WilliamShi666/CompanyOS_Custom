@@ -27,6 +27,7 @@
  */
 
 import { defaultHarnessDisplayName } from '@kortix/sdk';
+import { HarnessIcon } from '../../../internal/icons/harness-icon';
 import { usePlanInChat } from '../../thread/plan-surface';
 import { useSessionComposerPrefillStore } from '../../composer/stores/session-composer-prefill-store';
 import { useOptionalSessionPanel } from '../session-panel-provider';
@@ -82,8 +83,9 @@ export function EasyPanel() {
       {headerMeta && (
         <div
           data-testid="right-panel-harness-meta"
-          className="border-border text-muted-foreground flex shrink-0 items-center border-b px-3 py-2 text-xs"
+          className="border-border text-muted-foreground flex shrink-0 items-center gap-1.5 border-b px-3 py-2 text-xs"
         >
+          {harness && <HarnessIcon harness={harness} className="size-3.5" />}
           <span className="truncate">{headerMeta}</span>
         </div>
       )}

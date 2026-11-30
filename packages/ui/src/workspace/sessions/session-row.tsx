@@ -28,6 +28,7 @@ import {
 } from '../../session/actions/project-session-list-helpers';
 import type { UiTranslator } from '../../i18n';
 import { useTranslations } from '../../i18n';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { cn } from '../../internal/lib/utils';
 import {
   SESSION_LIST_STATUS,
@@ -317,9 +318,10 @@ function SessionRowImpl({
             <span
               data-slot="session-harness-badge"
               data-harness={harness}
-              className="border-border text-muted-foreground hidden shrink-0 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-block"
+              className="border-border text-muted-foreground hidden shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0 text-xs leading-4 sm:inline-flex"
             >
-              {harnessBadgeLabel(harness)}
+              <HarnessIcon harness={harness} className="size-3" />
+              <span>{harnessBadgeLabel(harness)}</span>
             </span>
           ) : null;
         })()}

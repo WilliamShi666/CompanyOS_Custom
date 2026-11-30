@@ -6,6 +6,7 @@ import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { SidebarGlyph as PanelRight } from '../../icons/sidebar-toggle';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import type { SessionPanelView } from '../../internal/stores/session-browser-store';
@@ -88,9 +89,10 @@ export function PanelHeaderSwitcher({
         {headerMeta && (
           <span
             data-testid="right-panel-harness-meta"
-            className="text-muted-foreground hidden max-w-44 truncate text-xs xl:inline"
+            className="text-muted-foreground hidden max-w-44 items-center gap-1.5 truncate text-xs xl:inline-flex"
           >
-            {headerMeta}
+            {harness && <HarnessIcon harness={harness} className="size-3.5" />}
+            <span className="truncate">{headerMeta}</span>
           </span>
         )}
         <Button

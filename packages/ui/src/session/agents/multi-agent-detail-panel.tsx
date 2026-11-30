@@ -2,7 +2,9 @@
 
 import {
   approvePeerMessage,
+  defaultHarnessDisplayName,
   denyPeerMessage,
+  isHarnessId,
   stopProjectSession,
   type AgentExecutionKind,
   type AgentLivenessState,
@@ -28,6 +30,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
@@ -210,6 +213,9 @@ function SubagentDetailHeader({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <AgentFace handle={agent.handle ?? agent.name} />
         <span className="text-foreground truncate text-sm font-medium">{agent.name}</span>
+        {agent.harness && isHarnessId(agent.harness) && (
+          <HarnessIcon harness={agent.harness} className="size-3.5" />
+        )}
       </div>
       {onClose && (
         <Hint label={t('close')} side="bottom">
@@ -289,7 +295,16 @@ function LocalSubagentView({
         </div>
         {(agent.harness || agent.model) && (
           <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-            {agent.harness && <span>{agent.harness}</span>}
+            {agent.harness && isHarnessId(agent.harness) && (
+              <HarnessIcon harness={agent.harness} className="size-3.5" />
+            )}
+            {agent.harness && (
+              <span>
+                {isHarnessId(agent.harness)
+                  ? defaultHarnessDisplayName(agent.harness)
+                  : agent.harness}
+              </span>
+            )}
             {agent.harness && agent.model && <span aria-hidden>·</span>}
             {agent.model && <span className="font-mono">{agent.model}</span>}
           </div>
@@ -459,7 +474,12 @@ function AgentRosterRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center justify-between gap-2">
-            <span className="text-foreground truncate text-sm font-normal">{agent.name}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="text-foreground truncate text-sm font-normal">{agent.name}</span>
+              {agent.harness && isHarnessId(agent.harness) && (
+                <HarnessIcon harness={agent.harness} className="size-3.5" />
+              )}
+            </span>
             <LivenessBadge state={agent.liveness} durationMs={duration} className="shrink-0" />
           </span>
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
