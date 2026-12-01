@@ -20,11 +20,15 @@ import {
 import { useTranslations } from '../../../i18n';
 import {
   CnByoAppForm,
+  YuqueNamespaceField,
   buildCnTokenExchangeConfig,
   buildTokenExchangeFromCnSetup,
+  buildYuqueNamespaceHeaders,
   cnByoAppDraftValid,
   detectCnByoPreset,
   emptyCnByoAppDraft,
+  isYuqueConnector,
+  validateYuqueNamespace,
   type CnByoAppDraft,
   type CnByoPreset,
 } from '../cn/cn-byo-app-form';
@@ -53,10 +57,14 @@ export interface InstallDialogSubmission {
     replaceShared?: boolean;
   };
   tokenExchange?: TokenExchangeConfig;
+  headers?: Record<string, string>;
 }
 
 /** Kortix's own Google servers (the API's `connectors/google`): Kortix connects, not the vendor's MCP server. */
 const KORTIX_GOOGLE_MCP = 'https://google.mcp.kortix.com/';
+
+/** Kortix's built-in China ecosystem adapters (the API's `connectors/cn`): Kortix connects directly to the vendor's official API. */
+const KORTIX_CN_MCP = 'https://cn.mcp.kortix.com/';
 
 /**
  * Install → this dialog → the connector. The text says which way it
@@ -120,6 +128,14 @@ export function InstallDialog({
     ),
   );
   const [genericFieldValues, setGenericFieldValues] = useState<Record<string, string>>({});
+  const showYuqueNamespace =
+    way.kind !== 'composio' &&
+    way.kind !== 'kortix' &&
+    !hasPlaza &&
+    isYuqueConnector({ name: appName, url: way.url });
+  const [yuqueNamespace, setYuqueNamespace] = useState('');
+  const yuqueValidation = validateYuqueNamespace(yuqueNamespace);
+  const yuqueHeaders = showYuqueNamespace ? buildYuqueNamespaceHeaders(yuqueNamespace) : undefined;
 
   const useGenericCnFields =
     showByoForm && detectedPreset === null && Boolean(cnSetup?.fields?.length);
@@ -141,7 +157,8 @@ export function InstallDialog({
     !showByoForm ||
     !onConfirmOptions ||
     (useGenericCnFields ? tokenExchangeConfig !== null : cnByoAppDraftValid(byoDraft));
-  const valid = nameValid && plazaValid && byoValid;
+  const yuqueValid = !showYuqueNamespace || !onConfirmOptions || yuqueValidation.valid;
+  const valid = nameValid && plazaValid && byoValid && yuqueValid;
 
   return (
     <Modal open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
@@ -174,6 +191,7 @@ export function InstallDialog({
                   }
                 : {}),
               ...(tokenExchangeConfig ? { tokenExchange: tokenExchangeConfig } : {}),
+              ...(yuqueHeaders ? { headers: yuqueHeaders } : {}),
             });
             onConfirm(trimmedName);
           }}
@@ -256,6 +274,14 @@ export function InstallDialog({
                 />
               )
             ) : null}
+            {showYuqueNamespace ? (
+              <YuqueNamespaceField
+                value={yuqueNamespace}
+                onChange={setYuqueNamespace}
+                disabled={pending}
+                idPrefix={`${id}-yuque`}
+              />
+            ) : null}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
             <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={pending}>
@@ -282,6 +308,11 @@ export function wayDescription(
   if (way.kind === 'kortix') return t('wayChannel', { name: appName });
   if (way.kind === 'mcp') {
     if (way.url?.startsWith(KORTIX_GOOGLE_MCP)) return t('wayKortixGoogle', { name: appName });
+    if (way.url?.startsWith(KORTIX_CN_MCP)) {
+      return way.oneClick
+        ? `Kortix connects directly to ${appName}'s official API through its built-in adapter. Sign in once to connect.`
+        : `Kortix connects directly to ${appName}'s official API through its built-in adapter. Enter your app credentials or token after install.`;
+    }
     return way.oneClick ? t('wayMcpOneClick', { name: appName }) : t('wayMcpSetup', { name: appName });
   }
   return t('wayApi', { name: appName, kind: wayKindLabel(way.kind) });

@@ -4,11 +4,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
   CnByoAppForm,
+  YUQUE_NAMESPACE_HEADER,
+  YuqueNamespaceField,
   buildCnTokenExchangeConfig,
   buildTokenExchangeFromCnSetup,
+  buildYuqueNamespaceHeaders,
   cnByoAppDraftValid,
   detectCnByoPreset,
   emptyCnByoAppDraft,
+  isYuqueConnector,
+  validateYuqueNamespace,
   type CnByoAppDraft,
 } from './cn-byo-app-form';
 
@@ -174,5 +179,66 @@ describe('CnByoAppForm', () => {
       inputs[0]!.props.onChange({ target: { value: 'cli_test_1' } });
     });
     expect(draft.appId).toBe('cli_test_1');
+  });
+
+  test('renders WeCom egress IP allowlist guidance with KORTIX_WECOM_EGRESS_PROXY_URL', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(() => {
+      renderer = create(
+        React.createElement(CnByoAppForm, {
+          value: emptyCnByoAppDraft('wecom'),
+          onChange: () => {},
+        }),
+      );
+    });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('KORTIX_WECOM_EGRESS_PROXY_URL');
+    expect(text).toContain('allowlist');
+  });
+});
+
+describe('Yuque enterprise namespace validation and field', () => {
+  test('allows empty or *.yuque.com domains and rejects spoofed/non-https hosts', () => {
+    expect(validateYuqueNamespace('')).toEqual({ valid: true, host: null, error: null });
+    expect(buildYuqueNamespaceHeaders('')).toBeUndefined();
+
+    expect(validateYuqueNamespace('https://Team.Yuque.com/api/v2')).toEqual({
+      valid: true,
+      host: 'team.yuque.com',
+      error: null,
+    });
+    expect(buildYuqueNamespaceHeaders('team.yuque.com')).toEqual({
+      [YUQUE_NAMESPACE_HEADER]: 'team.yuque.com',
+    });
+
+    expect(validateYuqueNamespace('https://yuque.com.evil.example/api/v2').valid).toBe(false);
+    expect(validateYuqueNamespace('http://team.yuque.com').valid).toBe(false);
+    expect(validateYuqueNamespace('evil.example').valid).toBe(false);
+    expect(validateYuqueNamespace('127.0.0.1').valid).toBe(false);
+    expect(validateYuqueNamespace('user@team.yuque.com').valid).toBe(false);
+    expect(validateYuqueNamespace('team.yuque.com:8443').valid).toBe(false);
+    expect(buildYuqueNamespaceHeaders('yuque.com.evil.example')).toBeUndefined();
+
+    expect(isYuqueConnector({ name: '语雀 (Yuque)', url: 'https://cn.mcp.kortix.com/yuque' })).toBe(
+      true,
+    );
+  });
+
+  test('YuqueNamespaceField renders validation error for non-*.yuque.com input', async () => {
+    let value = 'yuque.com.evil.example';
+    let renderer!: ReactTestRenderer;
+    await act(() => {
+      renderer = create(
+        React.createElement(YuqueNamespaceField, {
+          value,
+          onChange: (next) => {
+            value = next;
+          },
+        }),
+      );
+    });
+
+    const err = renderer.root.find((n) => n.props['data-slot'] === 'yuque-namespace-error');
+    expect(JSON.stringify(err.children)).toContain('*.yuque.com');
   });
 });

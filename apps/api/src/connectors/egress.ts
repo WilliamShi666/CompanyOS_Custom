@@ -24,6 +24,7 @@ import { config } from '../config';
 import { isPrivateIp, safeEgressFetch, UnsafeEgressError } from '../shared/ssrf-guard';
 import { isIP } from 'node:net';
 import type { FetchImpl } from './call';
+import { cnServiceForUrl } from './cn/host';
 import { googleServiceForUrl } from './google/host';
 
 /** Stable prefix of the error a refused connector request carries. */
@@ -37,23 +38,34 @@ export interface ConnectorEgressOptions {
 const configuredAllowHosts = (): readonly string[] => config.KORTIX_CONNECTOR_EGRESS_ALLOW_HOSTS;
 
 /** Build a {@link FetchImpl} that applies the connector egress rules. */
+async function toEgressResponse(res: Response, maxResponseBytes?: number) {
+  return {
+    status: res.status,
+    ok: res.ok,
+    text: () => (maxResponseBytes ? readCapped(res, maxResponseBytes) : res.text()),
+    body: res.body,
+    headers: res.headers,
+  };
+}
+
 export function createConnectorEgressFetch(options: ConnectorEgressOptions = {}): FetchImpl {
   const allowPrivateHosts = options.allowPrivateHosts ?? configuredAllowHosts;
   return async (url, init) => {
-    // Kortix's own Google MCP servers run inside this process (google/host.ts):
-    // the request never leaves it, and their name does not resolve in DNS.
+    // Kortix's own Google and CN MCP servers run inside this process:
+    // the request never leaves it, and their hostnames do not resolve in DNS.
     if (googleServiceForUrl(url)) {
       const { dispatchGoogleMcp } = await import('./google/server');
       const res = await dispatchGoogleMcp(
         new Request(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal }),
       );
-      return {
-        status: res.status,
-        ok: res.ok,
-        text: () => (init.maxResponseBytes ? readCapped(res, init.maxResponseBytes) : res.text()),
-        body: res.body,
-        headers: res.headers,
-      };
+      return toEgressResponse(res, init.maxResponseBytes);
+    }
+    if (cnServiceForUrl(url)) {
+      const { dispatchCnMcp } = await import('./cn/server');
+      const res = await dispatchCnMcp(
+        new Request(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal }),
+      );
+      return toEgressResponse(res, init.maxResponseBytes);
     }
     let res: Response;
     try {

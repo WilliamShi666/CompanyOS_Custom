@@ -9,6 +9,7 @@
  * and credential engine handle `token_exchange`, OAuth2 dialects, and dual-mode
  * plaza keys without per-vendor code branches.
  */
+import { cnMcpUrl } from './cn/host';
 import type { McpApp } from './mcp-apps';
 
 const NONE = { kind: 'none' } as const;
@@ -186,6 +187,21 @@ export const CN_CATALOG_APPS: readonly McpApp[] = [
       'X-Lark-MCP-Allowed-Tools':
         'search-doc,fetch-doc,create-doc,update-doc,list-docs,get-comments,add-comments,search-user,get-user,fetch-file',
     },
+    isvAuth: {
+      kind: 'kortix_client',
+      client: 'feishu',
+      issuer: 'https://open.feishu.cn',
+      authorizationUrl: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize',
+      tokenUrl: 'https://open.feishu.cn/open-apis/authen/v2/oauth/token',
+      tokenEndpointAuthMethod: 'client_secret_post',
+      scopes: ['docx:document', 'bitable:app', 'im:message', 'calendar:calendar'],
+    },
+    builtinAdapter: {
+      url: cnMcpUrl('feishu'),
+      name: 'Feishu Built-in Suite (cn.mcp.kortix.com)',
+      description: 'Built-in Feishu Bitable, IM, Drive/Docs, Calendar and Approval tools.',
+      auth: BEARER_AUTH,
+    },
     cnSetup: {
       mode: 'token_exchange',
       fields: [
@@ -355,19 +371,23 @@ export const CN_CATALOG_APPS: readonly McpApp[] = [
     displayNameZh: '钉钉',
     displayNameEn: 'DingTalk',
     aliases: ['钉钉', 'DingTalk', '钉钉MCP', '阿里钉钉', 'dingding'],
-    description: 'DingTalk messages, calendar, approval workflows, docs and organization directory.',
+    description: 'DingTalk docs, todo tasks, calendar, approval workflows and work notices.',
     domain: 'dingtalk.com',
     categories: ['china-ecosystem', 'communication', 'operations'],
-    url: 'https://mcp.dingtalk.com/mcp',
+    url: cnMcpUrl('dingtalk'),
     transport: 'http',
     icon: false,
     auth: NONE,
-    sourceTrust: 'official_direct',
-    connectorAuth: {
-      type: 'custom',
-      in: 'header',
-      name: 'x-acs-dingtalk-access-token',
-      prefix: null,
+    sourceTrust: 'builtin_adapter',
+    connectorAuth: BEARER_AUTH,
+    isvAuth: {
+      kind: 'kortix_client',
+      client: 'dingtalk',
+      issuer: 'https://login.dingtalk.com',
+      authorizationUrl: 'https://login.dingtalk.com/oauth2/auth',
+      tokenUrl: 'https://api.dingtalk.com/v1.0/oauth2/userAccessToken',
+      tokenEndpointAuthMethod: 'client_secret_post',
+      scopes: ['openid', 'corpid'],
     },
     cnSetup: {
       mode: 'token_exchange',
@@ -441,11 +461,11 @@ export const CN_CATALOG_APPS: readonly McpApp[] = [
     description: 'Read, search and publish Yuque knowledge base docs and repos.',
     domain: 'yuque.com',
     categories: ['china-ecosystem', 'productivity'],
-    url: 'https://www.yuque.com/api/v2/mcp',
+    url: cnMcpUrl('yuque'),
     transport: 'http',
     icon: false,
     auth: NONE,
-    sourceTrust: 'official_direct',
+    sourceTrust: 'builtin_adapter',
     connectorAuth: {
       type: 'custom',
       in: 'header',
@@ -467,20 +487,15 @@ export const CN_CATALOG_APPS: readonly McpApp[] = [
     displayNameZh: '企业微信',
     displayNameEn: 'WeCom',
     aliases: ['企业微信', '企微', 'WeCom', 'WeWork', '微信企业号', 'qiwei'],
-    description: 'WeCom messages, contacts, schedule, approval and group bot workflows.',
+    description: 'WeCom contacts, messages, schedules, WeDrive and approval workflows.',
     domain: 'work.weixin.qq.com',
     categories: ['china-ecosystem', 'communication', 'operations'],
-    url: 'https://qyapi.weixin.qq.com/cgi-bin/mcp',
+    url: cnMcpUrl('wecom'),
     transport: 'http',
     icon: false,
     auth: NONE,
-    sourceTrust: 'official_direct',
-    connectorAuth: {
-      type: 'custom',
-      in: 'query',
-      name: 'access_token',
-      prefix: null,
-    },
+    sourceTrust: 'builtin_adapter',
+    connectorAuth: BEARER_AUTH,
     cnSetup: {
       mode: 'token_exchange',
       fields: [
@@ -621,6 +636,15 @@ export const CN_CATALOG_APPS: readonly McpApp[] = [
     auth: NONE,
     sourceTrust: 'official_direct',
     connectorAuth: BEARER_AUTH,
+    isvAuth: {
+      kind: 'kortix_client',
+      client: 'gitee',
+      issuer: 'https://gitee.com',
+      authorizationUrl: 'https://gitee.com/oauth/authorize',
+      tokenUrl: 'https://gitee.com/oauth/token',
+      tokenEndpointAuthMethod: 'client_secret_post',
+      scopes: ['user_info', 'projects', 'issues', 'pull_requests'],
+    },
     cnSetup: {
       mode: 'api_key',
       fields: [{ key: 'apiKey', label: 'Gitee Personal Access Token', secret: true, required: true }],

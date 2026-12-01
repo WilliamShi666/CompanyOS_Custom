@@ -4,6 +4,7 @@ import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
 import { useId } from 'react';
 
 import { cn } from '../../../lib/utils';
+import { Alert, AlertDescription, AlertTitle } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
 import { ButtonGroup } from '../../../primitives/button-group';
 import { Field, FieldDescription, FieldLabel } from '../../../primitives/field';
@@ -237,6 +238,125 @@ export function CnByoAppForm({
         />
         <FieldDescription>{labels.hint}</FieldDescription>
       </Field>
+      {value.preset === 'wecom' ? (
+        <Alert variant="default" data-slot="wecom-egress-guidance">
+          <AlertTitle>Trusted IP allowlist required</AlertTitle>
+          <AlertDescription>
+            Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure{' '}
+            <code className="font-mono text-xs">KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </div>
+  );
+}
+
+export const YUQUE_NAMESPACE_HEADER = 'X-Kortix-Yuque-Namespace';
+
+export interface YuqueNamespaceValidation {
+  valid: boolean;
+  host: string | null;
+  error: string | null;
+}
+
+const YUQUE_SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.yuque\.com$/;
+
+/** Validate an optional Yuque enterprise domain (`*.yuque.com` only, no IP/port/arbitrary host). */
+export function validateYuqueNamespace(raw: string): YuqueNamespaceValidation {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, host: null, error: null };
+  }
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed);
+  if (hasScheme && !trimmed.toLowerCase().startsWith('https://')) {
+    return { valid: false, host: null, error: 'Use an https://*.yuque.com domain.' };
+  }
+  let hostname = '';
+  try {
+    const parsed = new URL(hasScheme ? trimmed : `https://${trimmed}`);
+    if (parsed.username || parsed.password || parsed.port) {
+      return {
+        valid: false,
+        host: null,
+        error: 'Enter a *.yuque.com domain without credentials or ports.',
+      };
+    }
+    if (parsed.pathname && parsed.pathname !== '/' && !parsed.pathname.startsWith('/api/v2')) {
+      return {
+        valid: false,
+        host: null,
+        error: 'Enter only a *.yuque.com domain (for example, team.yuque.com).',
+      };
+    }
+    hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  } catch {
+    return { valid: false, host: null, error: 'Enter a valid *.yuque.com domain.' };
+  }
+  if (!YUQUE_SUBDOMAIN_RE.test(hostname)) {
+    return {
+      valid: false,
+      host: null,
+      error: 'Enterprise namespace must be a *.yuque.com subdomain (for example, team.yuque.com).',
+    };
+  }
+  return { valid: true, host: hostname, error: null };
+}
+
+/** Build static `X-Kortix-Yuque-Namespace` header when a valid `*.yuque.com` domain is provided. */
+export function buildYuqueNamespaceHeaders(raw: string): Record<string, string> | undefined {
+  const result = validateYuqueNamespace(raw);
+  if (!result.valid || !result.host) return undefined;
+  return { [YUQUE_NAMESPACE_HEADER]: result.host };
+}
+
+export function isYuqueConnector(hints: {
+  slug?: string | null;
+  name?: string | null;
+  url?: string | null;
+}): boolean {
+  const haystack = `${hints.slug ?? ''} ${hints.name ?? ''} ${hints.url ?? ''}`.toLowerCase();
+  return haystack.includes('yuque') || haystack.includes('语雀');
+}
+
+/** Optional enterprise `*.yuque.com` namespace field for Yuque connectors. */
+export function YuqueNamespaceField({
+  value,
+  onChange,
+  disabled = false,
+  idPrefix = 'yuque-namespace',
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  idPrefix?: string;
+}) {
+  const fallbackId = useId();
+  const inputId = `${idPrefix}-${fallbackId}`;
+  const validation = validateYuqueNamespace(value);
+
+  return (
+    <Field data-invalid={!validation.valid || undefined}>
+      <FieldLabel htmlFor={inputId}>Enterprise namespace (optional)</FieldLabel>
+      <Input
+        id={inputId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="team.yuque.com"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={!validation.valid || undefined}
+        disabled={disabled}
+      />
+      {validation.error ? (
+        <p role="alert" data-slot="yuque-namespace-error" className="text-destructive text-xs">
+          {validation.error}
+        </p>
+      ) : (
+        <FieldDescription>
+          Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as{' '}
+          <code className="font-mono text-xs">{YUQUE_NAMESPACE_HEADER}</code>).
+        </FieldDescription>
+      )}
+    </Field>
   );
 }

@@ -1,6 +1,6 @@
 ---
 title: China Domestic Ecosystem Connectors (中国本土生态连接器)
-status: planned, architecture & ADR-1..ADR-7 locked 2026-12-01
+status: Phase 0–2 implemented and verified on branch cn-ecosystem (2026-12-01); Phase 3 Channels scoped
 owner: platform
 updated: 2026-12-01
 ---

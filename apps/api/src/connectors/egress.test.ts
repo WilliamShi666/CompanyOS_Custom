@@ -223,3 +223,35 @@ describe('discoverConnectorAuthFromSource respects mcp transport', () => {
     }
   });
 });
+
+describe('cn.mcp.kortix.com virtual host interception', () => {
+  test('P2-T1: dispatches https://cn.mcp.kortix.com/feishu in-process without DNS lookup or external fetch', async () => {
+    const egressFetch = createConnectorEgressFetch();
+    const res = await egressFetch('https://cn.mcp.kortix.com/feishu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      signal: new AbortController().signal,
+    });
+    expect(res.status).toBe(401);
+    expect(res.headers?.get('www-authenticate')).toContain('Bearer error="invalid_token"');
+    expect(fetchCalls).toEqual([]);
+  });
+
+  test('P2-T1: lists Feishu tools in-process via createConnectorEgressFetch with Bearer token', async () => {
+    const egressFetch = createConnectorEgressFetch();
+    const res = await egressFetch('https://cn.mcp.kortix.com/feishu', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-feishu-token',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      signal: new AbortController().signal,
+    });
+    expect(res.status).toBe(200);
+    const parsed = JSON.parse(await res.text()) as { result: { tools: Array<{ name: string }> } };
+    expect(parsed.result.tools).toHaveLength(15);
+    expect(fetchCalls).toEqual([]);
+  });
+});

@@ -228,6 +228,8 @@ export interface ConnectorSurfaceVariant {
   composio?: ComposioCatalogCard;
   /** The Kortix integration a `kortix` variant sets up. */
   kortix?: { app: KortixApp };
+  /** Data-flow trust tier for this way to connect. */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
 }
 
 /** Ids from before the `kortix` kind (2026-10-24): `channel:<platform>` is now

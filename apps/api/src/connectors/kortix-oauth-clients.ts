@@ -12,11 +12,23 @@ export interface KortixOAuthClient {
   client_secret: string;
 }
 
-let parsedClients: { raw: string; clients: Map<string, KortixOAuthClient> } | null = null;
+const CN_ISV_ENV_SLOTS = [
+  { name: 'feishu', idEnv: 'KORTIX_OAUTH_FEISHU_CLIENT_ID', secretEnv: 'KORTIX_OAUTH_FEISHU_CLIENT_SECRET' },
+  { name: 'dingtalk', idEnv: 'KORTIX_OAUTH_DINGTALK_CLIENT_ID', secretEnv: 'KORTIX_OAUTH_DINGTALK_CLIENT_SECRET' },
+  { name: 'gitee', idEnv: 'KORTIX_OAUTH_GITEE_CLIENT_ID', secretEnv: 'KORTIX_OAUTH_GITEE_CLIENT_SECRET' },
+] as const;
 
-/** `KORTIX_OAUTH_CLIENTS`, parsed once per value. A malformed value lists no client. */
-export function kortixOAuthClients(raw: string = config.KORTIX_OAUTH_CLIENTS ?? ''): Map<string, KortixOAuthClient> {
-  if (parsedClients?.raw === raw) return parsedClients.clients;
+export type CnIsvOAuthClientName = (typeof CN_ISV_ENV_SLOTS)[number]['name'];
+
+let parsedClients: { raw: string; envKey: string; clients: Map<string, KortixOAuthClient> } | null = null;
+
+/** `KORTIX_OAUTH_CLIENTS`, parsed once per value, plus optional CN ISV env slots. A malformed value lists no client from JSON. */
+export function kortixOAuthClients(
+  raw: string = config.KORTIX_OAUTH_CLIENTS ?? '',
+  env: Record<string, string | undefined> = process.env,
+): Map<string, KortixOAuthClient> {
+  const envKey = CN_ISV_ENV_SLOTS.map((slot) => `${env[slot.idEnv] ?? ''}:${env[slot.secretEnv] ?? ''}`).join('|');
+  if (parsedClients?.raw === raw && parsedClients.envKey === envKey) return parsedClients.clients;
   const clients = new Map<string, KortixOAuthClient>();
   if (raw.trim()) {
     try {
@@ -30,7 +42,15 @@ export function kortixOAuthClients(raw: string = config.KORTIX_OAUTH_CLIENTS ?? 
       logger.warn('[mcp-apps] KORTIX_OAUTH_CLIENTS is not valid JSON; no Kortix OAuth client is configured');
     }
   }
-  parsedClients = { raw, clients };
+  for (const slot of CN_ISV_ENV_SLOTS) {
+    if (clients.has(slot.name)) continue;
+    const clientId = env[slot.idEnv]?.trim();
+    const clientSecret = env[slot.secretEnv]?.trim();
+    if (clientId && clientSecret) {
+      clients.set(slot.name, { client_id: clientId, client_secret: clientSecret });
+    }
+  }
+  parsedClients = { raw, envKey, clients };
   return clients;
 }
 

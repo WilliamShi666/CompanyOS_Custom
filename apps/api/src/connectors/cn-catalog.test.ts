@@ -78,7 +78,10 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
     expect(surfaces.map((s) => s.url)).toEqual([
       'https://mcp.feishu.cn/mcp',
       'https://mcp.larksuite.com/mcp',
+      'https://cn.mcp.kortix.com/feishu',
     ]);
+    expect(surfaces[0]?.sourceTrust).toBe('official_direct');
+    expect(surfaces[2]?.sourceTrust).toBe('builtin_adapter');
     expect(surfaces[0]?.connector?.auth).toEqual({
       type: 'custom',
       in: 'header',
@@ -92,6 +95,43 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
     expect(surfaces[1]?.connector?.headers).toEqual({
       'X-Lark-MCP-Allowed-Tools':
         'search-doc,fetch-doc,create-doc,update-doc,list-docs,get-comments,add-comments,search-user,get-user,fetch-file',
+    });
+    expect(surfaces[2]?.connector?.auth).toEqual({
+      type: 'bearer',
+      in: 'header',
+      name: 'Authorization',
+      prefix: 'Bearer',
+    });
+  });
+
+  test('WeCom, DingTalk, and Yuque mount https://cn.mcp.kortix.com/* builtin_adapter surfaces', async () => {
+    const items = () =>
+      connectorsV2Items({ apps: () => availableMcpApps(new Map()), index: async () => [], toolkits: async () => [] });
+
+    const wecomSurfaces = await connectorsV2Surfaces('work.weixin.qq.com', { items, surfaces: async () => [] });
+    expect(wecomSurfaces[0]).toMatchObject({
+      url: 'https://cn.mcp.kortix.com/wecom',
+      sourceTrust: 'builtin_adapter',
+      connector: { provider: 'mcp', url: 'https://cn.mcp.kortix.com/wecom', transport: 'http' },
+    });
+
+    const dingtalkSurfaces = await connectorsV2Surfaces('dingtalk.com', { items, surfaces: async () => [] });
+    expect(dingtalkSurfaces[0]).toMatchObject({
+      url: 'https://cn.mcp.kortix.com/dingtalk',
+      sourceTrust: 'builtin_adapter',
+      connector: { provider: 'mcp', url: 'https://cn.mcp.kortix.com/dingtalk', transport: 'http' },
+    });
+
+    const yuqueSurfaces = await connectorsV2Surfaces('yuque.com', { items, surfaces: async () => [] });
+    expect(yuqueSurfaces[0]).toMatchObject({
+      url: 'https://cn.mcp.kortix.com/yuque',
+      sourceTrust: 'builtin_adapter',
+      connector: {
+        provider: 'mcp',
+        url: 'https://cn.mcp.kortix.com/yuque',
+        transport: 'http',
+        auth: { type: 'custom', in: 'header', name: 'X-Auth-Token', prefix: null },
+      },
     });
   });
 
@@ -128,10 +168,10 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
       },
     });
     expect(wecom?.connectorAuth).toEqual({
-      type: 'custom',
-      in: 'query',
-      name: 'access_token',
-      prefix: null,
+      type: 'bearer',
+      in: 'header',
+      name: 'Authorization',
+      prefix: 'Bearer',
     });
   });
 

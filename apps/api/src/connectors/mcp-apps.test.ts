@@ -569,3 +569,74 @@ describe('Phase 0 CN ecosystem safety & seed entries', () => {
     });
   });
 });
+
+describe('P2-T7: CN platform ISV OAuth slots (feishu, dingtalk, gitee)', () => {
+  test('switches between BYO setup (when unset) and One-Click ISV OAuth (when env vars are configured)', () => {
+    const prevFeishuId = process.env.KORTIX_OAUTH_FEISHU_CLIENT_ID;
+    const prevFeishuSecret = process.env.KORTIX_OAUTH_FEISHU_CLIENT_SECRET;
+    const prevDingId = process.env.KORTIX_OAUTH_DINGTALK_CLIENT_ID;
+    const prevDingSecret = process.env.KORTIX_OAUTH_DINGTALK_CLIENT_SECRET;
+    const prevGiteeId = process.env.KORTIX_OAUTH_GITEE_CLIENT_ID;
+    const prevGiteeSecret = process.env.KORTIX_OAUTH_GITEE_CLIENT_SECRET;
+
+    try {
+      delete process.env.KORTIX_OAUTH_FEISHU_CLIENT_ID;
+      delete process.env.KORTIX_OAUTH_FEISHU_CLIENT_SECRET;
+      delete process.env.KORTIX_OAUTH_DINGTALK_CLIENT_ID;
+      delete process.env.KORTIX_OAUTH_DINGTALK_CLIENT_SECRET;
+      delete process.env.KORTIX_OAUTH_GITEE_CLIENT_ID;
+      delete process.env.KORTIX_OAUTH_GITEE_CLIENT_SECRET;
+
+      const unsetClients = kortixOAuthClients('', process.env);
+      expect(unsetClients.has('feishu')).toBe(false);
+      expect(kortixClientApplication('https://mcp.feishu.cn/mcp', unsetClients)).toBeNull();
+      const feishuApp = availableMcpApps(unsetClients).find((a) => a.slug === 'feishu')!;
+      expect(mcpAppCatalogItem(feishuApp).oneClick).toBe(false);
+      expect(mcpAppCatalogItem(feishuApp).cnSetup?.mode).toBe('token_exchange');
+
+      process.env.KORTIX_OAUTH_FEISHU_CLIENT_ID = 'cli_synthetic_isv';
+      process.env.KORTIX_OAUTH_FEISHU_CLIENT_SECRET = 'secret_synthetic_isv';
+      process.env.KORTIX_OAUTH_DINGTALK_CLIENT_ID = 'ding_synthetic_isv';
+      process.env.KORTIX_OAUTH_DINGTALK_CLIENT_SECRET = 'ding_secret_isv';
+      process.env.KORTIX_OAUTH_GITEE_CLIENT_ID = 'gitee_synthetic_isv';
+      process.env.KORTIX_OAUTH_GITEE_CLIENT_SECRET = 'gitee_secret_isv';
+
+      const setClients = kortixOAuthClients('', process.env);
+      expect(setClients.has('feishu')).toBe(true);
+      expect(setClients.has('dingtalk')).toBe(true);
+      expect(setClients.has('gitee')).toBe(true);
+
+      expect(kortixClientApplication('https://mcp.feishu.cn/mcp', setClients)).toMatchObject({
+        client_id: 'cli_synthetic_isv',
+        authorization_url: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize',
+        token_url: 'https://open.feishu.cn/open-apis/authen/v2/oauth/token',
+      });
+      expect(kortixClientApplication('https://cn.mcp.kortix.com/feishu', setClients)?.client_id).toBe(
+        'cli_synthetic_isv',
+      );
+      expect(kortixClientApplication('https://cn.mcp.kortix.com/dingtalk', setClients)?.client_id).toBe(
+        'ding_synthetic_isv',
+      );
+      expect(kortixClientApplication('https://api.gitee.com/mcp', setClients)?.client_id).toBe(
+        'gitee_synthetic_isv',
+      );
+
+      const feishuItem = mcpAppCatalogItem(feishuApp);
+      expect(feishuItem.oneClick).toBe(true);
+      expect(feishuItem.cnSetup?.mode).toBe('oauth2_dialect');
+    } finally {
+      if (prevFeishuId === undefined) delete process.env.KORTIX_OAUTH_FEISHU_CLIENT_ID;
+      else process.env.KORTIX_OAUTH_FEISHU_CLIENT_ID = prevFeishuId;
+      if (prevFeishuSecret === undefined) delete process.env.KORTIX_OAUTH_FEISHU_CLIENT_SECRET;
+      else process.env.KORTIX_OAUTH_FEISHU_CLIENT_SECRET = prevFeishuSecret;
+      if (prevDingId === undefined) delete process.env.KORTIX_OAUTH_DINGTALK_CLIENT_ID;
+      else process.env.KORTIX_OAUTH_DINGTALK_CLIENT_ID = prevDingId;
+      if (prevDingSecret === undefined) delete process.env.KORTIX_OAUTH_DINGTALK_CLIENT_SECRET;
+      else process.env.KORTIX_OAUTH_DINGTALK_CLIENT_SECRET = prevDingSecret;
+      if (prevGiteeId === undefined) delete process.env.KORTIX_OAUTH_GITEE_CLIENT_ID;
+      else process.env.KORTIX_OAUTH_GITEE_CLIENT_ID = prevGiteeId;
+      if (prevGiteeSecret === undefined) delete process.env.KORTIX_OAUTH_GITEE_CLIENT_SECRET;
+      else process.env.KORTIX_OAUTH_GITEE_CLIENT_SECRET = prevGiteeSecret;
+    }
+  });
+});

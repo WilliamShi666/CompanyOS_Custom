@@ -134,3 +134,82 @@ test('Feishu BYO app renders CnByoAppForm and emits token_exchange payload witho
     params: { app_id: 'cli_synthetic_id', app_secret: 'sec_synthetic_secret' },
   });
 });
+
+test('built-in cn.mcp.kortix.com adapter displays built-in adapter description instead of generic remote MCP', async () => {
+  const rendererByo = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '飞书 (Feishu)',
+      way: { kind: 'mcp', oneClick: false, url: 'https://cn.mcp.kortix.com/feishu' },
+      sourceTrust: 'builtin_adapter',
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+    }),
+  );
+  const byoText = JSON.stringify(rendererByo.toJSON());
+  expect(byoText).toContain('built-in adapter');
+  expect(byoText).not.toContain('wayMcpSetup');
+
+  const rendererOneClick = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '飞书 (Feishu)',
+      way: { kind: 'mcp', oneClick: true, url: 'https://cn.mcp.kortix.com/feishu' },
+      sourceTrust: 'builtin_adapter',
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+    }),
+  );
+  const oneClickText = JSON.stringify(rendererOneClick.toJSON());
+  expect(oneClickText).toContain('built-in adapter');
+  expect(oneClickText).toContain('Sign in once to connect');
+  expect(oneClickText).not.toContain('wayMcpOneClick');
+});
+
+test('Yuque built-in adapter validates optional *.yuque.com namespace and emits X-Kortix-Yuque-Namespace header', async () => {
+  const submissions: InstallDialogSubmission[] = [];
+  const renderer = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '语雀 (Yuque)',
+      way: { kind: 'mcp', oneClick: false, url: 'https://cn.mcp.kortix.com/yuque' },
+      sourceTrust: 'builtin_adapter',
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+      onConfirmOptions: (sub) => submissions.push(sub),
+    }),
+  );
+
+  // Invalid domain blocks submission
+  await act(() => {
+    renderer.root.findByType('input').props.onChange({
+      target: { value: 'yuque.com.evil.example' },
+    });
+  });
+  const submitBlocked = renderer.root
+    .findAllByType('button')
+    .find((b) => b.props.type === 'submit');
+  expect(submitBlocked?.props.disabled).toBe(true);
+
+  // Valid *.yuque.com enables submission and emits X-Kortix-Yuque-Namespace
+  await act(() => {
+    renderer.root.findByType('input').props.onChange({
+      target: { value: 'https://acme.yuque.com' },
+    });
+  });
+  const submitReady = renderer.root
+    .findAllByType('button')
+    .find((b) => b.props.type === 'submit');
+  expect(submitReady?.props.disabled).toBe(false);
+
+  await act(async () => {
+    renderer.root.findByType('form').props.onSubmit({ preventDefault: () => {} });
+  });
+  expect(submissions[0]).toEqual({
+    name: '语雀 (Yuque)',
+    headers: { 'X-Kortix-Yuque-Namespace': 'acme.yuque.com' },
+  });
+});

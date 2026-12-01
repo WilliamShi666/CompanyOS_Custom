@@ -47,7 +47,17 @@ import {
 } from './connector-catalog';
 import { CN_CATALOG_APPS } from './cn-catalog';
 
-export type KortixOAuthClientName = 'google' | 'github' | 'slack' | 'hubspot' | 'asana' | 'box' | 'x';
+export type KortixOAuthClientName =
+  | 'google'
+  | 'github'
+  | 'slack'
+  | 'hubspot'
+  | 'asana'
+  | 'box'
+  | 'x'
+  | 'feishu'
+  | 'dingtalk'
+  | 'gitee';
 
 export interface KortixClientAuth {
   kind: 'kortix_client';
@@ -106,6 +116,15 @@ export interface McpApp {
   connectorHeaders?: Record<string, string>;
   /** Structured setup metadata for China ecosystem BYO / plaza key forms. */
   cnSetup?: CnSetupMetadata;
+  /** Optional platform-level ISV OAuth client slot; active only when configured in env. */
+  isvAuth?: KortixClientAuth;
+  /** Optional in-process CN virtual MCP adapter mounted alongside the primary surface. */
+  builtinAdapter?: {
+    url: string;
+    name?: string;
+    description?: string;
+    auth?: ConnectorTemplate['auth'];
+  };
 }
 
 const DCR = { kind: 'dcr' } as const;
@@ -246,11 +265,17 @@ function endpointKey(url: string): string | null {
   }
 }
 
-/** The catalogue entry whose MCP endpoint is exactly `url`. */
+function appMatchesEndpointKey(app: McpApp, key: string): boolean {
+  if (endpointKey(app.url) === key) return true;
+  if (app.builtinAdapter && endpointKey(app.builtinAdapter.url) === key) return true;
+  return Boolean(app.cnSetup?.regions?.some((region) => endpointKey(region.mcpUrl) === key));
+}
+
+/** The catalogue entry whose MCP endpoint is `url` (including regional or built-in adapter URLs). */
 export function mcpAppForUrl(url: string): McpApp | null {
   const key = endpointKey(url);
   if (!key) return null;
-  return MCP_APPS.find((app) => endpointKey(app.url) === key) ?? null;
+  return [...MCP_APPS, ...CN_CATALOG_APPS].find((app) => appMatchesEndpointKey(app, key)) ?? null;
 }
 
 /**
@@ -263,10 +288,11 @@ export function kortixClientApplication(
   clients = kortixOAuthClients(),
 ): OAuth2ApplicationInput | null {
   const app = mcpAppForUrl(url);
-  if (!app || app.auth.kind !== 'kortix_client') return null;
-  const client = clients.get(app.auth.client);
+  if (!app) return null;
+  const auth = app.auth.kind === 'kortix_client' ? app.auth : app.isvAuth;
+  if (!auth) return null;
+  const client = clients.get(auth.client);
   if (!client) return null;
-  const auth = app.auth;
   return {
     issuer: auth.issuer,
     authorization_url: auth.authorizationUrl,
@@ -282,9 +308,10 @@ export function kortixClientApplication(
 
 /** The `kortix_client` sign-in a stored OAuth application was issued through, matched by issuer and client id. */
 function kortixClientAuthFor(application: Pick<OAuth2ApplicationInput, 'issuer' | 'client_id'>, clients = kortixOAuthClients()): KortixClientAuth | null {
-  for (const app of MCP_APPS) {
-    if (app.auth.kind !== 'kortix_client' || app.auth.issuer !== application.issuer) continue;
-    if (clients.get(app.auth.client)?.client_id === application.client_id) return app.auth;
+  for (const app of [...MCP_APPS, ...CN_CATALOG_APPS]) {
+    const auth = app.auth.kind === 'kortix_client' ? app.auth : app.isvAuth;
+    if (!auth || auth.issuer !== application.issuer) continue;
+    if (clients.get(auth.client)?.client_id === application.client_id) return auth;
   }
   return null;
 }
@@ -331,6 +358,11 @@ export function mcpAppIcon(app: McpApp): string | null {
  *  app page and Install serve it unchanged. */
 export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
   const rank = POPULAR.indexOf(app.slug);
+  const isvActive = Boolean(app.isvAuth && kortixOAuthClients().has(app.isvAuth.client));
+  const cnSetup =
+    isvActive && app.cnSetup
+      ? { ...app.cnSetup, mode: 'oauth2_dialect' as const }
+      : app.cnSetup;
   return {
     id: `kortix:${app.slug}`,
     kind: 'mcp',
@@ -346,21 +378,22 @@ export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
     popularity: rank === -1 ? null : 1_000_000 + POPULAR.length - rank,
     mcpUrl: app.url,
     oauth: true,
-    oneClick: app.auth.kind !== 'none' || !app.connectorAuth,
+    oneClick: isvActive || app.auth.kind !== 'none' || !app.connectorAuth,
     ...(app.access ? { access: app.access } : {}),
     ...(app.displayNameZh ? { displayNameZh: app.displayNameZh } : {}),
     ...(app.displayNameEn ? { displayNameEn: app.displayNameEn } : {}),
     ...(app.aliases?.length ? { aliases: app.aliases } : {}),
     ...(app.sourceTrust ? { sourceTrust: app.sourceTrust } : {}),
     ...(app.plazaGroup ? { plazaGroup: app.plazaGroup } : {}),
-    ...(app.cnSetup ? { cnSetup: app.cnSetup } : {}),
+    ...(cnSetup ? { cnSetup } : {}),
   };
 }
 
 /** The one surface Install builds the connector from: the vendor's MCP server. */
 export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
   const transport = app.transport ?? 'http';
-  const oneClick = app.auth.kind !== 'none' || !app.connectorAuth;
+  const isvActive = Boolean(app.isvAuth && kortixOAuthClients().has(app.isvAuth.client));
+  const oneClick = isvActive || app.auth.kind !== 'none' || !app.connectorAuth;
   return {
     id: `kortix:${app.slug}:mcp`,
     kind: 'mcp',
@@ -379,30 +412,51 @@ export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
       ...(app.connectorHeaders ? { headers: app.connectorHeaders } : {}),
     },
     oneClick,
+    ...(app.sourceTrust ? { sourceTrust: app.sourceTrust } : {}),
   };
 }
 
 function mcpAppSurfaces(app: McpApp): ConnectorSurfaceVariant[] {
   const base = mcpAppSurface(app);
-  const extraRegions = (app.cnSetup?.regions ?? []).filter((region) => region.mcpUrl !== app.url);
-  if (extraRegions.length === 0) return [base];
   const transport = app.transport ?? 'http';
-  return [
-    base,
-    ...extraRegions.map((region) => ({
-      ...base,
-      id: `kortix:${app.slug}:mcp:${region.id}`,
-      name: `${app.name} (${region.label})`,
+  const extraRegions = (app.cnSetup?.regions ?? []).filter((region) => region.mcpUrl !== app.url);
+  const regional = extraRegions.map((region) => ({
+    ...base,
+    id: `kortix:${app.slug}:mcp:${region.id}`,
+    name: `${app.name} (${region.label})`,
+    url: region.mcpUrl,
+    connector: {
+      provider: 'mcp' as const,
       url: region.mcpUrl,
-      connector: {
-        provider: 'mcp' as const,
-        url: region.mcpUrl,
-        transport,
-        ...(app.connectorAuth ? { auth: app.connectorAuth } : {}),
-        ...(app.connectorHeaders ? { headers: app.connectorHeaders } : {}),
-      },
-    })),
-  ];
+      transport,
+      ...(app.connectorAuth ? { auth: app.connectorAuth } : {}),
+      ...(app.connectorHeaders ? { headers: app.connectorHeaders } : {}),
+    },
+  }));
+  const builtin = app.builtinAdapter
+    ? [
+        {
+          id: `kortix:${app.slug}:builtin`,
+          kind: 'mcp' as const,
+          name: app.builtinAdapter.name ?? `${app.name} Built-in Suite`,
+          url: app.builtinAdapter.url,
+          docs: null,
+          description: app.builtinAdapter.description ?? app.description,
+          transports: ['http'],
+          requiresAuth: true,
+          command: null,
+          connector: {
+            provider: 'mcp' as const,
+            url: app.builtinAdapter.url,
+            transport: 'http' as const,
+            ...(app.builtinAdapter.auth ? { auth: app.builtinAdapter.auth } : {}),
+          },
+          oneClick: base.oneClick,
+          sourceTrust: 'builtin_adapter' as const,
+        },
+      ]
+    : [];
+  return [base, ...regional, ...builtin];
 }
 
 /** A managed toolkit as a way to connect its app. */
@@ -541,7 +595,7 @@ export async function connectorsV2Items(
     toolkits?: () => Promise<ComposioCatalogCard[]>;
   } = {},
 ): Promise<ConnectorCatalogItem[]> {
-  const kortix = [...KORTIX_APPS.map(kortixCatalogItem), ...(load.apps ?? availableMcpApps)().map(mcpAppCatalogItem)];
+  const kortix = [...KORTIX_APPS.map(kortixCatalogItem), ...(load.apps ?? availableMcpApps)().map((app) => mcpAppCatalogItem(app))];
   const failed: string[] = [];
   const [index, toolkits] = await Promise.all([
     (load.index ?? connectorCatalogItems)().catch(() => {
