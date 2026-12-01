@@ -1952,3 +1952,51 @@ test('installDiscoverConnector passes as_new_profile and reads an existing profi
   expect(last().body).toEqual({ id: 'kortix:deepwiki', as_new_profile: true });
   expect(result.existing).toBe(true);
 });
+
+test('getDiscoverConnector preserves CN metadata and template headers', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      item: {
+        id: 'kortix:feishu',
+        kind: 'mcp',
+        slug: 'feishu',
+        name: 'Feishu',
+        displayNameZh: '飞书',
+        displayNameEn: 'Feishu',
+        sourceTrust: 'official_direct',
+        description: null,
+        url: 'https://feishu.cn',
+        icon: null,
+        domain: 'feishu.cn',
+        categories: ['china-ecosystem'],
+        feeds: ['kortix'],
+        popularity: null,
+      },
+      variants: [
+        {
+          id: 'kortix:feishu:mcp',
+          kind: 'mcp',
+          name: 'Feishu',
+          url: 'https://mcp.feishu.cn/mcp',
+          docs: null,
+          description: null,
+          transports: ['http'],
+          requiresAuth: true,
+          command: null,
+          connector: {
+            provider: 'mcp',
+            url: 'https://mcp.feishu.cn/mcp',
+            transport: 'http',
+            headers: { 'X-Lark-MCP-Allowed-Tools': 'search-doc' },
+          },
+        },
+      ],
+    },
+  };
+  const detail = await getDiscoverConnector('P1', 'kortix:feishu');
+  expect(detail.item.displayNameZh).toBe('飞书');
+  expect(detail.variants[0]?.connector?.headers).toEqual({
+    'X-Lark-MCP-Allowed-Tools': 'search-doc',
+  });
+});

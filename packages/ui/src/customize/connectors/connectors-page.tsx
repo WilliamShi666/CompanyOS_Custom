@@ -6,7 +6,8 @@ import {
   useConfigureThread,
 } from '../use-configure-thread';
 import { useTranslations as useI18nTranslations } from '../../i18n';
-import { listConnectors, type AdminConnector } from '@kortix/sdk';
+import { getProjectDetail, listConnectors, type AdminConnector } from '@kortix/sdk';
+import { allowManagedPlazaConnectorsFromMetadata } from '@kortix/shared/workspace-settings';
 import { contract, FRESHNESS, qk, useProjectAccountId } from '@kortix/sdk/react';
 import { CaretDownIcon, MagnifyingGlassIcon, PlugsConnectedIcon, ShieldIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -349,9 +350,19 @@ export function ConnectorsPage({
   // The catalogue opens on the apps that connect in one click.
   const [oneClick, setOneClick] = useState(true);
   const [kindFilter, setKindFilter] = useState<CatalogKindFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const kinds = useMemo(() => CATALOG_KIND_FILTERS[kindFilter], [kindFilter]);
   const tSharing = useI18nTranslations('accessSharing');
   const tPages = useI18nTranslations('connectorPages');
+
+  const projectDetailQuery = useQuery({
+    queryKey: qk.project.detail(projectId),
+    queryFn: () => getProjectDetail(projectId),
+    ...contract('config'),
+  });
+  const allowManagedPlaza = allowManagedPlazaConnectorsFromMetadata(
+    projectDetailQuery.data?.project?.metadata as Record<string, unknown> | undefined,
+  );
 
   const connectorsQuery = useQuery({
     queryKey: qk.project.connectors(projectId),
@@ -362,7 +373,14 @@ export function ConnectorsPage({
   const connectors = useMemo(() => connectorsQuery.data?.connectors ?? [], [connectorsQuery.data]);
   const connectedKeys = useMemo(() => connectedCatalogKeys(connectors), [connectors]);
 
-  const { installEntry, pendingKey, request: installRequest, setRequest: setInstallRequest, confirm: confirmInstall } = useInstall(projectId, {
+  const {
+    installEntry,
+    pendingKey,
+    request: installRequest,
+    setRequest: setInstallRequest,
+    confirm: confirmInstall,
+    confirmOptions: confirmInstallOptions,
+  } = useInstall(projectId, {
     onMcpServer: (server) => {
       setMcpApp(server);
       setPanel('mcp');
@@ -375,9 +393,10 @@ export function ConnectorsPage({
       ready: connectorsQuery.isSuccess,
       canWrite,
       pendingKey,
+      allowManagedPlazaConnectors: allowManagedPlaza,
       onInstall: (entry: CatalogEntry) => installEntry(entry, connectors),
     }),
-    [canWrite, connectors, connectorsQuery.isSuccess, installEntry, pendingKey],
+    [allowManagedPlaza, canWrite, connectors, connectorsQuery.isSuccess, installEntry, pendingKey],
   );
 
   // What the card actually shows, handed to the search so typing a word the
@@ -445,6 +464,7 @@ export function ConnectorsPage({
     computers: computersEnabled,
     oneClick,
     kinds,
+    category: categoryFilter,
   });
 
   const filtered = useMemo(
@@ -532,9 +552,64 @@ export function ConnectorsPage({
     );
   };
 
+  const categoryLabel =
+    categoryFilter === 'china-ecosystem'
+      ? '中国生态 (China Ecosystem)'
+      : categoryFilter
+        ? (catalog.sections.find((section) => section.key === categoryFilter)?.label ?? categoryFilter)
+        : 'All categories';
+
   // Quiet on purpose: a filter, not a second tab strip.
   const catalogFilters = (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-4">
+      <Button
+        type="button"
+        variant={categoryFilter === 'china-ecosystem' ? 'secondary' : 'outline'}
+        size="sm"
+        aria-pressed={categoryFilter === 'china-ecosystem'}
+        onClick={() =>
+          setCategoryFilter((prev) => (prev === 'china-ecosystem' ? null : 'china-ecosystem'))
+        }
+        data-testid="filter-china-ecosystem"
+      >
+        中国生态
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            className={cn('gap-1 px-0 transition-colors', categoryFilter !== null && 'text-foreground')}
+            aria-label="Category filter"
+          >
+            {categoryLabel}
+            <CaretDownIcon className="size-3 shrink-0" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="w-56"
+          onCloseAutoFocus={(event) => event.preventDefault()}
+        >
+          <DropdownMenuRadioGroup
+            value={categoryFilter ?? ''}
+            onValueChange={(next) => setCategoryFilter(next || null)}
+          >
+            <DropdownMenuRadioItem value="">All categories</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="china-ecosystem">
+              中国生态 (China Ecosystem)
+            </DropdownMenuRadioItem>
+            {catalog.sections
+              .filter((section) => section.key !== 'china-ecosystem' && section.key !== 'popular')
+              .map((section) => (
+                <DropdownMenuRadioItem key={section.key} value={section.key}>
+                  {section.label}
+                </DropdownMenuRadioItem>
+              ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -672,6 +747,7 @@ export function ConnectorsPage({
         connectedKeys={connectedKeys}
         hrefFor={catalogHref}
         install={catalogInstall}
+        allowManagedPlazaConnectors={allowManagedPlaza}
         emptyTitle={tI18nComplete.raw('text3a63271cafc1')}
         emptyDescription={tI18nComplete.raw('textf652a621153e')}
         // A slug search that only the project's own connector answers
@@ -813,10 +889,15 @@ export function ConnectorsPage({
               key={installRequest.target.appName}
               appName={installRequest.target.appName}
               way={installRequest.way}
+              sourceTrust={installRequest.sourceTrust}
+              plazaGroup={installRequest.plazaGroup}
+              cnSetup={installRequest.cnSetup}
+              plazaState={installRequest.plazaState}
               open
               pending={false}
               onOpenChange={(open) => !open && setInstallRequest(null)}
               onConfirm={confirmInstall}
+              onConfirmOptions={confirmInstallOptions}
             />
           ) : null}
 

@@ -247,4 +247,31 @@ describe('runInstall', () => {
       runInstall(deps, { projectId: 'p1', target: managed, connectors: [] }),
     ).rejects.toThrow('forbidden');
   });
+
+  test('forwards template headers and merges caller headers (e.g. X-Kortix-Yuque-Namespace)', async () => {
+    const target = discoverInstallTarget('飞书 (Feishu)', {
+      id: 'feishu-mcp',
+      kind: 'mcp',
+      name: 'Feishu',
+      template: {
+        provider: 'mcp',
+        url: 'https://mcp.feishu.cn/mcp',
+        transport: 'http',
+        headers: { 'X-Lark-MCP-Allowed-Tools': 'search-doc,fetch-doc' },
+      },
+    });
+    const { deps, drafts } = fakeDeps();
+    await runInstall(deps, {
+      projectId: 'p1',
+      target,
+      connectors: [],
+      headers: { 'X-Kortix-Yuque-Namespace': 'team.yuque.com' },
+    });
+    expect(drafts[0]).toMatchObject({
+      headers: {
+        'X-Lark-MCP-Allowed-Tools': 'search-doc,fetch-doc',
+        'X-Kortix-Yuque-Namespace': 'team.yuque.com',
+      },
+    });
+  });
 });

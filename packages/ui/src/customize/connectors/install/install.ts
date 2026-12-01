@@ -121,6 +121,8 @@ export async function runInstall(
     name?: string;
     /** Add a second profile of the same app and way (Settings → Install as another profile). */
     asNewProfile?: boolean;
+    /** Optional non-secret static headers merged into the connector draft (e.g. X-Kortix-Yuque-Namespace). */
+    headers?: Record<string, string>;
   },
 ): Promise<InstallResult> {
   const { projectId, connectors } = input;
@@ -132,7 +134,12 @@ export async function runInstall(
   const slugs = connectors.map((connector) => connector.slug);
   const slug = proposeConnectorConnectionSlug(target.appName, slugs, deps.random);
   const name = proposeConnectorConnectionName(target.appName, slugs);
-  const result = await deps.createConnector(projectId, target.buildDraft({ slug, name }));
+  const baseDraft = target.buildDraft({ slug, name });
+  const draft =
+    input.headers && Object.keys(input.headers).length > 0
+      ? { ...baseDraft, headers: { ...(baseDraft.headers ?? {}), ...input.headers } }
+      : baseDraft;
+  const result = await deps.createConnector(projectId, draft);
   if (result.existing && result.slug) return { status: 'installed', slug: result.slug, existing: true };
   const syncError = connectorSyncErrorForSlug(result, slug);
   // An MCP server that signs in with OAuth answers its first tools/list with

@@ -25,11 +25,11 @@ describe('CURATED_SECTIONS', () => {
   test('the requested order is exactly the first six', () => {
     expect(CURATED_SECTIONS.slice(0, 6).map((s) => s.key)).toEqual([
       'productivity',
+      'china-ecosystem',
       'operations',
       'finance',
       'data-analytics',
       'communication',
-      'sales-marketing',
     ]);
   });
 

@@ -2229,6 +2229,7 @@ export interface DiscoverConnectorTemplate {
   url?: string;
   transport?: 'http' | 'sse';
   endpoint?: string;
+  headers?: Record<string, string>;
   auth?: {
     type: 'none' | 'bearer' | 'basic' | 'custom';
     in: 'header' | 'query';
@@ -2253,6 +2254,8 @@ export interface DiscoverConnectorVariant {
   oneClick?: boolean;
   /** The way Install uses without asking; the first variant. */
   recommended?: boolean;
+  /** Data-flow trust tier for this variant (`official_direct`, `managed_plaza`, `builtin_adapter`). */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
   /** The Composio toolkit a `composio` variant installs. */
   composio?: ConnectToolkit;
   /** What a `kortix` variant sets up. */

@@ -31,7 +31,7 @@ import {
   type CatalogEntry,
 } from './catalog-entry';
 import { catalogFootSummary } from './catalog-foot';
-import type { CatalogState } from './use-catalog';
+import type { CatalogState, ChinaEcosystemSection } from './use-catalog';
 import { useCatalogAutoload } from './use-catalog-autoload';
 
 /** Everything a catalogue card needs to run Install. One stable object per page. */
@@ -276,6 +276,30 @@ export function ConnectorBrowse({
     allowManagedPlazaConnectors ?? install.allowManagedPlazaConnectors ?? true;
   const { activeQuery, entries, total } = state;
   const searching = activeQuery.length > 0;
+  const chinaSection: ChinaEcosystemSection | null = (() => {
+    if (state.chinaSection !== undefined) return state.chinaSection;
+    if (searching || state.category) return null;
+    const raw = state.sections.find((section) => section.key === 'china-ecosystem');
+    if (!raw || raw.items.length === 0) return null;
+    return {
+      key: 'china-ecosystem',
+      label: raw.label,
+      total: raw.total,
+      items: raw.items,
+      expanded: false,
+      isLoading: false,
+    };
+  })();
+  const showChinaSection = Boolean(chinaSection && chinaSection.items.length > 0);
+  const chinaItemKeys = showChinaSection
+    ? new Set(chinaSection!.items.map((item) => item.key))
+    : null;
+  const remainingEntries = showChinaSection
+    ? entries.filter(
+        (entry) =>
+          !chinaItemKeys!.has(entry.key) && !entry.categories.includes('china-ecosystem'),
+      )
+    : entries;
 
   const hasMore = state.hasMore;
   // Depends on `state.loadMore`, NOT on `state`. `useCatalog` returns a fresh
@@ -290,7 +314,7 @@ export function ConnectorBrowse({
     loadMore,
   });
 
-  const isEmpty = entries.length === 0;
+  const isEmpty = remainingEntries.length === 0 && !showChinaSection;
 
   // Loading, error and "nothing to show" are `CatalogGrid`'s contract in its
   // documented order, so those three states are delegated here and the grid
@@ -339,40 +363,93 @@ export function ConnectorBrowse({
         state.isRefreshing && 'pointer-events-none opacity-60',
       )}
     >
-      <div className={DENSE_GRID_CONTAINER_CLASSNAME}>
-        <div className={DENSE_GRID_CLASSNAME}>
-          {entries.map((entry) => (
-            <CatalogEntryCard
-              key={entry.key}
-              entry={entry}
-              connectedKeys={connectedKeys}
-              hrefFor={hrefFor}
-              install={install}
-              allowManagedPlazaConnectors={managedPlazaAllowed}
-            />
-          ))}
-          {/* Inside the grid, not under it, so the next page's cards land
-                exactly where these sit and the row does not reflow when they
-                swap. */}
-          {state.isLoadingMore
-            ? Array.from({ length: LOADING_MORE_SKELETONS }, (_, index) => (
-                <CatalogCardSkeleton key={`loading-${index}`} />
-              ))
-            : null}
+      {showChinaSection && chinaSection ? (
+        <section
+          data-slot="china-ecosystem-section"
+          className="border-border/70 bg-muted/20 space-y-4 rounded-lg border p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-foreground text-sm font-medium">{chinaSection.label}</h3>
+              <Badge variant="secondary" size="xs" data-testid="china-ecosystem-count">
+                {chinaSection.total}
+              </Badge>
+            </div>
+            {chinaSection.onToggleExpand &&
+            (chinaSection.total > chinaSection.items.length || chinaSection.expanded) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={chinaSection.isLoading}
+                onClick={chinaSection.onToggleExpand}
+                data-testid="china-ecosystem-toggle"
+              >
+                {chinaSection.isLoading ? <Loading className="size-3 shrink-0" /> : null}
+                {chinaSection.expanded ? 'Show less' : `View all (${chinaSection.total})`}
+              </Button>
+            ) : null}
+          </div>
+          <div className={DENSE_GRID_CONTAINER_CLASSNAME}>
+            <div className={DENSE_GRID_CLASSNAME}>
+              {chinaSection.items.map((entry) => (
+                <CatalogEntryCard
+                  key={entry.key}
+                  entry={entry}
+                  connectedKeys={connectedKeys}
+                  hrefFor={hrefFor}
+                  install={install}
+                  allowManagedPlazaConnectors={managedPlazaAllowed}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {remainingEntries.length > 0 || state.isLoadingMore ? (
+        <div className="space-y-3">
+          {showChinaSection ? (
+            <h3 className="text-muted-foreground text-xs font-medium">Global catalog</h3>
+          ) : null}
+          <div className={DENSE_GRID_CONTAINER_CLASSNAME}>
+            <div className={DENSE_GRID_CLASSNAME}>
+              {remainingEntries.map((entry) => (
+                <CatalogEntryCard
+                  key={entry.key}
+                  entry={entry}
+                  connectedKeys={connectedKeys}
+                  hrefFor={hrefFor}
+                  install={install}
+                  allowManagedPlazaConnectors={managedPlazaAllowed}
+                />
+              ))}
+              {/* Inside the grid, not under it, so the next page's cards land
+                    exactly where these sit and the row does not reflow when they
+                    swap. */}
+              {state.isLoadingMore
+                ? Array.from({ length: LOADING_MORE_SKELETONS }, (_, index) => (
+                    <CatalogCardSkeleton key={`loading-${index}`} />
+                  ))
+                : null}
+            </div>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {/* The scroll trigger. Zero-height and empty: it is a position, not a
           thing to look at, and `useCatalogAutoload` gives it 400px of lead so
           it is already working while it is still below the fold. */}
       {hasMore ? <div ref={sentinelRef} aria-hidden className="h-px" /> : null}
 
-      <CatalogFoot
-        summary={summary}
-        hasMore={hasMore}
-        isLoadingMore={state.isLoadingMore}
-        loadMore={loadMore}
-      />
+      {remainingEntries.length > 0 || hasMore ? (
+        <CatalogFoot
+          summary={summary}
+          hasMore={hasMore}
+          isLoadingMore={state.isLoadingMore}
+          loadMore={loadMore}
+        />
+      ) : null}
     </div>
   );
 }

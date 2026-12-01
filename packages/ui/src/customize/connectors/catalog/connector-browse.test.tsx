@@ -211,3 +211,127 @@ describe('ConnectorBrowse sourceTrust and managed plaza policy gate', () => {
     expect(blockedHtml).not.toContain('Install 阿里云百炼 · 联网搜索 (Aliyun Bailian Web Search)');
   });
 });
+
+describe('ConnectorBrowse dedicated China Ecosystem section', () => {
+  const cnAmap: DiscoverConnector = {
+    id: 'kortix:amap',
+    kind: 'mcp',
+    slug: 'amap',
+    name: 'Amap',
+    displayNameZh: '高德地图',
+    displayNameEn: 'Amap',
+    sourceTrust: 'official_direct',
+    description: null,
+    url: 'https://amap.com',
+    icon: null,
+    domain: 'amap.com',
+    categories: ['china-ecosystem', 'operations'],
+    feeds: ['kortix'],
+    popularity: null,
+  };
+
+  const globalLinear: DiscoverConnector = {
+    id: 'kortix:linear',
+    kind: 'mcp',
+    slug: 'linear',
+    name: 'Linear',
+    description: null,
+    url: 'https://linear.app',
+    icon: null,
+    domain: 'linear.app',
+    categories: ['productivity'],
+    feeds: ['kortix'],
+    popularity: 1_000_007,
+  };
+
+  test('renders dedicated 中国生态 (China Ecosystem) section above global catalog and deduplicates CN items below', () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={en}>
+        <ConnectorBrowse
+          state={{
+            entries: [catalogEntryFromDiscover(cnAmap), catalogEntryFromDiscover(globalLinear)],
+            total: 2,
+            activeQuery: '',
+            sections: [
+              {
+                key: 'china-ecosystem',
+                label: '中国生态 (China Ecosystem)',
+                total: 25,
+                items: [catalogEntryFromDiscover(cnAmap)],
+              },
+            ],
+            chinaSection: {
+              key: 'china-ecosystem',
+              label: '中国生态 (China Ecosystem)',
+              total: 25,
+              items: [catalogEntryFromDiscover(cnAmap)],
+              expanded: false,
+              isLoading: false,
+              onToggleExpand: () => {},
+            },
+            isLoading: false,
+            isRefreshing: false,
+            isError: false,
+            error: null,
+            hasMore: false,
+            isLoadingMore: false,
+            loadMore: () => {},
+            refetch: () => {},
+          }}
+          connectedKeys={new Set()}
+          hrefFor={() => '/app'}
+          install={{ ready: true, canWrite: true, pendingKey: null, onInstall: () => {} }}
+          emptyTitle="Nothing here yet"
+          emptyDescription="Browse the catalogue."
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(html).toContain('中国生态 (China Ecosystem)');
+    expect(html).toContain('View all (25)');
+    expect(html).toContain('Global catalog');
+    expect(html).toContain('Linear');
+    // Dedicated section renders 高德地图 (Amap) once (deduplicated from Global catalog below)
+    expect(html.split('高德地图 (Amap)').length - 1).toBe(2); // title + aria-label="Install 高德地图 (Amap)" on the single card
+  });
+
+  test('does not render dedicated section while searching', () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={en}>
+        <ConnectorBrowse
+          state={{
+            entries: [catalogEntryFromDiscover(cnAmap)],
+            total: 1,
+            activeQuery: '高德',
+            sections: [
+              {
+                key: 'china-ecosystem',
+                label: '中国生态 (China Ecosystem)',
+                total: 25,
+                items: [catalogEntryFromDiscover(cnAmap)],
+              },
+            ],
+            chinaSection: null,
+            isLoading: false,
+            isRefreshing: false,
+            isError: false,
+            error: null,
+            hasMore: false,
+            isLoadingMore: false,
+            loadMore: () => {},
+            refetch: () => {},
+          }}
+          connectedKeys={new Set()}
+          hrefFor={() => '/app'}
+          install={{ ready: true, canWrite: true, pendingKey: null, onInstall: () => {} }}
+          emptyTitle="Nothing here yet"
+          emptyDescription="Browse the catalogue."
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(html).toContain('高德地图 (Amap)');
+    expect(html).not.toContain('data-slot="china-ecosystem-section"');
+    expect(html).not.toContain('Global catalog');
+  });
+});

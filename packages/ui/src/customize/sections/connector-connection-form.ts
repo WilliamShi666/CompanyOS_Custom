@@ -171,6 +171,9 @@ export function buildDiscoverConnectorDraft(
         ...(template.url ? { url: template.url } : {}),
         ...(template.transport ? { transport: template.transport } : {}),
         ...(template.endpoint ? { endpoint: template.endpoint } : {}),
+        ...(template.headers && Object.keys(template.headers).length
+          ? { headers: template.headers }
+          : {}),
         ...(auth ? { auth } : {}),
       });
 }

@@ -11,7 +11,14 @@ import {
   getProjectDetail,
   listConnections,
   listConnectors,
+  listWorkspaceSecrets,
+  type CnSetupMetadata,
 } from '@kortix/sdk';
+import { formatConnectorDisplayName } from '@kortix/shared/connector-sections';
+import {
+  allowManagedPlazaConnectorsFromMetadata,
+  plazaSharedSecretName,
+} from '@kortix/shared/workspace-settings';
 import { contract, FRESHNESS, qk, useProjectAccountId } from '@kortix/sdk/react';
 import {
   ArrowSquareOutIcon,
@@ -76,10 +83,11 @@ import {
 import { mcpServerFor, type McpServerApp } from '../install/mcp-first';
 import { useInstall } from '../install/use-install';
 import { providerLabel } from '../provider-label';
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
 
+import { SourceTrustBadge, type SourceTrust } from '../cn/source-trust-badge';
 import { connectorRunsOver, connectorTone } from './connector-status';
 import { ProviderInfo, providerName } from './provider-info';
 import { ConnectorStatusBadge } from './status-badge';
@@ -103,6 +111,9 @@ interface ResolvedApp {
   description: string | null;
   /** The logo source: the same as the app's catalogue card. */
   logo: ConnectorLogoSource;
+  sourceTrust?: SourceTrust;
+  plazaGroup?: string | null;
+  cnSetup?: CnSetupMetadata | null;
   /** The install target of each way to connect, recommended first. `kind`
    *  is the badge beside the name. `variantId` reads its tools. */
   surfaces: Array<{
@@ -116,6 +127,7 @@ interface ResolvedApp {
     recommended: boolean;
     variantId: string | null;
     url: string | null;
+    sourceTrust?: SourceTrust;
   }>;
   /** Surfaces Kortix cannot install, with where to read about them. */
   references: Array<{ key: string; label: string; kind: string; href: string | null }>;
@@ -146,6 +158,7 @@ export function AppPage({ projectId, appSegment }: { projectId: string; appSegme
 }
 
 function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegment: string }) {
+  const locale = useLocale();
   const t = useTranslations('connectorPages');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSharing = useTranslations('accessSharing');
@@ -187,7 +200,27 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
   // user picks another under "Ways to connect".
   const [toolsWay, setToolsWay] = useState<string | null>(null);
   const [allTools, setAllTools] = useState(false);
-  const { appQuery, resolved, managed, detail, provider } = useAppData(projectId, app);
+  const { appQuery, resolved, managed, detail, provider } = useAppData(projectId, app, locale);
+  const plazaSecretName = plazaSharedSecretName(resolved?.plazaGroup);
+  const workspaceSecretsQuery = useQuery({
+    queryKey: ['workspace-secrets', projectId],
+    queryFn: () => listWorkspaceSecrets(projectId),
+    enabled: Boolean(plazaSecretName),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const plazaSecretRow = plazaSecretName
+    ? workspaceSecretsQuery.data?.items.find((item) => item.identifier === plazaSecretName)
+    : undefined;
+  const plazaState = plazaSecretName
+    ? {
+        sharedConfigured: Boolean(plazaSecretRow?.configured),
+        canManageShared: Boolean(workspaceSecretsQuery.data?.can_manage),
+      }
+    : undefined;
+  const allowManagedPlaza = allowManagedPlazaConnectorsFromMetadata(
+    projectQuery.data?.project?.metadata as Record<string, unknown> | undefined,
+  );
   const shownWay =
     resolved?.surfaces.find((surface) => surface.variantId !== null && surface.variantId === toolsWay) ??
     resolved?.surfaces.find((surface) => surface.variantId !== null) ??
@@ -200,7 +233,16 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
     retry: false,
   });
 
-  const { install, ask, confirm, request, setRequest, pendingKey, setPendingKey } = useInstall(projectId);
+  const {
+    install,
+    ask,
+    confirm,
+    confirmOptions,
+    request,
+    setRequest,
+    pendingKey,
+    setPendingKey,
+  } = useInstall(projectId);
 
   // The app's own MCP server, when Install connects through it (one-click
   // sign-in): the MCP dialog opens for it instead of the managed app.
@@ -216,7 +258,9 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       ? catalogEntryConnectors(connectorsQuery.data?.connectors ?? [], {
           source: app.source,
           slug: app.slug,
-          name: resolved.name,
+          name: detail?.item.name ?? resolved.name,
+          displayNameZh: detail?.item.displayNameZh,
+          displayNameEn: detail?.item.displayNameEn,
         } as CatalogEntry)
       : [];
   const redirectTo =
@@ -286,11 +330,18 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
 
   const connectors = connectorsQuery.data?.connectors ?? [];
   // `catalogEntryConnectors` reads only `source`, `slug`, and `name`.
-  const entry = { source: app.source, slug: app.slug, name: resolved.name } as CatalogEntry;
+  const entry = {
+    source: app.source,
+    slug: app.slug,
+    name: detail?.item.name ?? resolved.name,
+    displayNameZh: detail?.item.displayNameZh,
+    displayNameEn: detail?.item.displayNameEn,
+  } as CatalogEntry;
   const inProject = catalogEntryConnectors(connectors, entry);
   // `GMAIL_SEND_EMAIL` reads "Send email" on the Gmail page, as on the Tools tab.
   const appNames = [app.slug, resolved.name];
   const installing = pendingKey === app.slug;
+  const disabledByPolicy = resolved.sourceTrust === 'managed_plaza' && !allowManagedPlaza;
   /** `name` tells the page's Install controls apart for assistive tech; `key`
    *  tells them apart for the progress indicator. */
   type Surface = ResolvedApp['surfaces'][number];
@@ -303,7 +354,17 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
     // The way the user picked is the way installed.
     const mcpUrl = surface.kind === 'mcp' && surface.oneClick ? surface.url : null;
     const askName = () =>
-      ask({ target, way: { kind: surface.kind, oneClick: surface.oneClick, url: surface.url }, connectors, app, asNewProfile });
+      ask({
+        target,
+        way: { kind: surface.kind, oneClick: surface.oneClick, url: surface.url },
+        connectors,
+        app,
+        asNewProfile,
+        sourceTrust: surface.sourceTrust ?? resolved.sourceTrust,
+        plazaGroup: resolved.plazaGroup ?? null,
+        cnSetup: resolved.cnSetup ?? null,
+        plazaState,
+      });
     if (!mcpUrl) {
       askName();
       return;
@@ -367,6 +428,10 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
           {t('waySetUp')}
         </Link>
       </Button>
+    ) : disabledByPolicy ? (
+      <Badge variant="muted" size="xs" data-testid="managed-plaza-disabled">
+        Disabled by workspace policy
+      </Badge>
     ) : canWrite ? (
       <InstallButton
         label={t('install')}
@@ -438,9 +503,12 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <ConnectorLogo source={resolved.logo} size="lg" />
-          <h1 className="text-foreground min-w-0 text-xl font-medium text-balance wrap-break-word">
-            {resolved.name}
-          </h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="text-foreground min-w-0 text-xl font-medium text-balance wrap-break-word">
+              {resolved.name}
+            </h1>
+            <SourceTrustBadge sourceTrust={resolved.sourceTrust} />
+          </div>
         </div>
         {primary && !channelPlatform ? (
           <div className="flex shrink-0 items-center gap-2">
@@ -557,6 +625,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
                     <Badge variant="muted" size="xs">
                       {wayKindLabel(surface.kind)}
                     </Badge>
+                    <SourceTrustBadge sourceTrust={surface.sourceTrust} />
                     {surface.oneClick ? (
                       <Badge variant="secondary" size="xs">
                         {t('wayOneClick')}
@@ -687,10 +756,15 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
           key={request.target.appName}
           appName={request.target.appName}
           way={request.way}
+          sourceTrust={request.sourceTrust}
+          plazaGroup={request.plazaGroup}
+          cnSetup={request.cnSetup}
+          plazaState={request.plazaState}
           open
           pending={false}
           onOpenChange={(open) => !open && setRequest(null)}
           onConfirm={confirm}
+          onConfirmOptions={confirmOptions}
         />
       ) : null}
       {mcpApp ? (
@@ -742,7 +816,7 @@ function readableCategory(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation>) {
+function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation>, locale: string) {
   const connectStatus = useConnectProviderStatus(true);
   const provider = connectStatus.provider ?? 'composio';
   // Same key as the install hook: one fetch.
@@ -798,10 +872,13 @@ function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation
   const installable = detail ? installableVariants(detail.variants) : [];
   const resolved: ResolvedApp | null = detail
     ? {
-        name: managed?.name ?? detail.item.name,
+        name: managed?.name ?? formatConnectorDisplayName(detail.item, locale),
         description: detail.item.description ?? managed?.description ?? null,
         // The catalogue card's source, so the page and the card show one logo.
         logo: discoverLogoSource(detail.item),
+        sourceTrust: detail.item.sourceTrust,
+        plazaGroup: detail.item.plazaGroup ?? null,
+        cnSetup: detail.item.cnSetup ?? null,
         // Server order: best way first, the recommended one marked.
         surfaces: [
           ...detail.variants.flatMap((variant): ResolvedApp['surfaces'] => {
@@ -844,11 +921,15 @@ function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation
                 key: `${variant.kind}:${variant.id}`,
                 label: variant.name,
                 kind: variant.kind as WayKind,
-                target: discoverInstallTarget(surfaceInstallName(detail.item.name, usable, index), usable),
+                target: discoverInstallTarget(
+                  surfaceInstallName(formatConnectorDisplayName(detail.item, locale), usable, index),
+                  usable,
+                ),
                 oneClick: variant.oneClick === true,
                 recommended: variant.recommended === true,
                 variantId: variant.id,
                 url: variant.url,
+                sourceTrust: variant.sourceTrust ?? detail.item.sourceTrust,
               },
             ];
           }),

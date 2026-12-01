@@ -3,6 +3,7 @@
 import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
 import { useId, useState } from 'react';
 
+import { Alert, AlertDescription } from '../../../primitives/alert';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
 import { Field, FieldDescription, FieldLabel } from '../../../primitives/field';
@@ -57,6 +58,7 @@ export interface InstallDialogSubmission {
     replaceShared?: boolean;
   };
   tokenExchange?: TokenExchangeConfig;
+  apiKey?: string;
   headers?: Record<string, string>;
 }
 
@@ -128,6 +130,13 @@ export function InstallDialog({
     ),
   );
   const [genericFieldValues, setGenericFieldValues] = useState<Record<string, string>>({});
+  const showApiKeyField =
+    !hasPlaza &&
+    !showByoForm &&
+    cnSetup?.mode === 'api_key' &&
+    Boolean(cnSetup.fields?.length);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const apiKeyField = showApiKeyField ? cnSetup?.fields?.[0] : undefined;
   const showYuqueNamespace =
     way.kind !== 'composio' &&
     way.kind !== 'kortix' &&
@@ -191,6 +200,7 @@ export function InstallDialog({
                   }
                 : {}),
               ...(tokenExchangeConfig ? { tokenExchange: tokenExchangeConfig } : {}),
+              ...(showApiKeyField && apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
               ...(yuqueHeaders ? { headers: yuqueHeaders } : {}),
             });
             onConfirm(trimmedName);
@@ -281,6 +291,28 @@ export function InstallDialog({
                 disabled={pending}
                 idPrefix={`${id}-yuque`}
               />
+            ) : null}
+            {apiKeyField ? (
+              <Field>
+                <FieldLabel htmlFor={`${id}-cn-apikey`}>{apiKeyField.label} (optional)</FieldLabel>
+                <Input
+                  id={`${id}-cn-apikey`}
+                  type={apiKeyField.secret === false ? 'text' : 'password'}
+                  value={apiKeyInput}
+                  onChange={(event) => setApiKeyInput(event.target.value)}
+                  placeholder={apiKeyField.placeholder ?? '••••••••'}
+                  autoComplete="off"
+                  disabled={pending}
+                />
+                {cnSetup?.authHint ? (
+                  <FieldDescription>{cnSetup.authHint}</FieldDescription>
+                ) : null}
+              </Field>
+            ) : null}
+            {!hasPlaza && !showByoForm && !apiKeyField && cnSetup?.authHint && !way.oneClick ? (
+              <Alert variant="default" data-slot="cn-setup-hint">
+                <AlertDescription>{cnSetup.authHint}</AlertDescription>
+              </Alert>
             ) : null}
           </ModalBody>
           <ModalFooter className="sm:justify-between">

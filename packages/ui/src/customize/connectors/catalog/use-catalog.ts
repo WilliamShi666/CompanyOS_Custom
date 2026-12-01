@@ -10,7 +10,7 @@ import {
   type PipedreamCategory,
 } from '@kortix/sdk';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useDebounce } from '../../../hooks/use-debounce';
 
@@ -40,6 +40,16 @@ export interface CatalogSection {
   items: CatalogEntry[];
 }
 
+export interface ChinaEcosystemSection {
+  key: 'china-ecosystem';
+  label: string;
+  total: number;
+  items: CatalogEntry[];
+  expanded: boolean;
+  isLoading: boolean;
+  onToggleExpand?: () => void;
+}
+
 export interface CatalogState {
   /** The pages loaded for the current query and category, flattened. */
   entries: CatalogEntry[];
@@ -47,9 +57,13 @@ export interface CatalogState {
   total: number;
   /** The debounced query actually in flight, trimmed. Empty when browsing. */
   activeQuery: string;
+  /** Active category filter key when filtering to one category. */
+  category?: string | null;
   /** The browse page. Empty while searching or inside a category — both are
    *  one flat result set by definition. */
   sections: CatalogSection[];
+  /** Dedicated China Ecosystem section shown above the global catalog while browsing. */
+  chinaSection?: ChinaEcosystemSection | null;
   isLoading: boolean;
   /**
    * Results for a PREVIOUS query are on screen while the current one is in
@@ -214,6 +228,8 @@ export function useCatalog(
     oneClick?: boolean;
     /** List just the apps that connect these ways. */
     kinds?: readonly DiscoverConnectorKind[];
+    /** Optional category key filter (e.g. `'china-ecosystem'`). */
+    category?: string | null;
   },
 ): CatalogState {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -222,12 +238,16 @@ export function useCatalog(
   const searching = activeQuery.length > 0;
   const oneClick = opts.oneClick === true;
   const kinds = useMemo(() => [...(opts.kinds ?? [])], [opts.kinds]);
+  const category = opts.category ?? null;
+  const [chinaExpanded, setChinaExpanded] = useState(false);
 
   const discoverQuery = useInfiniteQuery({
-    queryKey: ['discover-connectors', projectId, activeQuery, 'kortix', oneClick, ...kinds],
+    queryKey: ['discover-connectors', projectId, activeQuery, 'kortix', oneClick, category, ...kinds],
     queryFn: ({ pageParam }) =>
       listDiscoverConnectors(projectId, {
         q: activeQuery || undefined,
+        ...(category ? { category } : {}),
+        ...(category === 'china-ecosystem' ? { limit: 48 } : {}),
         cursor: pageParam as string | undefined,
         ...(oneClick ? { oneClick } : {}),
         ...(kinds.length ? { kinds } : {}),
@@ -244,6 +264,19 @@ export function useCatalog(
   const sectionsQuery = useQuery({
     ...catalogSectionsQuery(projectId, oneClick, kinds),
     enabled: opts.enabled && !searching,
+  });
+
+  const chinaExpandedQuery = useQuery({
+    queryKey: ['discover-connectors-china-section', projectId, oneClick, ...kinds],
+    queryFn: () =>
+      listDiscoverConnectors(projectId, {
+        category: 'china-ecosystem',
+        limit: 48,
+        ...(oneClick ? { oneClick } : {}),
+        ...(kinds.length ? { kinds } : {}),
+      }),
+    enabled: opts.enabled && !searching && !category && chinaExpanded,
+    staleTime: 5 * 60_000,
   });
 
   const entries = useMemo(
@@ -295,6 +328,41 @@ export function useCatalog(
     }).map((section) => ({ ...section, items: withoutComputerRecord(hideComputerRecord, section.items) }));
   }, [searching, sectionsQuery.data, tI18nComplete, hideComputerRecord]);
 
+  const toggleChinaExpand = useCallback(() => {
+    setChinaExpanded((prev) => !prev);
+  }, []);
+
+  const chinaSection = useMemo<ChinaEcosystemSection | null>(() => {
+    if (searching || category) return null;
+    const raw = sections.find((section) => section.key === 'china-ecosystem');
+    if (!raw || raw.items.length === 0) return null;
+    const expandedItems =
+      chinaExpanded && chinaExpandedQuery.data
+        ? withoutComputerRecord(
+            hideComputerRecord,
+            chinaExpandedQuery.data.items.map(catalogEntryFromDiscover),
+          )
+        : raw.items;
+    return {
+      key: 'china-ecosystem',
+      label: raw.label,
+      total: raw.total,
+      items: expandedItems,
+      expanded: chinaExpanded,
+      isLoading: chinaExpanded && chinaExpandedQuery.isFetching,
+      onToggleExpand: toggleChinaExpand,
+    };
+  }, [
+    category,
+    chinaExpanded,
+    chinaExpandedQuery.data,
+    chinaExpandedQuery.isFetching,
+    hideComputerRecord,
+    searching,
+    sections,
+    toggleChinaExpand,
+  ]);
+
   const reportedTotal = discoverQuery.data?.pages[0]?.total;
   const total = typeof reportedTotal === 'number' ? reportedTotal : entries.length;
 
@@ -306,7 +374,9 @@ export function useCatalog(
     entries,
     total,
     activeQuery,
+    category,
     sections,
+    chinaSection,
     // `isLoading` is the COLD state only — no cards on screen at all. A search
     // over a populated catalogue keeps its results and reports `isRefreshing`,
     // so the grid dims instead of blanking to skeletons.

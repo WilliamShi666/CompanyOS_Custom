@@ -213,3 +213,36 @@ test('Yuque built-in adapter validates optional *.yuque.com namespace and emits 
     headers: { 'X-Kortix-Yuque-Namespace': 'acme.yuque.com' },
   });
 });
+
+test('cnSetup api_key mode renders guided key field and emits apiKey when entered', async () => {
+  const submissions: InstallDialogSubmission[] = [];
+  const renderer = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '高德地图 (Amap)',
+      way: { kind: 'mcp', oneClick: false, url: 'https://mcp.amap.com/sse' },
+      sourceTrust: 'official_direct',
+      cnSetup: {
+        mode: 'api_key',
+        fields: [{ key: 'apiKey', label: 'Amap Web Service Key', secret: true, required: true }],
+        authHint: 'Enter your Amap Web Service API key (passed as ?key=).',
+      },
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+      onConfirmOptions: (sub) => submissions.push(sub),
+    }),
+  );
+
+  const input = renderer.root.findByType('input');
+  await act(() => {
+    input.props.onChange({ target: { value: 'amap-synthetic-key' } });
+  });
+  await act(async () => {
+    renderer.root.findByType('form').props.onSubmit({ preventDefault: () => {} });
+  });
+  expect(submissions[0]).toEqual({
+    name: '高德地图 (Amap)',
+    apiKey: 'amap-synthetic-key',
+  });
+});
