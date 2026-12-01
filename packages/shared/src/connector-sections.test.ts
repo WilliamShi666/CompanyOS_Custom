@@ -31,8 +31,12 @@ test('catalogue picks preserve ordering, alternate spellings, and input arrays',
   expect(sortByPicks('productivity', [])).toEqual([]);
 });
 
-test('china-ecosystem section is registered and groups CN aliases', () => {
-  const cnSection = CURATED_SECTIONS.find((section) => section.key === 'china-ecosystem');
+test('china-ecosystem section is registered near top and groups CN aliases', () => {
+  const cnIndex = CURATED_SECTIONS.findIndex((section) => section.key === 'china-ecosystem');
+  expect(cnIndex).toBe(1);
+  expect(CURATED_SECTIONS[0]?.key).toBe('productivity');
+  expect(CURATED_SECTIONS[CURATED_SECTIONS.length - 1]?.key).toBe('developer-tools');
+  const cnSection = CURATED_SECTIONS[cnIndex];
   expect(cnSection).toEqual({
     key: 'china-ecosystem',
     title: '中国生态 (China Ecosystem)',

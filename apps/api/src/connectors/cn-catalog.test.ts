@@ -197,5 +197,28 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
     expect((await catalog.list({ q: '魔搭' })).items[0]?.slug).toBe('modelscope');
     expect((await catalog.list({ q: '天眼查' })).items[0]?.slug).toBe('bailian_tianyancha');
     expect((await catalog.list({ q: '飞书' })).items[0]?.cnSetup?.mode).toBe('token_exchange');
+
+    const oneClickSections = await catalog.sections({
+      perCategory: 24,
+      maxCategories: 12,
+      oneClick: true,
+    });
+    const oneClickCnIndex = oneClickSections.sections.findIndex(
+      (section) => section.key === 'china-ecosystem',
+    );
+    expect(oneClickCnIndex).toBeGreaterThanOrEqual(0);
+    expect(oneClickCnIndex).toBeLessThanOrEqual(2);
+    expect(oneClickSections.sections[oneClickCnIndex]?.total).toBe(CN_CATALOG_APPS.length);
+
+    const oneClickCnList = await catalog.list({
+      category: 'china-ecosystem',
+      limit: 48,
+      oneClick: true,
+    });
+    expect(oneClickCnList.items.length).toBe(CN_CATALOG_APPS.length);
+    expect(oneClickCnList.total).toBe(CN_CATALOG_APPS.length);
+
+    const feishuOneClick = await catalog.list({ q: '飞书', oneClick: true });
+    expect(feishuOneClick.items[0]?.slug).toBe('feishu');
   });
 });

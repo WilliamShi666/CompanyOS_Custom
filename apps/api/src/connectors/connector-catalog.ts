@@ -529,10 +529,10 @@ function rankByName(items: ConnectorCatalogItem[], query: string): ConnectorCata
     .map((entry) => entry.item);
 }
 
-/** The records a filter keeps: `oneClick`, only those that connect with
- *  nothing to set up; `kinds`, only those that connect that way; never an
- *  `exclude`d id (an app the project cannot use yet), so totals and facets
- *  count only what the project sees. */
+/** The records a filter keeps: `oneClick`, those that connect with nothing to
+ *  set up or via curated CN guided setup (`cnSetup`); `kinds`, only those that
+ *  connect that way; never an `exclude`d id (an app the project cannot use
+ *  yet), so totals and facets count only what the project sees. */
 const filtered = (
   items: ConnectorCatalogItem[],
   input: { oneClick?: boolean; kinds?: readonly ConnectorCatalogKind[]; exclude?: ReadonlySet<string> },
@@ -540,7 +540,7 @@ const filtered = (
   input.oneClick || input.kinds?.length || input.exclude?.size
     ? items.filter(
         (item) =>
-          (!input.oneClick || item.oneClick) &&
+          (!input.oneClick || item.oneClick || Boolean(item.cnSetup)) &&
           (!input.kinds?.length || input.kinds.includes(item.kind)) &&
           !input.exclude?.has(item.id),
       )

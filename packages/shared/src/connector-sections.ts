@@ -102,6 +102,11 @@ export const CURATED_SECTIONS: readonly CatalogSectionDef[] = [
     ],
   },
   {
+    key: 'china-ecosystem',
+    title: '中国生态 (China Ecosystem)',
+    match: ['chinaecosystem', 'china', 'cn', 'cnecosystem'],
+  },
+  {
     key: 'operations',
     title: 'Operations',
     match: [
@@ -227,11 +232,6 @@ export const CURATED_SECTIONS: readonly CatalogSectionDef[] = [
       'writing',
       'websitebuilders',
     ],
-  },
-  {
-    key: 'china-ecosystem',
-    title: '中国生态 (China Ecosystem)',
-    match: ['chinaecosystem', 'china', 'cn', 'cnecosystem'],
   },
   {
     key: 'developer-tools',
