@@ -121,3 +121,15 @@ test('a save that finishes after navigating to another session applies to the se
   expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-b' });
   client.clear();
 });
+
+test('model.set keeps a stable callback identity across re-renders when inputs are unchanged', async () => {
+  mockApi();
+  const client = await mount();
+  const firstSet = selection?.model.set;
+  expect(typeof firstSet).toBe('function');
+  await act(async () => {
+    root?.update(tree(client));
+  });
+  expect(selection?.model.set).toBe(firstSet);
+  client.clear();
+});

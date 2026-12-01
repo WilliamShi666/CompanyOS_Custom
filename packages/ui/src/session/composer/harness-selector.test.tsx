@@ -153,6 +153,29 @@ describe('model compatibility filtering for harnesses', () => {
       ),
     ).toEqual({ providerID: 'openai', modelID: 'gpt-5' });
   });
+
+  test('pickCompatibleModelForHarness returns null when no compatible model is runnable', () => {
+    const unoffered = [
+      {
+        providerID: 'kortix',
+        modelID: 'anthropic/claude-sonnet',
+        modelName: 'Claude Sonnet',
+        wire_apis: ['anthropic-messages'],
+        enabled: false,
+        available: true,
+      },
+      {
+        providerID: 'kortix',
+        modelID: 'openai/gpt-5',
+        modelName: 'GPT-5',
+        wire_apis: ['openai-responses'],
+        enabled: true,
+        available: false,
+      },
+    ];
+    expect(pickCompatibleModelForHarness(unoffered, undefined, 'pi')).toBeNull();
+    expect(pickCompatibleModelForHarness(unoffered, null, 'codex')).toBeNull();
+  });
 });
 
 describe('HarnessSelector and HarnessOptionsPopover', () => {

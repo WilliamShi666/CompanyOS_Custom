@@ -244,11 +244,12 @@ export function ComposerChatInput({
         local.model.currentKey,
         nextHarness,
       );
+      if (!picked) return;
       const current = local.model.currentKey;
       const changed =
-        picked?.providerID !== current?.providerID || picked?.modelID !== current?.modelID;
+        picked.providerID !== current?.providerID || picked.modelID !== current?.modelID;
       if (changed) {
-        setModel(picked ?? undefined, { recent: true });
+        setModel(picked, { recent: true });
       }
     },
     [local.model.list, local.model.currentKey, setModel],

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useRef } from 'react';
 import {
   useRuntimeLocal,
   type RuntimeLocal,
@@ -61,17 +62,29 @@ export function useSessionModelSelection(
     },
   });
 
+  const persistMutate = persist.mutate;
+  // Refs keep `model.set` stable across renders while still capturing the
+  // current session's `apply` and `onChanged` at the moment a pick is made.
+  const baseSetRef = useRef(base.model.set);
+  baseSetRef.current = base.model.set;
+  const onChangedRef = useRef(options.onModelChanged);
+  onChangedRef.current = options.onModelChanged;
+  const setModel = useCallback<RuntimeLocal['model']['set']>(
+    (model, pickOptions) => {
+      if (model && projectId && options.projectSessionId && pickOptions?.recent && !pickOptions.autoSeed) {
+        persistMutate({ projectId, projectSessionId: options.projectSessionId, model, apply: baseSetRef.current, onChanged: onChangedRef.current, pickedAtMs: Date.now() });
+      } else {
+        baseSetRef.current(model, pickOptions);
+      }
+    },
+    [projectId, options.projectSessionId, persistMutate],
+  );
+
   return {
     ...base,
     model: {
       ...base.model,
-      set: (model, pickOptions) => {
-        if (model && projectId && options.projectSessionId && pickOptions?.recent && !pickOptions.autoSeed) {
-          persist.mutate({ projectId, projectSessionId: options.projectSessionId, model, apply: base.model.set, onChanged: options.onModelChanged, pickedAtMs: Date.now() });
-        } else {
-          base.model.set(model, pickOptions);
-        }
-      },
+      set: setModel,
       defaults,
     },
   };

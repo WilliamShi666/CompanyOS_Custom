@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
+import { act, create } from 'react-test-renderer';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { FlatModel } from './model-flatten';
@@ -296,5 +297,91 @@ describe('the per-workspace agent pick', () => {
     captureModelStore([]).setProjectAgentName('workspace-a', 'mykortix');
     captureModelStore([]).setProjectAgentName('workspace-a', undefined);
     expect(captureModelStore([]).getProjectAgentName('workspace-a')).toBeUndefined();
+  });
+});
+
+describe('useModelStore — idempotency guards and stable handle prevent React #185 loops', () => {
+  test('no-op setSelectedModel, setSessionModel, and pushRecent writes do not trigger subscriber re-renders', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    let renders = 0;
+    let storeApi!: ReturnType<typeof useModelStore>;
+    const models: FlatModel[] = [gatewayModel({ modelID: 'anthropic/claude-sonnet-4' })];
+    function Probe() {
+      renders += 1;
+      storeApi = useModelStore(models);
+      return null;
+    }
+
+    const root = await (async () => {
+      let r!: ReturnType<typeof create>;
+      await act(async () => {
+        r = create(createElement(Probe));
+      });
+      return r;
+    })();
+
+    const initialRenders = renders;
+    const firstHandle = storeApi;
+
+    // Re-rendering with unchanged props/store returns the same memoized handle.
+    await act(async () => {
+      root.update(createElement(Probe));
+    });
+    expect(storeApi).toBe(firstHandle);
+
+    // Clearing an already-unset selectedModel is a no-op.
+    await act(async () => {
+      storeApi.setSelectedModel('agent-guard-test', undefined);
+    });
+    expect(renders).toBe(initialRenders + 1);
+
+    // First genuine write triggers one re-render.
+    await act(async () => {
+      storeApi.setSelectedModel('agent-guard-test', {
+        providerID: 'kortix',
+        modelID: 'anthropic/claude-sonnet-4',
+      });
+    });
+    expect(renders).toBe(initialRenders + 2);
+
+    // Repeating the same model (even as a fresh object) must NOT notify subscribers.
+    await act(async () => {
+      storeApi.setSelectedModel('agent-guard-test', {
+        providerID: 'kortix',
+        modelID: 'anthropic/claude-sonnet-4',
+      });
+    });
+    expect(renders).toBe(initialRenders + 2);
+
+    // Same for setSessionModel and pushRecent.
+    await act(async () => {
+      storeApi.setSessionModel('ses-guard-test', {
+        providerID: 'kortix',
+        modelID: 'anthropic/claude-sonnet-4',
+      }, 123);
+    });
+    expect(renders).toBe(initialRenders + 3);
+
+    await act(async () => {
+      storeApi.setSessionModel('ses-guard-test', {
+        providerID: 'kortix',
+        modelID: 'anthropic/claude-sonnet-4',
+      }, 123);
+    });
+    expect(renders).toBe(initialRenders + 3);
+
+    await act(async () => {
+      storeApi.pushRecent({ providerID: 'kortix', modelID: 'anthropic/claude-sonnet-4' });
+    });
+    expect(renders).toBe(initialRenders + 4);
+
+    await act(async () => {
+      storeApi.pushRecent({ providerID: 'kortix', modelID: 'anthropic/claude-sonnet-4' });
+    });
+    expect(renders).toBe(initialRenders + 4);
+
+    await act(async () => {
+      root.unmount();
+    });
   });
 });

@@ -208,6 +208,13 @@ function clearPerSessionSelections(model: ModelKey | undefined): ModelStore {
   };
 }
 
+/** Two ModelKeys name the same model (or are both unset). */
+function sameModelKey(a: ModelKey | undefined, b: ModelKey | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.providerID === b.providerID && a.modelID === b.modelID;
+}
+
 /**
  * Non-hook API to SEED the global-default display cache from the server's
  * account default (useModelDefaults). Always reflects the server value (it's the
@@ -217,13 +224,7 @@ function clearPerSessionSelections(model: ModelKey | undefined): ModelStore {
  */
 export function seedGlobalDefaultFromServer(model: ModelKey | undefined): void {
   const s = getStore();
-  const same =
-    (!s.globalDefault && !model) ||
-    (!!s.globalDefault &&
-      !!model &&
-      s.globalDefault.providerID === model.providerID &&
-      s.globalDefault.modelID === model.modelID);
-  if (same) return;
+  if (sameModelKey(s.globalDefault, model)) return;
   setStore({ ...s, globalDefault: model });
 }
 
@@ -346,6 +347,7 @@ export function useModelStore(
 
   const pushRecent = useCallback((model: ModelKey) => {
     const s = getStore();
+    if (s.recent[0] && sameModelKey(s.recent[0], model)) return;
     const key = (m: ModelKey) => m.providerID + m.modelID;
     const existing = s.recent.filter((r) => key(r) !== key(model));
     const next = [model, ...existing].slice(0, 5);
@@ -376,6 +378,8 @@ export function useModelStore(
 
   const setSelectedModel = useCallback((agentName: string, model: ModelKey | undefined) => {
     const s = getStore();
+    // Idempotency guard: avoid mutating the useSyncExternalStore snapshot when unchanged.
+    if (sameModelKey(s.selectedModel?.[agentName], model)) return;
     setStore({ ...s, selectedModel: mapEntry(s.selectedModel, agentName, model) });
   }, []);
 
@@ -438,6 +442,12 @@ export function useModelStore(
   const setSessionModel = useCallback((sessionId: string, model: ModelKey | undefined, fallbackAtMs?: number) => {
     const s = getStore();
     const stamp = model && fallbackAtMs !== undefined ? fallbackAtMs : undefined;
+    if (
+      sameModelKey(s.sessionModel?.[sessionId], model) &&
+      s.sessionModelFallbackAt?.[sessionId] === stamp
+    ) {
+      return;
+    }
     setStore({ ...s, sessionModel: mapEntry(s.sessionModel, sessionId, model), sessionModelFallbackAt: mapEntry(s.sessionModelFallbackAt, sessionId, stamp) });
   }, []);
 
@@ -448,31 +458,59 @@ export function useModelStore(
     setStore(clearPerSessionSelections(model));
   }, []);
 
-  return {
-    isVisible,
-    isLatest,
-    setVisibility,
-    resetVisibility,
-    recent: recentModels,
-    pushRecent,
-    isFavorite,
-    setFavorite,
-    getVariant,
-    setVariant,
-    getSelectedModel,
-    setSelectedModel,
-    getSessionAgentName,
-    setSessionAgentName,
-    lastAgentName,
-    setLastAgentName,
-    getProjectAgentName,
-    setProjectAgentName,
-    getSessionModel,
-    getSessionModelFallbackAt,
-    setSessionModel,
-    globalDefault,
-    setGlobalDefault,
-    /** All user visibility preferences (for manage models dialog) */
-    userPrefs: store.user,
-  };
+  return useMemo(
+    () => ({
+      isVisible,
+      isLatest,
+      setVisibility,
+      resetVisibility,
+      recent: recentModels,
+      pushRecent,
+      isFavorite,
+      setFavorite,
+      getVariant,
+      setVariant,
+      getSelectedModel,
+      setSelectedModel,
+      getSessionAgentName,
+      setSessionAgentName,
+      lastAgentName,
+      setLastAgentName,
+      getProjectAgentName,
+      setProjectAgentName,
+      getSessionModel,
+      getSessionModelFallbackAt,
+      setSessionModel,
+      globalDefault,
+      setGlobalDefault,
+      /** All user visibility preferences (for manage models dialog) */
+      userPrefs: store.user,
+    }),
+    [
+      isVisible,
+      isLatest,
+      setVisibility,
+      resetVisibility,
+      recentModels,
+      pushRecent,
+      isFavorite,
+      setFavorite,
+      getVariant,
+      setVariant,
+      getSelectedModel,
+      setSelectedModel,
+      getSessionAgentName,
+      setSessionAgentName,
+      lastAgentName,
+      setLastAgentName,
+      getProjectAgentName,
+      setProjectAgentName,
+      getSessionModel,
+      getSessionModelFallbackAt,
+      setSessionModel,
+      globalDefault,
+      setGlobalDefault,
+      store.user,
+    ],
+  );
 }

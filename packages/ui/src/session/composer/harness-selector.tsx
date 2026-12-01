@@ -147,7 +147,7 @@ export function pickCompatibleModelForHarness<
   ) {
     return current;
   }
-  const runnable = compatible.find((m) => m.enabled !== false && m.available !== false) ?? compatible[0];
+  const runnable = compatible.find((m) => m.enabled !== false && m.available !== false);
   return runnable ? { providerID: runnable.providerID, modelID: runnable.modelID } : null;
 }
 
