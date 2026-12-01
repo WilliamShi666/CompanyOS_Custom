@@ -74,8 +74,10 @@ export interface McpApp {
   /** One app per domain: the catalogue lists one card per domain. */
   domain: string;
   categories: string[];
-  /** The MCP endpoint (Streamable HTTP). */
+  /** The MCP endpoint (Streamable HTTP, or Legacy SSE when `transport` is `'sse'`). */
   url: string;
+  /** Default `'http'`. */
+  transport?: 'http' | 'sse';
   /** `apps/web/public/connector-icons/<slug>.svg` exists. */
   icon: boolean;
   auth: { kind: 'dcr' } | { kind: 'none' } | KortixClientAuth;
@@ -85,6 +87,16 @@ export interface McpApp {
    * My Kortix names it before the person says yes to a sign-in.
    */
   access?: string;
+  /** Localized Chinese display name (China ecosystem entries). */
+  displayNameZh?: string;
+  /** English display name paired with `displayNameZh`. */
+  displayNameEn?: string;
+  /** Search aliases (Chinese/English names and abbreviations). */
+  aliases?: string[];
+  /** Data-flow trust tier for the catalog entry. */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
+  /** Managed plaza grouping key for shared API key reuse. */
+  plazaGroup?: string;
 }
 
 const DCR = { kind: 'dcr' } as const;
@@ -200,6 +212,53 @@ export const MCP_APPS: readonly McpApp[] = [
     slug: 'x', name: 'X', description: 'Read and post on X as you.', domain: 'x.com', categories: ['marketing', 'socialmedia'], url: 'https://api.x.com/mcp', icon: false,
     auth: { kind: 'kortix_client', client: 'x', issuer: 'https://api.x.com', authorizationUrl: 'https://x.com/i/oauth2/authorize', tokenUrl: 'https://api.x.com/2/oauth2/token', revocationUrl: 'https://api.x.com/2/oauth2/revoke', tokenEndpointAuthMethod: 'client_secret_basic', scopes: ['tweet.read', 'tweet.write', 'users.read', 'offline.access'] },
     access: 'Read posts and accounts, and post as you; the access lasts until you remove it.',
+  },
+  // Phase 0 China ecosystem seed entries (`china-ecosystem` section).
+  {
+    slug: 'amap',
+    name: 'Amap',
+    displayNameZh: '高德地图',
+    displayNameEn: 'Amap',
+    aliases: ['高德地图', '高德', 'Amap', 'AutoNavi', 'Gaode'],
+    description: 'Maps, geocoding, POI search, weather and route planning.',
+    domain: 'amap.com',
+    categories: ['china-ecosystem', 'operations'],
+    url: 'https://mcp.amap.com/sse',
+    transport: 'sse',
+    icon: false,
+    auth: NONE,
+    sourceTrust: 'official_direct',
+  },
+  {
+    slug: 'gitee',
+    name: 'Gitee',
+    displayNameZh: 'Gitee',
+    displayNameEn: 'Gitee',
+    aliases: ['Gitee', '码云', 'OSChina'],
+    description: 'Repositories, issues, pull requests and code hosting on Gitee.',
+    domain: 'gitee.com',
+    categories: ['china-ecosystem', 'developer-tools'],
+    url: 'https://api.gitee.com/mcp',
+    transport: 'http',
+    icon: false,
+    auth: NONE,
+    sourceTrust: 'official_direct',
+  },
+  {
+    slug: 'aliyun_bailian',
+    name: 'Aliyun Bailian',
+    displayNameZh: '阿里云百炼',
+    displayNameEn: 'Aliyun Bailian',
+    aliases: ['阿里云百炼', '百炼', 'DashScope', 'Bailian', 'Aliyun Bailian', 'Alibaba Cloud'],
+    description: 'Alibaba Cloud Model Studio managed MCP plaza and AI services.',
+    domain: 'bailian.console.aliyun.com',
+    categories: ['china-ecosystem', 'developer-tools'],
+    url: 'https://dashscope.aliyuncs.com/api/v1/mcps',
+    transport: 'http',
+    icon: false,
+    auth: NONE,
+    sourceTrust: 'managed_plaza',
+    plazaGroup: 'aliyun-bailian',
   },
 ];
 
@@ -327,11 +386,17 @@ export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
     oauth: true,
     oneClick: true,
     ...(app.access ? { access: app.access } : {}),
+    ...(app.displayNameZh ? { displayNameZh: app.displayNameZh } : {}),
+    ...(app.displayNameEn ? { displayNameEn: app.displayNameEn } : {}),
+    ...(app.aliases?.length ? { aliases: app.aliases } : {}),
+    ...(app.sourceTrust ? { sourceTrust: app.sourceTrust } : {}),
+    ...(app.plazaGroup ? { plazaGroup: app.plazaGroup } : {}),
   };
 }
 
 /** The one surface Install builds the connector from: the vendor's MCP server. */
 export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
+  const transport = app.transport ?? 'http';
   return {
     id: `kortix:${app.slug}:mcp`,
     kind: 'mcp',
@@ -339,10 +404,10 @@ export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
     url: app.url,
     docs: null,
     description: app.description,
-    transports: ['http'],
+    transports: [transport],
     requiresAuth: true,
     command: null,
-    connector: { provider: 'mcp', url: app.url, transport: 'http' },
+    connector: { provider: 'mcp', url: app.url, transport },
     oneClick: true,
   };
 }
@@ -499,9 +564,15 @@ export async function connectorsV2Items(
   // A Kortix app owns its app's records, by domain and by name (Notion is
   // notion.so here and notion.com in the registry): they file under its
   // domain, so the list shows one card and the app page every way in.
-  const curatedDomain = new Map(kortix.map((item) => [v2AppKey(item.name), item.domain]));
+  // Filter empty keys so pure non-ASCII names never collide on `""`.
+  const curatedDomain = new Map<string, string>();
+  for (const item of kortix) {
+    const key = v2AppKey(item.name);
+    if (key) curatedDomain.set(key, item.domain);
+  }
   const direct = index.map((item) => {
-    const domain = curatedDomain.get(v2AppKey(item.name));
+    const key = v2AppKey(item.name);
+    const domain = key ? curatedDomain.get(key) : undefined;
     return domain && domain !== item.domain ? { ...item, domain, registryDomain: item.domain } : item;
   });
   const domainOf = new Map<string, string>();

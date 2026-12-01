@@ -335,6 +335,26 @@ describe('normalizeMcp', () => {
     expect(byPath.create_page!.risk).toBe('write');
     expect(byPath.search!.binding).toEqual({ kind: 'mcp', tool: 'search' });
   });
+
+  test('pure non-ASCII/CJK tool names get deterministic tool_<sha256_8> paths and keep original name', () => {
+    const first = normalizeMcp([
+      { name: '查询天气', description: '查询城市天气', annotations: { readOnlyHint: true } },
+      { name: '创建日程' },
+    ]);
+    const second = normalizeMcp([
+      { name: '查询天气', description: '查询城市天气', annotations: { readOnlyHint: true } },
+      { name: '创建日程' },
+    ]);
+    expect(first).toHaveLength(2);
+    expect(first[0]!.path).toMatch(/^tool_[a-f0-9]{8}$/);
+    expect(first[1]!.path).toMatch(/^tool_[a-f0-9]{8}$/);
+    expect(first[0]!.path).not.toBe(first[1]!.path);
+    expect(first[0]!.path).toBe(second[0]!.path);
+    expect(first[1]!.path).toBe(second[1]!.path);
+    expect(first[0]!.name).toBe('查询天气');
+    expect(first[1]!.name).toBe('创建日程');
+    expect(first[0]!.binding).toEqual({ kind: 'mcp', tool: '查询天气' });
+  });
 });
 
 describe('normalizeHttp', () => {

@@ -51,6 +51,7 @@ export function createConnectorEgressFetch(options: ConnectorEgressOptions = {})
         status: res.status,
         ok: res.ok,
         text: () => (init.maxResponseBytes ? readCapped(res, init.maxResponseBytes) : res.text()),
+        body: res.body,
         headers: res.headers,
       };
     }
@@ -79,6 +80,7 @@ export function createConnectorEgressFetch(options: ConnectorEgressOptions = {})
       status: res.status,
       ok: res.ok,
       text: () => (init.maxResponseBytes ? readCapped(res, init.maxResponseBytes) : res.text()),
+      body: res.body,
       headers: res.headers,
     };
   };

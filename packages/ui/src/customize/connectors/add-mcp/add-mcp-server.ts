@@ -46,8 +46,12 @@ export function mcpServerIdentity(
 export function mcpAppIdentity(
   appName: string,
   takenSlugs: readonly string[],
+  fallbackSlug?: string,
 ): { slug: string; name: string } {
-  const root = normalizeConnectorConnectionSlug(appName) || 'mcp';
+  const root =
+    normalizeConnectorConnectionSlug(appName) ||
+    normalizeConnectorConnectionSlug(fallbackSlug ?? '') ||
+    'mcp';
   const taken = new Set(takenSlugs);
   let slug = root;
   for (let n = 2; taken.has(slug); n++) slug = `${root}-${n}`;
@@ -79,6 +83,8 @@ export interface AddMcpServerDeps {
   projectAccount: (projectId: string, slug: string, label: string) => Promise<{ connection_id: string }>;
   /** Narrows a shared account to the picked people, groups and agents. */
   grantAccess: (projectId: string, connectionId: string, grantees: Grantee[]) => Promise<void>;
+  /** Stores an imported or pasted secret credential on the new connection. */
+  setConnectionCredential?: (projectId: string, connectionId: string, value: string) => Promise<unknown>;
   /** The server's one-click OAuth start: its consent URL, or null when it has none. */
   startSignIn: (projectId: string, connectionId: string, returnUrl: string) => Promise<string | null>;
 }
@@ -94,6 +100,14 @@ export async function addMcpServer(
   projectId: string,
   input: {
     url: string;
+    /** MCP wire transport. Defaults to `'http'`. */
+    transport?: 'http' | 'sse';
+    /** Static non-secret request headers. */
+    headers?: Record<string, string>;
+    /** Auth scheme metadata (e.g. extracted from pasted mcpServers JSON). */
+    auth?: ConnectorDraftInput['auth'];
+    /** Secret token/key stored encrypted on the created connection. */
+    secretValue?: string;
     /** A catalogue app's own server: the connector is named after the app. */
     appName?: string;
     /** The slug to use, when the caller has one the API picked (never reserved or taken). */
@@ -120,20 +134,25 @@ export async function addMcpServer(
   signInError: string | null;
   syncError: string | null;
 }> {
+  const urlIdentity = mcpServerIdentity(input.url, input.takenSlugs);
   const identity = input.appName
     ? input.slug
       ? { slug: input.slug, name: input.appName }
-      : mcpAppIdentity(input.appName, input.takenSlugs)
-    : mcpServerIdentity(input.url, input.takenSlugs);
+      : mcpAppIdentity(input.appName, input.takenSlugs, urlIdentity?.slug)
+    : urlIdentity;
   if (!identity) throw new Error('Enter the MCP server URL, starting with https://');
   const { slug, name } = identity;
+  const headers =
+    input.headers && Object.keys(input.headers).length > 0 ? input.headers : undefined;
   deps.onStage?.('connector');
   const created = await deps.createConnector(projectId, {
     slug,
     name,
     provider: 'mcp',
     url: input.url.trim(),
-    transport: 'http',
+    transport: input.transport ?? 'http',
+    ...(authField(input.auth)),
+    ...(headers ? { headers } : {}),
     authorization_strategy: input.audience === 'private' ? 'user' : 'project',
     // A slug another connector already has answers 409; it never replaces that connector.
     create_only: true,
@@ -146,6 +165,13 @@ export async function addMcpServer(
   const connectionId = account.connection_id;
   if (input.audience === 'members') {
     await deps.grantAccess(projectId, connectionId, [...(input.grantees ?? [])]);
+  }
+  const secretValue = input.secretValue?.trim();
+  if (secretValue && deps.setConnectionCredential) {
+    await deps.setConnectionCredential(projectId, connectionId, secretValue);
+    const syncError =
+      created.syncError !== null && isAuthChallenge(created.syncError) ? null : created.syncError;
+    return { slug, name, connectionId, signInUrl: null, signInError: null, syncError };
   }
   // `signInPending` reads the auth scheme from the 401's challenge header. A
   // server that sends no header can still publish its OAuth metadata at the
@@ -166,4 +192,10 @@ export async function addMcpServer(
     const signInError = error instanceof Error ? error.message : String(error);
     return { slug, name, connectionId, signInUrl: null, signInError, syncError: null };
   }
+}
+
+function authField(
+  auth: ConnectorDraftInput['auth'] | undefined,
+): { auth?: ConnectorDraftInput['auth'] } {
+  return auth ? { auth } : {};
 }

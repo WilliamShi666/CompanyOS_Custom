@@ -81,6 +81,7 @@ import {
   loadDefaultModeFor,
   loadProjectPoliciesFor,
   resolveActiveConnectorConnection,
+  transportOf,
 } from './db-deps-rows';
 
 /**
@@ -337,6 +338,7 @@ export function toGatewayConnector(
     provider: row.providerType,
     platform: channelPlatform(row.config),
     baseUrl: baseUrlOf(row),
+    ...(row.providerType === 'mcp' ? { transport: transportOf(row.config) } : {}),
     auth,
     headers: headersOf(row),
     hasAuth,

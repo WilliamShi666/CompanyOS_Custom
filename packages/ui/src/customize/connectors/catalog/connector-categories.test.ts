@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { testUiTranslator } from '../../../test-utils/intl';
 import {
   CATEGORY_ROW_CAP,
   CURATED_SECTIONS,
   groupIntoSections,
   humanizeCategory,
+  localizedSectionTitle,
   sectionKeyForCategory,
   sectionTitle,
 } from './connector-categories';
@@ -91,6 +93,14 @@ describe('sectionTitle', () => {
   test('an unclaimed section still reads as a sentence', () => {
     expect(sectionTitle('business-management')).toBe('Business management');
     expect(sectionTitle('Other')).toBe('Other');
+  });
+
+  test('china-ecosystem returns the bilingual section title cleanly', () => {
+    expect(sectionKeyForCategory('china')).toBe('china-ecosystem');
+    expect(sectionTitle('china-ecosystem')).toBe('中国生态 (China Ecosystem)');
+    expect(localizedSectionTitle('china-ecosystem', testUiTranslator)).toBe(
+      '中国生态 (China Ecosystem)',
+    );
   });
 });
 

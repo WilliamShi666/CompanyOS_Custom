@@ -15,6 +15,11 @@ interface CatalogEntryFields {
   categories: string[];
   /** The catalogue's rank; `null` keeps a record out of the Popular section. */
   popularity: number | null;
+  displayNameZh?: string;
+  displayNameEn?: string;
+  aliases?: string[];
+  sourceTrust?: DiscoverConnector['sourceTrust'];
+  plazaGroup?: string;
 }
 
 /**
@@ -79,6 +84,11 @@ export function catalogEntryFromDiscover(connector: DiscoverConnector): CatalogE
     icon: discoverEntryIcon(connector),
     categories: connector.categories,
     popularity: connector.popularity,
+    ...(connector.displayNameZh !== undefined ? { displayNameZh: connector.displayNameZh } : {}),
+    ...(connector.displayNameEn !== undefined ? { displayNameEn: connector.displayNameEn } : {}),
+    ...(connector.aliases !== undefined ? { aliases: connector.aliases } : {}),
+    ...(connector.sourceTrust !== undefined ? { sourceTrust: connector.sourceTrust } : {}),
+    ...(connector.plazaGroup !== undefined ? { plazaGroup: connector.plazaGroup } : {}),
   };
 }
 
@@ -96,7 +106,7 @@ export function catalogEntryFromDiscover(connector: DiscoverConnector): CatalogE
 export function appNameKey(name: string): string {
   return name
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
     .replace(/(mcp|mcpserver)$/, '');
 }
 
@@ -121,7 +131,7 @@ export function catalogEntryKindLabel(entry: CatalogEntry): string {
  * `google_sheets` all become `googlesheets`.
  */
 export function foldKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 /**
@@ -176,7 +186,12 @@ export function isCatalogEntryConnected(
   entry: CatalogEntry,
   connectedKeys: ReadonlySet<string>,
 ): boolean {
-  return connectedKeys.has(foldKey(entry.slug)) || connectedKeys.has(foldKey(entry.name));
+  const candidates = [entry.slug, entry.name, entry.displayNameZh, entry.displayNameEn];
+  return candidates.some((candidate) => {
+    if (!candidate) return false;
+    const folded = foldKey(candidate);
+    return folded.length > 0 && connectedKeys.has(folded);
+  });
 }
 
 /**
@@ -205,7 +220,12 @@ export function catalogEntryConnectors(
   connectors: readonly AdminConnector[],
   entry: CatalogEntry,
 ): AdminConnector[] {
-  const tokens = [foldKey(entry.slug), foldKey(entry.name)].filter(Boolean);
+  const tokens = [
+    foldKey(entry.slug),
+    foldKey(entry.name),
+    entry.displayNameZh ? foldKey(entry.displayNameZh) : '',
+    entry.displayNameEn ? foldKey(entry.displayNameEn) : '',
+  ].filter(Boolean);
   return connectors.filter((connector) =>
     [foldKey(connector.slug), foldKey(connector.name ?? '')].some((connectorToken) =>
       tokens.some((token) => tokenIdentifiesEntry(connectorToken, token)),

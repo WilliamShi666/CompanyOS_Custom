@@ -2,10 +2,12 @@ import type { AdminConnector, DiscoverConnector } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import {
+  appNameKey,
   catalogEntryConnectors,
   catalogEntryFromDiscover,
   catalogEntryKindLabel,
   connectedCatalogKeys,
+  foldKey,
   isCatalogEntryConnected,
   type CatalogEntry,
 } from './catalog-entry';
@@ -43,9 +45,23 @@ const conn = (over: Partial<AdminConnector> = {}): AdminConnector =>
 
 describe('a catalogue entry', () => {
   test('a Discover entry keeps its rank and its raw connector', () => {
-    const entry = catalogEntryFromDiscover(connector({ popularity: 42 }));
+    const entry = catalogEntryFromDiscover(
+      connector({
+        popularity: 42,
+        displayNameZh: '飞书',
+        displayNameEn: 'Feishu',
+        aliases: ['Lark', '字节'],
+        sourceTrust: 'official_direct',
+        plazaGroup: 'cn-official',
+      }),
+    );
     expect(entry.source).toBe('discover');
     expect(entry.popularity).toBe(42);
+    expect(entry.displayNameZh).toBe('飞书');
+    expect(entry.displayNameEn).toBe('Feishu');
+    expect(entry.aliases).toEqual(['Lark', '字节']);
+    expect(entry.sourceTrust).toBe('official_direct');
+    expect(entry.plazaGroup).toBe('cn-official');
     if (entry.source === 'discover') expect(entry.connector.id).toBe('int_1');
   });
 
@@ -98,6 +114,18 @@ describe('connected join', () => {
   // entry whose name folds to '' would match it.
   test('a nameless connector contributes no empty key', () => {
     expect(connectedCatalogKeys([conn({ slug: 'x', name: '   ' })]).has('')).toBe(false);
+  });
+
+  test('pure-CJK connector names fold to distinct non-empty keys without colliding', () => {
+    expect(appNameKey('高德地图')).toBe('高德地图');
+    expect(appNameKey('飞书 MCP')).toBe('飞书');
+    expect(foldKey('高德地图')).not.toBe(foldKey('飞书'));
+    expect(foldKey('   ')).toBe('');
+
+    const keys = connectedCatalogKeys([conn({ slug: 'cn-feishu', name: '飞书' })]);
+    expect(keys.has('')).toBe(false);
+    expect(isCatalogEntryConnected(catalogEntryFromDiscover(connector({ slug: 'feishu', name: '飞书' })), keys)).toBe(true);
+    expect(isCatalogEntryConnected(catalogEntryFromDiscover(connector({ slug: 'amap', name: '高德地图' })), keys)).toBe(false);
   });
 
   // Prod 2026-08-28: all 6 GitHub connections had a null `connected_account_id`

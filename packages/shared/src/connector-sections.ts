@@ -229,6 +229,11 @@ export const CURATED_SECTIONS: readonly CatalogSectionDef[] = [
     ],
   },
   {
+    key: 'china-ecosystem',
+    title: '中国生态 (China Ecosystem)',
+    match: ['chinaecosystem', 'china', 'cn', 'cnecosystem'],
+  },
+  {
     key: 'developer-tools',
     title: 'Developer tools',
     match: [
@@ -533,6 +538,7 @@ const CATEGORY_PICKS: Record<string, readonly string[]> = {
     'cloudinary',
     'framer',
   ],
+  'china-ecosystem': ['amap', 'gitee', 'aliyunbailian'],
   'developer-tools': [
     'github',
     'linear',
@@ -596,4 +602,296 @@ export function sortByPicks<T extends { slug: string; name: string }>(
 ): T[] {
   if (!PICK_RANK.has(sectionKey)) return [...items];
   return [...items].sort((a, b) => pinRank(sectionKey, a) - pinRank(sectionKey, b));
+}
+
+/**
+ * Bilingual connector display name for China ecosystem entries:
+ * - Default/English mode: `中文名 (English Name)` when both are set
+ * - Chinese mode (`locale` starting with `zh`): `中文名`
+ * - Fallback: `item.name`
+ */
+export function formatConnectorDisplayName(
+  item: { name: string; displayNameZh?: string; displayNameEn?: string },
+  locale = 'en',
+): string {
+  const zh = item.displayNameZh?.trim();
+  const en = item.displayNameEn?.trim();
+  if (zh && en) {
+    return locale.toLowerCase().startsWith('zh') ? zh : `${zh} (${en})`;
+  }
+  return item.name;
+}
+
+export interface ParsedMcpServerAuth {
+  type: 'none' | 'bearer' | 'custom';
+  in?: 'header' | 'query';
+  name?: string;
+  prefix?: string;
+  secretValue?: string;
+}
+
+export interface ParsedMcpServer {
+  name: string;
+  slug: string;
+  url: string;
+  transport: 'http' | 'sse';
+  auth: ParsedMcpServerAuth;
+  headers: Record<string, string>;
+}
+
+export type ParseMcpServersResult =
+  | { ok: true; servers: ParsedMcpServer[] }
+  | { ok: false; error: string };
+
+const SECRET_HEADER_EXACT = new Set([
+  'x-api-key',
+  'api-key',
+  'apikey',
+  'x-lark-mcp-tat',
+  'x-auth-token',
+  'x-access-token',
+  'access-token',
+  'x-secret-key',
+  'x-token',
+  'token',
+  'x-dashscope-api-key',
+  'x-acs-dingtalk-access-token',
+  'x-bailian-api-key',
+  'x-modelscope-token',
+]);
+
+const SECRET_QUERY_KEYS = new Set(['key', 'api_key', 'apikey', 'token', 'access_token', 'secret']);
+
+function isSecretHeaderKey(key: string): boolean {
+  const lower = key.trim().toLowerCase();
+  if (SECRET_HEADER_EXACT.has(lower)) return true;
+  return (
+    /^(?:x-)?(?:api[-_]?key|auth[-_]?token|access[-_]?token|secret(?:[-_]?key)?)$/.test(lower) ||
+    /^x-.*-(?:tat|token|api-key|secret)$/.test(lower)
+  );
+}
+
+function fnv1aHex8(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function mcpJsonSlug(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 63);
+  return cleaned || `cn-${fnv1aHex8(name)}`;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseSingleServerEntry(
+  rawName: string,
+  entry: Record<string, unknown>,
+): { ok: true; server: ParsedMcpServer } | { ok: false; error: string } {
+  const explicitType =
+    typeof entry.type === 'string'
+      ? entry.type.trim().toLowerCase()
+      : typeof entry.transport === 'string'
+        ? entry.transport.trim().toLowerCase()
+        : '';
+
+  const rawUrl =
+    typeof entry.url === 'string'
+      ? entry.url.trim()
+      : typeof entry.serverUrl === 'string'
+        ? entry.serverUrl.trim()
+        : '';
+
+  if (explicitType === 'stdio' || ('command' in entry && entry.command != null && !rawUrl)) {
+    return {
+      ok: false,
+      error: 'Remote MCP requires an HTTP/SSE URL; local stdio command servers are not supported here.',
+    };
+  }
+
+  if (!rawUrl) {
+    return {
+      ok: false,
+      error: `Server "${rawName}" is missing a remote HTTP/SSE url.`,
+    };
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: `Server "${rawName}" has an invalid URL.` };
+  }
+
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    return {
+      ok: false,
+      error: `Server "${rawName}" URL must start with https:// or http://.`,
+    };
+  }
+
+  let transport: 'http' | 'sse';
+  if (explicitType === 'sse') {
+    transport = 'sse';
+  } else if (
+    explicitType === 'http' ||
+    explicitType === 'streamable-http' ||
+    explicitType === 'streamablehttp' ||
+    explicitType === 'streamable_http'
+  ) {
+    transport = 'http';
+  } else {
+    transport = /\/sse(\/|$)/i.test(parsedUrl.pathname) ? 'sse' : 'http';
+  }
+
+  let auth: ParsedMcpServerAuth = { type: 'none' };
+  const headers: Record<string, string> = {};
+
+  if (isPlainRecord(entry.headers)) {
+    for (const [rawKey, rawVal] of Object.entries(entry.headers)) {
+      if (typeof rawVal !== 'string') continue;
+      const key = rawKey.trim();
+      const val = rawVal.trim();
+      if (!key) continue;
+
+      if (key.toLowerCase() === 'authorization') {
+        const bearerMatch = val.match(/^Bearer\s+(.+)$/i);
+        if (bearerMatch) {
+          auth = {
+            type: 'bearer',
+            in: 'header',
+            name: key,
+            prefix: 'Bearer',
+            secretValue: bearerMatch[1]!.trim(),
+          };
+        } else if (val) {
+          const basicMatch = val.match(/^Basic\s+(.+)$/i);
+          auth = basicMatch
+            ? {
+                type: 'custom',
+                in: 'header',
+                name: key,
+                prefix: 'Basic',
+                secretValue: basicMatch[1]!.trim(),
+              }
+            : { type: 'custom', in: 'header', name: key, secretValue: val };
+        }
+        continue;
+      }
+
+      if (isSecretHeaderKey(key)) {
+        if (auth.type === 'none' && val) {
+          auth = { type: 'custom', in: 'header', name: key, secretValue: val };
+        }
+        continue;
+      }
+
+      headers[key] = rawVal;
+    }
+  }
+
+  for (const [paramKey, paramVal] of Array.from(parsedUrl.searchParams.entries())) {
+    if (!SECRET_QUERY_KEYS.has(paramKey.toLowerCase())) continue;
+    parsedUrl.searchParams.delete(paramKey);
+    if (auth.type === 'none' && paramVal.trim()) {
+      auth = {
+        type: 'custom',
+        in: 'query',
+        name: paramKey,
+        secretValue: paramVal.trim(),
+      };
+    }
+  }
+
+  const name = rawName.trim() || parsedUrl.hostname;
+  return {
+    ok: true,
+    server: {
+      name,
+      slug: mcpJsonSlug(name),
+      url: parsedUrl.toString(),
+      transport,
+      auth,
+      headers,
+    },
+  };
+}
+
+/**
+ * Parse a pasted `mcpServers` JSON snippet (or single MCP server JSON object)
+ * into sanitized connector drafts, stripping secret headers and query keys
+ * into `auth.secretValue` so plaintext headers never retain credentials.
+ */
+export function parseMcpServersJson(raw: string): ParseMcpServersResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Paste JSON containing mcpServers or a server URL.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+
+  if (!isPlainRecord(parsed)) {
+    return { ok: false, error: 'Expected a JSON object.' };
+  }
+
+  const entries: Array<[string, Record<string, unknown>]> = [];
+  if ('mcpServers' in parsed) {
+    if (!isPlainRecord(parsed.mcpServers)) {
+      return { ok: false, error: 'mcpServers must be an object mapping server names to configs.' };
+    }
+    for (const [key, val] of Object.entries(parsed.mcpServers)) {
+      if (!isPlainRecord(val)) {
+        return { ok: false, error: `Server "${key}" config must be an object.` };
+      }
+      entries.push([key, val]);
+    }
+  } else if ('url' in parsed || 'serverUrl' in parsed || 'command' in parsed) {
+    const fallbackName =
+      typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'mcp-server';
+    entries.push([fallbackName, parsed]);
+  } else {
+    for (const [key, val] of Object.entries(parsed)) {
+      if (isPlainRecord(val) && ('url' in val || 'serverUrl' in val || 'command' in val)) {
+        entries.push([key, val]);
+      }
+    }
+  }
+
+  if (entries.length === 0) {
+    return { ok: false, error: 'No MCP servers found in JSON.' };
+  }
+
+  const servers: ParsedMcpServer[] = [];
+  const usedSlugs = new Set<string>();
+  for (const [name, entry] of entries) {
+    const single = parseSingleServerEntry(name, entry);
+    if (!single.ok) return single;
+    let slug = single.server.slug;
+    if (usedSlugs.has(slug)) {
+      let n = 2;
+      while (usedSlugs.has(`${slug}-${n}`)) n++;
+      slug = `${slug}-${n}`;
+    }
+    usedSlugs.add(slug);
+    servers.push({ ...single.server, slug });
+  }
+
+  return { ok: true, servers };
 }

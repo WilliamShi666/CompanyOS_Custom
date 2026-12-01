@@ -51,6 +51,30 @@ describe('withDirectIds', () => {
     expect(withDirectIds(null, ids)).toBeNull();
     expect(withDirectIds({ total: 3 }, ids)).toEqual({ total: 3 });
   });
+
+  test('never matches empty appNameKey for pure non-ASCII names', () => {
+    const withEmpty = new Map([
+      ['', 'wrong/empty'],
+      ['linear', 'mcp/linear'],
+    ]);
+    const page = withDirectIds(
+      {
+        apps: [
+          { slug: 'feishu', name: '飞书' },
+          { slug: 'amap', name: '高德地图' },
+          { slug: 'linear', name: 'Linear' },
+        ],
+      },
+      withEmpty,
+    );
+    expect(page).toEqual({
+      apps: [
+        { slug: 'feishu', name: '飞书', directId: null },
+        { slug: 'amap', name: '高德地图', directId: null },
+        { slug: 'linear', name: 'Linear', directId: 'mcp/linear' },
+      ],
+    });
+  });
 });
 
 describe('withDirectMcpUrls', () => {

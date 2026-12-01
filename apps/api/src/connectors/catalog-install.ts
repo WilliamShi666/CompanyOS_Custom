@@ -5,6 +5,7 @@
  * recommends. The draft is a connector PROFILE: the project's entry in
  * `kortix.yaml`, where its accounts, who may use them and its tool rules live.
  */
+import { createHash } from 'node:crypto';
 import { canonicalCatalogId, type ConnectorCatalogDetail, type ConnectorSurfaceVariant } from './connector-catalog';
 
 export class CatalogInstallError extends Error {}
@@ -34,13 +35,29 @@ const KORTIX_SETUP_COMMAND: Record<string, string> = {
   computer: 'npx --yes @kortix/agent-tunnel@latest connect',
 };
 
-/** A connector slug from a name: lower case, letters, digits, `-` and `_`. */
-export function catalogSlug(name: string): string {
-  return name
+function cleanAsciiSlug(value: string): string {
+  return value
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^[-_]+|[-_]+$/g, '')
     .slice(0, 63);
+}
+
+/** A connector slug from a name: lower case, letters, digits, `-` and `_`.
+ *  When `name` contains only non-ASCII characters (e.g. pure CJK), falls back
+ *  to `fallback` or a deterministic `cn-<sha256_8>` slug. */
+export function catalogSlug(name: string, fallback?: string): string {
+  const primary = cleanAsciiSlug(name);
+  if (primary) return primary;
+  if (fallback) {
+    const fb = cleanAsciiSlug(fallback);
+    if (fb) return fb;
+  }
+  if (/[\p{L}\p{N}]/u.test(name)) {
+    const hash = createHash('sha256').update(name).digest('hex').slice(0, 8);
+    return `cn-${hash}`;
+  }
+  return '';
 }
 
 /** An MCP way the catalogue lists without its server URL. */
@@ -90,7 +107,10 @@ export function catalogInstallDraft(
 ): { draft: Record<string, unknown>; way: ConnectorSurfaceVariant } {
   const way = catalogWay(detail, input.way, input.url?.trim() || undefined);
   const name = input.name?.trim() || detail.item.name;
-  const slug = input.slug?.trim() || catalogSlug(name);
+  if (!input.slug?.trim() && !/[\p{L}\p{N}]/u.test(name)) {
+    throw new CatalogInstallError('the connector needs a name with a letter or a digit');
+  }
+  const slug = input.slug?.trim() || catalogSlug(name, detail.item.slug || detail.item.domain);
   if (!slug) throw new CatalogInstallError('the connector needs a name with a letter or a digit');
   if (way.kind === 'composio') {
     return {

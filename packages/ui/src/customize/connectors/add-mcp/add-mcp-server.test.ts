@@ -219,6 +219,53 @@ describe('addMcpServer', () => {
     expect(calls).toEqual([]);
   });
 
+  test('passes transport: sse, static headers, auth metadata, and encrypted connection secret', async () => {
+    const { deps, drafts } = fakes({ signInPending: false });
+    const storedCredentials: Array<{ projectId: string; connectionId: string; value: string }> = [];
+    const result = await addMcpServer(
+      'p1',
+      {
+        url: 'https://mcp.amap.com/sse',
+        appName: '高德地图',
+        transport: 'sse',
+        headers: { 'X-Client': 'kortix' },
+        auth: { type: 'custom', in: 'query', name: 'key' },
+        secretValue: 'synthetic-amap-key',
+        audience: 'private',
+        takenSlugs: [],
+        returnUrl: () => 'http://app/x',
+      },
+      {
+        ...deps,
+        createConnector: async (_projectId, draft) => {
+          drafts.push(draft as unknown as Record<string, unknown>);
+          return { syncError: 'MCP tools/list failed: HTTP 401', signInPending: false };
+        },
+        setConnectionCredential: async (projectId, connectionId, value) => {
+          storedCredentials.push({ projectId, connectionId, value });
+        },
+      },
+    );
+    expect(drafts[0]).toMatchObject({
+      slug: 'amap',
+      name: '高德地图',
+      provider: 'mcp',
+      url: 'https://mcp.amap.com/sse',
+      transport: 'sse',
+      headers: { 'X-Client': 'kortix' },
+      auth: { type: 'custom', in: 'query', name: 'key' },
+    });
+    expect(storedCredentials).toEqual([
+      { projectId: 'p1', connectionId: 'conn-me', value: 'synthetic-amap-key' },
+    ]);
+    expect(result).toMatchObject({
+      slug: 'amap',
+      name: '高德地图',
+      signInUrl: null,
+      syncError: null,
+    });
+  });
+
   test('the stages fire in order as each phase starts, so the dialog can show the wait (KRTX-4640)', async () => {
     // A server with nothing to sign in to stops after the account: no sign-in stage.
     const { deps } = fakes({ signInPending: false });
@@ -251,5 +298,7 @@ describe('mcpAppIdentity', () => {
     expect(mcpServerIdentity('https://gmailmcp.googleapis.com/mcp/v1', [])?.name).not.toBe('Gmail');
     expect(mcpAppIdentity('Gmail', [])).toEqual({ slug: 'gmail', name: 'Gmail' });
     expect(mcpAppIdentity('Google Calendar', ['google-calendar']).slug).toBe('google-calendar-2');
+    expect(mcpAppIdentity('高德地图', [])).toEqual({ slug: 'mcp', name: '高德地图' });
+    expect(mcpAppIdentity('高德地图', ['amap'], 'amap')).toEqual({ slug: 'amap-2', name: '高德地图' });
   });
 });

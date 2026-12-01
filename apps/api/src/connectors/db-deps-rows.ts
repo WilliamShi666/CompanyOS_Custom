@@ -75,6 +75,11 @@ export function headersOf(row: ConnectorRow): Record<string, string> {
   return sanitizeConnectorHeaders(cfg.headers);
 }
 
+export function transportOf(config: ConnectorRow['config'] | Record<string, unknown> | null | undefined): 'http' | 'sse' {
+  const raw = (config as Record<string, unknown> | null | undefined)?.transport;
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'sse' ? 'sse' : 'http';
+}
+
 export function baseUrlOf(row: ConnectorRow): string | null {
   const cfg = (row.config ?? {}) as Record<string, any>;
   switch (row.providerType) {

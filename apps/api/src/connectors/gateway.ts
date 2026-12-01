@@ -95,6 +95,8 @@ export interface GatewayConnector {
   connectionTunnelId?: string | null;
   /** server / base_url / endpoint / url, per provider (null for some). */
   baseUrl: string | null;
+  /** MCP transport (`http` or `sse`). Optional (absent = `'http'`). */
+  transport?: 'http' | 'sse';
   auth: ConnectorAuth;
   /** Static request headers declared on the connector (kortix.yaml `headers:`),
    *  sent on every call. Never secrets, and never able to override the auth
@@ -1590,13 +1592,20 @@ async function runConnectorAction(
           executeCall({
             binding: action.binding,
             baseUrl: connector.baseUrl,
+            transport: connector.transport,
             auth: connector.auth,
             headers: connector.headers,
             secret: executionSecret,
             args: providerArgs,
             paramHints: paramHintsFromSchema(action.inputSchema),
             appAuthorization,
-            fetchImpl: (url, init) => deps.fetchImpl(url, { ...init, signal, maxResponseBytes: MAX_UPSTREAM_RESPONSE_BYTES }),
+            signal,
+            fetchImpl: (url, init) =>
+              deps.fetchImpl(url, {
+                ...init,
+                signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
+                maxResponseBytes: MAX_UPSTREAM_RESPONSE_BYTES,
+              }),
           }),
         );
       result = await runAction();

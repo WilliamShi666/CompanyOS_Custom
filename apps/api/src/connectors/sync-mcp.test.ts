@@ -399,4 +399,56 @@ describe('MCP catalog materialization', () => {
     expect(mcpCatalogCredentialError(error)).toBe(`MCP catalog credential resolution failed: ${error.message}`);
     expect(mcpCatalogCredentialError(error)).toContain('connector records cannot be decrypted');
   });
+
+  test('passes spec.transport=sse through resolveCatalog to listMcpTools', async () => {
+    const seenMethods: string[] = [];
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        streamController = c;
+        c.enqueue(encoder.encode('event: endpoint\ndata: /messages?sid=sync1\n\n'));
+      },
+    });
+    const result = await resolveCatalog(
+      UNUSED_PROJECT,
+      { ...MCP_SPEC, url: 'https://mcp.example.com/sse', transport: 'sse' },
+      {
+        credential: 'sse-token',
+        mcpFetchImpl: async (_url, init) => {
+          seenMethods.push(init.method);
+          if (init.method === 'GET') {
+            return {
+              status: 200,
+              ok: true,
+              text: async () => '',
+              body: sseStream,
+              headers: { get: (n) => (n.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+            };
+          }
+          const rpc = JSON.parse(init.body ?? '{}') as { id?: number; method: string };
+          if (rpc.method === 'initialize') {
+            streamController?.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { protocolVersion: '2024-11-05', capabilities: {} } })}\n\n`,
+              ),
+            );
+            return { status: 202, ok: true, text: async () => 'Accepted' };
+          }
+          if (rpc.method === 'notifications/initialized') {
+            return { status: 202, ok: true, text: async () => '' };
+          }
+          streamController?.enqueue(
+            encoder.encode(
+              `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'sseTool', description: 'SSE tool', inputSchema: { type: 'object' } }] } })}\n\n`,
+            ),
+          );
+          return { status: 202, ok: true, text: async () => 'Accepted' };
+        },
+      },
+    );
+    expect(seenMethods).toEqual(['GET', 'POST', 'POST', 'POST']);
+    expect(result.error).toBeUndefined();
+    expect(result.actions.map((a) => a.path)).toEqual(['ssetool']);
+  });
 });

@@ -38,5 +38,7 @@ export const CATEGORY_ROW_CAP = 6;
 export const ALL_CATEGORIES = ' all';
 
 export function localizedSectionTitle(key: string, tI18nComplete: UiTranslator): string {
-  return translateUiCatalogText(sectionTitle(key), tI18nComplete, REMAINING_UI_TRANSLATION_KEYS);
+  const title = sectionTitle(key);
+  if (key === 'china-ecosystem') return title;
+  return translateUiCatalogText(title, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS);
 }

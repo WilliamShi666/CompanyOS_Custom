@@ -57,7 +57,7 @@ export function InstallDialog({
   const id = useId();
   const [name, setName] = useState(appName);
   const [renaming, setRenaming] = useState(false);
-  const valid = /[a-z0-9]/i.test(name);
+  const valid = name.trim().length > 0;
 
   return (
     <Modal open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>

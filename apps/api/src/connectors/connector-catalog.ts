@@ -121,6 +121,16 @@ export interface ConnectorCatalogItem {
   /** The integrations.sh domain of a record filed under a
    *  Kortix app's domain (Notion is notion.so here, notion.com there). */
   registryDomain?: string;
+  /** Localized Chinese display name for China ecosystem entries. */
+  displayNameZh?: string;
+  /** English display name paired with `displayNameZh`. */
+  displayNameEn?: string;
+  /** Search aliases (Chinese/English names, abbreviations). */
+  aliases?: string[];
+  /** Data-flow trust tier for the catalog entry. */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
+  /** Managed plaza grouping key for shared API key reuse. */
+  plazaGroup?: string;
 }
 
 export interface ConnectorTemplate {
@@ -441,9 +451,11 @@ function onePerApp(items: ConnectorCatalogItem[]): ConnectorCatalogItem[] {
  */
 function rankByName(items: ConnectorCatalogItem[], query: string): ConnectorCatalogItem[] {
   const tier = (item: ConnectorCatalogItem) => {
-    const name = item.name.toLowerCase();
-    if (name === query) return 0;
-    if (name.startsWith(query) || name.includes(query)) return 1;
+    const names = [item.name, item.displayNameZh, item.displayNameEn, ...(item.aliases ?? [])]
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      .map((value) => value.toLowerCase());
+    if (names.some((name) => name === query)) return 0;
+    if (names.some((name) => name.startsWith(query) || name.includes(query))) return 1;
     if (item.categories.some((category) => category.toLowerCase() === query)) return 1;
     if (item.domain.toLowerCase().startsWith(query)) return 2;
     return 3;
@@ -597,7 +609,16 @@ export function createConnectorCatalog(options: CatalogOptions = {}) {
       const category = input.category?.trim();
       const searched = query
         ? items.filter((item) =>
-            [item.name, item.description, item.domain, item.kind, ...item.categories]
+            [
+              item.name,
+              item.displayNameZh,
+              item.displayNameEn,
+              ...(item.aliases ?? []),
+              item.description,
+              item.domain,
+              item.kind,
+              ...item.categories,
+            ]
               .filter(Boolean)
               .some((value) => String(value).toLowerCase().includes(query)),
           )
@@ -714,6 +735,7 @@ export function createConnectorCatalog(options: CatalogOptions = {}) {
       const best = new Map<string, ConnectorCatalogItem>();
       for (const item of await loadIndex()) {
         const key = appNameKey(item.name);
+        if (!key) continue;
         const current = best.get(key);
         if (!current || surfaceRank(item) < surfaceRank(current)) best.set(key, item);
       }
@@ -731,6 +753,7 @@ export function createConnectorCatalog(options: CatalogOptions = {}) {
       for (const item of await loadIndex()) {
         if (!item.mcpUrl) continue;
         const key = appNameKey(item.name);
+        if (!key) continue;
         const current = best.get(key);
         if (
           !current ||

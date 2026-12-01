@@ -371,6 +371,27 @@ export async function discoverConnectorAuthFromSource(
     return discoverHttpAuthChallenge('Bearer', 'mcp endpoint');
   }
   assertAllowedEndpointUrl(endpoint);
+  const isSseTransport =
+    provider === 'mcp' &&
+    typeof draft.transport === 'string' &&
+    draft.transport.trim().toLowerCase() === 'sse';
+  const probeSseGet = async () => {
+    const controller = new AbortController();
+    const res = await safeEgressFetch(endpoint, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    try {
+      return discoverHttpAuthChallenge(res.headers.get('www-authenticate'), `${provider} endpoint`);
+    } finally {
+      await res.body?.cancel().catch(() => {});
+      controller.abort();
+    }
+  };
+  if (isSseTransport) {
+    return probeSseGet();
+  }
   const response = await safeEgressFetch(
     endpoint,
     provider === 'mcp' || provider === 'graphql'
@@ -392,6 +413,15 @@ export async function discoverConnectorAuthFromSource(
         }
       : { method: 'HEAD', headers: { Accept: 'application/json, */*' } },
   );
+  if (
+    provider === 'mcp' &&
+    (response.status === 405 || response.status === 404) &&
+    !response.headers.get('www-authenticate') &&
+    /\/sse(\/|$)/i.test(new URL(endpoint).pathname)
+  ) {
+    await response.body?.cancel().catch(() => {});
+    return probeSseGet();
+  }
   return discoverHttpAuthChallenge(
     response.headers.get('www-authenticate'),
     `${provider} endpoint`,
@@ -1466,6 +1496,7 @@ export async function resolveCatalog(
         try {
           tools = await listMcpTools({
             url: spec.url!,
+            transport: spec.transport ?? undefined,
             auth: spec.auth,
             headers: spec.headers,
             secret: options.credential ?? null,

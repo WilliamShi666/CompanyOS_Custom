@@ -7,7 +7,7 @@ mock.module('node:dns/promises', () => ({
 }));
 
 const { assertConnectorEndpointUrl, createConnectorEgressFetch } = await import('./egress');
-const { resolveCatalog } = await import('./sync');
+const { discoverConnectorAuthFromSource, resolveCatalog } = await import('./sync');
 import type { ConnectorSpec } from '../projects/connectors';
 import type { GitBackedProject } from '../projects/git';
 
@@ -64,10 +64,11 @@ describe('assertConnectorEndpointUrl', () => {
 describe('connector egress fetch', () => {
   const egress = createConnectorEgressFetch({ allowPrivateHosts: () => [] });
 
-  test('a public endpoint is fetched and its headers are returned', async () => {
+  test('a public endpoint is fetched and its headers and body stream are returned', async () => {
     responses = [{ status: 200, body: '{"ok":true}', headers: { 'mcp-session-id': 's1' } }];
     const res = await egress('https://api.example.com/v1/items', { method: 'GET', headers: {} });
     expect(res.ok).toBe(true);
+    expect(res.body).toBeDefined();
     expect(await res.text()).toBe('{"ok":true}');
     expect(res.headers?.get('mcp-session-id')).toBe('s1');
   });
@@ -193,5 +194,32 @@ describe('sync refuses a private connector endpoint', () => {
     });
     expect(catalog.error).toBeUndefined();
     expect(catalog.server).toBe('https://api.example.com/v2');
+  });
+});
+
+describe('discoverConnectorAuthFromSource respects mcp transport', () => {
+  test('uses GET Accept: text/event-stream when draft.transport is sse', async () => {
+    const methods: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      fetchCalls.push(String(url));
+      methods.push(init?.method ?? 'GET');
+      return new Response(null, {
+        status: 401,
+        headers: { 'www-authenticate': 'Bearer realm="sse"' },
+      });
+    }) as typeof fetch;
+    try {
+      const discovery = await discoverConnectorAuthFromSource({} as GitBackedProject, {
+        provider: 'mcp',
+        url: 'https://api.example.com/sse',
+        transport: 'sse',
+      });
+      expect(methods).toEqual(['GET']);
+      expect(discovery.status).toBe('detected');
+      expect(discovery.recommended?.type).toBe('bearer');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

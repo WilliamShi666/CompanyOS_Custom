@@ -10,6 +10,7 @@
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { sanitizeConnectorHeaders } from '@kortix/manifest-schema';
+import { performMcpSseExchange, type PrepareMcpSseRequest } from './mcp-sse';
 import type { ActionBinding } from './types';
 
 export interface ConnectorAuth {
@@ -843,6 +844,8 @@ export type FetchImpl = (
   status: number;
   ok: boolean;
   text: () => Promise<string>;
+  /** Raw response body stream, used by MCP Legacy SSE transport. */
+  body?: ReadableStream<Uint8Array> | null;
   /**
    * Response headers. Optional so existing fetch adapters and tests keep
    * compiling; the MCP session handshake reads `Mcp-Session-Id` from it and
@@ -882,8 +885,9 @@ async function performRequest(
   auth: ConnectorAuth,
   secret: string | null,
   now: () => Date,
+  signal?: AbortSignal,
 ): Promise<ExecResult> {
-  return (await performRequestWithHeaders(req, fetchImpl, auth, secret, now)).result;
+  return (await performRequestWithHeaders(req, fetchImpl, auth, secret, now, signal)).result;
 }
 
 async function performRequestWithHeaders(
@@ -892,6 +896,7 @@ async function performRequestWithHeaders(
   auth: ConnectorAuth,
   secret: string | null,
   now: () => Date,
+  signal?: AbortSignal,
 ): Promise<{ result: ExecResult; header: (name: string) => string | null }> {
   applyAdvancedAuth(req, auth, secret, now);
   let res: Awaited<ReturnType<FetchImpl>>;
@@ -901,6 +906,7 @@ async function performRequestWithHeaders(
       headers: req.headers,
       body: req.body,
       tls: req.tls,
+      ...(signal ? { signal } : {}),
     });
   } catch (error) {
     // A path credential is part of the URL; never let a fetch error echo it to the agent.
@@ -922,6 +928,7 @@ async function performRequestWithHeaders(
 
 interface McpExchange {
   url: string;
+  transport?: 'http' | 'sse';
   auth: ConnectorAuth;
   headers?: Record<string, string> | null;
   secret?: string | null;
@@ -929,6 +936,57 @@ interface McpExchange {
   params: Record<string, unknown>;
   fetchImpl: FetchImpl;
   now: () => Date;
+  signal?: AbortSignal;
+}
+
+function isSseEndpointUrl(rawUrl: string): boolean {
+  try {
+    return /\/sse(\/|$)/i.test(new URL(rawUrl).pathname);
+  } catch {
+    return false;
+  }
+}
+
+function shouldFallbackToSse(url: string, result: ExecResult): boolean {
+  return (result.status === 405 || result.status === 404) && isSseEndpointUrl(url);
+}
+
+function prepareMcpSseRequest(
+  exchange: Pick<McpExchange, 'auth' | 'headers' | 'secret' | 'now'>,
+): PrepareMcpSseRequest {
+  return (opts) => {
+    const headers = { ...opts.headers };
+    const query = new URLSearchParams();
+    applyConnectorHeaders(headers, exchange.headers, exchange.auth);
+    applyAuth(headers, query, exchange.auth, exchange.secret ?? null);
+    const target = new URL(opts.url);
+    for (const [k, v] of query.entries()) target.searchParams.set(k, v);
+    const req: BuiltRequest = {
+      url: target.href,
+      method: opts.method,
+      headers,
+      body: opts.body,
+    };
+    applyAdvancedAuth(req, exchange.auth, exchange.secret ?? null, exchange.now);
+    return req;
+  };
+}
+
+function runMcpSseExchange(exchange: McpExchange): Promise<ExecResult> {
+  return performMcpSseExchange({
+    url: exchange.url,
+    auth: exchange.auth,
+    headers: exchange.headers,
+    secret: exchange.secret,
+    method: exchange.method,
+    params: exchange.params,
+    fetchImpl: exchange.fetchImpl,
+    now: exchange.now,
+    signal: exchange.signal,
+    prepareRequest: prepareMcpSseRequest(exchange),
+    parseRetryAfter,
+    parseResponseBody,
+  });
 }
 
 /**
@@ -954,6 +1012,7 @@ async function establishMcpSession(exchange: McpExchange): Promise<McpSession | 
     exchange.auth,
     exchange.secret ?? null,
     exchange.now,
+    exchange.signal,
   );
   if (!initialize.result.ok) return null;
   const payload = initialize.result.data;
@@ -981,6 +1040,7 @@ async function establishMcpSession(exchange: McpExchange): Promise<McpSession | 
     exchange.auth,
     exchange.secret ?? null,
     exchange.now,
+    exchange.signal,
   ).catch(() => undefined);
   if (session.sessionId) {
     writeMcpSession(mcpSessionKey(exchange.url, exchange.secret ?? null), session);
@@ -989,11 +1049,16 @@ async function establishMcpSession(exchange: McpExchange): Promise<McpSession | 
 }
 
 /**
- * One MCP JSON-RPC exchange, with the streamable-HTTP session handshake folded
- * in: use the cached session when there is one, and when the server answers
- * "not initialized" / "session not found", initialize once and replay.
+ * One MCP JSON-RPC exchange, with Legacy SSE dispatch or the streamable-HTTP
+ * session handshake folded in: use the cached session when there is one, and
+ * when the server answers "not initialized" / "session not found", initialize
+ * once and replay. When `transport === 'http'` hits `405` or `404` on a
+ * `/sse` endpoint, fall back to Legacy SSE once.
  */
 async function performMcpExchange(exchange: McpExchange): Promise<ExecResult> {
+  if (exchange.transport === 'sse') {
+    return runMcpSseExchange(exchange);
+  }
   const key = mcpSessionKey(exchange.url, exchange.secret ?? null);
   const build = (session: McpSession | null) =>
     buildMcpJsonRpcRequest({
@@ -1012,18 +1077,29 @@ async function performMcpExchange(exchange: McpExchange): Promise<ExecResult> {
     exchange.auth,
     exchange.secret ?? null,
     exchange.now,
+    exchange.signal,
   );
+  if ((!cached || first.status === 405) && shouldFallbackToSse(exchange.url, first)) {
+    return runMcpSseExchange(exchange);
+  }
   if (!needsMcpSession(first)) return first;
   mcpSessions.delete(key);
   const session = await establishMcpSession(exchange);
-  if (!session) return first;
-  return performRequest(
+  if (!session) {
+    return shouldFallbackToSse(exchange.url, first) ? runMcpSseExchange(exchange) : first;
+  }
+  const replayed = await performRequest(
     build(session),
     exchange.fetchImpl,
     exchange.auth,
     exchange.secret ?? null,
     exchange.now,
+    exchange.signal,
   );
+  if (shouldFallbackToSse(exchange.url, replayed)) {
+    return runMcpSseExchange(exchange);
+  }
+  return replayed;
 }
 
 function redactExactValue(value: string, secret: string | null | undefined): string {
@@ -1067,10 +1143,12 @@ export function mcpJsonRpcError(data: unknown, secret?: string | null): string |
 /** List an MCP connector's tools through the same auth path used for tool calls. */
 export async function listMcpTools(opts: {
   url: string;
+  transport?: 'http' | 'sse';
   auth?: ConnectorAuth;
   headers?: Record<string, string> | null;
   secret?: string | null;
   now?: () => Date;
+  signal?: AbortSignal;
   fetchImpl: FetchImpl;
 }): Promise<any[]> {
   const auth = opts.auth ?? NO_AUTH;
@@ -1078,6 +1156,7 @@ export async function listMcpTools(opts: {
   try {
     result = await performMcpExchange({
       url: opts.url,
+      transport: opts.transport,
       auth,
       headers: opts.headers,
       secret: opts.secret,
@@ -1085,8 +1164,17 @@ export async function listMcpTools(opts: {
       params: {},
       fetchImpl: opts.fetchImpl,
       now: opts.now ?? (() => new Date()),
+      signal: opts.signal,
     });
-  } catch {
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.startsWith('connector_egress_blocked:') ||
+        err.message.startsWith('upstream_response_too_large:') ||
+        err.name === 'TimeoutError')
+    ) {
+      throw err;
+    }
     // Fetch implementations commonly include the full URL in thrown errors.
     // Query-auth credentials are part of that URL, so never persist or return
     // the raw transport exception from catalog discovery.
@@ -1112,6 +1200,7 @@ export async function listMcpTools(opts: {
 export async function executeCall(opts: {
   binding: ActionBinding;
   baseUrl?: string | null;
+  transport?: 'http' | 'sse';
   auth?: ConnectorAuth;
   /**
    * The connector's static `headers:` table (kortix.yaml) — sent on every
@@ -1131,6 +1220,7 @@ export async function executeCall(opts: {
    */
   appAuthorization?: string | null;
   now?: () => Date;
+  signal?: AbortSignal;
   fetchImpl: FetchImpl;
 }): Promise<ExecResult> {
   const { binding } = opts;
@@ -1190,6 +1280,7 @@ export async function executeCall(opts: {
     if (!opts.baseUrl) throw new Error('mcp connector has no url');
     return performMcpExchange({
       url: opts.baseUrl,
+      transport: opts.transport,
       auth: opts.auth ?? NO_AUTH,
       headers: opts.headers,
       secret: opts.secret,
@@ -1197,6 +1288,7 @@ export async function executeCall(opts: {
       params: { name: binding.tool, arguments: opts.args ?? {} },
       fetchImpl: opts.fetchImpl,
       now: opts.now ?? (() => new Date()),
+      signal: opts.signal,
     });
   }
 

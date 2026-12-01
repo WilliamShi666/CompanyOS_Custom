@@ -499,3 +499,64 @@ describe('sign-in access in plain words', () => {
     expect(mcpAppCatalogItem(linear).access).toBeUndefined();
   });
 });
+
+describe('Phase 0 CN ecosystem safety & seed entries', () => {
+  test('pure-CJK app names on distinct domains never collide via curatedDomain empty key', async () => {
+    const items = await connectorsV2Items({
+      apps: () => [
+        {
+          slug: 'feishu_cn',
+          name: '飞书',
+          description: 'Feishu',
+          domain: 'feishu.cn',
+          categories: ['china-ecosystem'],
+          url: 'https://mcp.feishu.cn/mcp',
+          icon: false,
+          auth: { kind: 'none' },
+        },
+      ],
+      index: async () => [
+        record('amap-index', 'mcp', '高德地图', 'amap.com', { mcpUrl: 'https://mcp.amap.com/sse' }),
+      ],
+      toolkits: async () => [],
+    });
+    const amap = items.find((item) => item.id === 'amap-index');
+    expect(amap?.domain).toBe('amap.com');
+  });
+
+  test('Phase 0 CN seed entries populate china-ecosystem with bilingual names and aliases', async () => {
+    const catalog = v2Catalog();
+    const sections = await catalog.sections({ perCategory: 24 });
+    const cnSection = sections.sections.find((s) => s.key === 'china-ecosystem');
+    expect(cnSection).toBeDefined();
+    expect(cnSection?.label).toBe('中国生态 (China Ecosystem)');
+    expect(cnSection?.items.map((item) => item.slug)).toEqual(
+      expect.arrayContaining(['amap', 'gitee', 'aliyun_bailian']),
+    );
+
+    const amapHit = await catalog.list({ q: '高德' });
+    expect(amapHit.items[0]).toMatchObject({
+      slug: 'amap',
+      displayNameZh: '高德地图',
+      displayNameEn: 'Amap',
+      sourceTrust: 'official_direct',
+    });
+
+    const bailianHit = await catalog.list({ q: '百炼' });
+    expect(bailianHit.items[0]).toMatchObject({
+      slug: 'aliyun_bailian',
+      displayNameZh: '阿里云百炼',
+      displayNameEn: 'Aliyun Bailian',
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'aliyun-bailian',
+    });
+
+    const giteeHit = await catalog.list({ q: '码云' });
+    expect(giteeHit.items[0]).toMatchObject({
+      slug: 'gitee',
+      displayNameZh: 'Gitee',
+      displayNameEn: 'Gitee',
+      sourceTrust: 'official_direct',
+    });
+  });
+});

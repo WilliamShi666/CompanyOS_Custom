@@ -1,7 +1,9 @@
+import type { DiscoverConnector } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 import { IntlTestProvider as NextIntlClientProvider } from '../../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 import en from '../../../../../../apps/web/translations/en.json';
+import { catalogEntryFromDiscover } from './catalog-entry';
 import type { CatalogState } from './use-catalog';
 import { ConnectorBrowse } from './connector-browse';
 
@@ -56,5 +58,69 @@ describe('ConnectorBrowse suppressNoMatch', () => {
   test('the own-connectors section above suppresses the contradictory "No matches"', () => {
     const html = renderBrowse(true);
     expect(html).not.toContain('No matches for');
+  });
+});
+
+describe('ConnectorBrowse bilingual display names', () => {
+  const cnConnector: DiscoverConnector = {
+    id: 'cn_amap',
+    kind: 'mcp',
+    slug: 'amap',
+    name: 'Amap',
+    displayNameZh: '高德地图',
+    displayNameEn: 'Amap',
+    description: null,
+    url: null,
+    icon: null,
+    domain: 'amap.com',
+    categories: ['china-ecosystem'],
+    feeds: ['kortix'],
+    popularity: null,
+  };
+
+  const populatedState = (): CatalogState => ({
+    entries: [catalogEntryFromDiscover(cnConnector)],
+    total: 1,
+    activeQuery: '',
+    sections: [],
+    isLoading: false,
+    isRefreshing: false,
+    isError: false,
+    error: null,
+    hasMore: false,
+    isLoadingMore: false,
+    loadMore: () => {},
+    refetch: () => {},
+  });
+
+  test('renders "中文名 (English Name)" in English locale and "中文名" in zh locale', () => {
+    const enHtml = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={en}>
+        <ConnectorBrowse
+          state={populatedState()}
+          connectedKeys={new Set()}
+          hrefFor={() => '/app'}
+          install={{ ready: true, canWrite: true, pendingKey: null, onInstall: () => {} }}
+          emptyTitle="Nothing here yet"
+          emptyDescription="Browse the catalogue."
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(enHtml).toContain('高德地图 (Amap)');
+
+    const zhHtml = renderToStaticMarkup(
+      <NextIntlClientProvider locale="zh" timeZone="UTC" messages={en}>
+        <ConnectorBrowse
+          state={populatedState()}
+          connectedKeys={new Set()}
+          hrefFor={() => '/app'}
+          install={{ ready: true, canWrite: true, pendingKey: null, onInstall: () => {} }}
+          emptyTitle="Nothing here yet"
+          emptyDescription="Browse the catalogue."
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(zhHtml).toContain('高德地图');
+    expect(zhHtml).not.toContain('高德地图 (Amap)');
   });
 });

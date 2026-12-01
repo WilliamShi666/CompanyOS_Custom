@@ -2139,6 +2139,16 @@ export interface DiscoverConnector {
   kortix?: DiscoverKortixApp;
   /** The project's profiles that are this app's way in (MCP URL or toolkit). Absent on older servers. */
   installed?: string[];
+  /** Localized Chinese display name (when part of the China ecosystem catalog). */
+  displayNameZh?: string;
+  /** English display name paired with `displayNameZh`. */
+  displayNameEn?: string;
+  /** Additional search aliases (Chinese/English names, abbreviations). */
+  aliases?: string[];
+  /** Data-flow trust tier for the catalog entry. */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
+  /** Managed plaza grouping key for shared API key reuse. */
+  plazaGroup?: string;
 }
 
 export interface DiscoverConnectorTemplate {

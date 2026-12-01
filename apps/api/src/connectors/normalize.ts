@@ -6,6 +6,7 @@
  * lives in the sync layer; these just normalize. Risk is derived from the
  * source's own semantics, the connector.sh insight (see connector-reference.md §4).
  */
+import { createHash } from 'node:crypto';
 import type {
   ActionBinding,
   ComposioToolLike,
@@ -31,12 +32,15 @@ function riskForMethod(method: string): Risk {
 
 /** Turn an arbitrary string into a safe dotted path segment. */
 function seg(s: string): string {
-  return s
+  const cleaned = s
     .replace(/\{([^}]+)\}/g, '$1') // {id} → id
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '')
     .toLowerCase();
+  if (cleaned) return cleaned;
+  const hash = createHash('sha256').update(s).digest('hex').slice(0, 8);
+  return `tool_${hash}`;
 }
 
 function dedupePaths(actions: NormalizedAction[]): NormalizedAction[] {
@@ -73,7 +77,7 @@ export function normalizeOpenApi(doc: any): NormalizedAction[] {
 
       const relPath = op.operationId
         ? seg(String(op.operationId))
-        : [seg(pathTemplate) || 'root', method].filter(Boolean).join('.');
+        : [pathTemplate === '/' ? 'root' : seg(pathTemplate) || 'root', method].filter(Boolean).join('.');
 
       const params = [...pathLevelParams, ...(Array.isArray(op.parameters) ? op.parameters : [])]
         .map((p) => deref(doc, p, new Set(), derefContext))

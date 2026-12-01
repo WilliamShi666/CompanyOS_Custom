@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from '../../../i18n';
+import { formatConnectorDisplayName } from '@kortix/shared/connector-sections';
+import { useLocale, useTranslations } from '../../../i18n';
 import { GlobeIcon } from '@phosphor-icons/react';
 import { memo } from 'react';
 
@@ -59,10 +60,12 @@ function canInstallEntry(install: CatalogInstall): boolean {
  */
 function CatalogAffordance({
   entry,
+  displayName,
   connected,
   install,
 }: {
   entry: CatalogEntry;
+  displayName: string;
   connected: boolean;
   install: CatalogInstall;
 }) {
@@ -83,7 +86,7 @@ function CatalogAffordance({
       variant="outline"
       className="gap-1 rounded-full"
       // A page holds dozens of these; the name says which app each installs.
-      aria-label={channel ? t('setUpNamed', { name: entry.name }) : t('installNamed', { name: entry.name })}
+      aria-label={channel ? t('setUpNamed', { name: displayName }) : t('installNamed', { name: displayName })}
       onInstall={() => install.onInstall(entry)}
       pending={install.pendingKey === entry.slug}
       // `pendingKey` holds one install. A second one started beside it would
@@ -116,14 +119,23 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
   hrefFor: (entry: CatalogEntry) => string;
   install: CatalogInstall;
 }) {
+  const locale = useLocale();
+  const displayName = formatConnectorDisplayName(entry, locale);
   const href = hrefFor(entry);
   const connected = isCatalogEntryConnected(entry, connectedKeys);
   const shared = {
     variant: 'plain' as const,
     leading: <ConnectorLogo source={catalogEntryLogoSource(entry)} size="lg" />,
-    title: entry.name,
+    title: displayName,
     subtitle: <span className="text-muted-foreground text-xs">{catalogEntryKindLabel(entry)}</span>,
-    trailing: <CatalogAffordance entry={entry} connected={connected} install={install} />,
+    trailing: (
+      <CatalogAffordance
+        entry={entry}
+        displayName={displayName}
+        connected={connected}
+        install={install}
+      />
+    ),
   };
   // Only the Install control needs to sit beside the link. The "Added" badge
   // stays inside it, so a click on the badge still opens the page.

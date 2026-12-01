@@ -1187,6 +1187,43 @@ test('getDiscoverConnector GETs detail by encoded catalogue id', async () => {
   expect(result.item.id).toBe('openapi/1forge-com');
 });
 
+test('listDiscoverConnectors preserves optional bilingual and CN ecosystem metadata fields', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      items: [
+        {
+          id: 'kortix:amap',
+          kind: 'mcp',
+          slug: 'amap',
+          name: 'Amap',
+          description: 'Maps and geocoding',
+          url: 'https://amap.com',
+          icon: null,
+          domain: 'amap.com',
+          categories: ['china-ecosystem'],
+          feeds: ['kortix'],
+          popularity: null,
+          displayNameZh: '高德地图',
+          displayNameEn: 'Amap',
+          aliases: ['高德', 'AutoNavi'],
+          sourceTrust: 'official_direct',
+          plazaGroup: 'aliyun-bailian',
+        },
+      ],
+      total: 1,
+      hasMore: false,
+    },
+  };
+  const page = await listDiscoverConnectors('P1', { q: '高德' });
+  const item = page.items[0];
+  expect(item?.displayNameZh).toBe('高德地图');
+  expect(item?.displayNameEn).toBe('Amap');
+  expect(item?.aliases).toEqual(['高德', 'AutoNavi']);
+  expect(item?.sourceTrust).toBe('official_direct');
+  expect(item?.plazaGroup).toBe('aliyun-bailian');
+});
+
 test('getConnectStatus GETs the deployment-wide connect-status endpoint', async () => {
   nextResponse = {
     status: 200,

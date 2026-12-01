@@ -15,10 +15,11 @@ export function appNameKey(name: string): string {
 
 const LISTING_KEYS = ['apps', 'toolkits', 'items', 'popular'] as const;
 
-const withTwin = (item: unknown, field: string, values: ReadonlyMap<string, string>) =>
-  item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string'
-    ? { ...item, [field]: values.get(appNameKey((item as { name: string }).name)) ?? null }
-    : item;
+const withTwin = (item: unknown, field: string, values: ReadonlyMap<string, string>) => {
+  if (!item || typeof item !== 'object' || typeof (item as { name?: unknown }).name !== 'string') return item;
+  const key = appNameKey((item as { name: string }).name);
+  return { ...item, [field]: (key ? values.get(key) : undefined) ?? null };
+};
 
 /**
  * A managed-catalogue response with `directId` on every app: the API/MCP

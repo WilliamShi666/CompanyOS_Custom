@@ -1,15 +1,19 @@
 'use client';
 
-import { getProjectDetail } from '@kortix/sdk';
+import { getProjectDetail, updateConnectionCredential, type ConnectorDraftInput } from '@kortix/sdk';
+import { parseMcpServersJson, type ParsedMcpServer } from '@kortix/shared/connector-sections';
 import { contract, qk, useProjectAccountId } from '@kortix/sdk/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useUiRouter } from '../../../providers/ui-provider';
 import { useId, useState } from 'react';
 
 import { Button } from '../../../primitives/button';
+import { ButtonGroup } from '../../../primitives/button-group';
 import { Field, FieldDescription, FieldLabel } from '../../../primitives/field';
 import { Input } from '../../../primitives/input';
 import Loading from '../../../primitives/loading';
+import { Textarea } from '../../../primitives/textarea';
+import { cn } from '../../../lib/utils';
 import {
   Modal,
   ModalBody,
@@ -38,6 +42,15 @@ import { sdkAddMcpServerDeps } from './add-mcp-server-deps';
 type Audience = Pick<NewAccountDraft, 'audience' | 'picked'>;
 
 const NO_PICKS: Audience['picked'] = { memberIds: [], groupIds: [], agentIds: [] };
+
+function toDraftAuth(parsed: ParsedMcpServer['auth']): ConnectorDraftInput['auth'] {
+  return {
+    type: parsed.type,
+    ...(parsed.in ? { in: parsed.in } : {}),
+    ...(parsed.name ? { name: parsed.name } : {}),
+    ...(parsed.prefix ? { prefix: parsed.prefix } : {}),
+  };
+}
 
 /**
  * New → MCP server (KRTX-2185): paste the server's URL, choose who can use it
@@ -88,6 +101,15 @@ export function AddMcpServerDialog({
     : tSharing('visibilityEveryone');
 
   const [url, setUrl] = useState(app?.url ?? initial?.url ?? '');
+  const [transport, setTransport] = useState<'http' | 'sse'>('http');
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+  const [auth, setAuth] = useState<ConnectorDraftInput['auth'] | undefined>(undefined);
+  const [secretValue, setSecretValue] = useState('');
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [jsonInput, setJsonInput] = useState('');
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [parsedServers, setParsedServers] = useState<ParsedMcpServer[]>([]);
+  const [selectedServerIndex, setSelectedServerIndex] = useState(0);
   const [audience, setAudience] = useState<Audience>({ audience: 'private', picked: NO_PICKS });
   // The phase running while Connect is pending: a slow server can stretch the
   // serial phases to minutes, and the wait must say what it is waiting on
@@ -112,6 +134,10 @@ export function AddMcpServerDialog({
         projectId,
         {
           url,
+          transport,
+          ...(Object.keys(headers).length > 0 ? { headers } : {}),
+          ...(auth ? { auth } : {}),
+          ...(secretValue.trim() ? { secretValue: secretValue.trim() } : {}),
           ...(name ? { appName: name } : {}),
           ...(appServer ? { signIn: true } : {}),
           audience: audience.audience,
@@ -119,7 +145,12 @@ export function AddMcpServerDialog({
           takenSlugs,
           returnUrl: (slug) => `${window.location.origin}${connectorHref(projectId, slug)}`,
         },
-        { ...sdkAddMcpServerDeps(accountId), onStage: setStage },
+        {
+          ...sdkAddMcpServerDeps(accountId),
+          setConnectionCredential: (pid, connectionId, value) =>
+            updateConnectionCredential(pid, connectionId, { value }),
+          onStage: setStage,
+        },
       ),
     onSuccess: (result) => {
       onAdded();
@@ -156,16 +187,55 @@ export function AddMcpServerDialog({
     (audience.picked.agentIds?.length ?? 0);
   const canSubmit =
     identity !== null &&
-    /[a-z0-9]/i.test(name) &&
+    name.length > 0 &&
     !add.isPending &&
     (audience.audience === 'private' ||
       (canManageConnections && (audience.audience === 'project' || (Boolean(accountId) && picks > 0))));
+
+  const applyParsedServer = (server: ParsedMcpServer, index: number) => {
+    setSelectedServerIndex(index);
+    setUrl(server.url);
+    setNameEdit(server.name);
+    setTransport(server.transport);
+    setHeaders(server.headers);
+    setAuth(toDraftAuth(server.auth));
+    setSecretValue(server.auth.secretValue ?? '');
+  };
+
+  const handleJsonChange = (raw: string) => {
+    setJsonInput(raw);
+    if (!raw.trim()) {
+      setJsonError(null);
+      setParsedServers([]);
+      setSelectedServerIndex(0);
+      return;
+    }
+    const result = parseMcpServersJson(raw);
+    if (!result.ok) {
+      setJsonError(result.error);
+      setParsedServers([]);
+      setSelectedServerIndex(0);
+      return;
+    }
+    setJsonError(null);
+    setParsedServers(result.servers);
+    if (result.servers[0]) applyParsedServer(result.servers[0], 0);
+  };
 
   const close = (next: boolean) => {
     if (add.isPending) return;
     onOpenChange(next);
     if (!next) {
       setUrl(app?.url ?? '');
+      setTransport('http');
+      setHeaders({});
+      setAuth(undefined);
+      setSecretValue('');
+      setJsonOpen(false);
+      setJsonInput('');
+      setJsonError(null);
+      setParsedServers([]);
+      setSelectedServerIndex(0);
       setNameEdit(null);
       setAudience({ audience: 'private', picked: NO_PICKS });
       setStage(null);
@@ -190,6 +260,87 @@ export function AddMcpServerDialog({
           }}
         >
           <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">
+            {app ? null : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="toggle-mcp-json"
+                  onClick={() => setJsonOpen((prev) => !prev)}
+                  disabled={add.isPending}
+                >
+                  {jsonOpen ? 'Hide mcpServers JSON' : 'Paste mcpServers JSON'}
+                </Button>
+                {parsedServers.length > 0 && !jsonError ? (
+                  <span className="text-muted-foreground text-xs">
+                    {parsedServers.length === 1
+                      ? `Imported ${parsedServers[0]!.name}`
+                      : `${parsedServers.length} servers found`}
+                  </span>
+                ) : null}
+              </div>
+              {jsonOpen ? (
+                <div className="space-y-3">
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-json`}>mcpServers JSON</FieldLabel>
+                    <Textarea
+                      id={`${id}-json`}
+                      value={jsonInput}
+                      onChange={(event) => handleJsonChange(event.target.value)}
+                      placeholder={'{\n  "mcpServers": {\n    "server": { "url": "https://mcp.example.com/sse" }\n  }\n}'}
+                      aria-invalid={Boolean(jsonError) || undefined}
+                      disabled={add.isPending}
+                      className="min-h-24 font-mono text-xs"
+                    />
+                    {jsonError ? (
+                      <FieldDescription className="text-destructive" role="alert">
+                        {jsonError}
+                      </FieldDescription>
+                    ) : (
+                      <FieldDescription>
+                        Paste Bailian, ModelScope, DingTalk, or Cursor JSON. Secrets are stored encrypted.
+                      </FieldDescription>
+                    )}
+                  </Field>
+                  {parsedServers.length > 1 ? (
+                    <div className="space-y-1.5">
+                      <FieldLabel>Select server</FieldLabel>
+                      <ul className="divide-border border-border divide-y rounded-md border">
+                        {parsedServers.map((server, index) => {
+                          const active = index === selectedServerIndex;
+                          return (
+                            <li key={`${server.slug}-${index}`}>
+                              <button
+                                type="button"
+                                aria-pressed={active}
+                                disabled={add.isPending}
+                                onClick={() => applyParsedServer(server, index)}
+                                className={cn(
+                                  'flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs transition-colors',
+                                  active
+                                    ? 'bg-secondary text-foreground'
+                                    : 'text-muted-foreground hover:bg-hover',
+                                )}
+                              >
+                                <span className="text-foreground min-w-0 flex-1 truncate font-medium">
+                                  {server.name}
+                                </span>
+                                <span className="font-mono text-[11px] uppercase">
+                                  {server.transport}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            )}
             {/* A catalogue app's own server: its URL is known, so the dialog
                 asks only who can use it. The URL is not a choice to make. */}
             {app ? null : (
@@ -230,6 +381,72 @@ export function AddMcpServerDialog({
               <FieldDescription>{t('installProfileHint')}</FieldDescription>
             </Field>
             )}
+            {app ? null : (
+            <Field>
+              <FieldLabel>Transport</FieldLabel>
+              <ButtonGroup className="w-full">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-transport="http"
+                  aria-pressed={transport === 'http'}
+                  disabled={add.isPending}
+                  onClick={() => setTransport('http')}
+                  className={cn(
+                    'flex-1',
+                    transport === 'http'
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  HTTP
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-transport="sse"
+                  aria-pressed={transport === 'sse'}
+                  disabled={add.isPending}
+                  onClick={() => setTransport('sse')}
+                  className={cn(
+                    'flex-1',
+                    transport === 'sse'
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  SSE
+                </Button>
+              </ButtonGroup>
+            </Field>
+            )}
+            {!app && auth && auth.type !== 'none' ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-secret`}>
+                {auth.type === 'bearer' ? 'Bearer token' : `Credential (${auth.name ?? 'secret'})`}
+              </FieldLabel>
+              <Input
+                id={`${id}-secret`}
+                type="password"
+                autoComplete="off"
+                value={secretValue}
+                onChange={(event) => setSecretValue(event.target.value)}
+                disabled={add.isPending}
+              />
+              <FieldDescription>
+                {auth.in === 'query'
+                  ? `Sent encrypted as query parameter "${auth.name ?? 'key'}".`
+                  : `Sent encrypted as ${auth.name ?? 'Authorization'} header.`}
+              </FieldDescription>
+            </Field>
+            ) : null}
+            {!app && Object.keys(headers).length > 0 ? (
+            <FieldDescription>
+              Static headers: {Object.keys(headers).join(', ')}
+            </FieldDescription>
+            ) : null}
             <AudienceFields
               projectId={projectId}
               value={audience}

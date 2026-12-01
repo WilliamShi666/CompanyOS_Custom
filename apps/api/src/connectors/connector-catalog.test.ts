@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createConnectorCatalog } from './connector-catalog';
+import { type ConnectorCatalogItem, createConnectorCatalog } from './connector-catalog';
 
 const item = (id: string, kind: string, name: string, domain: string, description = '') => ({
   id,
@@ -164,5 +164,43 @@ describe('the catalogue is an index, never a list of what may be connected', () 
       url: 'https://api.wisprflow.ai/connect/mcp',
       connector: { provider: 'mcp', url: 'https://api.wisprflow.ai/connect/mcp', transport: 'http' },
     });
+  });
+});
+
+describe('bilingual search, aliases, and china-ecosystem section', () => {
+  test('list() and rankByName() match displayNameZh, displayNameEn, and aliases', async () => {
+    const items: ConnectorCatalogItem[] = [
+      {
+        ...item('feishu-mcp', 'mcp', 'Feishu', 'feishu.cn', 'Team collaboration'),
+        kind: 'mcp',
+        displayNameZh: '飞书',
+        displayNameEn: 'Feishu',
+        aliases: ['Lark', '字节'],
+        categories: ['china-ecosystem', 'communication'],
+        sourceTrust: 'official_direct',
+      },
+      {
+        ...item('lark-helper', 'openapi', 'Lark Helper', 'larkhelper.example', 'Helper for Lark'),
+        kind: 'openapi',
+        categories: ['productivity'],
+      },
+    ];
+    const cat = createConnectorCatalog({
+      source: {
+        items: async () => items,
+        surfaces: async () => [],
+      },
+    });
+
+    for (const q of ['飞书', 'Feishu', 'Lark', '字节']) {
+      const page = await cat.list({ q });
+      expect(page.items[0]?.id).toBe('feishu-mcp');
+    }
+
+    const sections = await cat.sections();
+    const cn = sections.sections.find((s) => s.key === 'china-ecosystem');
+    expect(cn).toBeDefined();
+    expect(cn?.label).toBe('中国生态 (China Ecosystem)');
+    expect(cn?.total).toBe(1);
   });
 });

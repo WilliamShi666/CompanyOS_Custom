@@ -30,6 +30,32 @@ describe('install from the catalogue', () => {
     expect(catalogSlug('  Gmail — Support Inbox ')).toBe('gmail-support-inbox');
   });
 
+  test('pure-CJK names fall back cleanly without crashing', () => {
+    expect(catalogSlug('飞书')).toMatch(/^cn-[a-f0-9]{8}$/);
+    expect(catalogSlug('飞书')).toBe(catalogSlug('飞书'));
+    expect(catalogSlug('飞书')).not.toBe(catalogSlug('高德地图'));
+    expect(catalogSlug('飞书', 'feishu')).toBe('feishu');
+    expect(catalogSlug('飞书', '飞书')).toMatch(/^cn-[a-f0-9]{8}$/);
+
+    const feishuDetail: ConnectorCatalogDetail = {
+      ...detail,
+      item: { ...detail.item, id: 'cn:feishu', slug: 'feishu', name: '飞书', domain: 'feishu.cn' },
+    };
+    expect(catalogInstallDraft(feishuDetail, { name: '飞书' }).draft).toMatchObject({
+      slug: 'feishu',
+      name: '飞书',
+      provider: 'mcp',
+    });
+
+    const cjkOnlySlugDetail: ConnectorCatalogDetail = {
+      ...detail,
+      item: { ...detail.item, id: 'cn:feishu', slug: '飞书', name: '飞书', domain: '飞书.cn' },
+    };
+    const draft = catalogInstallDraft(cjkOnlySlugDetail, { name: '飞书' }).draft;
+    expect(draft.name).toBe('飞书');
+    expect(draft.slug).toMatch(/^cn-[a-f0-9]{8}$/);
+  });
+
   test('an OpenAPI document lists its operations as tools', () => {
     expect(
       specOperations({
