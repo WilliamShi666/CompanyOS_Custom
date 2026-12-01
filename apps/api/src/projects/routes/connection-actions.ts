@@ -12,6 +12,7 @@ import {
   resolveConnectionCredentialValue,
   upsertConnectionCredential,
   upsertConnectionOAuth2Credential,
+  upsertConnectionTokenExchangeCredential,
 } from '../../connectors/credentials';
 import { validateConnectionLabel } from '../../connectors/connection-identity';
 import { oauth2ConnectionStatus, revokeConnectionOAuth2, startConnectionSignIn } from '../../connectors/oauth2-store';
@@ -369,7 +370,9 @@ export function registerConnectionActionsRoutes(): void {
                 error:
                   body.oauth2 != null
                     ? (parsed.error.issues[0]?.message ?? 'invalid OAuth2 credential')
-                    : 'value is required',
+                    : body.token_exchange != null
+                      ? (parsed.error.issues[0]?.message ?? 'invalid token_exchange credential')
+                      : 'value is required',
               },
               400,
             );
@@ -383,6 +386,15 @@ export function registerConnectionActionsRoutes(): void {
                 oauth2: parsed.data.oauth2,
                 createdBy: loaded.userId,
                 // A person saves this credential now: it (re)connects the account.
+                connectNow: true,
+              });
+            } else if ('token_exchange' in parsed.data) {
+              await upsertConnectionTokenExchangeCredential({
+                projectId,
+                connectorId: connection.connectorId,
+                connectionId,
+                tokenExchange: parsed.data.token_exchange,
+                createdBy: loaded.userId,
                 connectNow: true,
               });
             } else {

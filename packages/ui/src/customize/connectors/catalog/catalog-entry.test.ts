@@ -53,6 +53,10 @@ describe('a catalogue entry', () => {
         aliases: ['Lark', '字节'],
         sourceTrust: 'official_direct',
         plazaGroup: 'cn-official',
+        cnSetup: {
+          mode: 'token_exchange',
+          fields: [{ key: 'app_id', label: 'App ID', required: true }],
+        },
       }),
     );
     expect(entry.source).toBe('discover');
@@ -62,6 +66,7 @@ describe('a catalogue entry', () => {
     expect(entry.aliases).toEqual(['Lark', '字节']);
     expect(entry.sourceTrust).toBe('official_direct');
     expect(entry.plazaGroup).toBe('cn-official');
+    expect(entry.cnSetup?.mode).toBe('token_exchange');
     if (entry.source === 'discover') expect(entry.connector.id).toBe('int_1');
   });
 

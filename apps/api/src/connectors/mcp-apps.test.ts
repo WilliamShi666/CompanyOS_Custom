@@ -558,5 +558,14 @@ describe('Phase 0 CN ecosystem safety & seed entries', () => {
       displayNameEn: 'Gitee',
       sourceTrust: 'official_direct',
     });
+
+    const feishuHit = await catalog.list({ q: '飞书' });
+    expect(feishuHit.items[0]).toMatchObject({
+      slug: 'feishu',
+      displayNameZh: '飞书',
+      displayNameEn: 'Feishu',
+      sourceTrust: 'official_direct',
+      cnSetup: { mode: 'token_exchange' },
+    });
   });
 });

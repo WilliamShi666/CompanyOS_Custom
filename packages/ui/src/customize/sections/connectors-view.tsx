@@ -105,19 +105,35 @@ import {
   listAllConnections,
   listConnections,
   listProjectAccess,
+  listWorkspaceSecrets,
   type OAuth2DeviceAuthorizationStartResult,
   putConnectionOAuth2Application,
   reconcileMemberConnection,
   renameConnection,
   revokeConnection,
   setConnectorCredential,
+  setConnectorSecretBinding,
   setDefaultConnection,
   startConnectionOAuth2Authorization,
   startConnectionOAuth2DeviceAuthorization,
   updateConnectionCredential,
+  upsertWorkspaceSecret,
   waitForConnectionOAuth2,
 } from '@kortix/sdk';
+import { PLAZA_SHARED_SECRET_NAMES, plazaSharedSecretName } from '@kortix/shared/workspace-settings';
 import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
+import {
+  CnByoAppForm,
+  buildCnTokenExchangeConfig,
+  cnByoAppDraftValid,
+  detectCnByoPreset,
+  emptyCnByoAppDraft,
+  type CnByoAppDraft,
+} from '../connectors/cn/cn-byo-app-form';
+import {
+  PlazaKeyModeSelector,
+  type PlazaKeyMode,
+} from '../connectors/cn/plaza-key-mode-selector';
 import { AddAccountFields } from './add-account-fields';
 import {
   type EmailInbox,
@@ -2405,6 +2421,28 @@ export function CustomConnectorForm({
   );
 }
 
+function detectPlazaGroupForConnector(
+  connector: AdminConnector | null,
+  url: string | null | undefined,
+  explicitPlazaGroup?: string | null,
+): string | null {
+  if (explicitPlazaGroup) return explicitPlazaGroup;
+  for (const [group, secretName] of Object.entries(PLAZA_SHARED_SECRET_NAMES)) {
+    if (connector?.secretIdentifier === secretName) return group;
+  }
+  const normalizedUrl = (url ?? '').toLowerCase();
+  if (normalizedUrl.includes('dashscope.aliyuncs.com') || normalizedUrl.includes('bailian')) {
+    return 'aliyun-bailian';
+  }
+  if (normalizedUrl.includes('modelscope.')) {
+    return 'modelscope';
+  }
+  if (normalizedUrl.includes('cloud.tencent.com') || normalizedUrl.includes('tencentcloud')) {
+    return 'tencent-cloud';
+  }
+  return null;
+}
+
 export function SetCredentialModal({
   projectId,
   connector,
@@ -2414,6 +2452,7 @@ export function SetCredentialModal({
   onOpenChange,
   onSaved,
   shell = 'modal',
+  plazaGroup,
 }: {
   projectId: string;
   connector: AdminConnector | null;
@@ -2426,6 +2465,8 @@ export function SetCredentialModal({
   onSaved: () => void;
   /** `'split'` renders a `SplitSheetContent`; the caller's `<SplitSheet>` owns `open`. */
   shell?: 'modal' | 'split';
+  /** Optional explicit plaza group (`'aliyun-bailian'`, `'modelscope'`). */
+  plazaGroup?: string | null;
 }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   /**
@@ -2433,20 +2474,55 @@ export function SetCredentialModal({
    * discovery, so a server that supports one-click OAuth opens on OAuth and a
    * plain API needs no detour through a grant selector.
    */
-  const [credentialTypeChoice, setCredentialTypeChoice] = useState<'static' | 'oauth2' | null>(
-    null,
-  );
+  const [credentialTypeChoice, setCredentialTypeChoice] = useState<
+    'static' | 'oauth2' | 'token_exchange' | null
+  >(null);
   const [value, setValue] = useState('');
   const [oauth2, setOauth2] = useState<OAuth2CredentialForm>(EMPTY_OAUTH2_CREDENTIAL_FORM);
   const [application, setApplication] = useState<OAuth2ApplicationForm>(
     EMPTY_OAUTH2_APPLICATION_FORM,
   );
+  const [plazaMode, setPlazaMode] = useState<PlazaKeyMode>('shared');
+  const [sharedKeyValue, setSharedKeyValue] = useState('');
+  const [byoKeyValue, setByoKeyValue] = useState('');
+  const [replaceShared, setReplaceShared] = useState(false);
+  const [cnByoDraft, setCnByoDraft] = useState<CnByoAppDraft | null>(null);
   const configQuery = useQuery({
     queryKey: qk.project.connectorConfig(projectId, connector?.slug ?? ''),
     queryFn: () => getConnectorConfig(projectId, connector!.slug),
-    enabled: open && Boolean(connector) && owner === 'project',
+    enabled: open && Boolean(connector),
     ...contract('config'),
   });
+  const activePlazaGroup = detectPlazaGroupForConnector(
+    connector,
+    configQuery.data?.url,
+    plazaGroup,
+  );
+  const sharedSecretName = plazaSharedSecretName(activePlazaGroup);
+  const workspaceSecretsQuery = useQuery({
+    queryKey: ['workspace-secrets', projectId],
+    queryFn: () => listWorkspaceSecrets(projectId),
+    enabled: open && Boolean(sharedSecretName),
+    retry: false,
+  });
+  const sharedSecretRow = sharedSecretName
+    ? workspaceSecretsQuery.data?.items.find((item) => item.identifier === sharedSecretName)
+    : undefined;
+  const sharedConfigured = Boolean(sharedSecretRow?.configured);
+  const canManageShared = workspaceSecretsQuery.data?.can_manage ?? owner === 'project';
+  const cnPreset = connector
+    ? detectCnByoPreset({
+        slug: connector.slug,
+        name: connector.name,
+        url: configQuery.data?.url,
+      })
+    : null;
+  const activeCnByoDraft =
+    cnByoDraft ??
+    emptyCnByoAppDraft(
+      cnPreset ?? 'feishu',
+      configQuery.data?.url?.includes('larksuite.com') ? 'intl' : 'cn',
+    );
   const requestAuth = owner === 'me' ? connector?.requestAuthType : configQuery.data?.auth.type;
   const objectCredential = ['oauth1', 'hmac', 'aws_sigv4', 'mtls'].includes(requestAuth ?? '');
   const credentialExample =
@@ -2460,6 +2536,15 @@ export function SetCredentialModal({
             ? '{"certificate":"-----BEGIN CERTIFICATE-----\\n...","private_key":"-----BEGIN PRIVATE KEY-----\\n...","ca":""}'
             : '••••••••';
   const staticValid = (() => {
+    if (activePlazaGroup && sharedSecretName) {
+      if (plazaMode === 'shared') {
+        return (
+          (sharedConfigured && !replaceShared) ||
+          (canManageShared && sharedKeyValue.trim().length > 0)
+        );
+      }
+      return byoKeyValue.trim().length > 0;
+    }
     if (!value) return false;
     if (!objectCredential) return true;
     try {
@@ -2605,15 +2690,20 @@ export function SetCredentialModal({
    * publishes OAuth metadata opens on OAuth 2.0, everything else on the static
    * credential. An explicit tab click always wins.
    */
-  const credentialType: 'static' | 'oauth2' =
+  const credentialType: 'static' | 'oauth2' | 'token_exchange' =
     credentialTypeChoice ??
-    (plan.kind === 'register' || plan.kind === 'client_id_required' ? 'oauth2' : 'static');
+    (plan.kind === 'register' || plan.kind === 'client_id_required'
+      ? 'oauth2'
+      : cnPreset
+        ? 'token_exchange'
+        : 'static');
   const showManualOAuth2Fields =
     manualSetup || plan.kind === 'unknown' || plan.kind === 'client_id_required';
   const oauth2Valid =
     application.grant === 'client_credentials'
       ? oauth2CredentialFormValid(oauth2)
       : oauth2ApplicationFormValid(effectiveApplication);
+  const tokenExchangeValid = cnPreset !== null && cnByoAppDraftValid(activeCnByoDraft);
   /**
    * One click: register Kortix with the authorization server (RFC 7591), then
    * start Authorization Code + PKCE. No client id, no secret, no endpoints.
@@ -2650,7 +2740,30 @@ export function SetCredentialModal({
 
   const save = useMutation({
     mutationFn: async () => {
+      if (credentialType === 'token_exchange') {
+        const config = buildCnTokenExchangeConfig(activeCnByoDraft);
+        if (!config) throw new Error('Enter app credentials');
+        return writeCredential({ token_exchange: config });
+      }
       if (credentialType === 'static') {
+        if (activePlazaGroup && sharedSecretName) {
+          if (plazaMode === 'shared') {
+            if (sharedKeyValue.trim()) {
+              await upsertWorkspaceSecret(projectId, {
+                name: sharedSecretName,
+                identifier: sharedSecretName,
+                consumer: 'connector',
+                strategy: 'broker',
+                value: sharedKeyValue.trim(),
+              });
+            }
+            return setConnectorSecretBinding(projectId, connector!.slug, sharedSecretName);
+          }
+          const targetConnectionId = connectionId ?? (await resolveConnectionId());
+          return updateConnectionCredential(projectId, targetConnectionId, {
+            value: byoKeyValue.trim(),
+          });
+        }
         return writeCredential({ value });
       }
       if (application.grant === 'client_credentials') {
@@ -2700,6 +2813,10 @@ export function SetCredentialModal({
           : tI18nHardcoded.raw('i18nComplete.textf0341f8dbcc5'),
       );
       setValue('');
+      setSharedKeyValue('');
+      setByoKeyValue('');
+      setReplaceShared(false);
+      setCnByoDraft(null);
       setOauth2(EMPTY_OAUTH2_CREDENTIAL_FORM);
       setApplication(EMPTY_OAUTH2_APPLICATION_FORM);
       onSaved();
@@ -2713,6 +2830,10 @@ export function SetCredentialModal({
     if (!o) {
       setManualSetup(false);
       setCredentialTypeChoice(null);
+      setCnByoDraft(null);
+      setSharedKeyValue('');
+      setByoKeyValue('');
+      setReplaceShared(false);
     }
     onOpenChange(o);
   };
@@ -2720,6 +2841,7 @@ export function SetCredentialModal({
     e.preventDefault();
     if (
       (credentialType === 'static' && staticValid) ||
+      (credentialType === 'token_exchange' && tokenExchangeValid) ||
       (credentialType === 'oauth2' && oauth2Valid)
     ) {
       save.mutate();
@@ -2732,10 +2854,15 @@ export function SetCredentialModal({
   const fields = (
     <Tabs
       value={credentialType}
-      onValueChange={(next) => setCredentialTypeChoice(next as 'static' | 'oauth2')}
+      onValueChange={(next) =>
+        setCredentialTypeChoice(next as 'static' | 'oauth2' | 'token_exchange')
+      }
       className="gap-4"
     >
       <TabsList>
+        {cnPreset !== null ? (
+          <TabsTrigger value="token_exchange">App Credentials</TabsTrigger>
+        ) : null}
         <TabsTrigger value="static">
           {tI18nHardcoded.raw('i18nComplete.text8f0b0d462a16')}
         </TabsTrigger>
@@ -2743,7 +2870,34 @@ export function SetCredentialModal({
           {tI18nHardcoded.raw('i18nComplete.textaebabad39063')}
         </TabsTrigger>
       </TabsList>
+      {cnPreset !== null ? (
+        <TabsContent value="token_exchange">
+          <CnByoAppForm
+            value={activeCnByoDraft}
+            onChange={setCnByoDraft}
+            disabled={save.isPending}
+            idPrefix="connector-cn-byo"
+          />
+        </TabsContent>
+      ) : null}
       <TabsContent value="static">
+        {activePlazaGroup && sharedSecretName ? (
+          <PlazaKeyModeSelector
+            plazaGroup={activePlazaGroup}
+            mode={plazaMode}
+            onModeChange={setPlazaMode}
+            sharedConfigured={sharedConfigured}
+            canManageShared={canManageShared}
+            sharedKeyValue={sharedKeyValue}
+            onSharedKeyValueChange={setSharedKeyValue}
+            replaceShared={replaceShared}
+            onReplaceSharedChange={setReplaceShared}
+            hasPersonalKey={Boolean(connectionId) && owner === 'me' && Boolean(connector?.secretSet)}
+            byoKeyValue={byoKeyValue}
+            onByoKeyValueChange={setByoKeyValue}
+            disabled={save.isPending}
+          />
+        ) : (
         <Field>
           <FieldLabel htmlFor="connector-static-credential">
             {objectCredential ? tI18nHardcoded.raw('i18nComplete.textb8ce566177f1') : 'Value'}
@@ -2775,6 +2929,7 @@ export function SetCredentialModal({
             </FieldDescription>
           )}
         </Field>
+        )}
       </TabsContent>
       <TabsContent value="oauth2" className="space-y-4">
         {discoveryPending ? (
@@ -2926,7 +3081,14 @@ export function SetCredentialModal({
       <Button
         type="submit"
         size="sm"
-        disabled={save.isPending || (credentialType === 'static' ? !staticValid : !oauth2Valid)}
+        disabled={
+          save.isPending ||
+          (credentialType === 'static'
+            ? !staticValid
+            : credentialType === 'token_exchange'
+              ? !tokenExchangeValid
+              : !oauth2Valid)
+        }
         className="gap-1.5"
       >
         {save.isPending && <Loading className="size-4 shrink-0" />}

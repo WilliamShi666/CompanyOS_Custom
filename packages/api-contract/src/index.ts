@@ -757,6 +757,85 @@ const OAuth2HttpsUrlSchema = z
   .url()
   .refine((value) => value.startsWith('https://'), 'OAuth2 endpoints must use https');
 
+function isPrivateOrLocalTokenHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (host.endsWith('.internal') || host.endsWith('.local')) return true;
+  if (host === '::' || host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('::ffff:')) {
+    return true;
+  }
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!v4) return false;
+  const a = Number(v4[1]);
+  const b = Number(v4[2]);
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+const TokenExchangeUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(4096)
+  .refine((value) => {
+    try {
+      const parsed = new URL(value);
+      return (
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        !isPrivateOrLocalTokenHost(parsed.hostname)
+      );
+    } catch {
+      return false;
+    }
+  }, 'token_url must be a public https URL');
+
+export const TokenExchangeResponseMappingSchema = z
+  .object({
+    access_token_path: z.string().trim().min(1).max(256),
+    expires_in_path: z.string().trim().min(1).max(256).optional(),
+    ok_field: z.string().trim().min(1).max(256).optional(),
+    ok_value: z.union([z.string().max(256), z.number().finite()]).optional(),
+    error_message_path: z.string().trim().min(1).max(256).optional(),
+  })
+  .strict();
+export type TokenExchangeResponseMapping = z.infer<typeof TokenExchangeResponseMappingSchema>;
+
+export const TokenExchangeConfigSchema = z
+  .object({
+    token_url: TokenExchangeUrlSchema,
+    method: z.enum(['POST', 'GET']).default('POST'),
+    request_format: z.enum(['json', 'form', 'query']).default('json'),
+    params: z
+      .record(z.string().min(1).max(128), z.string().max(65536))
+      .refine((value) => Object.keys(value).length <= 32, 'at most 32 token exchange params are allowed'),
+    headers: z
+      .record(z.string().min(1).max(256), z.string().max(4096))
+      .refine((value) => Object.keys(value).length <= 32, 'at most 32 token exchange headers are allowed')
+      .optional(),
+    response_mapping: TokenExchangeResponseMappingSchema,
+  })
+  .strict();
+export type TokenExchangeConfig = z.infer<typeof TokenExchangeConfigSchema>;
+
+export const OAuth2ResponseFieldMapSchema = z
+  .object({
+    access_token: z.string().trim().min(1).max(256).optional(),
+    refresh_token: z.string().trim().min(1).max(256).optional(),
+    expires_in: z.string().trim().min(1).max(256).optional(),
+    token_type: z.string().trim().min(1).max(256).optional(),
+    scope: z.string().trim().min(1).max(256).optional(),
+    ok_field: z.string().trim().min(1).max(256).optional(),
+    ok_value: z.union([z.string().max(256), z.number().finite()]).optional(),
+  })
+  .strict();
+export type OAuth2ResponseFieldMap = z.infer<typeof OAuth2ResponseFieldMapSchema>;
+
 const OAuth2RedirectUrlSchema = z
   .string()
   .url()
@@ -801,6 +880,13 @@ const OAuth2ApplicationFields = {
    * stay bound to the server that minted them (MCP SEP-2352).
    */
   issuer: OAuth2HttpsUrlSchema.optional(),
+  /** Optional non-RFC 6749 OAuth2 dialect overrides (all default to standard RFC 6749). */
+  token_request_format: z.enum(['form', 'json']).optional(),
+  use_pkce: z.boolean().optional(),
+  request_field_map: z
+    .record(z.string().trim().min(1).max(128), z.string().trim().min(1).max(128))
+    .optional(),
+  response_field_map: OAuth2ResponseFieldMapSchema.optional(),
 };
 
 export const OAuth2ApplicationInputSchema = z
@@ -975,6 +1061,7 @@ export const UpdateConnectionCredentialInputSchema = z.union([
     })
     .strict(),
   z.object({ oauth2: OAuth2ClientCredentialsSchema }).strict(),
+  z.object({ token_exchange: TokenExchangeConfigSchema }).strict(),
 ]);
 export type UpdateConnectionCredentialInput = z.infer<typeof UpdateConnectionCredentialInputSchema>;
 export const PendingSessionPromptSchema = z

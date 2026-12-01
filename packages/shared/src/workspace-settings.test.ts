@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  DEFAULT_ALLOW_MANAGED_PLAZA_CONNECTORS,
+  PLAZA_SHARED_SECRET_NAMES,
   WORKSPACE_SETTINGS_LABELS,
   WORKSPACE_SETTINGS_SECTION_ALIASES,
   WORKSPACE_SETTINGS_SECTIONS,
+  allowManagedPlazaConnectorsFromMetadata,
   parseWorkspaceSettingsSection,
+  plazaSharedSecretName,
   workspaceSettingsPath,
 } from './workspace-settings';
 
@@ -37,5 +41,25 @@ describe('workspace settings registry', () => {
     const id = '0b6e4c1a-7f2d-4a8e-9c3b-1d2e3f4a5b6c';
     expect(workspaceSettingsPath(id)).toBe(`/workspaces/${id}/admin`);
     expect(workspaceSettingsPath(id, 'api-keys')).toBe(`/workspaces/${id}/admin/api-keys`);
+  });
+
+  test('allowManagedPlazaConnectors defaults to true and respects metadata override', () => {
+    expect(DEFAULT_ALLOW_MANAGED_PLAZA_CONNECTORS).toBe(true);
+    expect(allowManagedPlazaConnectorsFromMetadata(null)).toBe(true);
+    expect(allowManagedPlazaConnectorsFromMetadata({})).toBe(true);
+    expect(allowManagedPlazaConnectorsFromMetadata({ allowManagedPlazaConnectors: false })).toBe(false);
+    expect(allowManagedPlazaConnectorsFromMetadata({ allow_managed_plaza_connectors: false })).toBe(false);
+    expect(allowManagedPlazaConnectorsFromMetadata({ allowManagedPlazaConnectors: true })).toBe(true);
+  });
+
+  test('plazaSharedSecretName maps standard plaza groups', () => {
+    expect(PLAZA_SHARED_SECRET_NAMES['aliyun-bailian']).toBe('KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY');
+    expect(PLAZA_SHARED_SECRET_NAMES.modelscope).toBe('KORTIX_PLAZA_MODELSCOPE_API_KEY');
+    expect(PLAZA_SHARED_SECRET_NAMES['tencent-cloud']).toBe('KORTIX_PLAZA_TENCENT_CLOUD_API_KEY');
+    expect(plazaSharedSecretName('aliyun-bailian')).toBe('KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY');
+    expect(plazaSharedSecretName('modelscope')).toBe('KORTIX_PLAZA_MODELSCOPE_API_KEY');
+    expect(plazaSharedSecretName('tencent-cloud')).toBe('KORTIX_PLAZA_TENCENT_CLOUD_API_KEY');
+    expect(plazaSharedSecretName('unknown')).toBeNull();
+    expect(plazaSharedSecretName(null)).toBeNull();
   });
 });

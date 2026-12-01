@@ -21,7 +21,7 @@ import { withProjectGitAuth } from '../projects/lib/git';
 import { db } from '../shared/db';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { resolveFeatureFlag } from '../feature-flags/registry';
-import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
+import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential, upsertTokenExchangeCredential } from './credentials';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
 import {
   type CrudResult,
@@ -338,6 +338,13 @@ export async function setConnectorCredentialShared(
       connectorId: connector.connectorId,
       userId: null,
       oauth2: input.oauth2,
+    }));
+  } else if ('token_exchange' in input) {
+    ({ expiresAt: oauth2ExpiresAt } = await upsertTokenExchangeCredential({
+      projectId,
+      connectorId: connector.connectorId,
+      userId: null,
+      tokenExchange: input.token_exchange,
     }));
   } else {
     await upsertCredential({

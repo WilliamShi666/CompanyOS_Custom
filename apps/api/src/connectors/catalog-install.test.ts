@@ -56,6 +56,43 @@ describe('install from the catalogue', () => {
     expect(draft.slug).toMatch(/^cn-[a-f0-9]{8}$/);
   });
 
+  test('forwards static connector template headers (e.g. Feishu X-Lark-MCP-Allowed-Tools) into install draft', () => {
+    const feishuWithHeaders: ConnectorCatalogDetail = {
+      ...detail,
+      item: { ...detail.item, id: 'kortix:feishu', slug: 'feishu', name: 'Feishu', domain: 'feishu.cn' },
+      variants: [
+        {
+          id: 'kortix:feishu:mcp',
+          kind: 'mcp',
+          name: 'Feishu',
+          url: 'https://mcp.feishu.cn/mcp',
+          docs: null,
+          description: null,
+          transports: ['http'],
+          requiresAuth: true,
+          command: null,
+          connector: {
+            provider: 'mcp',
+            url: 'https://mcp.feishu.cn/mcp',
+            transport: 'http',
+            headers: {
+              'X-Lark-MCP-Allowed-Tools': 'search-doc,fetch-doc',
+            },
+            auth: { type: 'custom', in: 'header', name: 'X-Lark-MCP-TAT', prefix: null },
+          },
+          recommended: true,
+        },
+      ],
+    };
+    expect(catalogInstallDraft(feishuWithHeaders).draft).toMatchObject({
+      slug: 'feishu',
+      provider: 'mcp',
+      url: 'https://mcp.feishu.cn/mcp',
+      headers: { 'X-Lark-MCP-Allowed-Tools': 'search-doc,fetch-doc' },
+      auth: { type: 'custom', in: 'header', name: 'X-Lark-MCP-TAT' },
+    });
+  });
+
   test('an OpenAPI document lists its operations as tools', () => {
     expect(
       specOperations({

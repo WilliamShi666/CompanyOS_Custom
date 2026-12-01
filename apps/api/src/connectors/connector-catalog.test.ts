@@ -178,6 +178,13 @@ describe('bilingual search, aliases, and china-ecosystem section', () => {
         aliases: ['Lark', '字节'],
         categories: ['china-ecosystem', 'communication'],
         sourceTrust: 'official_direct',
+        cnSetup: {
+          mode: 'token_exchange',
+          fields: [
+            { key: 'app_id', label: 'App ID', required: true },
+            { key: 'app_secret', label: 'App Secret', secret: true, required: true },
+          ],
+        },
       },
       {
         ...item('lark-helper', 'openapi', 'Lark Helper', 'larkhelper.example', 'Helper for Lark'),
@@ -195,6 +202,7 @@ describe('bilingual search, aliases, and china-ecosystem section', () => {
     for (const q of ['飞书', 'Feishu', 'Lark', '字节']) {
       const page = await cat.list({ q });
       expect(page.items[0]?.id).toBe('feishu-mcp');
+      expect(page.items[0]?.cnSetup?.mode).toBe('token_exchange');
     }
 
     const sections = await cat.sections();

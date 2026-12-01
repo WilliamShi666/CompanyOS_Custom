@@ -8,6 +8,7 @@ import {
 } from 'node:crypto';
 import { CompactSign } from 'jose';
 import { safeEgressFetch } from '../shared/ssrf-guard';
+import { readDotPath } from './token-exchange';
 
 const ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -127,33 +128,72 @@ function endpoint(application: OAuth2ApplicationInput, key: keyof OAuth2Applicat
   return value;
 }
 
+function readMappedResponseField(
+  payload: Record<string, unknown>,
+  mappedPath: string | undefined,
+  defaultKey: string,
+): unknown {
+  return mappedPath ? readDotPath(payload, mappedPath) : payload[defaultKey];
+}
+
 function tokenSet(
   payload: Record<string, unknown>,
   application: OAuth2ApplicationInput,
   now: number,
   priorRefreshToken?: string,
 ): OAuth2TokenSet {
-  if (typeof payload.access_token !== 'string' || !payload.access_token) {
+  const map = application.response_field_map;
+  if (map?.ok_field !== undefined) {
+    const actualOk = readDotPath(payload, map.ok_field);
+    const expectedOk = map.ok_value ?? 0;
+    if (actualOk !== expectedOk) {
+      throw new Error(`OAuth2 token response rejected (${map.ok_field}=${String(actualOk ?? 'missing')})`);
+    }
+  }
+  const accessToken = readMappedResponseField(payload, map?.access_token, 'access_token');
+  if (typeof accessToken !== 'string' || !accessToken) {
     throw new Error('OAuth2 token response has no access_token');
   }
-  const expiresIn =
-    typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)
-      ? Math.max(0, payload.expires_in)
-      : 300;
+  const expiresRaw = readMappedResponseField(payload, map?.expires_in, 'expires_in');
+  const parsedExpires =
+    typeof expiresRaw === 'number'
+      ? expiresRaw
+      : typeof expiresRaw === 'string' && /^\d+$/.test(expiresRaw.trim())
+        ? Number(expiresRaw.trim())
+        : Number.NaN;
+  const expiresIn = Number.isFinite(parsedExpires) ? Math.max(0, parsedExpires) : 300;
+  const refreshToken = readMappedResponseField(payload, map?.refresh_token, 'refresh_token');
+  const tokenType = readMappedResponseField(payload, map?.token_type, 'token_type');
+  const scopeRaw = readMappedResponseField(payload, map?.scope, 'scope');
+  const scopes =
+    typeof scopeRaw === 'string'
+      ? scopeRaw.split(/\s+/).filter(Boolean)
+      : Array.isArray(scopeRaw)
+        ? scopeRaw.filter((s): s is string => typeof s === 'string' && s.length > 0)
+        : (application.scopes ?? []);
   return {
-    access_token: payload.access_token,
-    ...(typeof payload.refresh_token === 'string' && payload.refresh_token
-      ? { refresh_token: payload.refresh_token }
+    access_token: accessToken,
+    ...(typeof refreshToken === 'string' && refreshToken
+      ? { refresh_token: refreshToken }
       : priorRefreshToken
         ? { refresh_token: priorRefreshToken }
         : {}),
-    token_type: typeof payload.token_type === 'string' ? payload.token_type : 'Bearer',
+    token_type: typeof tokenType === 'string' ? tokenType : 'Bearer',
     expires_at: now + expiresIn * 1000,
-    scopes:
-      typeof payload.scope === 'string'
-        ? payload.scope.split(/\s+/).filter(Boolean)
-        : (application.scopes ?? []),
+    scopes,
   };
+}
+
+function applyRequestFieldMap(
+  params: URLSearchParams,
+  fieldMap: Record<string, string> | undefined,
+): URLSearchParams {
+  if (!fieldMap) return params;
+  const mapped = new URLSearchParams();
+  for (const [key, value] of params.entries()) {
+    mapped.set(fieldMap[key] || key, value);
+  }
+  return mapped;
 }
 
 async function tokenRequest(
@@ -168,9 +208,17 @@ async function tokenRequest(
   for (const [key, value] of Object.entries(application.token_params ?? {})) body.set(key, value);
   if (application.resource) body.set('resource', application.resource);
   if (application.audience) body.set('audience', application.audience);
+  const mappedBody = applyRequestFieldMap(body, application.request_field_map);
+  let requestBody: BodyInit;
+  if (application.token_request_format === 'json') {
+    headers.set('content-type', 'application/json; charset=utf-8');
+    requestBody = JSON.stringify(Object.fromEntries(mappedBody.entries()));
+  } else {
+    requestBody = mappedBody;
+  }
   const response = await providerFetch(
     tokenUrl,
-    { method: 'POST', headers, body, signal: AbortSignal.timeout(10_000) },
+    { method: 'POST', headers, body: requestBody, signal: AbortSignal.timeout(10_000) },
     runtime,
   );
   const payload = await boundedJson(response);
@@ -199,17 +247,22 @@ export function buildOAuth2AuthorizationRequest(
   const authorizationUrl = endpoint(application, 'authorization_url');
   const bytes = input.randomBytes ?? randomBytes;
   const state = bytes(32).toString('base64url');
+  const usePkce = application.use_pkce !== false;
   const pkceVerifier = bytes(32).toString('base64url');
   const codeChallenge = createHash('sha256').update(pkceVerifier).digest('base64url');
+  const fieldMap = application.request_field_map;
+  const paramName = (key: string) => (fieldMap && fieldMap[key]) || key;
   const url = new URL(authorizationUrl);
-  url.searchParams.set('response_type', 'code');
-  url.searchParams.set('client_id', application.client_id);
-  url.searchParams.set('redirect_uri', input.callbackUrl);
-  url.searchParams.set('state', state);
-  url.searchParams.set('code_challenge', codeChallenge);
-  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set(paramName('response_type'), 'code');
+  url.searchParams.set(paramName('client_id'), application.client_id);
+  url.searchParams.set(paramName('redirect_uri'), input.callbackUrl);
+  url.searchParams.set(paramName('state'), state);
+  if (usePkce) {
+    url.searchParams.set('code_challenge', codeChallenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+  }
   const scopes = input.scopes ?? application.scopes;
-  if (scopes?.length) url.searchParams.set('scope', scopes.join(' '));
+  if (scopes?.length) url.searchParams.set(paramName('scope'), scopes.join(' '));
   // RFC 8707: bind the grant to the protected resource. MCP requires it on the
   // authorization request as well as on every token request.
   if (application.resource) url.searchParams.set('resource', application.resource);
@@ -233,16 +286,15 @@ export async function exchangeOAuth2AuthorizationCode(
   input: { code: string; callbackUrl: string; pkceVerifier: string },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<OAuth2TokenSet> {
-  return tokenRequest(
-    application,
-    new URLSearchParams({
-      grant_type: 'authorization_code',
-      code: input.code,
-      redirect_uri: input.callbackUrl,
-      code_verifier: input.pkceVerifier,
-    }),
-    runtime,
-  );
+  const params = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code: input.code,
+    redirect_uri: input.callbackUrl,
+  });
+  if (application.use_pkce !== false) {
+    params.set('code_verifier', input.pkceVerifier);
+  }
+  return tokenRequest(application, params, runtime);
 }
 
 export async function refreshOAuth2Token(

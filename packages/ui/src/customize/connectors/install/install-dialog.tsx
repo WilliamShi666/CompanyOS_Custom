@@ -1,5 +1,6 @@
 'use client';
 
+import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
 import { useId, useState } from 'react';
 
 import { Badge } from '../../../primitives/badge';
@@ -17,6 +18,21 @@ import {
   ModalTitle,
 } from '../../../primitives/modal';
 import { useTranslations } from '../../../i18n';
+import {
+  CnByoAppForm,
+  buildCnTokenExchangeConfig,
+  buildTokenExchangeFromCnSetup,
+  cnByoAppDraftValid,
+  detectCnByoPreset,
+  emptyCnByoAppDraft,
+  type CnByoAppDraft,
+  type CnByoPreset,
+} from '../cn/cn-byo-app-form';
+import {
+  PlazaKeyModeSelector,
+  type PlazaKeyMode,
+} from '../cn/plaza-key-mode-selector';
+import { SourceTrustBadge, type SourceTrust } from '../cn/source-trust-badge';
 
 import { wayKindLabel, type WayKind } from './way-kind';
 
@@ -26,6 +42,17 @@ export interface InstallWay {
   oneClick: boolean;
   /** The server URL of an MCP way, when the catalogue has one. */
   url?: string | null;
+}
+
+export interface InstallDialogSubmission {
+  name: string;
+  plaza?: {
+    mode: PlazaKeyMode;
+    sharedKeyValue?: string;
+    byoKeyValue?: string;
+    replaceShared?: boolean;
+  };
+  tokenExchange?: TokenExchangeConfig;
 }
 
 /** Kortix's own Google servers (the API's `connectors/google`): Kortix connects, not the vendor's MCP server. */
@@ -44,6 +71,11 @@ export function InstallDialog({
   pending,
   onOpenChange,
   onConfirm,
+  sourceTrust,
+  plazaGroup,
+  cnSetup,
+  plazaState,
+  onConfirmOptions,
 }: {
   appName: string;
   way: InstallWay;
@@ -51,30 +83,99 @@ export function InstallDialog({
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: (name: string) => void;
+  sourceTrust?: SourceTrust;
+  plazaGroup?: string | null;
+  cnSetup?: CnSetupMetadata | null;
+  plazaState?: {
+    sharedConfigured: boolean;
+    canManageShared: boolean;
+    hasPersonalKey?: boolean;
+  };
+  onConfirmOptions?: (submission: InstallDialogSubmission) => void;
 }) {
   const t = useTranslations('connectorPages');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const id = useId();
   const [name, setName] = useState(appName);
   const [renaming, setRenaming] = useState(false);
-  const valid = name.trim().length > 0;
+
+  const activePlazaGroup = plazaGroup ?? null;
+  const hasPlaza = Boolean(activePlazaGroup) || cnSetup?.mode === 'plaza_key';
+  const [plazaMode, setPlazaMode] = useState<PlazaKeyMode>('shared');
+  const [sharedKeyValue, setSharedKeyValue] = useState('');
+  const [byoKeyValue, setByoKeyValue] = useState('');
+  const [replaceShared, setReplaceShared] = useState(false);
+
+  const detectedPreset: CnByoPreset | null =
+    way.kind !== 'composio' && way.kind !== 'kortix' && !hasPlaza
+      ? detectCnByoPreset({ name: appName, url: way.url })
+      : null;
+  const showByoForm =
+    cnSetup?.mode === 'token_exchange' ||
+    (cnSetup == null && detectedPreset !== null && !way.oneClick);
+  const [byoDraft, setByoDraft] = useState<CnByoAppDraft>(() =>
+    emptyCnByoAppDraft(
+      detectedPreset ?? 'feishu',
+      way.url?.includes('larksuite.com') ? 'intl' : 'cn',
+    ),
+  );
+  const [genericFieldValues, setGenericFieldValues] = useState<Record<string, string>>({});
+
+  const useGenericCnFields =
+    showByoForm && detectedPreset === null && Boolean(cnSetup?.fields?.length);
+  const tokenExchangeConfig = showByoForm
+    ? useGenericCnFields && cnSetup
+      ? buildTokenExchangeFromCnSetup(cnSetup, genericFieldValues)
+      : buildCnTokenExchangeConfig(byoDraft)
+    : null;
+
+  const nameValid = name.trim().length > 0;
+  const plazaValid =
+    !hasPlaza ||
+    !onConfirmOptions ||
+    (plazaMode === 'shared'
+      ? (Boolean(plazaState?.sharedConfigured) && !replaceShared) ||
+        (Boolean(plazaState?.canManageShared) && sharedKeyValue.trim().length > 0)
+      : Boolean(plazaState?.hasPersonalKey) || byoKeyValue.trim().length > 0);
+  const byoValid =
+    !showByoForm ||
+    !onConfirmOptions ||
+    (useGenericCnFields ? tokenExchangeConfig !== null : cnByoAppDraftValid(byoDraft));
+  const valid = nameValid && plazaValid && byoValid;
 
   return (
     <Modal open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <ModalContent className="lg:max-w-md">
         <ModalHeader>
-          <ModalTitle className="flex items-center gap-2">
+          <ModalTitle className="flex flex-wrap items-center gap-2">
             {t('installTitle', { name: appName })}
             <Badge variant="muted" size="xs">
               {wayKindLabel(way.kind)}
             </Badge>
+            <SourceTrustBadge sourceTrust={sourceTrust} />
           </ModalTitle>
           <ModalDescription>{wayDescription(t, way, appName)}</ModalDescription>
         </ModalHeader>
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (valid && !pending) onConfirm(name.trim());
+            if (!valid || pending) return;
+            const trimmedName = name.trim();
+            onConfirmOptions?.({
+              name: trimmedName,
+              ...(hasPlaza
+                ? {
+                    plaza: {
+                      mode: plazaMode,
+                      ...(sharedKeyValue.trim() ? { sharedKeyValue: sharedKeyValue.trim() } : {}),
+                      ...(byoKeyValue.trim() ? { byoKeyValue: byoKeyValue.trim() } : {}),
+                      ...(replaceShared ? { replaceShared } : {}),
+                    },
+                  }
+                : {}),
+              ...(tokenExchangeConfig ? { tokenExchange: tokenExchangeConfig } : {}),
+            });
+            onConfirm(trimmedName);
           }}
         >
           <ModalBody className="space-y-4">
@@ -106,6 +207,55 @@ export function InstallDialog({
                 </Button>
               </p>
             )}
+            {hasPlaza ? (
+              <PlazaKeyModeSelector
+                plazaGroup={activePlazaGroup ?? 'aliyun-bailian'}
+                mode={plazaMode}
+                onModeChange={setPlazaMode}
+                sharedConfigured={plazaState?.sharedConfigured ?? false}
+                canManageShared={plazaState?.canManageShared ?? true}
+                sharedKeyValue={sharedKeyValue}
+                onSharedKeyValueChange={setSharedKeyValue}
+                replaceShared={replaceShared}
+                onReplaceSharedChange={setReplaceShared}
+                hasPersonalKey={plazaState?.hasPersonalKey ?? false}
+                byoKeyValue={byoKeyValue}
+                onByoKeyValueChange={setByoKeyValue}
+                disabled={pending}
+              />
+            ) : null}
+            {showByoForm ? (
+              useGenericCnFields && cnSetup?.fields ? (
+                <div className="space-y-3">
+                  {cnSetup.fields.map((field) => (
+                    <Field key={field.key}>
+                      <FieldLabel htmlFor={`${id}-cn-${field.key}`}>{field.label}</FieldLabel>
+                      <Input
+                        id={`${id}-cn-${field.key}`}
+                        type={field.secret ? 'password' : 'text'}
+                        value={genericFieldValues[field.key] ?? ''}
+                        onChange={(event) =>
+                          setGenericFieldValues((prev) => ({
+                            ...prev,
+                            [field.key]: event.target.value,
+                          }))
+                        }
+                        placeholder={field.placeholder}
+                        autoComplete="off"
+                        disabled={pending}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              ) : (
+                <CnByoAppForm
+                  value={byoDraft}
+                  onChange={setByoDraft}
+                  disabled={pending}
+                  idPrefix={`${id}-cn-byo`}
+                />
+              )
+            ) : null}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
             <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={pending}>

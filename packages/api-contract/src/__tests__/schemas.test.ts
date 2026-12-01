@@ -51,6 +51,7 @@ import {
   SharingIntentSchema,
   TriggerListSchema,
   TriggerSchema,
+  TokenExchangeConfigSchema,
   UpdateConnectionCredentialInputSchema,
 } from '../index';
 
@@ -1254,6 +1255,51 @@ describe('session connection contracts', () => {
         },
       }).success,
     ).toBe(false);
+    expect(
+      UpdateConnectionCredentialInputSchema.parse({
+        token_exchange: {
+          token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+          params: { app_id: 'cli_123', app_secret: 'sec_123' },
+          response_mapping: {
+            access_token_path: 'tenant_access_token',
+            expires_in_path: 'expire',
+            ok_field: 'code',
+            ok_value: 0,
+            error_message_path: 'msg',
+          },
+        },
+      }),
+    ).toEqual({
+      token_exchange: {
+        token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+        method: 'POST',
+        request_format: 'json',
+        params: { app_id: 'cli_123', app_secret: 'sec_123' },
+        response_mapping: {
+          access_token_path: 'tenant_access_token',
+          expires_in_path: 'expire',
+          ok_field: 'code',
+          ok_value: 0,
+          error_message_path: 'msg',
+        },
+      },
+    });
+    for (const badUrl of [
+      'http://127.0.0.1:8080/token',
+      'https://127.0.0.1:8080/token',
+      'https://10.0.0.1/token',
+      'https://169.254.169.254/latest',
+      'https://localhost/token',
+      'http://api.example.com/token',
+    ]) {
+      expect(
+        TokenExchangeConfigSchema.safeParse({
+          token_url: badUrl,
+          params: { app_id: 'a' },
+          response_mapping: { access_token_path: 'access_token' },
+        }).success,
+      ).toBe(false);
+    }
   });
 });
 
@@ -1541,6 +1587,36 @@ describe('native OAuth2 lifecycle schemas', () => {
         private_key: 'private-key',
       }).success,
     ).toBe(true);
+  });
+
+  test('accepts optional OAuth2 dialect overrides without breaking RFC 6749 defaults', () => {
+    expect(
+      OAuth2ApplicationInputSchema.parse({
+        authorization_url: 'https://login.dingtalk.com/oauth2/auth',
+        token_url: 'https://api.dingtalk.com/v1.0/oauth2/userAccessToken',
+        client_id: 'ding-app',
+        token_endpoint_auth_method: 'client_secret_post',
+        client_secret: 'ding-secret',
+        token_request_format: 'json',
+        use_pkce: false,
+        request_field_map: {
+          client_id: 'clientId',
+          client_secret: 'clientSecret',
+          grant_type: 'grantType',
+          refresh_token: 'refreshToken',
+        },
+        response_field_map: {
+          access_token: 'accessToken',
+          refresh_token: 'refreshToken',
+          expires_in: 'expireIn',
+          ok_field: 'code',
+          ok_value: 0,
+        },
+      }),
+    ).toMatchObject({
+      token_request_format: 'json',
+      use_pkce: false,
+    });
   });
 
   test('validates authorization and device start inputs', () => {

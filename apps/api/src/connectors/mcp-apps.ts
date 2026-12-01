@@ -32,9 +32,11 @@ import { appNameKey } from './connect-direct-twins';
 import { googleMcpUrl } from './google/host';
 import { kortixOAuthClients } from './kortix-oauth-clients';
 import {
+  type CnSetupMetadata,
   type ComposioCatalogCard,
   type ConnectorCatalogItem,
   type ConnectorSurfaceVariant,
+  type ConnectorTemplate,
   type KortixApp,
   connectorCatalogItems,
   connectorCatalogSurfaces,
@@ -43,6 +45,7 @@ import {
   surfaceRank,
   variantRank,
 } from './connector-catalog';
+import { CN_CATALOG_APPS } from './cn-catalog';
 
 export type KortixOAuthClientName = 'google' | 'github' | 'slack' | 'hubspot' | 'asana' | 'box' | 'x';
 
@@ -97,6 +100,12 @@ export interface McpApp {
   sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
   /** Managed plaza grouping key for shared API key reuse. */
   plazaGroup?: string;
+  /** Default connector auth template when installed from the catalog. */
+  connectorAuth?: ConnectorTemplate['auth'];
+  /** Default non-secret static headers forwarded on install (e.g. Feishu X-Lark-MCP-Allowed-Tools). */
+  connectorHeaders?: Record<string, string>;
+  /** Structured setup metadata for China ecosystem BYO / plaza key forms. */
+  cnSetup?: CnSetupMetadata;
 }
 
 const DCR = { kind: 'dcr' } as const;
@@ -213,53 +222,6 @@ export const MCP_APPS: readonly McpApp[] = [
     auth: { kind: 'kortix_client', client: 'x', issuer: 'https://api.x.com', authorizationUrl: 'https://x.com/i/oauth2/authorize', tokenUrl: 'https://api.x.com/2/oauth2/token', revocationUrl: 'https://api.x.com/2/oauth2/revoke', tokenEndpointAuthMethod: 'client_secret_basic', scopes: ['tweet.read', 'tweet.write', 'users.read', 'offline.access'] },
     access: 'Read posts and accounts, and post as you; the access lasts until you remove it.',
   },
-  // Phase 0 China ecosystem seed entries (`china-ecosystem` section).
-  {
-    slug: 'amap',
-    name: 'Amap',
-    displayNameZh: '高德地图',
-    displayNameEn: 'Amap',
-    aliases: ['高德地图', '高德', 'Amap', 'AutoNavi', 'Gaode'],
-    description: 'Maps, geocoding, POI search, weather and route planning.',
-    domain: 'amap.com',
-    categories: ['china-ecosystem', 'operations'],
-    url: 'https://mcp.amap.com/sse',
-    transport: 'sse',
-    icon: false,
-    auth: NONE,
-    sourceTrust: 'official_direct',
-  },
-  {
-    slug: 'gitee',
-    name: 'Gitee',
-    displayNameZh: 'Gitee',
-    displayNameEn: 'Gitee',
-    aliases: ['Gitee', '码云', 'OSChina'],
-    description: 'Repositories, issues, pull requests and code hosting on Gitee.',
-    domain: 'gitee.com',
-    categories: ['china-ecosystem', 'developer-tools'],
-    url: 'https://api.gitee.com/mcp',
-    transport: 'http',
-    icon: false,
-    auth: NONE,
-    sourceTrust: 'official_direct',
-  },
-  {
-    slug: 'aliyun_bailian',
-    name: 'Aliyun Bailian',
-    displayNameZh: '阿里云百炼',
-    displayNameEn: 'Aliyun Bailian',
-    aliases: ['阿里云百炼', '百炼', 'DashScope', 'Bailian', 'Aliyun Bailian', 'Alibaba Cloud'],
-    description: 'Alibaba Cloud Model Studio managed MCP plaza and AI services.',
-    domain: 'bailian.console.aliyun.com',
-    categories: ['china-ecosystem', 'developer-tools'],
-    url: 'https://dashscope.aliyuncs.com/api/v1/mcps',
-    transport: 'http',
-    icon: false,
-    auth: NONE,
-    sourceTrust: 'managed_plaza',
-    plazaGroup: 'aliyun-bailian',
-  },
 ];
 
 export { kortixOAuthClients };
@@ -270,7 +232,7 @@ export function mcpAppAvailable(app: McpApp, clients = kortixOAuthClients()): bo
 }
 
 export function availableMcpApps(clients = kortixOAuthClients()): McpApp[] {
-  return MCP_APPS.filter((app) => mcpAppAvailable(app, clients));
+  return [...MCP_APPS, ...CN_CATALOG_APPS].filter((app) => mcpAppAvailable(app, clients));
 }
 
 /** `https://Mcp.Linear.app/mcp/` and `https://mcp.linear.app/mcp` are one server. */
@@ -384,19 +346,21 @@ export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
     popularity: rank === -1 ? null : 1_000_000 + POPULAR.length - rank,
     mcpUrl: app.url,
     oauth: true,
-    oneClick: true,
+    oneClick: app.auth.kind !== 'none' || !app.connectorAuth,
     ...(app.access ? { access: app.access } : {}),
     ...(app.displayNameZh ? { displayNameZh: app.displayNameZh } : {}),
     ...(app.displayNameEn ? { displayNameEn: app.displayNameEn } : {}),
     ...(app.aliases?.length ? { aliases: app.aliases } : {}),
     ...(app.sourceTrust ? { sourceTrust: app.sourceTrust } : {}),
     ...(app.plazaGroup ? { plazaGroup: app.plazaGroup } : {}),
+    ...(app.cnSetup ? { cnSetup: app.cnSetup } : {}),
   };
 }
 
 /** The one surface Install builds the connector from: the vendor's MCP server. */
 export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
   const transport = app.transport ?? 'http';
+  const oneClick = app.auth.kind !== 'none' || !app.connectorAuth;
   return {
     id: `kortix:${app.slug}:mcp`,
     kind: 'mcp',
@@ -407,9 +371,38 @@ export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
     transports: [transport],
     requiresAuth: true,
     command: null,
-    connector: { provider: 'mcp', url: app.url, transport },
-    oneClick: true,
+    connector: {
+      provider: 'mcp',
+      url: app.url,
+      transport,
+      ...(app.connectorAuth ? { auth: app.connectorAuth } : {}),
+      ...(app.connectorHeaders ? { headers: app.connectorHeaders } : {}),
+    },
+    oneClick,
   };
+}
+
+function mcpAppSurfaces(app: McpApp): ConnectorSurfaceVariant[] {
+  const base = mcpAppSurface(app);
+  const extraRegions = (app.cnSetup?.regions ?? []).filter((region) => region.mcpUrl !== app.url);
+  if (extraRegions.length === 0) return [base];
+  const transport = app.transport ?? 'http';
+  return [
+    base,
+    ...extraRegions.map((region) => ({
+      ...base,
+      id: `kortix:${app.slug}:mcp:${region.id}`,
+      name: `${app.name} (${region.label})`,
+      url: region.mcpUrl,
+      connector: {
+        provider: 'mcp' as const,
+        url: region.mcpUrl,
+        transport,
+        ...(app.connectorAuth ? { auth: app.connectorAuth } : {}),
+        ...(app.connectorHeaders ? { headers: app.connectorHeaders } : {}),
+      },
+    })),
+  ];
 }
 
 /** A managed toolkit as a way to connect its app. */
@@ -667,7 +660,7 @@ export async function connectorsV2Surfaces(
     ...KORTIX_APPS.filter((entry) => entry.domain === domain).map(kortixSurface),
     ...availableMcpApps()
       .filter((app) => app.domain === domain)
-      .map(mcpAppSurface),
+      .flatMap(mcpAppSurfaces),
   ];
   const registryDomains = new Set(
     records.filter((item) => !item.feeds.includes('kortix') && item.kind !== 'composio').map((item) => item.registryDomain ?? item.domain),

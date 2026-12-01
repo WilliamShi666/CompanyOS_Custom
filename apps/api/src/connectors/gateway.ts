@@ -113,6 +113,12 @@ export interface GatewayConnector {
    *  action defaults to require_approval unless an explicit policy opens it.
    *  Optional (absent = not sensitive) so fixtures/callers needn't set it. */
   sensitive?: boolean;
+  /** Trust classification from the catalog (`official_direct`, `managed_plaza`, `builtin_adapter`). */
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
+  /** Managed plaza key group (`aliyun-bailian`, `modelscope`, `tencent-cloud`). */
+  plazaGroup?: string;
+  /** Optional inline override for workspace `allowManagedPlazaConnectors` policy (primarily for tests). */
+  allowManagedPlazaConnectors?: boolean;
 }
 
 export interface GatewayAction {
@@ -432,6 +438,8 @@ export interface GatewayDeps {
   enforcePolicies?: boolean;
   /** Upstream deadline per call. Default: KORTIX_CONNECTOR_CALL_TIMEOUT_MS (60 s). */
   callTimeoutMs?: number;
+  /** Workspace policy loader: whether `managed_plaza` connectors are allowed. Defaults to true when omitted. */
+  loadAllowManagedPlazaConnectors?(projectId: string): Promise<boolean>;
 }
 
 /** Result of a `computer` connector call (gateway maps it onto a CallResult). */
@@ -784,7 +792,7 @@ async function connectorUsable(
   connector: GatewayConnector,
   input: CallInput,
   credentialOverride?: string | null,
-): Promise<{ ok: true; secret: string | null } | { ok: false; reason: string }> {
+): Promise<{ ok: true; secret: string | null } | { ok: false; reason: string; message?: string }> {
   // Composio never uses connector credentials. Its account binding and session
   // id are server-owned fields on the selected connector_connections row. This
   // branch also lets no-auth toolkits execute without inventing a credential.
@@ -809,7 +817,16 @@ async function connectorUsable(
   if (!connector.hasAuth) return { ok: true, secret: null };
   if (credentialOverride != null) return { ok: true, secret: credentialOverride };
   const secret = await deps.resolveCredential(connector, null);
-  if (secret == null) return { ok: false, reason: 'needs_auth' };
+  if (secret == null) {
+    if (connector.plazaGroup) {
+      return {
+        ok: false,
+        reason: 'credential_required',
+        message: `Configure the workspace shared key or bind your personal BYO API key for ${connector.slug}.`,
+      };
+    }
+    return { ok: false, reason: 'needs_auth' };
+  }
   return { ok: true, secret };
 }
 
@@ -979,6 +996,21 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     return { status: 'denied', reason };
   }
 
+  if (connector.sourceTrust === 'managed_plaza') {
+    const allowed =
+      connector.allowManagedPlazaConnectors ??
+      (deps.loadAllowManagedPlazaConnectors
+        ? await deps.loadAllowManagedPlazaConnectors(input.projectId)
+        : true);
+    if (!allowed) {
+      const reason = 'managed_plaza_blocked_by_workspace_policy';
+      const message =
+        'Managed plaza connectors are disabled by workspace policy (allowManagedPlazaConnectors=false).';
+      await audit(deps, input, connector, 'denied', null, { reason });
+      return { status: 'denied', reason, message };
+    }
+  }
+
   const action = await deps.loadAction(connector.connectorId, input.actionPath, connector.provider);
   if (!action) {
     const suggestions = deps.suggestActions
@@ -1074,7 +1106,11 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     await audit(deps, input, connector, 'denied', action.risk, {
       reason: usable.reason,
     });
-    return { status: 'denied', reason: usable.reason };
+    return {
+      status: 'denied',
+      reason: usable.reason,
+      ...(usable.message ? { message: usable.message } : {}),
+    };
   }
 
   const executionArgs = emailExecution.args;

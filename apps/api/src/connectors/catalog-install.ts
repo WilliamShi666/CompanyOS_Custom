@@ -129,6 +129,7 @@ export function catalogInstallDraft(
       ...(t.transport ? { transport: t.transport } : {}),
       ...(t.endpoint ? { endpoint: t.endpoint } : {}),
       ...(t.spec ? { spec: t.spec } : {}),
+      ...(t.headers && Object.keys(t.headers).length > 0 ? { headers: t.headers } : {}),
       ...(t.auth ? { auth: { type: t.auth.type, in: t.auth.in, ...(t.auth.name ? { name: t.auth.name } : {}), ...(t.auth.prefix ? { prefix: t.auth.prefix } : {}) } } : {}),
       create_only: true,
     },

@@ -9,6 +9,26 @@ import type { ConnectorAuthDiscovery } from '../auth-discovery';
 import { discoverProtectedResourceOAuth2, mcpSignInCheck } from '../oauth2-resource-discovery';
 import type { ConnectorRouterDeps, CrudOutcome } from '../router';
 import { customSourceRefusal } from './custom-source';
+import { isManagedPlazaAllowedForProject } from '../credentials';
+import { plazaTrustMetaOf } from '../db-deps-gateway';
+
+export async function managedPlazaPolicyBlocked(
+  deps: ConnectorRouterDeps,
+  projectId: string,
+): Promise<Record<string, unknown> | null> {
+  const override = (deps as { allowManagedPlazaConnectors?: (id: string) => Promise<boolean> })
+    .allowManagedPlazaConnectors;
+  const allowed =
+    typeof override === 'function'
+      ? await override(projectId)
+      : await isManagedPlazaAllowedForProject(projectId);
+  if (allowed) return null;
+  return {
+    error: 'managed_plaza_blocked_by_workspace_policy',
+    code: 'managed_plaza_blocked_by_workspace_policy',
+    message: 'Managed plaza connectors are disabled by workspace policy.',
+  };
+}
 
 /** The CLI's `kortix connectors credential --oauth2-client-credentials` body. */
 const OAuth2ConnectionBody = z
@@ -301,6 +321,16 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
         );
       }
       delete body.allow_legacy_pipedream;
+      const isManagedPlaza =
+        body?.sourceTrust === 'managed_plaza' ||
+        (body?.provider === 'mcp' &&
+          typeof body?.url === 'string' &&
+          plazaTrustMetaOf({ providerType: 'mcp', config: { url: body.url }, authSecret: null })
+            .sourceTrust === 'managed_plaza');
+      if (isManagedPlaza) {
+        const blocked = await managedPlazaPolicyBlocked(deps, projectId);
+        if (blocked) return c.json(blocked, 403);
+      }
       const refused = await customSourceRefusal(c, deps, projectId, body);
       if (refused) return c.json(refused, 403);
       let authDiscovery: ConnectorAuthDiscovery | undefined;
@@ -412,7 +442,9 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
             error:
               body?.oauth2 != null
                 ? (parsed.error.issues[0]?.message ?? 'invalid OAuth2 credential')
-                : 'value is required',
+                : body?.token_exchange != null
+                  ? (parsed.error.issues[0]?.message ?? 'invalid token_exchange credential')
+                  : 'value is required',
           },
           400,
         );

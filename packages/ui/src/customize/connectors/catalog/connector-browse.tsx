@@ -23,6 +23,7 @@ import {
 import { cn } from '../../../internal/lib/utils';
 import { InstallButton } from '../install/install-menu';
 import { ConnectorLogo } from '../../../internal/connector-logo/connector-logo';
+import { SourceTrustBadge } from '../cn/source-trust-badge';
 import {
   catalogEntryKindLabel,
   catalogEntryLogoSource,
@@ -42,6 +43,8 @@ export interface CatalogInstall {
   /** The app slug being installed, or `null`. */
   pendingKey: string | null;
   onInstall: (entry: CatalogEntry) => void;
+  /** Workspace policy gate for `managed_plaza` connectors (default `true`). */
+  allowManagedPlazaConnectors?: boolean;
 }
 
 /** The Install control is offered only where the caller may add the app. */
@@ -62,11 +65,13 @@ function CatalogAffordance({
   entry,
   displayName,
   connected,
+  disabledByPolicy,
   install,
 }: {
   entry: CatalogEntry;
   displayName: string;
   connected: boolean;
+  disabledByPolicy: boolean;
   install: CatalogInstall;
 }) {
   const t = useTranslations('connectorPages');
@@ -74,6 +79,13 @@ function CatalogAffordance({
     return (
       <Badge variant="success" size="sm" data-testid="catalog-connected">
         {t('added')}
+      </Badge>
+    );
+  }
+  if (disabledByPolicy) {
+    return (
+      <Badge variant="muted" size="xs" data-testid="catalog-policy-disabled">
+        Disabled
       </Badge>
     );
   }
@@ -113,26 +125,41 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
   connectedKeys,
   hrefFor,
   install,
+  allowManagedPlazaConnectors,
 }: {
   entry: CatalogEntry;
   connectedKeys: ReadonlySet<string>;
   hrefFor: (entry: CatalogEntry) => string;
   install: CatalogInstall;
+  allowManagedPlazaConnectors: boolean;
 }) {
   const locale = useLocale();
   const displayName = formatConnectorDisplayName(entry, locale);
   const href = hrefFor(entry);
   const connected = isCatalogEntryConnected(entry, connectedKeys);
+  const sourceTrust = entry.sourceTrust ?? entry.connector.sourceTrust;
+  const disabledByPolicy = sourceTrust === 'managed_plaza' && !allowManagedPlazaConnectors;
   const shared = {
     variant: 'plain' as const,
     leading: <ConnectorLogo source={catalogEntryLogoSource(entry)} size="lg" />,
     title: displayName,
-    subtitle: <span className="text-muted-foreground text-xs">{catalogEntryKindLabel(entry)}</span>,
+    subtitle: (
+      <>
+        <span className="text-muted-foreground text-xs">{catalogEntryKindLabel(entry)}</span>
+        <SourceTrustBadge sourceTrust={sourceTrust} />
+        {disabledByPolicy ? (
+          <span className="text-muted-foreground text-xs" data-testid="managed-plaza-disabled">
+            Disabled by workspace policy
+          </span>
+        ) : null}
+      </>
+    ),
     trailing: (
       <CatalogAffordance
         entry={entry}
         displayName={displayName}
         connected={connected}
+        disabledByPolicy={disabledByPolicy}
         install={install}
       />
     ),
@@ -143,7 +170,8 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
     <CatalogCard
       {...shared}
       href={href}
-      trailingInteractive={!connected && canInstallEntry(install)}
+      disabled={disabledByPolicy && !connected}
+      trailingInteractive={!connected && !disabledByPolicy && canInstallEntry(install)}
     />
   );
 });
@@ -228,6 +256,7 @@ export function ConnectorBrowse({
   emptyTitle,
   emptyDescription,
   suppressNoMatch = false,
+  allowManagedPlazaConnectors,
 }: {
   state: CatalogState;
   connectedKeys: ReadonlySet<string>;
@@ -240,7 +269,11 @@ export function ConnectorBrowse({
    *  connectors, KRTX-2531): the catalogue's "No matches" must not contradict
    *  them underneath. */
   suppressNoMatch?: boolean;
+  /** Workspace policy gate for `managed_plaza` connectors (default `true`). */
+  allowManagedPlazaConnectors?: boolean;
 }) {
+  const managedPlazaAllowed =
+    allowManagedPlazaConnectors ?? install.allowManagedPlazaConnectors ?? true;
   const { activeQuery, entries, total } = state;
   const searching = activeQuery.length > 0;
 
@@ -315,6 +348,7 @@ export function ConnectorBrowse({
               connectedKeys={connectedKeys}
               hrefFor={hrefFor}
               install={install}
+              allowManagedPlazaConnectors={managedPlazaAllowed}
             />
           ))}
           {/* Inside the grid, not under it, so the next page's cards land

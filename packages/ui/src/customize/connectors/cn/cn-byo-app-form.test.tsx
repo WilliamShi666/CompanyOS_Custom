@@ -1,0 +1,178 @@
+import { describe, expect, test } from 'bun:test';
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import {
+  CnByoAppForm,
+  buildCnTokenExchangeConfig,
+  buildTokenExchangeFromCnSetup,
+  cnByoAppDraftValid,
+  detectCnByoPreset,
+  emptyCnByoAppDraft,
+  type CnByoAppDraft,
+} from './cn-byo-app-form';
+
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+
+describe('buildCnTokenExchangeConfig', () => {
+  test('builds Feishu CN and Intl token_exchange payloads without raw JSON input', () => {
+    const cn = buildCnTokenExchangeConfig({
+      preset: 'feishu',
+      region: 'cn',
+      appId: 'cli_synthetic_cn',
+      appSecret: 'secret_synthetic_cn',
+    });
+    expect(cn).toEqual({
+      token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+      method: 'POST',
+      request_format: 'json',
+      params: { app_id: 'cli_synthetic_cn', app_secret: 'secret_synthetic_cn' },
+      response_mapping: {
+        access_token_path: 'tenant_access_token',
+        expires_in_path: 'expire',
+        ok_field: 'code',
+        ok_value: 0,
+        error_message_path: 'msg',
+      },
+    });
+
+    const intl = buildCnTokenExchangeConfig({
+      preset: 'feishu',
+      region: 'intl',
+      appId: 'cli_synthetic_intl',
+      appSecret: 'secret_synthetic_intl',
+    });
+    expect(intl?.token_url).toBe(
+      'https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal',
+    );
+  });
+
+  test('builds DingTalk and WeCom token_exchange payloads', () => {
+    const ding = buildCnTokenExchangeConfig({
+      preset: 'dingtalk',
+      region: 'cn',
+      appId: 'ding_synthetic',
+      appSecret: 'ding_secret',
+    });
+    expect(ding).toEqual({
+      token_url: 'https://api.dingtalk.com/v1.0/oauth2/accessToken',
+      method: 'POST',
+      request_format: 'json',
+      params: { appKey: 'ding_synthetic', appSecret: 'ding_secret' },
+      response_mapping: {
+        access_token_path: 'accessToken',
+        expires_in_path: 'expireIn',
+        error_message_path: 'message',
+      },
+    });
+
+    const wecom = buildCnTokenExchangeConfig({
+      preset: 'wecom',
+      region: 'cn',
+      appId: 'ww_synthetic',
+      appSecret: 'wecom_secret',
+    });
+    expect(wecom).toEqual({
+      token_url: 'https://qyapi.weixin.qq.com/cgi-bin/gettoken',
+      method: 'GET',
+      request_format: 'query',
+      params: { corpid: 'ww_synthetic', corpsecret: 'wecom_secret' },
+      response_mapping: {
+        access_token_path: 'access_token',
+        expires_in_path: 'expires_in',
+        ok_field: 'errcode',
+        ok_value: 0,
+        error_message_path: 'errmsg',
+      },
+    });
+  });
+
+  test('detects presets and rejects incomplete drafts', () => {
+    expect(detectCnByoPreset({ slug: 'feishu', name: '飞书 (Feishu)' })).toBe('feishu');
+    expect(detectCnByoPreset({ slug: 'dingtalk', name: '钉钉' })).toBe('dingtalk');
+    expect(detectCnByoPreset({ slug: 'wecom', name: '企业微信' })).toBe('wecom');
+    expect(detectCnByoPreset({ slug: 'amap', name: '高德地图' })).toBeNull();
+
+    const empty = emptyCnByoAppDraft('feishu');
+    expect(cnByoAppDraftValid(empty)).toBe(false);
+    expect(buildCnTokenExchangeConfig(empty)).toBeNull();
+
+    const fromMetadata = buildTokenExchangeFromCnSetup(
+      {
+        mode: 'token_exchange',
+        fields: [
+          { key: 'app_id', label: 'App ID', required: true },
+          { key: 'app_secret', label: 'App Secret', secret: true, required: true },
+        ],
+        regions: [
+          {
+            id: 'cn',
+            label: 'China',
+            mcpUrl: 'https://mcp.feishu.cn/mcp',
+            tokenUrl: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+          },
+          {
+            id: 'intl',
+            label: 'Global',
+            mcpUrl: 'https://mcp.larksuite.com/mcp',
+            tokenUrl: 'https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal',
+          },
+        ],
+        tokenExchange: {
+          token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+          method: 'POST',
+          request_format: 'json',
+          response_mapping: {
+            access_token_path: 'tenant_access_token',
+            expires_in_path: 'expire',
+            ok_field: 'code',
+            ok_value: 0,
+            error_message_path: 'msg',
+          },
+        },
+      },
+      { app_id: 'cli_1', app_secret: 'sec_1' },
+      'intl',
+    );
+    expect(fromMetadata?.token_url).toBe(
+      'https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal',
+    );
+    expect(fromMetadata?.params).toEqual({ app_id: 'cli_1', app_secret: 'sec_1' });
+  });
+});
+
+describe('CnByoAppForm', () => {
+  test('renders Feishu region toggle and updates App ID / App Secret', async () => {
+    let draft: CnByoAppDraft = emptyCnByoAppDraft('feishu', 'cn');
+    let renderer!: ReactTestRenderer;
+    const renderForm = async (next: CnByoAppDraft) => {
+      await act(() => {
+        renderer = create(
+          React.createElement(CnByoAppForm, {
+            value: next,
+            onChange: (updated) => {
+              draft = updated;
+            },
+          }),
+        );
+      });
+    };
+    await renderForm(draft);
+
+    const intlButton = renderer.root
+      .findAllByType('button')
+      .find((b) => b.props['data-region'] === 'intl');
+    expect(intlButton).toBeDefined();
+    await act(() => {
+      intlButton!.props.onClick();
+    });
+    expect(draft.region).toBe('intl');
+
+    const inputs = renderer.root.findAllByType('input');
+    expect(inputs).toHaveLength(2);
+    await act(() => {
+      inputs[0]!.props.onChange({ target: { value: 'cli_test_1' } });
+    });
+    expect(draft.appId).toBe('cli_test_1');
+  });
+});

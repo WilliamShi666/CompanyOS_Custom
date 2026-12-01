@@ -3,7 +3,7 @@ import { withDirectIds, withDirectMcpUrls } from '../connect-direct-twins';
 import { CatalogInstallError, CatalogInstallNeedsUrl, catalogInstallDraft, connectorIdentity, freeSlug, installedSlugs } from '../catalog-install';
 import { customSourceRefusal } from './custom-source';
 import { type ConnectorCatalogDetail, canonicalCatalogId } from '../connector-catalog';
-import { allowedSourceValidationResponse } from './admin';
+import { allowedSourceValidationResponse, managedPlazaPolicyBlocked } from './admin';
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { auth, errors, json } from '../../openapi';
@@ -299,6 +299,11 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
         throw error;
       }
       const { draft, way } = built;
+      const itemTrust = (detail.item as { sourceTrust?: unknown } | undefined)?.sourceTrust;
+      if (itemTrust === 'managed_plaza' || (draft as { sourceTrust?: unknown }).sourceTrust === 'managed_plaza') {
+        const blocked = await managedPlazaPolicyBlocked(deps, projectId);
+        if (blocked) return c.json(blocked, 403);
+      }
       if (body.url) {
         const refused = await customSourceRefusal(c, deps, projectId, draft);
         if (refused) return c.json(refused, 403);

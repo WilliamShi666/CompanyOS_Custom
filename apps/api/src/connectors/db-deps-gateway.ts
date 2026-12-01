@@ -48,12 +48,16 @@ import { APPROVAL_RERUN_WINDOW_MS, DEFAULT_APPROVAL_TTL_SECONDS, approvalNotExpi
 import { connectorAttachmentStore } from './attachments';
 import { gateChannelRead } from './channel-read-scope';
 import { gateChannelWrite } from './channel-write-scope';
+import { PLAZA_SHARED_SECRET_NAMES, plazaSharedSecretName } from '@kortix/shared/workspace-settings';
 import {
   connectionIdsWithCredentials,
   connectionSignedIn,
+  isManagedPlazaAllowedForProject,
   resolveCredentialValue,
   resolveConnectionCredentialValue,
+  resolveMemberCredentialAcrossConnectors,
 } from './credentials';
+import { availableMcpApps } from './mcp-apps';
 import { recordFinishedComposioAuthorization } from './db-deps-connect';
 import { connectorEgressFetch } from './egress';
 import { CredentialNotSharedError } from './gateway';
@@ -309,6 +313,57 @@ async function channelToken(
   return null;
 }
 
+const SHARED_SECRET_TO_PLAZA_GROUP = new Map<string, string>(
+  Object.entries(PLAZA_SHARED_SECRET_NAMES).map(([group, secret]) => [secret, group]),
+);
+
+function normalizeMcpLookupKey(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
+export function plazaTrustMetaOf(
+  row: Pick<ConnectorRow, 'providerType' | 'config' | 'authSecret'>,
+): {
+  sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
+  plazaGroup?: string;
+} {
+  const cfg = (row.config ?? {}) as Record<string, unknown>;
+  const isTrust = (v: unknown): v is 'official_direct' | 'managed_plaza' | 'builtin_adapter' =>
+    v === 'official_direct' || v === 'managed_plaza' || v === 'builtin_adapter';
+  let sourceTrust: 'official_direct' | 'managed_plaza' | 'builtin_adapter' | undefined = isTrust(
+    cfg.sourceTrust,
+  )
+    ? cfg.sourceTrust
+    : undefined;
+  let plazaGroup =
+    typeof cfg.plazaGroup === 'string' && cfg.plazaGroup ? cfg.plazaGroup : undefined;
+
+  if (!plazaGroup && row.authSecret) {
+    plazaGroup = SHARED_SECRET_TO_PLAZA_GROUP.get(row.authSecret);
+  }
+  if ((!sourceTrust || !plazaGroup) && row.providerType === 'mcp') {
+    const key = normalizeMcpLookupKey(typeof cfg.url === 'string' ? cfg.url : null);
+    if (key) {
+      const match = availableMcpApps().find((app) => normalizeMcpLookupKey(app.url) === key);
+      if (match) {
+        if (!sourceTrust && isTrust(match.sourceTrust)) sourceTrust = match.sourceTrust;
+        plazaGroup ??= match.plazaGroup;
+      }
+    }
+  }
+  if (!sourceTrust && plazaGroup) sourceTrust = 'managed_plaza';
+  return {
+    ...(sourceTrust ? { sourceTrust } : {}),
+    ...(plazaGroup ? { plazaGroup } : {}),
+  };
+}
+
 export function toGatewayConnector(
   row: ConnectorRow,
   connection?: {
@@ -326,6 +381,7 @@ export function toGatewayConnector(
   const hasAuth = row.providerType === 'composio'
     ? !composioConnectionIsNoAuth(connection?.metadata)
     : configuredHasAuth;
+  const plazaMeta = plazaTrustMetaOf(row);
   return {
     connectorId: row.connectorId,
     authSecret: row.authSecret,
@@ -339,6 +395,7 @@ export function toGatewayConnector(
     platform: channelPlatform(row.config),
     baseUrl: baseUrlOf(row),
     ...(row.providerType === 'mcp' ? { transport: transportOf(row.config) } : {}),
+    ...plazaMeta,
     auth,
     headers: headersOf(row),
     hasAuth,
@@ -456,10 +513,13 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
         .limit(1);
       if (!row) return null;
+      const plazaMeta = plazaTrustMetaOf(row);
       const connection = await resolveActiveConnectorConnection(principal, row);
-      if (!connection) return null;
+      if (!connection && !plazaMeta.plazaGroup && plazaMeta.sourceTrust !== 'managed_plaza') {
+        return null;
+      }
       const connector = toGatewayConnector(row, connection);
-      if (row.providerType === 'computer') {
+      if (row.providerType === 'computer' && connection) {
         const [machine] = await db
           .select({ tunnelId: connectorConnections.tunnelId })
           .from(connectorConnections)
@@ -705,26 +765,72 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       if (connector.provider === 'composio') {
         return composioConnectedAccountId(connector.connectionMetadata);
       }
+      const requestedExplicitAccount = Boolean(principal.requestedConnectorAccount?.trim());
+      const requestedProjectOnly =
+        principal.requestedConnectorAccount?.trim().toLowerCase() === 'project' ||
+        principal.secretsAsProject === true;
+      // 1. Explicit connectionId (requested account or member's own resolved connection).
+      if (
+        connector.connectionId &&
+        (requestedExplicitAccount || connector.connectionOwnerType === 'member')
+      ) {
+        const credential = await resolveConnectionCredentialValue({
+          connectorId: connector.connectorId,
+          connectionId: connector.connectionId,
+        });
+        if (credential !== null) return credential;
+        if (requestedExplicitAccount) return null;
+      }
+      // 2. Member's personal BYO credential on this connector or any sibling in the same plazaGroup.
+      const actingMemberId = principal.agentPrincipal
+        ? principal.agentPrincipal.onBehalfOfUserId
+        : principal.userId;
+      if (connector.plazaGroup && !requestedProjectOnly && actingMemberId) {
+        const groupRows = await db
+          .select({
+            connectorId: connectors.connectorId,
+            providerType: connectors.providerType,
+            config: connectors.config,
+            authSecret: connectors.authSecret,
+          })
+          .from(connectors)
+          .where(eq(connectors.projectId, principal.projectId));
+        const siblingIds = groupRows
+          .filter(
+            (r) =>
+              r.connectorId !== connector.connectorId &&
+              plazaTrustMetaOf(r).plazaGroup === connector.plazaGroup,
+          )
+          .map((r) => r.connectorId);
+        const memberPlaza = await resolveMemberCredentialAcrossConnectors(
+          [connector.connectorId, ...siblingIds],
+          actingMemberId,
+        );
+        if (memberPlaza) return memberPlaza.credential;
+      }
+      // 3. Project/default connection credential or connector-level shared credential.
       if (connector.connectionId) {
         const credential = await resolveConnectionCredentialValue({
           connectorId: connector.connectorId,
           connectionId: connector.connectionId,
         });
         if (credential !== null) return credential;
-        if (!connector.connectionIsDefault) return null;
+        if (!connector.connectionIsDefault && !connector.plazaGroup) return null;
       }
       const storedCredential =
         connector.connectionIsDefault || !connector.connectionId
           ? await resolveCredentialValue(connector.connectorId, userId)
           : null;
       if (storedCredential !== null) return storedCredential;
-      if (!connector.authSecret) return null;
+      // 4. Explicit bound project secret, else workspace shared plaza secret fallback.
+      const secretName = connector.authSecret ?? plazaSharedSecretName(connector.plazaGroup);
+      if (!secretName) return null;
       const value = await getProjectSecretValueForConsumer({
         projectId: principal.projectId,
         accountId: principal.accountId,
         sessionId: principal.sessionId,
         actorUserId: principal.secretsAsProject ? null : principal.userId,
-        name: connector.authSecret,
+        name: secretName,
         consumer: 'connector',
         throwWhenUndecryptable: true,
       });
@@ -733,10 +839,10 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       // narrowed to an audience they are outside of.
       const status = await getProjectSecretConsumerConfigurationStatus({
         projectId: principal.projectId,
-        name: connector.authSecret,
+        name: secretName,
         consumer: 'connector',
       });
-      if (status === 'configured') throw new CredentialNotSharedError(connector.authSecret);
+      if (status === 'configured') throw new CredentialNotSharedError(secretName);
       return null;
     },
     // Session metadata is user-writable, so it is not a trusted routing source
@@ -830,5 +936,6 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       return row?.kind ?? null;
     },
     enforcePolicies: true,
+    loadAllowManagedPlazaConnectors: (projectId) => isManagedPlazaAllowedForProject(projectId),
   };
 }

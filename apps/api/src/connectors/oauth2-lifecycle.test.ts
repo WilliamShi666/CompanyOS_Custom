@@ -236,3 +236,145 @@ describe('RFC 8707 resource indicator', () => {
     expect(new URL(result.authorizationUrl).searchParams.has('resource')).toBe(false);
   });
 });
+
+describe('P1-T4: OAuth2 dialect extensions (JSON, no PKCE, field maps, nested paths)', () => {
+  test('supports token_request_format=json and use_pkce=false without sending code_challenge or code_verifier', async () => {
+    const feishuApp = {
+      ...PUBLIC_APP,
+      authorization_url: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
+      token_url: 'https://open.feishu.cn/open-apis/authen/v2/oauth/token',
+      client_id: 'cli_feishu',
+      client_secret: 'sec_feishu',
+      token_endpoint_auth_method: 'client_secret_post' as const,
+      token_request_format: 'json' as const,
+      use_pkce: false,
+      response_field_map: {
+        ok_field: 'code',
+        ok_value: 0,
+      },
+    };
+    const authReq = buildOAuth2AuthorizationRequest(feishuApp, {
+      callbackUrl: 'https://api.kortix.test/cb',
+    });
+    const authUrl = new URL(authReq.authorizationUrl);
+    expect(authUrl.searchParams.has('code_challenge')).toBe(false);
+    expect(authUrl.searchParams.has('code_challenge_method')).toBe(false);
+
+    let seenContentType = '';
+    let seenBody: Record<string, unknown> = {};
+    const token = await exchangeOAuth2AuthorizationCode(
+      feishuApp,
+      { code: 'auth-code-1', callbackUrl: 'https://api.kortix.test/cb', pkceVerifier: 'ignored' },
+      {
+        now: () => 1_000_000,
+        fetchImpl: async (_url, init) => {
+          seenContentType = new Headers(init?.headers).get('content-type') ?? '';
+          seenBody = JSON.parse(String(init?.body ?? '{}'));
+          return Response.json({
+            code: 0,
+            access_token: 'feishu-uat',
+            refresh_token: 'feishu-rt',
+            expires_in: 7200,
+          });
+        },
+      },
+    );
+    expect(seenContentType).toContain('application/json');
+    expect(seenBody.code_verifier).toBeUndefined();
+    expect(seenBody.grant_type).toBe('authorization_code');
+    expect(seenBody.client_id).toBe('cli_feishu');
+    expect(token.access_token).toBe('feishu-uat');
+    expect(token.refresh_token).toBe('feishu-rt');
+    expect(token.expires_at).toBe(8_200_000);
+  });
+
+  test('supports DingTalk camelCase request_field_map and response_field_map on exchange & refresh', async () => {
+    const dingApp = {
+      ...PUBLIC_APP,
+      authorization_url: 'https://login.dingtalk.com/oauth2/auth',
+      token_url: 'https://api.dingtalk.com/v1.0/oauth2/userAccessToken',
+      client_id: 'ding-id',
+      client_secret: 'ding-sec',
+      token_endpoint_auth_method: 'client_secret_post' as const,
+      token_request_format: 'json' as const,
+      use_pkce: false,
+      request_field_map: {
+        client_id: 'clientId',
+        client_secret: 'clientSecret',
+        grant_type: 'grantType',
+        refresh_token: 'refreshToken',
+      },
+      response_field_map: {
+        access_token: 'accessToken',
+        refresh_token: 'refreshToken',
+        expires_in: 'expireIn',
+      },
+    };
+
+    const authReq = buildOAuth2AuthorizationRequest(dingApp, {
+      callbackUrl: 'https://api.kortix.test/cb',
+    });
+    expect(new URL(authReq.authorizationUrl).searchParams.get('clientId')).toBe('ding-id');
+
+    let refreshPayload: Record<string, unknown> = {};
+    const refreshed = await refreshOAuth2Token(dingApp, 'ding-rt-old', {
+      now: () => 2_000_000,
+      fetchImpl: async (_url, init) => {
+        refreshPayload = JSON.parse(String(init?.body ?? '{}'));
+        return Response.json({
+          accessToken: 'ding-at-new',
+          refreshToken: 'ding-rt-new',
+          expireIn: 7200,
+        });
+      },
+    });
+    expect(refreshPayload).toMatchObject({
+      clientId: 'ding-id',
+      clientSecret: 'ding-sec',
+      grantType: 'refresh_token',
+      refreshToken: 'ding-rt-old',
+    });
+    expect(refreshed.access_token).toBe('ding-at-new');
+    expect(refreshed.refresh_token).toBe('ding-rt-new');
+    expect(refreshed.expires_at).toBe(9_200_000);
+  });
+
+  test('supports nested response paths and rejects HTTP 200 when ok_field mismatches', async () => {
+    const nestedApp = {
+      ...PUBLIC_APP,
+      token_request_format: 'json' as const,
+      response_field_map: {
+        access_token: 'data.access_token',
+        refresh_token: 'data.refresh_token',
+        expires_in: 'data.expires_in',
+        ok_field: 'code',
+        ok_value: 0,
+      },
+    };
+    const okToken = await exchangeOAuth2AuthorizationCode(
+      nestedApp,
+      { code: 'c1', callbackUrl: 'https://api.kortix.test/cb', pkceVerifier: 'v1' },
+      {
+        now: () => 500_000,
+        fetchImpl: async () =>
+          Response.json({
+            code: 0,
+            data: { access_token: 'nested-at', refresh_token: 'nested-rt', expires_in: 600 },
+          }),
+      },
+    );
+    expect(okToken.access_token).toBe('nested-at');
+    expect(okToken.expires_at).toBe(1_100_000);
+
+    await expect(
+      exchangeOAuth2AuthorizationCode(
+        nestedApp,
+        { code: 'c1', callbackUrl: 'https://api.kortix.test/cb', pkceVerifier: 'v1' },
+        {
+          fetchImpl: async () =>
+            Response.json({ code: 99991663, msg: 'invalid code' }, { status: 200 }),
+        },
+      ),
+    ).rejects.toThrow('OAuth2 token response rejected (code=99991663)');
+  });
+});

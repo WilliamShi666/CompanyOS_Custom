@@ -20,6 +20,7 @@ interface CatalogEntryFields {
   aliases?: string[];
   sourceTrust?: DiscoverConnector['sourceTrust'];
   plazaGroup?: string;
+  cnSetup?: DiscoverConnector['cnSetup'];
 }
 
 /**
@@ -89,6 +90,7 @@ export function catalogEntryFromDiscover(connector: DiscoverConnector): CatalogE
     ...(connector.aliases !== undefined ? { aliases: connector.aliases } : {}),
     ...(connector.sourceTrust !== undefined ? { sourceTrust: connector.sourceTrust } : {}),
     ...(connector.plazaGroup !== undefined ? { plazaGroup: connector.plazaGroup } : {}),
+    ...(connector.cnSetup !== undefined ? { cnSetup: connector.cnSetup } : {}),
   };
 }
 

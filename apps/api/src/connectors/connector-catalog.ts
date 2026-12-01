@@ -93,6 +93,64 @@ export interface ComposioCatalogCard {
   connected: boolean;
 }
 
+export interface CnSetupField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+  required?: boolean;
+}
+
+export interface CnSetupRegionOption {
+  id: string;
+  label: string;
+  mcpUrl: string;
+  tokenUrl?: string;
+}
+
+export interface CnOAuth2DialectPreset {
+  authorizationUrl?: string;
+  tokenUrl?: string;
+  token_request_format?: 'form' | 'json';
+  use_pkce?: boolean;
+  request_field_map?: Record<string, string>;
+  response_field_map?: {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: string;
+    token_type?: string;
+    scope?: string;
+    ok_field?: string;
+    ok_value?: string | number;
+  };
+  scopes?: string[];
+}
+
+export interface CnTokenExchangeTemplate {
+  token_url: string;
+  method: 'POST' | 'GET';
+  request_format: 'json' | 'form' | 'query';
+  headers?: Record<string, string>;
+  response_mapping: {
+    access_token_path: string;
+    expires_in_path?: string;
+    ok_field?: string;
+    ok_value?: string | number;
+    error_message_path?: string;
+  };
+}
+
+export interface CnSetupMetadata {
+  mode: 'token_exchange' | 'plaza_key' | 'api_key' | 'oauth2_dialect' | 'none';
+  fields?: CnSetupField[];
+  regions?: CnSetupRegionOption[];
+  tokenExchange?: CnTokenExchangeTemplate;
+  oauth2Dialect?: CnOAuth2DialectPreset;
+  sharedSecretName?: string;
+  docsUrl?: string;
+  authHint?: string;
+}
+
 export interface ConnectorCatalogItem {
   id: string;
   kind: ConnectorCatalogKind;
@@ -131,6 +189,8 @@ export interface ConnectorCatalogItem {
   sourceTrust?: 'official_direct' | 'managed_plaza' | 'builtin_adapter';
   /** Managed plaza grouping key for shared API key reuse. */
   plazaGroup?: string;
+  /** Structured setup metadata for China ecosystem BYO / plaza key forms. */
+  cnSetup?: CnSetupMetadata;
 }
 
 export interface ConnectorTemplate {
@@ -139,6 +199,7 @@ export interface ConnectorTemplate {
   url?: string;
   transport?: 'http' | 'sse';
   endpoint?: string;
+  headers?: Record<string, string>;
   auth?: {
     type: 'none' | 'bearer' | 'basic' | 'custom';
     in: 'header' | 'query';

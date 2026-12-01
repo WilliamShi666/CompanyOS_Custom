@@ -143,3 +143,41 @@ export function workspaceSettingsPath(workspaceId: string, section?: WorkspaceSe
   const base = `/workspaces/${encodeURIComponent(workspaceId)}/admin`;
   return section ? `${base}/${section}` : base;
 }
+
+/**
+ * Default workspace policy for managed third-party MCP plazas (e.g. Aliyun Bailian,
+ * ModelScope). When disabled in workspace settings/metadata, installing or calling
+ * `sourceTrust === 'managed_plaza'` connectors returns `403 managed_plaza_blocked_by_workspace_policy`.
+ */
+export const DEFAULT_ALLOW_MANAGED_PLAZA_CONNECTORS = true;
+
+export function allowManagedPlazaConnectorsFromMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+): boolean {
+  if (!metadata || typeof metadata !== 'object') return DEFAULT_ALLOW_MANAGED_PLAZA_CONNECTORS;
+  if (typeof metadata.allowManagedPlazaConnectors === 'boolean') {
+    return metadata.allowManagedPlazaConnectors;
+  }
+  if (typeof metadata.allow_managed_plaza_connectors === 'boolean') {
+    return metadata.allow_managed_plaza_connectors;
+  }
+  return DEFAULT_ALLOW_MANAGED_PLAZA_CONNECTORS;
+}
+
+/**
+ * Standard project-secret identifiers shared by all connectors in a managed plaza group.
+ */
+export const PLAZA_SHARED_SECRET_NAMES = {
+  'aliyun-bailian': 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY',
+  modelscope: 'KORTIX_PLAZA_MODELSCOPE_API_KEY',
+  'tencent-cloud': 'KORTIX_PLAZA_TENCENT_CLOUD_API_KEY',
+} as const;
+
+export type PlazaGroup = keyof typeof PLAZA_SHARED_SECRET_NAMES;
+
+export function plazaSharedSecretName(plazaGroup: string | null | undefined): string | null {
+  if (!plazaGroup) return null;
+  return Object.prototype.hasOwnProperty.call(PLAZA_SHARED_SECRET_NAMES, plazaGroup)
+    ? PLAZA_SHARED_SECRET_NAMES[plazaGroup as PlazaGroup]
+    : null;
+}

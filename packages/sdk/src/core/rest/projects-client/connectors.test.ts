@@ -1209,6 +1209,32 @@ test('listDiscoverConnectors preserves optional bilingual and CN ecosystem metad
           aliases: ['高德', 'AutoNavi'],
           sourceTrust: 'official_direct',
           plazaGroup: 'aliyun-bailian',
+          cnSetup: {
+            mode: 'token_exchange',
+            fields: [
+              { key: 'app_id', label: 'App ID', required: true },
+              { key: 'app_secret', label: 'App Secret', secret: true, required: true },
+            ],
+            regions: [
+              {
+                id: 'cn',
+                label: 'China',
+                mcpUrl: 'https://mcp.feishu.cn/mcp',
+                tokenUrl: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+              },
+            ],
+            tokenExchange: {
+              token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+              method: 'POST',
+              request_format: 'json',
+              response_mapping: {
+                access_token_path: 'tenant_access_token',
+                expires_in_path: 'expire',
+                ok_field: 'code',
+                ok_value: 0,
+              },
+            },
+          },
         },
       ],
       total: 1,
@@ -1222,6 +1248,31 @@ test('listDiscoverConnectors preserves optional bilingual and CN ecosystem metad
   expect(item?.aliases).toEqual(['高德', 'AutoNavi']);
   expect(item?.sourceTrust).toBe('official_direct');
   expect(item?.plazaGroup).toBe('aliyun-bailian');
+  expect(item?.cnSetup?.mode).toBe('token_exchange');
+  expect(item?.cnSetup?.regions?.[0]?.id).toBe('cn');
+});
+
+test('updateConnectionCredential accepts a declarative token_exchange payload', async () => {
+  nextResponse = { status: 200, body: { ok: true } };
+  const payload = {
+    token_exchange: {
+      token_url: 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+      method: 'POST' as const,
+      request_format: 'json' as const,
+      params: { app_id: 'cli_synthetic', app_secret: 'secret_synthetic' },
+      response_mapping: {
+        access_token_path: 'tenant_access_token',
+        expires_in_path: 'expire',
+        ok_field: 'code',
+        ok_value: 0,
+      },
+    },
+  };
+  const res = await updateConnectionCredential('P1', 'CONN1', payload);
+  expect(res).toEqual({ ok: true });
+  expect(last().method).toBe('PUT');
+  expect(last().url).toContain('/workspaces/P1/connections/CONN1/credential');
+  expect(last().body).toEqual(payload);
 });
 
 test('getConnectStatus GETs the deployment-wide connect-status endpoint', async () => {

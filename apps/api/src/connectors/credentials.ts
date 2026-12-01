@@ -3,8 +3,10 @@ import {
   connectorConnections,
   connectors,
   connectionCredentials,
+  projects,
 } from '@kortix/db';
-import type { OAuth2ClientCredentials } from '@kortix/api-contract';
+import type { OAuth2ClientCredentials, TokenExchangeConfig } from '@kortix/api-contract';
+import { allowManagedPlazaConnectorsFromMetadata } from '@kortix/shared/workspace-settings';
 /**
  * Connector credentials. A connector is project-wide visible — the only
  * ACCESS gate is the agent-side `[[agents]].connectors` grant (iam/agent-scope.ts),
@@ -28,6 +30,12 @@ import {
 } from './oauth2';
 import { DEFAULT_MEMBER_LABEL, DEFAULT_SLOT_KEY } from './connection-identity';
 import { resolveStoredDelegatedCredential } from './oauth2-delegated';
+import {
+  acquireTokenExchangeToken,
+  createStoredTokenExchangeCredential,
+  resolveStoredTokenExchangeCredential,
+  type TokenExchangeRuntime,
+} from './token-exchange';
 
 /* ─── credentials (split per user) ────────────────────────────────────────── */
 
@@ -46,6 +54,7 @@ interface CredentialRow {
 
 interface OAuth2CredentialRuntime {
   acquire?: (config: OAuth2ClientCredentials) => Promise<OAuth2AccessToken>;
+  tokenExchange?: TokenExchangeRuntime;
 }
 
 /**
@@ -70,7 +79,11 @@ async function resolveCredentialRow(
   row: CredentialRow,
   runtime: OAuth2CredentialRuntime = {},
 ): Promise<string | null> {
-  if (row.kind !== 'oauth2_client_credentials' && row.kind !== 'oauth2_delegated') {
+  if (
+    row.kind !== 'oauth2_client_credentials' &&
+    row.kind !== 'oauth2_delegated' &&
+    row.kind !== 'token_exchange'
+  ) {
     return decryptCredential(row, row.valueEnc);
   }
   return db.transaction(async (tx) => {
@@ -87,13 +100,19 @@ async function resolveCredentialRow(
       .limit(1);
     if (!current) return null;
     const value = decryptCredential(row, current.valueEnc);
-    if (current.kind !== 'oauth2_client_credentials' && current.kind !== 'oauth2_delegated') {
+    if (
+      current.kind !== 'oauth2_client_credentials' &&
+      current.kind !== 'oauth2_delegated' &&
+      current.kind !== 'token_exchange'
+    ) {
       return value;
     }
     const resolved =
       current.kind === 'oauth2_delegated'
         ? await resolveStoredDelegatedCredential(value)
-        : await resolveStoredOAuth2Credential(value, runtime);
+        : current.kind === 'token_exchange'
+          ? await resolveStoredTokenExchangeCredential(value, runtime.tokenExchange)
+          : await resolveStoredOAuth2Credential(value, runtime);
     if (resolved.updatedValue) {
       await tx
         .update(connectionCredentials)
@@ -497,7 +516,7 @@ export async function upsertConnectionCredential(input: {
   connectorId: string;
   connectionId: string;
   value: string;
-  kind?: 'secret' | 'connection' | 'oauth2_client_credentials' | 'oauth2_delegated';
+  kind?: 'secret' | 'connection' | 'oauth2_client_credentials' | 'oauth2_delegated' | 'token_exchange';
   createdBy?: string | null;
   /**
    * When the flow that produced this credential started (an OAuth sign-in).
@@ -580,6 +599,32 @@ export async function upsertConnectionOAuth2Credential(
     createdBy: input.createdBy,
     connectNow: input.connectNow,
   });
+}
+
+export async function upsertConnectionTokenExchangeCredential(
+  input: {
+    projectId: string;
+    connectorId: string;
+    connectionId: string;
+    tokenExchange: TokenExchangeConfig;
+    createdBy?: string | null;
+    connectNow?: boolean;
+  },
+  runtime: TokenExchangeRuntime = {},
+): Promise<{ expiresAt: number }> {
+  const token = runtime.acquire
+    ? await runtime.acquire(input.tokenExchange)
+    : await acquireTokenExchangeToken(input.tokenExchange, runtime);
+  await upsertConnectionCredential({
+    projectId: input.projectId,
+    connectorId: input.connectorId,
+    connectionId: input.connectionId,
+    value: createStoredTokenExchangeCredential(input.tokenExchange, token),
+    kind: 'token_exchange',
+    createdBy: input.createdBy,
+    connectNow: input.connectNow,
+  });
+  return { expiresAt: token.expires_at };
 }
 
 /**
@@ -784,7 +829,7 @@ export async function upsertCredential(opts: {
   connectorId: string;
   userId: string | null;
   value: string;
-  kind?: 'secret' | 'connection' | 'oauth2_client_credentials' | 'oauth2_delegated';
+  kind?: 'secret' | 'connection' | 'oauth2_client_credentials' | 'oauth2_delegated' | 'token_exchange';
   createdBy?: string | null;
 }): Promise<void> {
   const connectionId = await ensureDefaultConnection(opts);
@@ -852,6 +897,146 @@ export async function upsertOAuth2Credential(
     createdBy: opts.createdBy,
   });
   return { expiresAt: token.expires_at };
+}
+
+export async function upsertTokenExchangeCredential(
+  opts: {
+    projectId: string;
+    connectorId: string;
+    userId: string | null;
+    tokenExchange: TokenExchangeConfig;
+    createdBy?: string | null;
+  },
+  runtime: TokenExchangeRuntime = {},
+): Promise<{ expiresAt: number }> {
+  const token = runtime.acquire
+    ? await runtime.acquire(opts.tokenExchange)
+    : await acquireTokenExchangeToken(opts.tokenExchange, runtime);
+  await upsertCredential({
+    projectId: opts.projectId,
+    connectorId: opts.connectorId,
+    userId: opts.userId,
+    value: createStoredTokenExchangeCredential(opts.tokenExchange, token),
+    kind: 'token_exchange',
+    createdBy: opts.createdBy,
+  });
+  return { expiresAt: token.expires_at };
+}
+
+export async function setConnectorTokenExchangeCredentialShared(
+  projectId: string,
+  slug: string,
+  tokenExchange: TokenExchangeConfig,
+  createdBy?: string | null,
+  runtime: TokenExchangeRuntime = {},
+): Promise<
+  | { ok: false; error: string; status: 404 | 409 }
+  | {
+      ok: true;
+      connectorId: string;
+      accountId: string;
+      providerType: string;
+      expiresAt: number;
+    }
+> {
+  const [connector] = await db
+    .select({
+      connectorId: connectors.connectorId,
+      accountId: connectors.accountId,
+      providerType: connectors.providerType,
+      authSecret: connectors.authSecret,
+    })
+    .from(connectors)
+    .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+    .limit(1);
+  if (!connector) return { ok: false, error: 'connector not found', status: 404 };
+  if (connector.authSecret) {
+    return {
+      ok: false,
+      error: 'Clear the workspace secret binding before storing a connector credential',
+      status: 409,
+    };
+  }
+  const { expiresAt } = await upsertTokenExchangeCredential(
+    {
+      projectId,
+      connectorId: connector.connectorId,
+      userId: null,
+      tokenExchange,
+      createdBy,
+    },
+    runtime,
+  );
+  return {
+    ok: true,
+    connectorId: connector.connectorId,
+    accountId: connector.accountId,
+    providerType: connector.providerType,
+    expiresAt,
+  };
+}
+
+/**
+ * Resolve a member's own active credentialed connection across a specific list
+ * of connector IDs (e.g. every connector sharing one `plazaGroup`).
+ */
+export async function resolveMemberCredentialAcrossConnectors(
+  connectorIds: readonly string[],
+  userId: string,
+  runtime: OAuth2CredentialRuntime = {},
+): Promise<{ credential: string; connectionId: string; label: string } | null> {
+  if (connectorIds.length === 0 || !userId) return null;
+  const rows = await db
+    .select({
+      credentialId: connectionCredentials.credentialId,
+      kind: connectionCredentials.kind,
+      valueEnc: connectionCredentials.valueEnc,
+      projectId: connectors.projectId,
+      slug: connectors.slug,
+      connectorId: connectors.connectorId,
+      connectionId: connectorConnections.connectionId,
+      label: connectorConnections.label,
+      isDefault: connectorConnections.isDefault,
+    })
+    .from(connectionCredentials)
+    .innerJoin(connectors, eq(connectors.connectorId, connectionCredentials.connectorId))
+    .innerJoin(
+      connectorConnections,
+      eq(connectorConnections.connectionId, connectionCredentials.connectionId),
+    )
+    .where(
+      and(
+        inArray(connectionCredentials.connectorId, [...connectorIds]),
+        eq(connectorConnections.ownerType, 'member'),
+        eq(connectorConnections.ownerId, userId),
+        eq(connectorConnections.status, 'active'),
+      ),
+    );
+  if (rows.length === 0) return null;
+  // Prefer the pinned default, or the connectorId matching the first id in list.
+  const preferred =
+    rows.find((r) => r.connectorId === connectorIds[0] && r.isDefault) ??
+    rows.find((r) => r.connectorId === connectorIds[0]) ??
+    rows.find((r) => r.isDefault) ??
+    rows[0]!;
+  const resolved = await resolveCredentialRow(preferred, runtime);
+  if (resolved === null) return null;
+  return {
+    credential: resolved,
+    connectionId: preferred.connectionId,
+    label: preferred.label,
+  };
+}
+
+export async function isManagedPlazaAllowedForProject(projectId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ metadata: projects.metadata })
+    .from(projects)
+    .where(eq(projects.projectId, projectId))
+    .limit(1);
+  return allowManagedPlazaConnectorsFromMetadata(
+    row?.metadata as Record<string, unknown> | null | undefined,
+  );
 }
 
 /**
