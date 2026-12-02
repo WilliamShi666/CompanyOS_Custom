@@ -11,6 +11,7 @@
  * from-spec path.
  */
 
+import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -273,7 +274,11 @@ export class PlatinumAdapter implements SandboxProviderAdapter {
       appContext: input.appContext,
       containerRuntime: input.containerRuntime,
     });
-    const tarPath = join(ctx.contextDir, '..', `${input.snapshotName.replace(/[^a-zA-Z0-9_.-]/g, '_')}.tar.gz`);
+    const tarPath = join(
+      ctx.contextDir,
+      '..',
+      `${input.snapshotName.replace(/[^a-zA-Z0-9_.-]/g, '_')}-${randomUUID()}.tar.gz`,
+    );
     try {
       await tarBuildContext(ctx.contextDir, tarPath);
 
