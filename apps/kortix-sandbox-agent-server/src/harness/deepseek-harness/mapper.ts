@@ -109,11 +109,39 @@ function normalizeMailboxStatus(eventType: string, rawStatus: string | undefined
   return 'delivered'
 }
 
+function extractChunkText(update: Record<string, unknown>): string {
+  if (typeof update.text === 'string') return update.text
+  if (typeof update.delta === 'string') return update.delta
+  if (typeof update.content === 'string') return update.content
+  const contentObj = asRecord(update.content)
+  if (contentObj && typeof contentObj.text === 'string') return contentObj.text
+  return ''
+}
+
+function extractAcpToolOutputText(update: Record<string, unknown>): string {
+  if (typeof update.rawOutput === 'string') return update.rawOutput
+  if (typeof update.output === 'string') return update.output
+  if (typeof update.text === 'string') return update.text
+  if (Array.isArray(update.content)) {
+    return update.content
+      .map((item) => {
+        const rec = asRecord(item)
+        const inner = asRecord(rec?.content)
+        if (typeof inner?.text === 'string') return inner.text
+        if (typeof rec?.text === 'string') return rec.text
+        return typeof item === 'string' ? item : JSON.stringify(item)
+      })
+      .join('\n')
+  }
+  if (update.rawOutput !== undefined) return JSON.stringify(update.rawOutput)
+  if (update.output !== undefined) return JSON.stringify(update.output)
+  return ''
+}
+
 /**
- * Normalizes Cordis NDJSON / JSON-RPC stream events for DeepSeek Harness
- * (`text`, `reasoning`, `tool_use`, `tool_result`, `team.worker_*`, `team.task_*`,
- * `team.mailbox_*`, `billion_context.checkpoint`) into `ExternalSessionLogAdapter`
- * and `MultiAgentProjection`.
+ * Normalizes `@deepseek-ai/dsh-acp` ACP v1 `session/update` notifications, plus
+ * Cordis NDJSON / team DAG / mailbox / `billion-context` checkpoint events into
+ * `ExternalSessionLogAdapter` and `MultiAgentProjection`.
  */
 export class DeepSeekEventMapper {
   private nativeSessionIdValue: string | null = null
@@ -149,6 +177,19 @@ export class DeepSeekEventMapper {
     return this.currentModel ? `${this.currentModel.provider}/${this.currentModel.model}` : null
   }
 
+  setNativeSessionId(sessionId: string | null): void {
+    if (!sessionId) return
+    this.nativeSessionIdValue = sessionId
+    this.sessionLog.updateAgentActivity({
+      id: this.sessionLog.rootThreadId,
+      name: 'DeepSeek Harness',
+      role: 'lead',
+      harness: 'deepseek-harness',
+      model: this.selectedModelName,
+      turnActive: Boolean(this.currentAssistantMsgId),
+    })
+  }
+
   setModel(model: string | null): void {
     if (!model) return
     const slash = model.indexOf('/')
@@ -178,6 +219,54 @@ export class DeepSeekEventMapper {
     this.currentTurnId = null
   }
 
+  completeFromPromptResult(result: unknown): DeepSeekTurnCompletedOutcome {
+    const res = asRecord(result) ?? {}
+    const stopReason = asString(res.stopReason) ?? asString(res.stop_reason) ?? 'end_turn'
+    const status: DeepSeekTurnCompletedOutcome['status'] =
+      stopReason === 'cancelled' || stopReason === 'interrupted'
+        ? 'interrupted'
+        : stopReason === 'error' || stopReason === 'failed' || stopReason === 'refusal'
+          ? 'failed'
+          : 'completed'
+    const errorMessage = asString(asRecord(res.error)?.message) ?? asString(res.errorMessage)
+    const usageObj = asRecord(res.usage)
+    if (usageObj) {
+      this.lastUsage = {
+        input: Number(usageObj.inputTokens ?? usageObj.input_tokens ?? usageObj.input ?? 0) || 0,
+        output: Number(usageObj.outputTokens ?? usageObj.output_tokens ?? usageObj.output ?? 0) || 0,
+        cache_read: Number(usageObj.cachedTokens ?? usageObj.cache_read ?? 0) || 0,
+        cache_write: Number(usageObj.cache_write ?? 0) || 0,
+      }
+    }
+    return this.finishAssistantTurn(status, errorMessage)
+  }
+
+  private finishAssistantTurn(
+    status: DeepSeekTurnCompletedOutcome['status'],
+    errorMessage?: string,
+  ): DeepSeekTurnCompletedOutcome {
+    const rootId = this.sessionLog.rootThreadId
+    const assistantId = this.currentAssistantMsgId
+    if (assistantId) {
+      this.sessionLog.completeAssistantMessage(rootId, assistantId, {
+        status: status === 'failed' ? 'error' : status === 'interrupted' ? 'aborted' : 'complete',
+        finish: status === 'failed' ? 'error' : status === 'interrupted' ? 'aborted' : 'stop',
+        ...(errorMessage ? { error: { code: 'dsh_turn_error', message: errorMessage } } : {}),
+        usage: this.lastUsage,
+        model: this.currentModel,
+      })
+      this.currentAssistantMsgId = null
+    }
+    const outcome: DeepSeekTurnCompletedOutcome = {
+      turnId: this.currentTurnId,
+      status,
+      finalText: this.finalTextBuffer,
+      ...(errorMessage ? { errorMessage } : {}),
+    }
+    this.currentTurnId = null
+    return outcome
+  }
+
   async flushPendingOffloads(): Promise<void> {
     if (this.pendingOffloads.size === 0) return
     await Promise.allSettled([...this.pendingOffloads])
@@ -189,17 +278,15 @@ export class DeepSeekEventMapper {
     const params = asRecord(asAny.params) ?? asAny
     const rootId = this.sessionLog.rootThreadId
 
+    if (method === 'session/update') {
+      const update = asRecord(params.update) ?? params
+      const updateType = asString(update.sessionUpdate) ?? asString(update.type) ?? ''
+      return this.handleAcpSessionUpdate(updateType, update)
+    }
+
     if (method === 'session.init' || method === 'session.started' || method === 'thread/started') {
       const sid = asString(params.session_id) ?? asString(params.sessionId) ?? asString(asRecord(params.thread)?.id)
-      if (sid) this.nativeSessionIdValue = sid
-      this.sessionLog.updateAgentActivity({
-        id: rootId,
-        name: 'DeepSeek Harness',
-        role: 'lead',
-        harness: 'deepseek-harness',
-        model: this.selectedModelName,
-        turnActive: true,
-      })
+      this.setNativeSessionId(sid ?? null)
       return null
     }
 
@@ -312,26 +399,107 @@ export class DeepSeekEventMapper {
             ? 'interrupted'
             : 'completed'
       const errorObj = asRecord(turn.error) ?? asRecord(params.error)
-      const errorMessage = asString(errorObj?.message) ?? asString(params.error_message) ?? (typeof params.error === 'string' ? params.error : undefined)
-      const assistantId = this.currentAssistantMsgId
-      if (assistantId) {
-        this.sessionLog.completeAssistantMessage(rootId, assistantId, {
-          status: status === 'failed' ? 'error' : status === 'interrupted' ? 'aborted' : 'complete',
-          finish: status === 'failed' ? 'error' : status === 'interrupted' ? 'aborted' : 'stop',
-          ...(errorMessage ? { error: { code: 'dsh_turn_error', message: errorMessage } } : {}),
-          usage: this.lastUsage,
-          model: this.currentModel,
+      const errorMessage =
+        asString(errorObj?.message) ??
+        asString(params.error_message) ??
+        (typeof params.error === 'string' ? params.error : undefined)
+      this.currentTurnId = asString(turn.id) ?? this.currentTurnId
+      return this.finishAssistantTurn(status, errorMessage)
+    }
+
+    return null
+  }
+
+  private handleAcpSessionUpdate(
+    updateType: string,
+    update: Record<string, unknown>,
+  ): DeepSeekTurnCompletedOutcome | null {
+    const rootId = this.sessionLog.rootThreadId
+    const assistantId = this.currentAssistantMsgId
+
+    if (
+      updateType === 'agent_message_chunk' ||
+      updateType === 'assistant_message_chunk' ||
+      updateType === 'message_chunk'
+    ) {
+      if (!assistantId) return null
+      const delta = extractChunkText(update)
+      const blockId = asString(update.messageId) ?? asString(update.blockId) ?? `${assistantId}-txt-${this.textBlockSeq}`
+      if (delta) {
+        this.finalTextBuffer += delta
+        this.sessionLog.appendTextDelta(rootId, assistantId, blockId, delta)
+      }
+      return null
+    }
+
+    if (updateType === 'agent_thought_chunk' || updateType === 'thought_chunk' || updateType === 'reasoning_chunk') {
+      if (!assistantId) return null
+      const delta = extractChunkText(update)
+      const blockId = asString(update.messageId) ?? asString(update.blockId) ?? `${assistantId}-rsn-${this.reasoningBlockSeq}`
+      if (delta) {
+        this.sessionLog.appendReasoningDelta(rootId, assistantId, blockId, delta)
+      }
+      return null
+    }
+
+    if (updateType === 'tool_call') {
+      if (!assistantId) return null
+      const callId =
+        asString(update.toolCallId) ?? asString(update.callId) ?? asString(update.id) ?? `dsh-tc-${Date.now()}`
+      const title = asString(update.title)
+      const rawName = asString(update.toolName) ?? asString(update.name) ?? title ?? 'tool'
+      const rawInput = update.rawInput ?? update.input ?? update.arguments ?? {}
+      this.sessionLog.upsertToolCall(rootId, assistantId, {
+        callId,
+        name: rawName,
+        kind: asString(update.kind) ?? inferToolKind(rawName),
+        input: rawInput,
+        status: 'running',
+        ...(title ? { title } : {}),
+      })
+      return null
+    }
+
+    if (updateType === 'tool_call_update') {
+      if (!assistantId) return null
+      const callId = asString(update.toolCallId) ?? asString(update.callId) ?? asString(update.id) ?? 'tool'
+      const statusRaw = (asString(update.status) ?? '').toLowerCase()
+      const isCompleted = statusRaw === 'completed' || statusRaw === 'complete' || statusRaw === 'done'
+      const isFailed = statusRaw === 'failed' || statusRaw === 'error'
+      const outputText = extractAcpToolOutputText(update)
+      if (isCompleted || isFailed) {
+        this.sessionLog.completeToolResult(rootId, assistantId, callId, {
+          text: outputText,
+          isError: isFailed,
+          ...(isFailed && asString(update.error) ? { error: { message: asString(update.error)! } } : {}),
+        })
+      } else {
+        this.sessionLog.upsertToolCall(rootId, assistantId, {
+          callId,
+          name: asString(update.toolName) ?? asString(update.name) ?? asString(update.title) ?? 'tool',
+          status: 'running',
+          ...(asString(update.title) ? { title: asString(update.title) } : {}),
         })
       }
-      this.currentAssistantMsgId = null
-      const outcome: DeepSeekTurnCompletedOutcome = {
-        turnId: asString(turn.id) ?? this.currentTurnId,
-        status,
-        finalText: this.finalTextBuffer,
-        ...(errorMessage ? { errorMessage } : {}),
+      return null
+    }
+
+    if (updateType === 'usage_update' || updateType === 'usage') {
+      const usageObj = asRecord(update.usage) ?? update
+      if (
+        usageObj.input !== undefined ||
+        usageObj.input_tokens !== undefined ||
+        usageObj.inputTokens !== undefined ||
+        usageObj.used !== undefined
+      ) {
+        this.lastUsage = {
+          input: Number(usageObj.inputTokens ?? usageObj.input_tokens ?? usageObj.input ?? usageObj.used ?? 0) || 0,
+          output: Number(usageObj.outputTokens ?? usageObj.output_tokens ?? usageObj.output ?? 0) || 0,
+          cache_read: Number(usageObj.cachedTokens ?? usageObj.cache_read ?? 0) || 0,
+          cache_write: Number(usageObj.cache_write ?? 0) || 0,
+        }
       }
-      this.currentTurnId = null
-      return outcome
+      return null
     }
 
     return null

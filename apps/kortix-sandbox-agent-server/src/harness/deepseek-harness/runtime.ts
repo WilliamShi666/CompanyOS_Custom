@@ -7,7 +7,6 @@ import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-d
 import { logger } from '@/lib/log/logger'
 import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
-import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
 import {
   createExternalBlobStore,
@@ -25,7 +24,13 @@ import { relayTurnBegin, relayTurnEnd, turnEndAfterBegin } from '../shared/turn-
 import type { HarnessState } from '../contract/lifecycle-contract'
 import type { RuntimePromptInput } from '../contract/turns'
 import { DEEPSEEK_HARNESS_ADAPTER_VERSION, loadDeepSeekHarnessEnvironment, type DeepSeekHarnessConfig } from './config'
-import { buildDshCliArgs, writeDshConfigYaml, type DshProfileConfig } from './profile-config'
+import {
+  buildDshCliArgs,
+  DSH_LLM_PROVIDER_ID,
+  normalizeDshModelId,
+  writeDshConfigYaml,
+  type DshProfileConfig,
+} from './profile-config'
 import {
   DeepSeekEventMapper,
   type DeepSeekTurnCompletedOutcome,
@@ -138,6 +143,32 @@ async function createStdioCordisTransport(opts: {
     })()
   }
 
+  if (child.stderr && typeof child.stderr !== 'number') {
+    const errReader = child.stderr.getReader()
+    const errDecoder = new TextDecoder()
+    let errBuf = ''
+    void (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await errReader.read()
+          if (done) break
+          errBuf += errDecoder.decode(value, { stream: true })
+          let nl = errBuf.indexOf('\n')
+          while (nl !== -1) {
+            const line = errBuf.slice(0, nl).trim()
+            errBuf = errBuf.slice(nl + 1)
+            if (line) logger.warn('[deepseek-harness] stderr', { line: line.slice(0, 500) })
+            nl = errBuf.indexOf('\n')
+          }
+        }
+        const tail = errBuf.trim()
+        if (tail) logger.warn('[deepseek-harness] stderr', { line: tail.slice(0, 500) })
+      } catch {
+        // Ignore stderr pipe teardown on exit.
+      }
+    })()
+  }
+
   void child.exited.then((exitCode) => {
     for (const [, p] of pending) p.reject(new Error(`DeepSeek Harness exited (${exitCode})`))
     pending.clear()
@@ -205,6 +236,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   private turnQueue: Array<() => Promise<void>> = []
   private queueRunning = false
   private lastExitIsOom = false
+  private activeConfiguredModel: string | null = null
   private readonly admittedMessageIds = new Set<string>()
   private readonly mapper: DeepSeekEventMapper
   private readonly turnOrder = turnEndAfterBegin()
@@ -317,31 +349,60 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         DSH_HOME: this.dshCfg.dshStateDir,
         DSH_STATE_DIR: this.dshCfg.dshStateDir,
         DSH_CONFIG_PATH: this.dshCfg.dshConfigPath,
+        DSH_TELEMETRY_DISABLED: '1',
+        DSH_PERMISSION_MODE: 'workspace-write',
       },
     })
   }
 
-  writeConfig(): { path: string; config: DshProfileConfig; yaml: string } {
+  buildMcpServersParam(): Array<{
+    name: string
+    type: 'http'
+    url: string
+    headers: Array<{ name: string; value: string }>
+  }> {
+    if (!this.mcpBridge) return []
+    return [
+      {
+        name: 'kortix',
+        type: 'http',
+        url: this.mcpBridge.url,
+        headers: [{ name: 'Authorization', value: `Bearer ${this.mcpBridge.token}` }],
+      },
+    ]
+  }
+
+  writeConfig(modelOverride?: string | null, extraModels: readonly string[] = []): {
+    path: string
+    config: DshProfileConfig
+    yaml: string
+  } {
     const opts = this.dshCfg.dshHarnessOptions
+    const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const selected = modelOverride ?? this.dshCfg.dshModel
     const written = writeDshConfigYaml(this.dshCfg.dshStateDir, {
       mode: opts.mode,
       plugins: opts.plugins,
       subagentIsolation: opts.subagent_isolation,
       llmProxyPort: this.llmProxyPort,
-      model: this.dshCfg.dshModel,
+      model: selected,
+      extraModels,
+      workspaceRoot: cwd,
+      dshExecutablePath: this.dshCfg.dshExecutablePath,
       mcpUrl: this.mcpBridge?.url,
       mcpTokenEnv: DEFAULT_MCP_TOKEN_ENV,
       billionContextCacheDir: this.dshCfg.dshBillionContextCacheDir,
     })
     this.lastProfileConfig = written.config
+    this.activeConfiguredModel = normalizeDshModelId(selected)
     return written
   }
 
-  async start(): Promise<void> {
+  async start(initialModelOverride?: string | null): Promise<void> {
     this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
     mkdirSync(this.dshCfg.dshStateDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
-    const written = this.writeConfig()
+    const written = this.writeConfig(initialModelOverride)
 
     const binaryPath = this.dshCfg.dshExecutablePath
     if (!binaryPath) {
@@ -377,10 +438,10 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       this.mapper.handleEventSync(
         ev,
         (outcome) => {
-          this.activeTurn?.resolve(outcome)
+          if (this.activeTurn) this.activeTurn.resolve(outcome)
         },
         (err) => {
-          this.activeTurn?.reject(err)
+          if (this.activeTurn) this.activeTurn.reject(err)
         },
       )
     })
@@ -399,29 +460,24 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     })
 
     const initResp = (await transport.sendRequest('initialize', {
+      protocolVersion: 1,
       clientInfo: { name: 'kortix-sandbox-agent-server', version: DEEPSEEK_HARNESS_ADAPTER_VERSION },
-      mode: written.config.mode,
-      plugins: written.config.plugins,
-      disableAutoCompact: written.config.disableAutoCompact,
-      subagentIsolation: written.config.agentTeams.subagentIsolation,
-      disableInProcessWorkers: written.config.agentTeams.disableInProcessWorkers,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     })) as { session_id?: string; sessionId?: string } | undefined
 
-    const startedSession = (await transport.sendRequest('session/start', {
+    const startedSession = (await transport.sendRequest('session/new', {
       cwd,
-      mode: written.config.mode,
-      model: this.dshCfg.dshModel ?? undefined,
-      configPath: written.path,
-      developerInstructions: subagentIsolationInstruction(written.config.agentTeams.subagentIsolation),
+      mcpServers: this.buildMcpServersParam(),
     })) as { session_id?: string; sessionId?: string } | undefined
 
     this.nativeSessionId =
-      startedSession?.session_id ??
       startedSession?.sessionId ??
-      initResp?.session_id ??
+      startedSession?.session_id ??
       initResp?.sessionId ??
+      initResp?.session_id ??
       this.mapper.nativeSessionId ??
       this.rootId
+    this.mapper.setNativeSessionId(this.nativeSessionId)
     this.state = 'ok'
     this.lastError = null
   }
@@ -456,8 +512,17 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     const transport = this.transport
     if (!transport) return
     const params = req.params ?? {}
-    if (req.method === 'tool/requestApproval' || req.method === 'permission/request') {
-      const toolName = typeof params.tool === 'string' ? params.tool : 'tool'
+    if (
+      req.method === 'session/request_permission' ||
+      req.method === 'tool/requestApproval' ||
+      req.method === 'permission/request'
+    ) {
+      const toolCall = (params.toolCall as Record<string, unknown> | undefined) ?? params
+      const toolName =
+        (typeof toolCall.title === 'string' && toolCall.title) ||
+        (typeof params.tool === 'string' && params.tool) ||
+        (typeof params.permission === 'string' && params.permission) ||
+        'tool'
       this.sessionLog.updateAgentActivity({
         id: this.rootId,
         attention: 'approval',
@@ -471,7 +536,12 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         sessionID: this.rootId,
         permission: toolName,
         patterns: typeof params.command === 'string' ? [params.command] : [],
-        callID: typeof params.call_id === 'string' ? params.call_id : undefined,
+        callID:
+          typeof toolCall.toolCallId === 'string'
+            ? toolCall.toolCallId
+            : typeof params.call_id === 'string'
+              ? params.call_id
+              : undefined,
         tool: toolName,
         args: params,
         onStateChanged: () => scheduleRuntimeProjectionPush('dsh-approval'),
@@ -483,6 +553,15 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         currentAction: reply === 'reject' ? `Declined ${toolName}` : `Approved ${toolName}`,
         turnActive: true,
       })
+      if (req.method === 'session/request_permission') {
+        // @deepseek-ai/dsh-acp only exposes optionId 'allow-once' and 'reject-once'.
+        const outcome =
+          reply === 'reject'
+            ? { outcome: { outcome: 'cancelled' } }
+            : { outcome: { outcome: 'selected', optionId: 'allow-once' } }
+        await transport.sendResponse(req.id, outcome).catch(() => {})
+        return
+      }
       const decision = reply === 'always' ? 'acceptForSession' : reply === 'once' ? 'accept' : 'decline'
       await transport.sendResponse(req.id, { decision }).catch(() => {})
       return
@@ -491,8 +570,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+    const requestedModel = input.model ? normalizeDshModelId(`${input.model.providerID}/${input.model.modelID}`) : null
     if (this.state !== 'ok' || !this.transport) {
-      await this.start()
+      await this.start(requestedModel)
     }
     const text = extractPromptText(input.parts)
     if (!text) throw new Error('prompt text is required')
@@ -567,13 +647,44 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         try {
           const transport = this.transport
           if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
-          await transport.sendRequest('turn/start', {
-            sessionId: this.nativeSessionId ?? this.rootId,
-            prompt: text,
-            mode: this.lastProfileConfig?.mode ?? this.dshCfg.dshHarnessOptions.mode ?? 'standard',
-            ...(input.model ? { model: input.model.modelID } : {}),
-            ...(input.system ? { system: input.system } : {}),
-          })
+          const nativeSessionId = this.nativeSessionId ?? this.rootId
+          if (requestedModel && requestedModel !== this.activeConfiguredModel) {
+            await transport
+              .sendRequest('session/set_config_option', {
+                sessionId: nativeSessionId,
+                configId: 'model',
+                value: JSON.stringify([DSH_LLM_PROVIDER_ID, requestedModel]),
+              })
+              .then(() => {
+                this.activeConfiguredModel = requestedModel
+              })
+              .catch((err) => {
+                logger.warn('[deepseek-harness] session/set_config_option skipped', {
+                  model: requestedModel,
+                  err: err instanceof Error ? err.message : String(err),
+                })
+              })
+          }
+          const promptText = input.system?.trim() ? `[System instructions]\n${input.system.trim()}\n\n${text}` : text
+          const promptPromise = transport
+            .sendRequest('session/prompt', {
+              sessionId: nativeSessionId,
+              prompt: [{ type: 'text', text: promptText }],
+            })
+            .then(async (result) => {
+              await this.mapper.flushPendingOffloads()
+              const completed = this.mapper.completeFromPromptResult(result)
+              if (this.activeTurn?.messageId === messageId) {
+                this.activeTurn.resolve(completed)
+              }
+            })
+            .catch((err: unknown) => {
+              const error = err instanceof Error ? err : new Error(String(err))
+              if (this.activeTurn?.messageId === messageId) {
+                this.activeTurn.reject(error)
+              }
+            })
+          void promptPromise
           const outcome = await outcomePromise
           await this.mapper.flushPendingOffloads()
           finalText = outcome.finalText
@@ -659,11 +770,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     if (!text) return 'no_turn'
     const messageId = input.messageId?.trim() || mintWireMessageId()
     if (this.admittedMessageIds.has(messageId)) return 'duplicate'
-    this.admittedMessageIds.add(messageId)
-    await this.transport.sendRequest('turn/steer', {
-      sessionId: this.nativeSessionId ?? this.rootId,
-      prompt: text,
-    })
+    await this.admit({ ...input, messageId })
     return 'steered'
   }
 
@@ -673,16 +780,16 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     const current = this.activeTurn
     if (!current) return
     if (this.transport) {
-      await this.transport.sendRequest('turn/interrupt', { sessionId: this.nativeSessionId ?? this.rootId }).catch(() => {})
+      await this.transport
+        .sendNotification('session/cancel', { sessionId: this.nativeSessionId ?? this.rootId })
+        .catch(() => {})
     }
     current.resolve({ turnId: null, status: 'interrupted', finalText: '' })
     await Promise.race([current.done, Bun.sleep(2_000)])
   }
 
   async compact(): Promise<void> {
-    if (this.transport) {
-      await this.transport.sendRequest('session/compact', { sessionId: this.nativeSessionId ?? this.rootId })
-    }
+    // @deepseek-ai/dsh-acp has no manual session/compact RPC; billion-context handles compression.
   }
 
   turnProbe(messageId: string | null) {

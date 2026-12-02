@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadHostConfig } from '@/lib/config/config'
@@ -18,11 +18,13 @@ import {
   DSH_CHECKPOINT_PREVIEW_MAX_BYTES,
   PREBAKED_DSH_PLUGINS,
   renderDshConfigYaml,
+  writeDshConfigYaml,
 } from '@/harness/deepseek-harness/profile-config'
 import type { DshJsonRpcServerRequest, DshNdjsonEvent } from '@/harness/deepseek-harness/mapper'
 import type { DshTransport } from '@/harness/deepseek-harness/runtime'
 import { createDeepSeekHarnessService } from '@/harness/deepseek-harness/service'
 import { HarnessMcpBridge } from '@/harness/shared/mcp-bridge'
+import { HarnessSupervisor } from '@/harness/shared/supervisor'
 import { resetTurnBeginRelaysForTests } from '@/harness/shared/turn-relay'
 
 const tempDirs: string[] = []
@@ -50,7 +52,7 @@ describe('deepseek-harness adapter', () => {
     expect(isHarnessInternalVariable('KORTIX_DSH_PATH')).toBe(true)
   })
 
-  test('supports all 4 modes, prebaked plugin paths, rejects unknown plugins, and enforces ADR-7 & ADR-9', () => {
+  test('renders real dsh --profile acp Cordis patches, enforces prebaked plugins, ADR-7 & ADR-9', () => {
     for (const mode of ['standard', 'code', 'minimal', 'creator'] as const) {
       const cfg = buildDshProfileConfig({
         mode,
@@ -79,19 +81,21 @@ describe('deepseek-harness adapter', () => {
       mode: 'code',
       plugins: ['billion-context'],
       llmProxyPort: 4419,
-      mcpUrl: 'http://127.0.0.1:52000/mcp',
+      model: 'kortix/deepseek/deepseek-flash',
+      workspaceRoot: '/workspace',
     })
-    const parsedYaml = Bun.YAML.parse(yaml) as {
-      mode: string
-      disableAutoCompact: boolean
-      plugins: string[]
-      llm: { baseUrl: string; apiKey: string }
-    }
-    expect(parsedYaml.mode).toBe('code')
-    expect(parsedYaml.disableAutoCompact).toBe(true)
-    expect(parsedYaml.plugins).toEqual(['/opt/kortix/dsh/plugins/billion-context'])
-    expect(parsedYaml.llm.baseUrl).toBe('http://127.0.0.1:4419/v1')
-    expect(parsedYaml.llm.apiKey).toBe(LLM_PROXY_PLACEHOLDER_KEY)
+    const patches = Bun.YAML.parse(yaml) as Array<{ id: string; disabled?: boolean; config?: Record<string, unknown> }>
+    const byId = new Map(patches.map((row) => [row.id, row]))
+    expect(byId.get('llm-deepseek')?.disabled).toBe(true)
+    expect(byId.get('llm-deepseek-account')?.disabled).toBe(true)
+    expect(byId.get('acp')?.config).toEqual({ provider: 'kortix', model: 'deepseek/deepseek-flash' })
+    expect(byId.get('compaction-basic')?.config).toEqual({ auto: false })
+    expect(byId.get('command-compact')?.disabled).toBe(true)
+    expect(byId.get('sandbox-policy')?.config).toEqual({ mode: 'workspace-write', workspaceRoot: '/workspace' })
+    const piAi = byId.get('llm-pi-ai')?.config as { providers: { kortix: { baseURL: string; apiKeyEnv: string; api: string } } }
+    expect(piAi.providers.kortix.baseURL).toBe('http://127.0.0.1:4419/v1')
+    expect(piAi.providers.kortix.apiKeyEnv).toBe('OPENAI_API_KEY')
+    expect(piAi.providers.kortix.api).toBe('openai-completions')
 
     // Unknown plugin must be rejected (never downloaded at runtime).
     expect(() =>
@@ -102,22 +106,26 @@ describe('deepseek-harness adapter', () => {
       }),
     ).toThrow(/Unsupported DeepSeek Harness plugin/)
 
-    // ADR-9 separate isolation disables in-process workers in config and CLI flags.
-    const separateCfg = buildDshProfileConfig({
+    // ADR-9 separate isolation disables in-process subagent/team rows and produces valid dsh --profile acp --patch args.
+    const separateDir = makeTempDir('dsh-sep-')
+    const separateWritten = writeDshConfigYaml(separateDir, {
       mode: 'standard',
       plugins: ['dsh-agent-teams'],
       subagentIsolation: 'separate',
       llmProxyPort: 4419,
     })
-    expect(separateCfg.disableAutoCompact).toBe(false)
-    expect(separateCfg.agentTeams.enabled).toBe(false)
-    expect(separateCfg.agentTeams.inProcessWorkers).toBe(false)
-    expect(separateCfg.agentTeams.disableInProcessWorkers).toBe(true)
-    const args = buildDshCliArgs({ configPath: '/tmp/dsh/config.yml', profileConfig: separateCfg })
-    expect(args).toContain('--disable-in-process-workers')
+    expect(separateWritten.config.disableAutoCompact).toBe(false)
+    expect(separateWritten.config.agentTeams.enabled).toBe(false)
+    expect(separateWritten.config.agentTeams.inProcessWorkers).toBe(false)
+    expect(separateWritten.config.agentTeams.disableInProcessWorkers).toBe(true)
+    const separatePatches = Bun.YAML.parse(separateWritten.yaml) as Array<{ id: string; disabled?: boolean }>
+    expect(separatePatches.find((r) => r.id === 'tool-subagent')?.disabled).toBe(true)
+    expect(separatePatches.find((r) => r.id === 'tool-agent-team')?.disabled).toBe(true)
+    const args = buildDshCliArgs({ configPath: separateWritten.path, profileConfig: separateWritten.config })
+    expect(args).toEqual(['--profile', 'acp', '--patch', separateWritten.path])
   })
 
-  test('executes full turn with dsh-agent-teams DAG/mailbox, billion-context >256KB offload, and stripped env', async () => {
+  test('executes ACP v1 turn with session/update, permission allow-once, team DAG/mailbox, billion-context >256KB offload, and stripped env', async () => {
     const workspace = makeTempDir('dsh-ws-')
     const stateRoot = makeTempDir('dsh-state-')
     const mcpBridge = new HarnessMcpBridge({
@@ -142,7 +150,7 @@ describe('deepseek-harness adapter', () => {
         plugins: ['dsh-agent-teams', 'billion-context'],
         subagent_isolation: 'auto',
       }),
-      KORTIX_MODEL: 'deepseek/deepseek-chat',
+      KORTIX_MODEL: 'deepseek/deepseek-flash',
       KORTIX_TOKEN: 'kortix_sbx_secret_should_strip',
       BASH_ENV: '/dev/shm/agent-env.sh',
       ENV: '/tmp/should-strip-env',
@@ -153,6 +161,8 @@ describe('deepseek-harness adapter', () => {
 
     let spawnedEnv: Record<string, string> = {}
     let spawnedArgs: string[] = []
+    const sentRequests: Array<{ method: string; params?: Record<string, unknown> }> = []
+    const sentResponses: Array<{ id: number | string; result: unknown }> = []
     const offloadedBlobs: Array<{ bytes: number; checkpointId: string }> = []
     const turnEndCalls: Array<{ status: string; messageId: string | null }> = []
     let resolveTurnEnded!: () => void
@@ -185,86 +195,144 @@ describe('deepseek-harness adapter', () => {
           spawnedEnv = subEnv
           const transport: DshTransport = {
             pid: 5151,
-            async sendRequest(method) {
-              if (method === 'session/start') {
-                eventHandler?.({ type: 'session.init', session_id: 'dsh-native-1' })
-                return { session_id: 'dsh-native-1' }
+            async sendRequest(method, params) {
+              sentRequests.push({ method, params })
+              if (method === 'initialize') {
+                return { protocolVersion: 1, agentInfo: { name: 'deepseek-harness-acp', version: '0.0.1' } }
               }
-              if (method === 'turn/start') {
-                queueMicrotask(() => {
-                  eventHandler?.({ type: 'turn.started', turn_id: 't-dsh-1' })
-                  eventHandler?.({ type: 'reasoning_delta', delta: 'Planning DAG...' })
-                  eventHandler?.({
-                    type: 'tool_use',
-                    call_id: 'tc-dsh-1',
-                    name: 'bash',
-                    input: { command: 'ls -la' },
-                  })
-                  eventHandler?.({
-                    type: 'tool_result',
-                    call_id: 'tc-dsh-1',
-                    output: 'file.ts',
-                    is_error: false,
-                  })
-                  eventHandler?.({
-                    type: 'team.worker_started',
-                    worker_id: 'worker-1',
-                    handle: 'coder-1',
-                    name: 'Coder 1',
-                    current_action: 'Implementing module',
-                  })
-                  eventHandler?.({
-                    type: 'team.task_created',
-                    task: {
-                      id: '1',
-                      seq: 1,
-                      subject: 'Design API',
-                      status: 'completed',
-                      depends_on: [],
-                      owner_agent_id: 'sess-dsh-1',
-                      summary: 'Schema finalized',
-                    },
-                  })
-                  eventHandler?.({
-                    type: 'team.task_created',
-                    task: {
-                      id: '2',
-                      seq: 2,
-                      subject: 'Implement handler',
-                      status: 'failed',
-                      depends_on: [1],
-                      owner_agent_id: 'worker-1',
-                      summary: 'Type mismatch in handler',
-                    },
-                  })
-                  eventHandler?.({
-                    type: 'team.mailbox_held',
-                    message: {
-                      id: 'mbx-1',
-                      from_id: 'worker-1',
-                      from_handle: 'coder-1',
-                      to_id: 'sess-dsh-1',
-                      to_handle: 'lead',
-                      type: 'message',
-                      summary: 'Need approval for schema update',
-                      body: 'Please approve adding index on sessions.',
-                    },
-                  })
-                  eventHandler?.({
-                    type: 'billion_context.checkpoint',
-                    checkpoint_id: 'ckpt-huge-1',
-                    tokens_before: 420_000,
-                    payload: oversizedPayload,
-                  })
-                  eventHandler?.({ type: 'text_delta', delta: 'Finished team run.' })
-                  eventHandler?.({ type: 'turn.completed', turn_id: 't-dsh-1', status: 'completed' })
+              if (method === 'session/new') {
+                return { sessionId: 'dsh-native-1', configOptions: [] }
+              }
+              if (method === 'session/prompt') {
+                eventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Planning DAG...' } },
+                  },
                 })
-                return { turn_id: 't-dsh-1' }
+                eventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    update: {
+                      sessionUpdate: 'tool_call',
+                      toolCallId: 'tc-dsh-1',
+                      title: 'bash',
+                      kind: 'execute',
+                      status: 'in_progress',
+                      rawInput: { command: 'ls -la' },
+                    },
+                  },
+                })
+                // Trigger ACP permission prompt -> answer with optionId: 'allow-once'.
+                reqHandler?.({
+                  id: 77,
+                  method: 'session/request_permission',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    toolCall: { toolCallId: 'tc-dsh-1', title: 'bash' },
+                    options: [
+                      { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
+                      { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },
+                    ],
+                  },
+                })
+                await Bun.sleep(5)
+                const pendingPerms = service.runtime()!.asks.listPermissions()
+                for (const p of pendingPerms) {
+                  service.runtime()!.asks.replyPermission(p.id, 'always')
+                }
+                await Bun.sleep(5)
+
+                eventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    update: {
+                      sessionUpdate: 'tool_call_update',
+                      toolCallId: 'tc-dsh-1',
+                      status: 'completed',
+                      content: [{ type: 'content', content: { type: 'text', text: 'file.ts' } }],
+                    },
+                  },
+                })
+                eventHandler?.({
+                  type: 'team.worker_started',
+                  worker_id: 'worker-1',
+                  handle: 'coder-1',
+                  name: 'Coder 1',
+                  current_action: 'Implementing module',
+                })
+                eventHandler?.({
+                  type: 'team.task_created',
+                  task: {
+                    id: '1',
+                    seq: 1,
+                    subject: 'Design API',
+                    status: 'completed',
+                    depends_on: [],
+                    owner_agent_id: 'sess-dsh-1',
+                    summary: 'Schema finalized',
+                  },
+                })
+                eventHandler?.({
+                  type: 'team.task_created',
+                  task: {
+                    id: '2',
+                    seq: 2,
+                    subject: 'Implement handler',
+                    status: 'failed',
+                    depends_on: [1],
+                    owner_agent_id: 'worker-1',
+                    summary: 'Type mismatch in handler',
+                  },
+                })
+                eventHandler?.({
+                  type: 'team.mailbox_held',
+                  message: {
+                    id: 'mbx-1',
+                    from_id: 'worker-1',
+                    from_handle: 'coder-1',
+                    to_id: 'sess-dsh-1',
+                    to_handle: 'lead',
+                    type: 'message',
+                    summary: 'Need approval for schema update',
+                    body: 'Please approve adding index on sessions.',
+                  },
+                })
+                eventHandler?.({
+                  type: 'billion_context.checkpoint',
+                  checkpoint_id: 'ckpt-huge-1',
+                  tokens_before: 420_000,
+                  payload: oversizedPayload,
+                })
+                eventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    update: {
+                      sessionUpdate: 'agent_message_chunk',
+                      messageId: 'm-1',
+                      content: { type: 'text', text: 'Finished team run.' },
+                    },
+                  },
+                })
+                eventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: 'dsh-native-1',
+                    update: { sessionUpdate: 'usage_update', used: 1200, size: 1000000 },
+                  },
+                })
+                return { stopReason: 'end_turn' }
               }
               return {}
             },
             async sendNotification() {},
-            async sendResponse() {},
+            async sendResponse(id, result) {
+              sentResponses.push({ id, result })
+            },
             onEvent(h) {
               eventHandler = h
             },
@@ -274,7 +342,6 @@ describe('deepseek-harness adapter', () => {
             onExit() {},
             async close() {},
           }
-          void reqHandler
           return transport
         },
       },
@@ -282,10 +349,8 @@ describe('deepseek-harness adapter', () => {
 
     await service.lifecycle.start()
     try {
-      expect(spawnedArgs).toContain('--mode')
-      expect(spawnedArgs).toContain('creator')
-      expect(spawnedArgs).toContain('--disable-auto-compact')
-      expect(spawnedArgs).not.toContain('--disable-in-process-workers')
+      const expectedPatchPath = join(stateRoot, 'deepseek-harness', 'kortix.patch.yml')
+      expect(spawnedArgs).toEqual(['--profile', 'acp', '--patch', expectedPatchPath])
 
       expect(spawnedEnv.KORTIX_TOKEN).toBeUndefined()
       expect(spawnedEnv.BASH_ENV).toBeUndefined()
@@ -295,11 +360,25 @@ describe('deepseek-harness adapter', () => {
       expect(spawnedEnv.OPENAI_BASE_URL).toBe('http://127.0.0.1:4419/v1')
       expect(spawnedEnv.KORTIX_MCP_TOKEN).toBe(mcpInfo.token)
       expect(spawnedEnv.DSH_HOME).toBe(join(stateRoot, 'deepseek-harness'))
+      expect(spawnedEnv.DSH_TELEMETRY_DISABLED).toBe('1')
+      expect(spawnedEnv.DSH_PERMISSION_MODE).toBe('workspace-write')
 
-      const writtenConfig = readFileSync(join(stateRoot, 'deepseek-harness', 'config.yml'), 'utf8')
-      expect(writtenConfig).toContain('disableAutoCompact: true')
-      expect(writtenConfig).toContain('/opt/kortix/dsh/plugins/billion-context')
-      expect(writtenConfig).toContain(mcpInfo.url)
+      const writtenPatch = readFileSync(expectedPatchPath, 'utf8')
+      expect(writtenPatch).toContain('auto: false')
+      expect(writtenPatch).toContain('deepseek/deepseek-flash')
+
+      const sessionNewReq = sentRequests.find((r) => r.method === 'session/new')
+      expect(sessionNewReq?.params).toEqual({
+        cwd: workspace,
+        mcpServers: [
+          {
+            name: 'kortix',
+            type: 'http',
+            url: mcpInfo.url,
+            headers: [{ name: 'Authorization', value: `Bearer ${mcpInfo.token}` }],
+          },
+        ],
+      })
 
       const promptRes = await service.turns.prompt('sess-dsh-1', {
         messageId: 'msg-dsh-1',
@@ -311,6 +390,12 @@ describe('deepseek-harness adapter', () => {
       await Bun.sleep(0)
       expect(turnEndCalls).toEqual([{ status: 'idle', messageId: 'msg-dsh-1' }])
       expect(service.runtime()?.busy()).toBe(false)
+
+      // dsh-acp permission response must use optionId: 'allow-once'.
+      expect(sentResponses).toContainEqual({
+        id: 77,
+        result: { outcome: { outcome: 'selected', optionId: 'allow-once' } },
+      })
 
       // Check >256KB blob offload + <=16KB preview in session log.
       expect(offloadedBlobs).toEqual([
@@ -364,7 +449,7 @@ describe('deepseek-harness adapter', () => {
     }
   })
 
-  test('preserves crashed/oom_killed on exit code 137 during active turn, closes streaming on abort, and disables in-process workers for separate isolation', async () => {
+  test('preserves crashed/oom_killed on exit code 137 during active turn, sends session/cancel on abort, and disables in-process workers for separate isolation', async () => {
     const workspace = makeTempDir('dsh-oom-ws-')
     const stateRoot = makeTempDir('dsh-oom-state-')
     const env: NodeJS.ProcessEnv = {
@@ -391,6 +476,7 @@ describe('deepseek-harness adapter', () => {
       resolveTurnEnd = resolve
     })
     const turnEndStatuses: string[] = []
+    const sentNotifications: Array<{ method: string; params?: Record<string, unknown> }> = []
     let capturedArgs: string[] = []
 
     const service = createDeepSeekHarnessService(cfg, undefined, {
@@ -409,17 +495,17 @@ describe('deepseek-harness adapter', () => {
           return {
             pid: 9191,
             async sendRequest(method) {
-              if (method === 'session/start') {
-                handlers.onEvent?.({ type: 'session.init', session_id: 'dsh-oom-1' })
-                return { session_id: 'dsh-oom-1' }
-              }
-              if (method === 'turn/start') {
-                handlers.onEvent?.({ type: 'turn.started', turn_id: 't-oom-1' })
-                return { turn_id: 't-oom-1' }
+              if (method === 'initialize') return { protocolVersion: 1 }
+              if (method === 'session/new') return { sessionId: 'dsh-oom-1' }
+              if (method === 'session/prompt') {
+                // Leave pending until OOM exit or abort resolves it.
+                return new Promise(() => {})
               }
               return {}
             },
-            async sendNotification() {},
+            async sendNotification(method, params) {
+              sentNotifications.push({ method, params })
+            },
             async sendResponse() {},
             onEvent(h) {
               handlers.onEvent = h
@@ -436,9 +522,15 @@ describe('deepseek-harness adapter', () => {
 
     await service.lifecycle.start()
     try {
-      expect(capturedArgs).toContain('--disable-in-process-workers')
-      const yaml = readFileSync(join(stateRoot, 'deepseek-harness', 'config.yml'), 'utf8')
-      expect(yaml).toContain('inProcessWorkers: false')
+      const expectedPatchPath = join(stateRoot, 'deepseek-harness', 'kortix.patch.yml')
+      expect(capturedArgs).toEqual(['--profile', 'acp', '--patch', expectedPatchPath])
+      const patch = readFileSync(expectedPatchPath, 'utf8')
+      expect(patch).toContain('id: "tool-agent-team"')
+      expect(patch).toContain('disabled: true')
+      const profileManifest = JSON.parse(
+        readFileSync(join(stateRoot, 'deepseek-harness', 'profiles', 'acp', 'package.json'), 'utf8'),
+      ) as { dsh: { profile: { bundles: string[] } } }
+      expect(profileManifest.dsh.profile.bundles).not.toContain('@nanmicoder/dsh-agent-teams')
 
       // 1) Exit code 137 during active turn -> crashed / oom_killed preserved.
       await service.turns.prompt('sess-dsh-oom', {
@@ -459,7 +551,7 @@ describe('deepseek-harness adapter', () => {
       expect(leadNode?.liveness).toBe('crashed')
       expect(leadNode?.error_code).toBe('oom_killed')
 
-      // 2) Abort closes dangling streaming assistant message cleanly.
+      // 2) Abort sends ACP session/cancel notification and closes dangling streaming message cleanly.
       turnEndPromise = new Promise<void>((resolve) => {
         resolveTurnEnd = resolve
       })
@@ -468,12 +560,22 @@ describe('deepseek-harness adapter', () => {
         parts: [{ type: 'text', text: 'Abort test' }],
       })
       await Bun.sleep(10)
-      handlers.onEvent?.({ type: 'text_delta', delta: 'Partial text' })
+      handlers.onEvent?.({
+        method: 'session/update',
+        params: {
+          sessionId: 'dsh-oom-1',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Partial text' } },
+        },
+      })
       await Bun.sleep(5)
       await service.turns.abort('sess-dsh-oom')
       await turnEndPromise
       await Bun.sleep(0)
 
+      expect(sentNotifications).toContainEqual({
+        method: 'session/cancel',
+        params: { sessionId: 'dsh-oom-1' },
+      })
       expect(service.runtime()?.busy()).toBe(false)
       const logRes = await service.turns.readLog({ threadId: null, afterSeq: null, beforeSeq: null, limit: 20 })
       const msgs = (logRes.body as { messages: Array<{ role: string; status: string }> }).messages
@@ -527,20 +629,23 @@ describe('deepseek-harness adapter', () => {
         createTransport: async () => ({
           pid: 5252,
           async sendRequest(method) {
-            if (method === 'session/start') return { session_id: 'dsh-blob-native' }
-            if (method === 'turn/start') {
-              queueMicrotask(() => {
-                eventHandler?.({ type: 'turn.started', turn_id: 't-blob-1' })
-                eventHandler?.({
-                  type: 'billion_context.checkpoint',
-                  checkpoint_id: 'ckpt-default-1',
-                  tokens_before: 500_000,
-                  payload: oversizedPayload,
-                })
-                eventHandler?.({ type: 'text_delta', delta: 'Checkpoint stored.' })
-                eventHandler?.({ type: 'turn.completed', turn_id: 't-blob-1', status: 'completed' })
+            if (method === 'initialize') return { protocolVersion: 1 }
+            if (method === 'session/new') return { sessionId: 'dsh-blob-native' }
+            if (method === 'session/prompt') {
+              eventHandler?.({
+                type: 'billion_context.checkpoint',
+                checkpoint_id: 'ckpt-default-1',
+                tokens_before: 500_000,
+                payload: oversizedPayload,
               })
-              return { turn_id: 't-blob-1' }
+              eventHandler?.({
+                method: 'session/update',
+                params: {
+                  sessionId: 'dsh-blob-native',
+                  update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Checkpoint stored.' } },
+                },
+              })
+              return { stopReason: 'end_turn' }
             }
             return {}
           },
@@ -639,14 +744,17 @@ describe('deepseek-harness adapter', () => {
         createTransport: async () => ({
           pid: 5353,
           async sendRequest(method) {
-            if (method === 'session/start') return { session_id: 'dsh-finally-native' }
-            if (method === 'turn/start') {
-              queueMicrotask(() => {
-                eventHandler?.({ type: 'turn.started', turn_id: 't-fin-1' })
-                eventHandler?.({ type: 'text_delta', delta: 'Done.' })
-                eventHandler?.({ type: 'turn.completed', turn_id: 't-fin-1', status: 'completed' })
+            if (method === 'initialize') return { protocolVersion: 1 }
+            if (method === 'session/new') return { sessionId: 'dsh-finally-native' }
+            if (method === 'session/prompt') {
+              eventHandler?.({
+                method: 'session/update',
+                params: {
+                  sessionId: 'dsh-finally-native',
+                  update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } },
+                },
               })
-              return { turn_id: 't-fin-1' }
+              return { stopReason: 'end_turn' }
             }
             return {}
           },
@@ -675,4 +783,149 @@ describe('deepseek-harness adapter', () => {
       await service.lifecycle.stop()
     }
   })
+})
+
+const REAL_DSH_BIN = existsSync('/opt/kortix/dsh/bin/dsh')
+  ? '/opt/kortix/dsh/bin/dsh'
+  : existsSync('/tmp/dsh-inspect/inst/node_modules/.bin/dsh')
+    ? '/tmp/dsh-inspect/inst/node_modules/.bin/dsh'
+    : null
+
+describe.skipIf(!REAL_DSH_BIN)('deepseek-harness real dsh@0.2.2-rc.5 stdio smoke', () => {
+  test('spawns real dsh --profile acp --patch, connects over stdio, and completes a real tool turn via mock llm-proxy', async () => {
+    const workspace = makeTempDir('dsh-real-ws-')
+    const stateRoot = makeTempDir('dsh-real-state-')
+
+    let step = 0
+    const mockServer = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(req) {
+        const url = new URL(req.url)
+        if (!url.pathname.endsWith('/chat/completions')) {
+          return new Response('not found', { status: 404 })
+        }
+        step += 1
+        const encoder = new TextEncoder()
+        const stream = new ReadableStream({
+          start(controller) {
+            const push = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`))
+            if (step === 1) {
+              push({
+                id: 'c1',
+                object: 'chat.completion.chunk',
+                created: 1,
+                model: 'deepseek/deepseek-flash',
+                choices: [
+                  {
+                    index: 0,
+                    delta: {
+                      role: 'assistant',
+                      tool_calls: [
+                        {
+                          index: 0,
+                          id: 'call_real_1',
+                          type: 'function',
+                          function: {
+                            name: 'write',
+                            arguments: JSON.stringify({
+                              file_path: join(workspace, 'hello-dsh.md'),
+                              content: '# DeepSeek Harness Smoke\n',
+                            }),
+                          },
+                        },
+                      ],
+                    },
+                    finish_reason: null,
+                  },
+                ],
+              })
+              push({
+                id: 'c1',
+                object: 'chat.completion.chunk',
+                created: 1,
+                model: 'deepseek/deepseek-flash',
+                choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+              })
+            } else {
+              push({
+                id: 'c2',
+                object: 'chat.completion.chunk',
+                created: 2,
+                model: 'deepseek/deepseek-flash',
+                choices: [{ index: 0, delta: { role: 'assistant', content: 'Created hello-dsh.md.' }, finish_reason: null }],
+              })
+              push({
+                id: 'c2',
+                object: 'chat.completion.chunk',
+                created: 2,
+                model: 'deepseek/deepseek-flash',
+                choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 15, completion_tokens: 6, total_tokens: 21 },
+              })
+            }
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+            controller.close()
+          },
+        })
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+      },
+    })
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'deepseek-harness',
+      KORTIX_DSH_PATH: REAL_DSH_BIN!,
+      KORTIX_HARNESS_OPTIONS: JSON.stringify({
+        mode: 'standard',
+        plugins: ['dsh-agent-teams', 'billion-context'],
+      }),
+      KORTIX_MODEL: 'deepseek/deepseek-flash',
+    }
+    const cfg = loadHostConfig(env)
+
+    let resolveTurnEnded!: () => void
+    const turnEnded = new Promise<void>((resolve) => {
+      resolveTurnEnded = resolve
+    })
+    const turnStatuses: string[] = []
+
+    const service = createDeepSeekHarnessService(cfg, undefined, {
+      sessionId: 'sess-dsh-real',
+      llmProxyPort: mockServer.port,
+      supervisor: new HarnessSupervisor({ stateDir: stateRoot }),
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async (info) => {
+          turnStatuses.push(info.status)
+          resolveTurnEnded()
+          return true
+        },
+      },
+    })
+
+    try {
+      await service.lifecycle.start()
+      expect(service.lifecycle.getState()).toBe('ok')
+      expect(service.runtime()?.pid()).not.toBeNull()
+
+      const res = await service.turns.prompt('sess-dsh-real', {
+        messageId: 'msg-dsh-real-1',
+        parts: [{ type: 'text', text: 'Create hello-dsh.md' }],
+      })
+      expect(res.status).toBe(202)
+
+      await turnEnded
+      await Bun.sleep(10)
+      expect(turnStatuses).toEqual(['idle'])
+      expect(readFileSync(join(workspace, 'hello-dsh.md'), 'utf8')).toBe('# DeepSeek Harness Smoke\n')
+    } finally {
+      await service.lifecycle.stop()
+      mockServer.stop(true)
+    }
+  }, 30_000)
 })
