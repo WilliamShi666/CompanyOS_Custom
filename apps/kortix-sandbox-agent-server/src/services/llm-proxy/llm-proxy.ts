@@ -117,6 +117,37 @@ export type CredentialProxy = {
   readonly placeholderKey: string
 }
 
+const UPSTREAM_VERSION_SUFFIX_RE = /(?:\/v1|\/v1\/llm|\/v1\/openai)$/
+
+/**
+ * Normalize an external harness SDK request path against the configured
+ * upstream gateway base URL.
+ *
+ * - Strips the `/anthropic` mount prefix used by Anthropic-compatible SDKs
+ *   (`ANTHROPIC_BASE_URL=http://127.0.0.1:<port>/anthropic`).
+ * - Strips a redundant leading `/v1` when `upstream` already ends with `/v1`,
+ *   `/v1/llm`, or `/v1/openai` so SDK paths like `/v1/messages`,
+ *   `/v1/responses`, and `/v1/chat/completions` do not double-prefix.
+ * - Leaves paths such as `/messages` and `/claude-code/*` untouched.
+ */
+export function normalizeLlmProxyUpstreamPath(upstream: string, pathname: string): string {
+  const cleanUpstream = upstream.replace(/\/+$/, '')
+  let normalized = pathname
+  if (normalized === '/anthropic') {
+    normalized = '/'
+  } else if (normalized.startsWith('/anthropic/')) {
+    normalized = normalized.slice('/anthropic'.length)
+  }
+  if (UPSTREAM_VERSION_SUFFIX_RE.test(cleanUpstream)) {
+    if (normalized === '/v1') {
+      normalized = ''
+    } else if (normalized.startsWith('/v1/')) {
+      normalized = normalized.slice('/v1'.length)
+    }
+  }
+  return normalized
+}
+
 function createCredentialProxy(name: string, placeholderKey: string): CredentialProxy {
   const state: ProxyState = { upstreamBase: null, token: null }
   let server: ReturnType<typeof Bun.serve> | null = null
@@ -162,7 +193,8 @@ function createCredentialProxy(name: string, placeholderKey: string): Credential
             })
           }
           const inUrl = new URL(req.url)
-          const target = `${upstream}${inUrl.pathname}${inUrl.search}`
+          const forwardPath = normalizeLlmProxyUpstreamPath(upstream, inUrl.pathname)
+          const target = `${upstream}${forwardPath}${inUrl.search}`
 
           const headers = new Headers()
           req.headers.forEach((v, k) => {
@@ -187,7 +219,7 @@ function createCredentialProxy(name: string, placeholderKey: string): Credential
             // Model requests are windowed HERE, before they leave the sandbox
             // (see llm-image-window.ts). Everything else streams through.
             let body: RequestInit['body'] = req.body ?? undefined
-            const windowed = await windowModelRequestBody(req, inUrl.pathname, name)
+            const windowed = await windowModelRequestBody(req, forwardPath, name)
             if (windowed !== null) {
               body = windowed
               headers.set('content-length', String(Buffer.byteLength(windowed)))

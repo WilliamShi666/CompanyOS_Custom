@@ -548,4 +548,73 @@ describe('claude-code adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('strips provider prefix from promptInput.model.modelID before passing model to Claude SDK', async () => {
+    const workspace = makeTempDir('cc-model-ws-')
+    const stateRoot = makeTempDir('cc-model-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'claude-code',
+      KORTIX_MODEL: 'anthropic/claude-sonnet-4-6',
+    }
+    const cfg = loadHostConfig(env)
+    let seenSdkModel: string | undefined
+    let resolveTurnEnded!: () => void
+    const turnEnded = new Promise<void>((resolve) => {
+      resolveTurnEnded = resolve
+    })
+
+    const service = createClaudeCodeHarnessService(cfg, undefined, {
+      sessionId: 'sess-cc-model-strip',
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async () => {
+          resolveTurnEnded()
+          return true
+        },
+        queryFn: ({ options }) => {
+          seenSdkModel = options?.model
+          async function* stream(): AsyncGenerator<SDKMessage> {
+            yield {
+              type: 'result',
+              subtype: 'success',
+              duration_ms: 5,
+              duration_api_ms: 2,
+              is_error: false,
+              num_turns: 1,
+              result: 'ok',
+              session_id: 'cc-model-native',
+              total_cost_usd: 0,
+              usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+              modelUsage: {},
+              permission_denials: [],
+              uuid: 'res-model-1' as `${string}-${string}-${string}-${string}-${string}`,
+            } as unknown as SDKMessage
+          }
+          return Object.assign(stream(), {
+            interrupt: async () => {},
+            setPermissionMode: async () => {},
+            setModel: async () => {},
+          }) as unknown as ReturnType<NonNullable<Parameters<typeof createClaudeCodeHarnessService>[2]>['hooks'] extends { queryFn?: infer Q } ? Q extends (...a: never[]) => infer R ? R : never : never>
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      await service.turns.prompt('sess-cc-model-strip', {
+        messageId: 'msg-cc-model-1',
+        parts: [{ type: 'text', text: 'Check model' }],
+        model: { providerID: 'aicodewith', modelID: 'aicodewith/claude-opus-4-6' },
+      })
+      await turnEnded
+      expect(seenSdkModel).toBe('claude-opus-4-6')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

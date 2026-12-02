@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadHostConfig } from '@/lib/config/config'
@@ -179,14 +179,23 @@ describe('hermes adapter', () => {
 
     await service.lifecycle.start()
     try {
-      expect(spawnedArgs).toEqual(['acp', '--profile', 'coding-fast'])
+      expect(spawnedArgs).toEqual(['acp', '--accept-hooks'])
       expect(spawnedEnv.KORTIX_TOKEN).toBeUndefined()
       expect(spawnedEnv.BASH_ENV).toBeUndefined()
       expect(spawnedEnv.ENV).toBeUndefined()
       expect(spawnedEnv.OPENAI_API_KEY).toBe(LLM_PROXY_PLACEHOLDER_KEY)
       expect(spawnedEnv.OPENAI_BASE_URL).toBe('http://127.0.0.1:4422/v1')
+      expect(spawnedEnv.HERMES_INFERENCE_PROVIDER).toBe('custom')
+      expect(spawnedEnv.CUSTOM_BASE_URL).toBe('http://127.0.0.1:4422/v1')
       expect(spawnedEnv.KORTIX_MCP_TOKEN).toBe(mcpInfo.token)
       expect(spawnedEnv.HERMES_HOME).toBe(join(stateRoot, 'hermes'))
+      const configYamlPath = join(stateRoot, 'hermes', 'config.yaml')
+      expect(existsSync(configYamlPath)).toBe(true)
+      const configYaml = readFileSync(configYamlPath, 'utf8')
+      expect(configYaml).toContain('provider: custom')
+      expect(configYaml).toContain('base_url: http://127.0.0.1:4422/v1')
+      expect(configYaml).toContain(`api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`)
+      expect(configYaml).toContain('api_mode: chat_completions')
 
       const sessionNew = sentRequests.find((r) => r.method === 'session/new')
       expect(sessionNew?.params?.profile).toBe('coding-fast')
@@ -309,8 +318,7 @@ describe('hermes adapter', () => {
 
     await service.lifecycle.start()
     try {
-      expect(capturedArgs).toContain('--disable-toolset')
-      expect(capturedArgs).toContain('delegate_task')
+      expect(capturedArgs).toEqual(['acp', '--accept-hooks'])
       expect(capturedSessionNewParams?.enabled_toolsets).toEqual(['terminal', 'file'])
       expect(capturedSessionNewParams?.disabled_toolsets).toEqual(['delegate_task'])
       expect(String(capturedSessionNewParams?.developerInstructions ?? '')).toContain('isolated cloud sandbox')

@@ -134,8 +134,9 @@ describe('the Python runtime is managed by uv', () => {
       'uv pip install --python /home/kortix/.local/bin/python3 --break-system-packages',
     );
     expect(toolchain).toContain(
-      `uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent==${HERMES_VERSION}"`,
+      `uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent[acp]==${HERMES_VERSION}"`,
     );
+    expect(toolchain).toContain('/opt/kortix/hermes/venv/bin/hermes acp --check');
     expect(toolchain).not.toContain('uv pip install --system');
   });
 
@@ -252,7 +253,7 @@ describe('external harness toolchains', () => {
     const doctorAt = rendered.indexOf('agent-browser doctor');
     const codexAt = rendered.indexOf(`"@openai/codex@${CODEX_VERSION}"`);
     const dshAt = rendered.indexOf(`"${DSH_PACKAGE}@${DSH_VERSION}"`);
-    const hermesAt = rendered.indexOf(`"hermes-agent==${HERMES_VERSION}"`);
+    const hermesAt = rendered.indexOf(`"hermes-agent[acp]==${HERMES_VERSION}"`);
     const copyAgentAt = rendered.indexOf('COPY kortix-agent.gz /tmp/kortix-agent.gz');
 
     expect(doctorAt).toBeGreaterThan(-1);

@@ -49,7 +49,7 @@ describe('apps/sandbox/Dockerfile external harness layer', () => {
     const installArgAnchor = dockerfile.indexOf('ARG INSTALL_EXTERNAL_HARNESSES=1');
     const codexInstallAnchor = dockerfile.indexOf('@openai/codex@');
     const dshInstallAnchor = dockerfile.indexOf('${DSH_PACKAGE}@${DSH_VERSION}');
-    const hermesInstallAnchor = dockerfile.indexOf('hermes-agent==${HERMES_VERSION}');
+    const hermesInstallAnchor = dockerfile.indexOf('hermes-agent[acp]==${HERMES_VERSION}');
     const agentCopyAnchor = dockerfile.indexOf('COPY --from=builder --chmod=755 /repo/apps/kortix-sandbox-agent-server/dist/kortix-agent');
 
     expect(chromiumAnchor).toBeGreaterThan(-1);
@@ -86,7 +86,7 @@ describe('apps/sandbox/Dockerfile external harness layer', () => {
     }
 
     expect(instructions).not.toMatch(/@latest\b/i);
-    expect(instructions).not.toMatch(/pip install[^&\n]*\bhermes-agent\b(?!=)/);
+    expect(instructions).not.toMatch(/pip install[^&\n]*\bhermes-agent(?!(?:\[[^\]]+\])?==)/);
   });
 
   test('provisions exact binary and plugin paths expected by kortixd adapters', () => {
@@ -119,7 +119,8 @@ describe('apps/sandbox/Dockerfile external harness layer', () => {
     expect(instructions).toContain('@nanmicoder/dsh-agent-teams@${DSH_AGENT_TEAMS_VERSION}');
     expect(instructions).toContain('billion-context@${DSH_BILLION_CONTEXT_VERSION}');
     expect(instructions).toContain('uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv');
-    expect(instructions).toContain('"hermes-agent==${HERMES_VERSION}"');
+    expect(instructions).toContain('"hermes-agent[acp]==${HERMES_VERSION}"');
+    expect(instructions).toContain('/opt/kortix/hermes/venv/bin/hermes acp --check');
   });
 
   test('sets non-root readable permissions, cleans caches safely in brace groups, and avoids heredocs', () => {

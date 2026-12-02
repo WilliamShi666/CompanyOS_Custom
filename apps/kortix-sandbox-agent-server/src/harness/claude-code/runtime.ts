@@ -299,10 +299,8 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       return { behavior: 'allow', updatedInput: toolInput }
     }
 
-    const modelStr =
-      input.promptInput.model?.modelID ||
-      this.claudeCfg.claudeModel?.split('/').pop() ||
-      undefined
+    const rawModel = input.promptInput.model?.modelID?.trim() || this.claudeCfg.claudeModel?.trim() || undefined
+    const modelStr = rawModel?.split('/').pop() || undefined
 
     const mcpServers: ClaudeSdkOptions['mcpServers'] = this.mcpBridge
       ? {

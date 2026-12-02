@@ -5,6 +5,7 @@ import {
   setLlmProxyHeaderProvider,
   llmProxyBaseUrl,
   stopLlmProxy,
+  normalizeLlmProxyUpstreamPath,
   LLM_PROXY_PLACEHOLDER_KEY,
 } from '@/services/llm-proxy/llm-proxy'
 
@@ -158,6 +159,45 @@ describe('credential proxy — live token swap (the no-restart mechanism)', () =
       expect(withoutProvider.xApiKey).toBeNull()
       expect(withoutProvider.traceparent).toBeNull()
       expect(withoutProvider.kortixHarness).toBeNull()
+    } finally {
+      up.stop()
+    }
+  })
+
+  test('normalizes /anthropic and duplicate /v1 prefixes against versioned upstreams while keeping pi routes intact', async () => {
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090/v1', '/anthropic/v1/messages')).toBe('/messages')
+    expect(normalizeLlmProxyUpstreamPath('https://api.kortix.com/v1/llm-gateway/v1/', '/anthropic/v1/messages/count_tokens')).toBe('/messages/count_tokens')
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090/v1/llm', '/v1/responses')).toBe('/responses')
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090/v1/openai', '/v1/chat/completions')).toBe('/chat/completions')
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090/v1', '/messages')).toBe('/messages')
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090/v1', '/claude-code/v1/messages')).toBe('/claude-code/v1/messages')
+    expect(normalizeLlmProxyUpstreamPath('http://127.0.0.1:8090', '/anthropic/v1/messages')).toBe('/v1/messages')
+
+    const up = mockUpstream()
+    try {
+      // Simulate KORTIX_LLM_BASE_URL ending with /v1 (e.g. .../v1/llm-gateway/v1)
+      startLlmProxy(14324, `${up.url}/v1/llm-gateway/v1`, 'live-kortix-token')
+      const base = llmProxyBaseUrl()
+
+      const claudeRes = await fetchJson(`${base}/anthropic/v1/messages?beta=true`, { method: 'POST', body: '{}' })
+      expect(claudeRes.path).toBe('/v1/llm-gateway/v1/messages?beta=true')
+
+      const codexRes = await fetchJson(`${base}/v1/responses`, { method: 'POST', body: '{}' })
+      expect(codexRes.path).toBe('/v1/llm-gateway/v1/responses')
+
+      const hermesRes = await fetchJson(`${base}/v1/chat/completions`, { method: 'POST', body: '{}' })
+      expect(hermesRes.path).toBe('/v1/llm-gateway/v1/chat/completions')
+
+      const piNativeRes = await fetchJson(`${base}/messages`, { method: 'POST', body: '{}' })
+      expect(piNativeRes.path).toBe('/v1/llm-gateway/v1/messages')
+
+      const piClaudeRes = await fetchJson(`${base}/claude-code/v1/messages`, { method: 'POST', body: '{}' })
+      expect(piClaudeRes.path).toBe('/v1/llm-gateway/v1/claude-code/v1/messages')
+
+      // Bare upstream without /v1 still strips /anthropic -> /v1/messages
+      startLlmProxy(14325, up.url, 'live-kortix-token')
+      const bareClaudeRes = await fetchJson(`${llmProxyBaseUrl()}/anthropic/v1/messages`, { method: 'POST', body: '{}' })
+      expect(bareClaudeRes.path).toBe('/v1/messages')
     } finally {
       up.stop()
     }

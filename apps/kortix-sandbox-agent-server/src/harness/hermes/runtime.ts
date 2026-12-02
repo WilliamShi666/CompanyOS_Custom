@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
 import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
+import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
 import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
 import { buildExternalHarnessEnv, DEFAULT_MCP_TOKEN_ENV } from '../shared/external-env'
@@ -284,6 +286,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       extraAllowlistedEnv: {
         ...egressShimEnv(),
         HERMES_HOME: this.hermesCfg.hermesHome,
+        HERMES_INFERENCE_PROVIDER: 'custom',
+        CUSTOM_BASE_URL: `http://127.0.0.1:${this.llmProxyPort}/v1`,
         ...(this.hermesCfg.hermesHarnessOptions.profile ? { HERMES_PROFILE: this.hermesCfg.hermesHarnessOptions.profile } : {}),
       },
     })
@@ -309,6 +313,21 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   async start(): Promise<void> {
     this.hermesCfg = loadHermesEnvironment(this.env)
     mkdirSync(this.hermesCfg.hermesHome, { recursive: true, mode: 0o700 })
+    const configYamlPath = join(this.hermesCfg.hermesHome, 'config.yaml')
+    if (!existsSync(configYamlPath)) {
+      // Hermes 0.19+ ignores OPENAI_BASE_URL and reads endpoint/default model from config.yaml.
+      const lines = [
+        'model:',
+        '  provider: custom',
+        `  base_url: http://127.0.0.1:${this.llmProxyPort}/v1`,
+        `  api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`,
+        '  api_mode: chat_completions',
+      ]
+      if (this.hermesCfg.hermesModel) {
+        lines.push(`  default: ${JSON.stringify(this.hermesCfg.hermesModel)}`)
+      }
+      writeFileSync(configYamlPath, `${lines.join('\n')}\n`, { mode: 0o600 })
+    }
 
     const binaryPath = this.hermesCfg.hermesExecutablePath
     if (!binaryPath) {
@@ -321,9 +340,9 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     const subprocessEnv = this.buildSubprocessEnv()
     const opts = this.hermesCfg.hermesHarnessOptions
     const toolsets = resolveEffectiveHermesToolsets(opts)
-    const args = ['acp']
-    if (opts.profile) args.push('--profile', opts.profile)
-    if (toolsets.disableDelegateTask) args.push('--disable-toolset', 'delegate_task')
+    // Hermes ACP only accepts --accept-hooks (no --profile / --disable-toolset CLI flags);
+    // profile and toolsets are passed via session/new below.
+    const args = ['acp', '--accept-hooks']
 
     const transport = this.hooks.createTransport
       ? await this.hooks.createTransport({ binaryPath, args, cwd, env: subprocessEnv, supervisor: this.supervisor })
