@@ -1311,3 +1311,49 @@ describe('Claude subscription models require session execution', () => {
     }
   }
 });
+
+describe('unprefixed bare model fallback when managed provider is disabled', () => {
+  test('resolves bare claude-sonnet-4-6 against connected first-class provider (aicodewith) when managed is off', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+
+    const candidates = await resolveCandidates(principal(), 'claude-sonnet-4-6');
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      provider: 'aicodewith',
+      resolvedModel: 'claude-sonnet-4-6',
+      apiKey: 'acw-test-key',
+      billingMode: 'none',
+    });
+  });
+
+  test('respects project disabledProviders / disabledModels when resolving bare model fallback', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+    modelAccess = { disabledProviders: ['aicodewith'], disabledModels: [] };
+
+    await expect(resolveCandidates(principal(), 'claude-sonnet-4-6')).rejects.toMatchObject({
+      code: 'model_disabled_on_deployment',
+    });
+  });
+
+  test('still throws model_disabled_on_deployment when no connected non-managed provider offers the bare model', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+    knownManagedModelId = 'glm-5.3-flash';
+
+    await expect(resolveCandidates(principal(), 'glm-5.3-flash')).rejects.toMatchObject({
+      code: 'model_disabled_on_deployment',
+    });
+  });
+
+  test('keeps managed-enabled behavior unchanged when KORTIX_MANAGED_PROVIDER_ENABLED is true', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = true;
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+    knownManagedModelId = 'claude-sonnet-4-6';
+
+    await expect(resolveCandidates(principal(), 'claude-sonnet-4-6')).rejects.toMatchObject({
+      code: 'model_disabled_on_deployment',
+    });
+  });
+});

@@ -16,7 +16,12 @@ import {
 import { accountMayUseManagedModels, getCachedAccountTier } from '../../billing/services/entitlements';
 import { isPaidTier } from '../../billing/services/tiers';
 import { config } from '../../config';
-import { firstGatewayKeyValue, type GatewayKeyScope, resolveGatewayKeyValues } from '../credentials/gateway-keys';
+import {
+  connectedGatewayKeyNames,
+  firstGatewayKeyValue,
+  type GatewayKeyScope,
+  resolveGatewayKeyValues,
+} from '../credentials/gateway-keys';
 import { BEDROCK_PROVIDER_ID, BEDROCK_REGION_NAME } from '../../secrets/llm-credential-names';
 import { CodexRefreshError, resolveCodexAccountCredential, resolveCodexCredential } from '../credentials/codex';
 import { opencodeInferenceBaseUrl, parseOpencodeLogin, resolveOpencodeLogin } from '../credentials/opencode-console';
@@ -32,8 +37,13 @@ import {
   isRetiredManagedModelId,
 } from '../models/managed-models';
 import { resolveCatalogUpstream } from '../models/provider-registry';
+import { runtimeModelCatalog } from '../models/runtime-catalog';
 import { resolveAicodewithApiKey } from '../providers/aicodewith';
-import { type FirstClassProviderAdapter, getFirstClassProvider } from '../providers/registry';
+import {
+  type FirstClassProviderAdapter,
+  getFirstClassProvider,
+  listFirstClassProviders,
+} from '../providers/registry';
 import {
   bedrockByokBaseUrl,
   codexDescriptor,
@@ -597,6 +607,66 @@ function noManagedModelsError(model: string, tierIsPaid: boolean): GatewayResolu
 }
 
 /**
+ * Resolve an unprefixed bare model id (e.g. `claude-sonnet-4-6` from Claude Code CLI)
+ * against connected non-managed providers (custom -> first-class -> BYOK catalog)
+ * when Kortix's managed provider is disabled on this deployment.
+ */
+async function resolveUnprefixedNonManagedCandidates(
+  context: Context,
+  access: Awaited<ReturnType<typeof getProjectModelAccess>>,
+  customProviders?: readonly CustomLlmProviderDefinition[],
+): Promise<UpstreamDescriptor[]> {
+  const bareModel = context.effectiveModel;
+
+  for (const custom of customProviders ?? []) {
+    if (!custom.models.some((m) => m.id === bareModel)) continue;
+    const qualified = `${custom.id}/${bareModel}`;
+    if (!modelAccessAllows(access, qualified)) continue;
+    try {
+      const resolved = await resolveCustomCandidates({ ...context, effectiveModel: qualified }, custom);
+      if (resolved.length) return resolved;
+    } catch (err) {
+      if (!(err instanceof GatewayResolutionError)) throw err;
+    }
+  }
+
+  for (const adapter of listFirstClassProviders()) {
+    const catalog = adapter.catalogModels?.();
+    if (!catalog?.some((m) => m.id === bareModel)) continue;
+    const qualified = `${adapter.id}/${bareModel}`;
+    if (!modelAccessAllows(access, qualified)) continue;
+    try {
+      const resolved = await resolveFirstClassCandidates({ ...context, effectiveModel: qualified }, adapter);
+      if (resolved.length) return resolved;
+    } catch (err) {
+      if (!(err instanceof GatewayResolutionError)) throw err;
+    }
+  }
+
+  if (context.principal.projectId) {
+    const connectedNames = await connectedGatewayKeyNames(keyScope(context)).catch(() => new Set<string>());
+    if (connectedNames.size > 0) {
+      for (const catalogProvider of runtimeModelCatalog.snapshot().providers) {
+        if (catalogProvider.id === 'opencode') continue;
+        if (!catalogProvider.models.some((m) => m.id === bareModel)) continue;
+        const qualified = `${catalogProvider.id}/${bareModel}`;
+        if (!modelAccessAllows(access, qualified)) continue;
+        const byok = resolveCatalogUpstream(catalogProvider.id, bareModel);
+        if (!byok || !connectedNames.has(byok.envVar)) continue;
+        try {
+          const resolved = await resolveByokCandidates({ ...context, effectiveModel: qualified }, catalogProvider.id, byok);
+          if (Array.isArray(resolved) && resolved.length) return resolved;
+        } catch (err) {
+          if (!(err instanceof GatewayResolutionError)) throw err;
+        }
+      }
+    }
+  }
+
+  return [];
+}
+
+/**
  * `resolveCandidates` throws a `GatewayResolutionError` (never returns an
  * empty array) whenever it can pin down WHY there's no upstream — the
  * generic-return-[] shape can't carry a reason, and handler.ts's dispatch
@@ -659,6 +729,18 @@ export async function resolveCandidates(
   }
   const candidates = await resolveManagedCandidates(principal, effectiveModel, access);
   if (candidates.length) return candidates;
+
+  // External runtimes such as Claude Code CLI send bare model IDs (e.g.
+  // `claude-sonnet-4-6`). When Kortix's managed provider is off, fall back to
+  // any connected non-managed provider that serves that exact bare model ID.
+  if (!provider && !config.KORTIX_MANAGED_PROVIDER_ENABLED && !isRetiredManagedModelId(effectiveModel)) {
+    const fallbackCandidates = await resolveUnprefixedNonManagedCandidates(
+      context,
+      access,
+      resolution?.customProviders,
+    );
+    if (fallbackCandidates.length) return fallbackCandidates;
+  }
 
   // A BYOK-recognized provider with no usable key wins over the generic
   // "model not found" — the model IS real, we just can't reach it right now.
