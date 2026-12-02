@@ -50,6 +50,7 @@ updated: 2026-12-02
 - [Phase 0 Spec](specs/phase-0.md) — MCP Legacy SSE、非 ASCII 安全修复、中国生态分类与 JSON 导入
 - [Phase 1 Spec](specs/phase-1.md) — `token_exchange`、OAuth2 方言、单 Key 双模式复用与精选国内目录
 - [Phase 2 Spec](specs/phase-2.md) — `cn.mcp.kortix.com` Top 4 进程内 MCP 套件、ISV 槽位与轮询事件
+- [Phase 2.5 Spec](specs/phase-2.5.md) — 全 6 Harness 文件产出展示 + 中国生态 24 款目录实测审计与零死链硬化
 - [Phase 3 Spec（边界规划）](specs/phase-3.md) — 飞书/钉钉/企微 Channels 接口契约与演进边界
 
 ### 3. 总体与分阶段架构设计
@@ -57,10 +58,12 @@ updated: 2026-12-02
 - [Phase 0 架构设计](architecture/phase-0.md) — `mcp-sse.ts` 状态机、SSRF 护栏、非 ASCII 修复与前端导入解析
 - [Phase 1 架构设计](architecture/phase-1.md) — `token-exchange.ts` 契约、OAuth2 方言序列化、双模式 Key 解析与目录结构
 - [Phase 2 架构设计](architecture/phase-2.md) — `cn/host.ts` + `cn/server.ts` 宿主与四大套件工具契约设计
+- [Phase 2.5 架构设计](architecture/phase-2.5.md) — 6 Harness `Outputs`/`TurnFileOutputs` 管线与 `instance_url` 动态广场引导
 
 ### 4. 分阶段验收与交接文档 (TDD + 安全 + 实机联调)
 - [Phase 0 验收文档](acceptance/phase-0.md)
 - [Phase 1 验收文档](acceptance/phase-1.md)
 - [Phase 2 验收文档](acceptance/phase-2.md)
+- [Phase 2.5 验收文档](acceptance/phase-2.5.md)
 - [统一浏览器端到端验收文档 (E2E-01 .. E2E-20)](acceptance/browser-e2e.md)
 - [2026-12-02 进度总结与跨会话交接文档](handoff-2026-12-02.md)

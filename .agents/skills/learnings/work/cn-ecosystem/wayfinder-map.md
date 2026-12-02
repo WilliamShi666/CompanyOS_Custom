@@ -30,6 +30,12 @@
 - [Q9 数据库零/最小增量变更原则](discussions.md#round-1--核心产品与工程决策q1q10)：已核验 `connection_credentials.kind` 为 `varchar(32)` 且无 PG Enum 锁死，`connection_oauth_applications.config_enc` 为加密 JSON 文本，Phase 0–2 优先零破坏性 Migration。
 - [Q10 双轨验收标准](discussions.md#round-1--核心产品与工程决策q1q10)：每个 Phase 必须先过本地 Fake Server TDD 自动化门禁与 `agent-browser` UI 验真，再使用本地 `output/cn-test-creds.env` 真凭据完成真实端到端联调。
 - [ADR-1 ~ ADR-7 架构决策记录](decisions.md)：锁定 7 项核心不可逆设计决策与反转条件。
+- [2026-12-02 后续推进拍板（Q1–Q5）](decisions.md#adr-8全-6-harness-文件产出统一经-toolkind--deriveoutputs-驱动回合内联文件条与右侧-filepreview)：
+  - **Q1**：高并发 Platinum 沙箱配置（`KORTIX_SANDBOX_DEFAULT_MEMORY_GB`）与 `429 pool_exceeded` 文案优化已先提交至 `dev`（`2bdd7d3070`），后续全部开发在独立 worktree `/mnt/d/suna-cn-phase25` 推进。
+  - **Q2**：采用选项 A，统一修复 6 Harness 文件工具识别并复用 `deriveOutputs` + `ActivityFileChip` 在助手回合末尾展示紧凑可点击文件条。
+  - **Q3**：采用选项 A（宁缺毋滥、零死链），Phase 2.5 对 24 张非飞书卡片实测审计后修正真实端点/鉴权、将动态实例广场升级为 `instance_url` 引导、移除 NXDOMAIN/无公开远程 MCP 死链卡。
+  - **Q4**：向用户提供分层凭据办理清单，个人自助平台优先配合浏览器协同获取真凭据联调；暂缺或需企业认证/固定 IP 的平台先走公开握手 + 本地 Fake Server 全链路集成测试。
+  - **Q5**：采用选项 A，Phase 3 按 Wave 1（通用 CN Channel 骨架 + 飞书 WebSocket 长连接与交互卡片审批真机闭环）→ Wave 2（钉钉 Stream + 企业微信 HTTP AES-CBC）分波交付。
 
 ## Not yet specified
 

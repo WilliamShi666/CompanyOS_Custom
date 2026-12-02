@@ -97,3 +97,38 @@
   3. 明确**来源信任标识**（`official_direct` | `managed_plaza` | `builtin_adapter`）及工作区级策略开关（默认允许，企业管理员可一键禁用 `managed_plaza` 第三方中转），满足国内企业数据合规审查要求。
 - **理由**：先交付高覆盖、零阻塞的工具连接底座，再按需平滑扩展双向聊天入口，两层共享相同的企业自建应用凭据与安全模型。
 - **反转条件**：无（架构职责天然正交，不应合并回同一模块）。
+
+---
+
+## ADR-8：全 6 Harness 文件产出统一经 `toolKind` + `deriveOutputs` 驱动回合内联文件条与右侧 `FilePreview`
+
+- **状态**：已锁定（2026-12-02）
+- **背景**：外部 Harness（`claude-code` 发 PascalCase `Write`/`Edit` + `file_path`、`codex` 发 `apply_patch` + `input.changes`、`hermes` 发 `write_file`/`patch`）产出的文件被 `toolKind` 与 `applyPatchOutputs` 丢弃，导致右侧 `Outputs` 为空、`FilePreview` 不自动弹出，且对话面板底部无直观文件入口。
+- **决策**：
+  1. 在 `@kortix/sdk` 仅做向后兼容的内部行为增强（扩展 `toolKind` 与 `inputPath` 消费者，零公开导出变更），在 `@kortix/ui` 引入纯函数 `patchFilesFromCall` 统一解析 `metadata.files` / Codex `input.changes` / freeform patch / 单文件 `inputPath`。
+  2. 在 `TurnFooter`（`!working` 时）新增紧凑的 `TurnFileOutputs` 内联文件条，直接复用 `deriveOutputs` + `ActivityFileChip` + `useFilePreviewStore((s) => s.openPreview)`，不订阅易抖动的 `SessionPanelContext`。
+- **反转条件**：若未来所有外部 Harness 均收敛为统一标准工具名与 `metadata.files` 协议，可精简别名映射。
+
+---
+
+## ADR-9：Phase 2.5 坚持“宁缺毋滥、零死链”，以 `instance_url` 引导承接动态广场服务
+
+- **状态**：已锁定（2026-12-02）
+- **背景**：2026-12-02 对 `cn-catalog.ts` 全量 24 张非飞书卡片的 DNS/HTTP/官方文档审计暴露 3 个 NXDOMAIN 域名（`mcp.cloud.tencent.com`、`mcp.qiniu.com` 等）、多条猜测 404 URL（`docs.qq.com/mcp`、`mcp.coze.cn/mcp`、`flomoapp.com/iwh/mcp`）、1 处鉴权归组错误（`tencent_lbs` 为 `?key=` 直连非 Bearer 广场）以及魔搭/百炼/腾讯云动态实例 URL 不可静态硬编码的事实。
+- **决策**：
+  1. 修正所有已核实官方远程端点与鉴权（腾讯文档 `docs.qq.com/openapi/mcp`、腾讯位置服务 `?key=`、Flomo `flomoapp.com/mcp`、高德 `mcp.amap.com/mcp`、百炼真实 slug）。
+  2. 引入 `cnSetup.mode = 'instance_url'` 与服务端 `HTTPS + allowedHosts + SSRF` 校验，用清晰引导卡承接阿里云百炼自定义 MCP、魔搭 ModelScope 广场、腾讯云 MCP 广场。
+  3. 移除无公开可用远程 MCP 端点的死链卡（`qiniu`、`coze`、`wps` 及错误静态广场占位），保证目录里每张卡片 100% 真实可用。
+- **反转条件**：当某被移除厂商上线官方公开远程 MCP 或我们为其补齐 `cn.mcp.kortix.com/<service>` 进程内适配器时，重新上架。
+
+---
+
+## ADR-10：Phase 3 国内 IM Channels 分波落地（Wave 1 飞书长连接优先，Wave 2 钉钉 + 企微）
+
+- **状态**：已锁定（2026-12-02）
+- **背景**：飞书已有本地真凭据（`FEISHU_APP_ID`/`FEISHU_APP_SECRET`）且 WebSocket 长连接免公网回调、免固定 IP；钉钉与企业微信强依赖固定公网出口 IP 白名单与企业管理后台配置。
+- **决策**：
+  1. 复用现有 `apps/api/src/channels/core/` 会话/审批/线程/访问控制骨架及 `discord/gateway.ts` 长连接保活范式。
+  2. Wave 1 率先交付 CN Channel 通用注册扩展与 **飞书 Channel**（WebSocket 长连接 + 单聊/群聊 `@Bot` + 线程回复 + Interactive Card 审批按钮），并用真实飞书凭据完成真机验收。
+  3. Wave 2 接着交付 **钉钉 Channel**（Stream 长连接 + 互动卡片）与 **企业微信 Channel**（HTTP `GET`/`POST` + SHA1 + AES-256-CBC + 固定出口代理）。
+- **反转条件**：无（增量分波交付风险最低且完全兼容）。
