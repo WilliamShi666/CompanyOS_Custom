@@ -168,10 +168,19 @@ describe('isRetryableEnvSyncFailure — status and error class, never the body t
   const httpError = (status: number, body: string) =>
     Object.assign(new Error(`env sync failed: ${status} ${body}`), { name: 'EnvSyncHttpError', status });
 
-  test('a 502/503/504 from the daemon and a fetch that never connected retry', () => {
-    for (const status of [502, 503, 504]) expect(isRetryableEnvSyncFailure(httpError(status, ''))).toBe(true);
+  test('a 409/502/503/504 from the daemon and a fetch that never connected retry', () => {
+    for (const status of [409, 502, 503, 504]) expect(isRetryableEnvSyncFailure(httpError(status, ''))).toBe(true);
     expect(isRetryableEnvSyncFailure(Object.assign(new TypeError('Unable to connect'), { code: 'ConnectionRefused' }))).toBe(true);
     expect(isRetryableEnvSyncFailure(Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' }))).toBe(true);
+  });
+
+  test('runPrePromptEnvSync throws for retry on EnvSyncHttpError(409) instead of returning fatal 502', async () => {
+    const log: string[] = [];
+    const deps = recordingDeps(log, {
+      syncEnvThrows: httpError(409, '{"error":"env sync already running"}'),
+    });
+    await expect(runPrePromptEnvSync(baseInput(), deps)).rejects.toThrow('409');
+    expect(log).toEqual(['syncEnv:called']);
   });
 
   test('any other daemon status refuses, even when its body mentions a connection failure', () => {

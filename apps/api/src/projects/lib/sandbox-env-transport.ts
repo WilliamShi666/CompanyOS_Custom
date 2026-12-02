@@ -10,7 +10,24 @@ import { SECRET_CAPABILITIES_ENV_NAME } from '../secret-capabilities';
 import type { SandboxEnvSnapshot } from './sandbox-env-snapshot';
 
 export const SANDBOX_SERVICE_PORT = 8000;
-const ENV_PUSH_TIMEOUT_MS = 15_000;
+/**
+ * Per-POST timeout for `POST /kortix/env`. Synchronous harness restarts inside
+ * `applyEnvironment()` (notably `hermes acp`, ~42-45 s) block this endpoint
+ * until the restarted runtime is serving again, so a 15 s cap aborted mid-restart
+ * and caused retries to collide with the daemon's 409 `syncInFlight` gate.
+ */
+export const ENV_PUSH_TIMEOUT_MS = 120_000;
+export const ENV_PUSH_BUSY_WAIT_MS = 90_000;
+export const ENV_PUSH_BUSY_DELAYS_MS = [500, 1_000, 2_000, 3_000, 5_000] as const;
+
+export interface PostEnvToDaemonDeps {
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  busyWaitMs?: number;
+  busyDelaysMs?: readonly number[];
+  timeoutMs?: number;
+}
 
 async function isSecureOrPrivateTarget(rawUrl: string): Promise<boolean> {
   let u: URL;
@@ -90,18 +107,21 @@ export function isBoxUnreachableError(err: unknown): boolean {
   );
 }
 
-export async function postEnvToDaemon(args: {
-  previewUrl: string;
-  providerHeaders: Record<string, string>;
-  serviceKey: string;
-  snapshot: SandboxEnvSnapshot;
-  refreshModels?: boolean;
-  /** Runtime env the daemon applies to the runtime process (allow-listed there). */
-  runtimeEnv?: Record<string, string | null>;
-  /** The gateway base the box's model provider points at. */
-  llmGatewayBaseUrl?: string;
-  requireAgentEnvProof?: boolean;
-}): Promise<{
+export async function postEnvToDaemon(
+  args: {
+    previewUrl: string;
+    providerHeaders: Record<string, string>;
+    serviceKey: string;
+    snapshot: SandboxEnvSnapshot;
+    refreshModels?: boolean;
+    /** Runtime env the daemon applies to the runtime process (allow-listed there). */
+    runtimeEnv?: Record<string, string | null>;
+    /** The gateway base the box's model provider points at. */
+    llmGatewayBaseUrl?: string;
+    requireAgentEnvProof?: boolean;
+  },
+  deps?: PostEnvToDaemonDeps,
+): Promise<{
   runtimeState: string | null;
   revision: string;
   exported: number;
@@ -134,21 +154,41 @@ export async function postEnvToDaemon(args: {
     ...(args.runtimeEnv ?? {}),
     [SECRET_CAPABILITIES_ENV_NAME]: args.snapshot.capabilitiesJson,
   };
-  const res = await fetch(`${args.previewUrl.replace(/\/$/, '')}/kortix/env`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      env: args.snapshot.env,
-      names: args.snapshot.names,
-      revision: args.snapshot.revision,
-      refreshModels: args.refreshModels ?? false,
-      runtimeEnv,
-      // `llmGatewayEnabled: true` is what switches a box that booted with the
-      // gateway off (a mode that no longer exists) over to the gateway.
-      ...(args.llmGatewayBaseUrl ? { llmGatewayEnabled: true, llmGatewayBaseUrl: args.llmGatewayBaseUrl } : {}),
-    }),
-    signal: AbortSignal.timeout(ENV_PUSH_TIMEOUT_MS),
+  const payload = JSON.stringify({
+    env: args.snapshot.env,
+    names: args.snapshot.names,
+    revision: args.snapshot.revision,
+    refreshModels: args.refreshModels ?? false,
+    runtimeEnv,
+    // `llmGatewayEnabled: true` is what switches a box that booted with the
+    // gateway off (a mode that no longer exists) over to the gateway.
+    ...(args.llmGatewayBaseUrl ? { llmGatewayEnabled: true, llmGatewayBaseUrl: args.llmGatewayBaseUrl } : {}),
   });
+  const url = `${args.previewUrl.replace(/\/$/, '')}/kortix/env`;
+  const fetchImpl = deps?.fetchImpl ?? globalThis.fetch;
+  const sleep = deps?.sleep ?? Bun.sleep;
+  const now = deps?.now ?? Date.now;
+  const timeoutMs = deps?.timeoutMs ?? ENV_PUSH_TIMEOUT_MS;
+  const busyDelaysMs = deps?.busyDelaysMs ?? ENV_PUSH_BUSY_DELAYS_MS;
+  const busyDeadline = now() + (deps?.busyWaitMs ?? ENV_PUSH_BUSY_WAIT_MS);
+
+  let res: Response;
+  for (let busyAttempt = 0; ; busyAttempt++) {
+    res = await fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (res.status !== 409) break;
+    const body = await res.text().catch(() => '');
+    const delayMs = busyDelaysMs[Math.min(busyAttempt, busyDelaysMs.length - 1)] ?? 1_000;
+    if (now() + delayMs > busyDeadline) {
+      throw new EnvSyncHttpError(res.status, body);
+    }
+    await sleep(delayMs);
+  }
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');

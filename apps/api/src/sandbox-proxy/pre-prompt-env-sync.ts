@@ -80,7 +80,9 @@ export function isRetryableEnvSyncFailure(err: unknown): boolean {
   const e = err as { name?: unknown; code?: unknown; status?: unknown } | null | undefined;
   // `EnvSyncHttpError` (projects/lib/sandbox-env-push.ts), matched by name so
   // this module does not import the push module's DB graph.
-  if (e?.name === 'EnvSyncHttpError') return e.status === 502 || e.status === 503 || e.status === 504;
+  if (e?.name === 'EnvSyncHttpError') {
+    return e.status === 409 || e.status === 502 || e.status === 503 || e.status === 504;
+  }
   return RETRYABLE_ENV_SYNC_ERROR_NAMES.has(String(e?.name)) || RETRYABLE_ENV_SYNC_ERROR_CODES.has(String(e?.code));
 }
 
