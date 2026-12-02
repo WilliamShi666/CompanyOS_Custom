@@ -71,7 +71,13 @@ export function sessionSupportsTeamTasks(
 }
 
 /** The lead, the flag, and who calls (`TeamCaller`). */
-async function authorizeTeam(c: Context, projectId: string, leadSessionId: string, mode: 'read' | 'write') {
+async function authorizeTeam(
+  c: Context,
+  projectId: string,
+  leadSessionId: string,
+  mode: 'read' | 'write',
+  options?: { allowEmptyWhenDisabled?: boolean },
+) {
   const fail = (status: 403 | 404, error: string, code?: string) =>
     ({ ok: false as const, response: c.json({ error, ...(code ? { code } : {}) }, status) });
   const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -92,20 +98,24 @@ async function authorizeTeam(c: Context, projectId: string, leadSessionId: strin
     const role = self.sessionId === leadSessionId ? 'lead' : isTeammateOf(self.metadata, leadSessionId) ? 'teammate' : null;
     if (!role) return fail(403, 'Only the lead and its teammates use this task list', 'not_in_team');
     const caller: TeamCaller = { kind: 'session', sessionId: self.sessionId, handle: teamHandle(self), role };
-    return { ok: true as const, lead, caller };
+    return { ok: true as const, empty: false as const, lead, caller };
   }
   const visible = await loadVisibleSession(loaded, leadSessionId, c.get('sessionId') ?? null, callerSessionId);
   if (!visible || sessionIsTombstoned(visible.row)) {
     return disabled ? { ok: false as const, response: disabled } : fail(404, 'Session not found');
   }
   if (disabled && !sessionSupportsTeamTasks(visible.row)) {
+    if (options?.allowEmptyWhenDisabled && mode === 'read') {
+      const caller: TeamCaller = { kind: 'person', userId: loaded.userId };
+      return { ok: true as const, empty: true as const, lead: visible.row, caller };
+    }
     return { ok: false as const, response: disabled };
   }
   if (mode === 'write' && !(await mayPromptSessions(loaded.userId, loaded.row.accountId, [leadSessionId])).has(leadSessionId)) {
     return fail(403, 'You may not prompt this session', 'cannot_prompt');
   }
   const caller: TeamCaller = { kind: 'person', userId: loaded.userId };
-  return { ok: true as const, lead: visible.row, caller };
+  return { ok: true as const, empty: false as const, lead: visible.row, caller };
 }
 
 function taskError(c: Context, err: unknown) {
@@ -124,8 +134,9 @@ export function registerTeamTasksRoutes(): void {
     responses: { 200: json(z.object({ tasks: z.array(SessionTaskSchema) }), 'The tasks'), ...errors(400, 403, 404) },
   }), async (c) => {
     const { workspaceId: projectId, sessionId } = c.req.valid('param');
-    const access = await authorizeTeam(c, projectId, sessionId, 'read');
+    const access = await authorizeTeam(c, projectId, sessionId, 'read', { allowEmptyWhenDisabled: true });
     if (!access.ok) return access.response;
+    if (access.empty) return c.json({ tasks: [] }, 200);
     return c.json({ tasks: await listTasks(sessionId) }, 200);
   });
 

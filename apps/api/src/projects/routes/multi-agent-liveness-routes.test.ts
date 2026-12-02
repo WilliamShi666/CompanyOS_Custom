@@ -228,5 +228,21 @@ describe('GET /reachable liveness & /tasks external harness compatibility', () =
     projectFlags = { experimental: { agent_teams: true } };
     const enabledPi = await app.request(`/v1/projects/${PROJECT_ID}/sessions/${LEAD_ID}/tasks`);
     expect(enabledPi.status).toBe(200);
+
+    // A person caller (web UI session projection) listing tasks on a `pi` session
+    // with agent_teams off receives an empty 200 list instead of 403 spam, while
+    // writes remain gated by agent_teams.
+    projectFlags = {};
+    principalIsSession = false;
+    const personGet = await app.request(`/v1/projects/${PROJECT_ID}/sessions/${LEAD_ID}/tasks`);
+    expect(personGet.status).toBe(200);
+    expect(await personGet.json()).toEqual({ tasks: [] });
+    const personPost = await app.request(`/v1/projects/${PROJECT_ID}/sessions/${LEAD_ID}/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subject: 'Should be gated' }),
+    });
+    expect(personPost.status).toBe(403);
+    expect(await personPost.json()).toMatchObject({ code: 'feature_disabled' });
   });
 });
