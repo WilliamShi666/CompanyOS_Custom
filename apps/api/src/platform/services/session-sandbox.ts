@@ -88,7 +88,37 @@ import { logger } from '../../lib/logger';
 
 // Fallback spec for sandboxes that don't declare `sandbox:` in kortix.yaml.
 // Mirrors the platform default sandbox size (2 vCPU / 4 GB / 20 GB).
-const DEFAULT_METERING_SPEC = { cpuCores: 2, memoryGb: 4, diskGb: 20, gpuCount: 0 };
+const DEFAULT_SANDBOX_MEMORY_GB = 4;
+const DEFAULT_METERING_SPEC = { cpuCores: 2, memoryGb: DEFAULT_SANDBOX_MEMORY_GB, diskGb: 20, gpuCount: 0 };
+
+/**
+ * Resolved default sandbox memory in GB (`KORTIX_SANDBOX_DEFAULT_MEMORY_GB`,
+ * 1..32, default 4). Falls back to 4 when a partial test config mock omits it.
+ */
+export function resolveDefaultSandboxMemoryGb(
+  configured: number | undefined = config.KORTIX_SANDBOX_DEFAULT_MEMORY_GB,
+): number {
+  return typeof configured === 'number' && Number.isInteger(configured) && configured >= 1 && configured <= 32
+    ? configured
+    : DEFAULT_SANDBOX_MEMORY_GB;
+}
+
+/**
+ * Provider `resourceSpec` override when `KORTIX_SANDBOX_DEFAULT_MEMORY_GB`
+ * differs from the 4 GB platform default. Returns undefined at the default so
+ * prod/template defaults remain untouched.
+ */
+export function resolveAttemptResourceSpec(
+  imageSpec: SandboxImageSpec | null | undefined,
+  defaultMemoryGb = resolveDefaultSandboxMemoryGb(),
+): CreateSandboxOpts['resourceSpec'] | undefined {
+  if (defaultMemoryGb === DEFAULT_SANDBOX_MEMORY_GB) return undefined;
+  return {
+    cpuCores: imageSpec?.cpu ?? DEFAULT_METERING_SPEC.cpuCores,
+    memoryGb: defaultMemoryGb,
+    diskGb: imageSpec?.diskGb ?? DEFAULT_METERING_SPEC.diskGb,
+  };
+}
 
 /**
  * The spec compute metering bills a session at.
@@ -101,11 +131,14 @@ const DEFAULT_METERING_SPEC = { cpuCores: 2, memoryGb: 4, diskGb: 20, gpuCount: 
 export function computeMeteringSpec(
   imageSpec: SandboxImageSpec | null | undefined,
   templateSpec: Partial<SandboxImageSpec> | null,
+  defaultMemoryGb = resolveDefaultSandboxMemoryGb(),
 ): typeof DEFAULT_METERING_SPEC {
   const source = imageSpec ?? templateSpec;
-  const spec = { ...DEFAULT_METERING_SPEC };
+  const spec = { ...DEFAULT_METERING_SPEC, memoryGb: defaultMemoryGb };
   if (source?.cpu !== undefined) spec.cpuCores = source.cpu;
-  if (source?.memoryGb !== undefined) spec.memoryGb = source.memoryGb;
+  if (defaultMemoryGb === DEFAULT_SANDBOX_MEMORY_GB && source?.memoryGb !== undefined) {
+    spec.memoryGb = source.memoryGb;
+  }
   if (source?.diskGb !== undefined) spec.diskGb = source.diskGb;
   return spec;
 }
@@ -809,6 +842,12 @@ async function resolveAttemptImage(
   };
   tl.mark(image.built ? 'image-built' : 'image-cached');
   providerCreateInput.snapshot = image.snapshotName;
+  const resourceSpec = resolveAttemptResourceSpec(image.spec);
+  if (resourceSpec) {
+    providerCreateInput.resourceSpec = resourceSpec;
+  } else {
+    delete providerCreateInput.resourceSpec;
+  }
   console.log(
     `[session-sandbox] Booting ${sandbox.sandboxId} from ${image.snapshotName} ` +
     `(template "${image.slug}"${image.isDefault ? ' [platform default]' : ''}, ` +

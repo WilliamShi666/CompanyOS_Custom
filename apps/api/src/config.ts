@@ -957,6 +957,16 @@ const envSchema = z.object({
   // measured from the moment a box STOPS, this one from its last inbound
   // request while running.
   KORTIX_SANDBOX_PROVIDER_AUTOSTOP_MINUTES: optInt(720), // 12 hours
+  // Optional default sandbox RAM in GB (1..32, default 4 — prod defaults stay unchanged).
+  KORTIX_SANDBOX_DEFAULT_MEMORY_GB: z
+    .string()
+    .optional()
+    .default('')
+    .transform((v) => {
+      const trimmed = v.trim();
+      return trimmed ? Number(trimmed) : 4;
+    })
+    .pipe(z.number().int().min(1).max(32)),
 
   // ── Internal Service Key (auto-generated if missing — never fails) ───────
   INTERNAL_SERVICE_KEY: optStr,
@@ -1746,6 +1756,7 @@ export const config = {
   KORTIX_SANDBOX_AUTOARCHIVE_MINUTES: env.KORTIX_SANDBOX_AUTOARCHIVE_MINUTES,
   KORTIX_SANDBOX_AUTODELETE_MINUTES: env.KORTIX_SANDBOX_AUTODELETE_MINUTES,
   KORTIX_SANDBOX_PROVIDER_AUTOSTOP_MINUTES: env.KORTIX_SANDBOX_PROVIDER_AUTOSTOP_MINUTES,
+  KORTIX_SANDBOX_DEFAULT_MEMORY_GB: env.KORTIX_SANDBOX_DEFAULT_MEMORY_GB,
 
   PLATINUM_API_KEY:
     env.PLATINUM_TARGET === 'local' ? env.PLATINUM_API_KEY_LOCAL : env.PLATINUM_API_KEY,

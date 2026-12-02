@@ -40,6 +40,9 @@ export const RESIDENTIAL_PROXY_PLATINUM_ONLY_MESSAGE =
 export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
   'The sandbox provider is at capacity right now. Try again in a minute.';
 
+export const SANDBOX_PROVIDER_ORG_POOL_MESSAGE =
+  'Your sandbox provider resource pool is full. Stop one or more idle sessions, or upgrade the sandbox provider organization tier.';
+
 export const SANDBOX_PROVIDER_FAILURE_MESSAGE =
   'The sandbox provider could not start this session. Try again.';
 
@@ -79,8 +82,10 @@ const SNAPSHOT_TOO_LARGE_PATTERN =
  */
 const STORAGE_FULL_PATTERN = /total disk limit exceeded|disk quota exceeded|storage quota exceeded/i;
 
+const ORG_POOL_EXHAUSTED_PATTERN = /org(?:anization)? resource pool exhausted|resource pool exhausted|pool_exceeded/i;
+
 const CAPACITY_PATTERN =
-  /resource pool exhausted|too many starts in flight|no available runner|no runners available|no capacity|out of capacity|capacity exceeded|failed to place sandbox|rate ?limit|too many requests|maximum number of concurrent sandboxes|max(?:imum)? number of running sandboxes(?: on node)? reached|too many sandboxes starting on this node/i;
+  /resource pool exhausted|pool_exceeded|too many starts in flight|no available runner|no runners available|no capacity|out of capacity|capacity exceeded|failed to place sandbox|rate ?limit|too many requests|maximum number of concurrent sandboxes|max(?:imum)? number of running sandboxes(?: on node)? reached|too many sandboxes starting on this node/i;
 
 /**
  * A provider answer that says "not now" rather than "never": 429, or a 5xx a
@@ -169,7 +174,8 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
     return failure('sandbox-provider', rawMessage, rawMessage.slice(RESIDENTIAL_PROXY_PREFIX.length), false);
   }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
-  const isCapacity = isStorageFull || CAPACITY_PATTERN.test(rawMessage);
+  const isOrgPoolExhausted = !isStorageFull && ORG_POOL_EXHAUSTED_PATTERN.test(rawMessage);
+  const isCapacity = isStorageFull || isOrgPoolExhausted || CAPACITY_PATTERN.test(rawMessage);
   const isGitAuth = !isCapacity && GIT_AUTH_PATTERN.test(rawMessage);
 
   if (INVALID_SECRET_BOUNDARY_POLICY_PATTERN.test(rawMessage)) {
@@ -184,7 +190,12 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
 
   if (isCapacity) {
-    return failure('provider-capacity', rawMessage, isStorageFull ? SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE : undefined);
+    const capacityMessage = isStorageFull
+      ? SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE
+      : isOrgPoolExhausted
+        ? SANDBOX_PROVIDER_ORG_POOL_MESSAGE
+        : undefined;
+    return failure('provider-capacity', rawMessage, capacityMessage);
   }
 
   if (isGitAuth) {

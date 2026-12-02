@@ -5,6 +5,7 @@ import {
   INVALID_SECRET_BOUNDARY_POLICY_MESSAGE,
   SANDBOX_PROVIDER_CAPACITY_MESSAGE,
   SANDBOX_PROVIDER_FAILURE_MESSAGE,
+  SANDBOX_PROVIDER_ORG_POOL_MESSAGE,
   SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE,
   classifySandboxProvisioningFailure,
   SNAPSHOT_TOO_LARGE_MESSAGE,
@@ -30,6 +31,21 @@ describe('classifySandboxProvisioningFailure', () => {
     expect(failure.userMessage).toBe(
       'The sandbox provider is out of storage, so no new session can start on it. Try again later, or ask a workspace admin to switch the sandbox provider in Customize → Settings → Sandbox.',
     );
+  });
+
+  test.each([
+    'org resource pool exhausted — 8192/10240 MB RAM in use, this sandbox needs 4096 more',
+    '429 {"error":"org resource pool exhausted","code":"pool_exceeded","resource":"ram_mb"}',
+  ])('maps Platinum org resource pool exhaustion to an actionable capacity message: %s', (message) => {
+    expect(classifySandboxProvisioningFailure(new Error(message))).toEqual({
+      category: 'provider-capacity',
+      userMessage: SANDBOX_PROVIDER_ORG_POOL_MESSAGE,
+      isCapacity: true,
+      isGitAuth: false,
+      transient: true,
+    });
+    expect(SANDBOX_PROVIDER_ORG_POOL_MESSAGE).toMatch(/stop one or more idle sessions/i);
+    expect(SANDBOX_PROVIDER_ORG_POOL_MESSAGE).toMatch(/upgrade .* organization tier/i);
   });
 
   test.each([
