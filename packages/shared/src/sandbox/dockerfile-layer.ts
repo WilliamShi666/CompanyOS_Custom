@@ -329,7 +329,7 @@ export function externalHarnessToolchainLines(): string[] {
     '',
     'RUN sudo install -d -o "$(id -u)" -g "$(id -g)" \\',
     '        /opt/kortix/codex /opt/kortix/codex/bin \\',
-    `        /opt/kortix/dsh /opt/kortix/dsh/bin ${DSH_PLUGINS_DIR}/dsh-agent-teams ${DSH_PLUGINS_DIR}/billion-context \\`,
+    `        /opt/kortix/dsh /opt/kortix/dsh/bin ${DSH_PLUGINS_DIR} ${DSH_PLUGINS_DIR}/dsh-agent-teams ${DSH_PLUGINS_DIR}/billion-context \\`,
     '        /opt/kortix/hermes \\',
     '    && npm install --prefix /opt/kortix/codex --no-save --ignore-scripts --no-audit --no-fund \\',
     `        "@openai/codex@${CODEX_VERSION}" \\`,

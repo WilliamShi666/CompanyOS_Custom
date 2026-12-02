@@ -156,7 +156,7 @@ RUN case "$(uname -m)" in x86_64) claude_arch=x64 ;; aarch64|arm64) claude_arch=
 
 RUN sudo install -d -o "$(id -u)" -g "$(id -g)" \\
         /opt/kortix/codex /opt/kortix/codex/bin \\
-        /opt/kortix/dsh /opt/kortix/dsh/bin /opt/kortix/dsh/plugins/dsh-agent-teams /opt/kortix/dsh/plugins/billion-context \\
+        /opt/kortix/dsh /opt/kortix/dsh/bin /opt/kortix/dsh/plugins /opt/kortix/dsh/plugins/dsh-agent-teams /opt/kortix/dsh/plugins/billion-context \\
         /opt/kortix/hermes \\
     && npm install --prefix /opt/kortix/codex --no-save --ignore-scripts --no-audit --no-fund \\
         "@openai/codex@0.172.0" \\
@@ -391,7 +391,7 @@ RUN case "$(uname -m)" in x86_64) claude_arch=x64 ;; aarch64|arm64) claude_arch=
 
 RUN sudo install -d -o "$(id -u)" -g "$(id -g)" \\
         /opt/kortix/codex /opt/kortix/codex/bin \\
-        /opt/kortix/dsh /opt/kortix/dsh/bin /opt/kortix/dsh/plugins/dsh-agent-teams /opt/kortix/dsh/plugins/billion-context \\
+        /opt/kortix/dsh /opt/kortix/dsh/bin /opt/kortix/dsh/plugins /opt/kortix/dsh/plugins/dsh-agent-teams /opt/kortix/dsh/plugins/billion-context \\
         /opt/kortix/hermes \\
     && npm install --prefix /opt/kortix/codex --no-save --ignore-scripts --no-audit --no-fund \\
         "@openai/codex@0.172.0" \\
