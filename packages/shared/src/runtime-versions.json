@@ -40,8 +40,13 @@
   "voxlSha256Arm64": "7055b349b9214b110982595dde7930e55687d6cf65f5c99cf0327f9ff46795cf",
   "piSystemPackages": [],
   "externalHarnesses": {
-    "codex": null,
-    "deepseekHarness": null,
-    "hermes": null
+    "codex": "0.172.0",
+    "deepseekHarness": {
+      "package": "@deepseek-ai/dsh",
+      "version": "0.2.2-rc.5",
+      "agentTeams": "0.1.31",
+      "billionContext": "0.1.218"
+    },
+    "hermes": "0.19.0"
   }
 }

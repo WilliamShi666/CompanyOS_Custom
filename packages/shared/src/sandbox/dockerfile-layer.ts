@@ -28,6 +28,16 @@ import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_PATH,
   CLAUDE_CODE_VERSION,
+  CODEX_PATH,
+  CODEX_VERSION,
+  DSH_AGENT_TEAMS_VERSION,
+  DSH_BILLION_CONTEXT_VERSION,
+  DSH_PACKAGE,
+  DSH_PATH,
+  DSH_PLUGINS_DIR,
+  DSH_VERSION,
+  HERMES_PATH,
+  HERMES_VERSION,
   PLAYWRIGHT_VERSION,
   PYTHON_PACKAGE_FLOOR,
   PYTHON_PACKAGE_FLOOR_IMPORTS,
@@ -309,13 +319,46 @@ export function kortixWorkstationTooling(opts: KortixToolchainLayerOpts): string
 }
 
 /**
- * Reserved external harness toolchain layer (Phase 1–2: Codex, DeepSeek Harness, Hermes).
+ * External harness toolchain layer (Codex, DeepSeek Harness, Hermes).
  * Installs strictly AFTER Chromium and BEFORE `kortixArtifactLayer` (`COPY kortix-agent.gz`)
  * so external harness pin bumps in `runtime-versions.json` (`externalHarnesses`) never
- * invalidate the Chromium build cache. Emits no lines in Phase 0 while pins are unset.
+ * invalidate the Chromium build cache. Same install steps as apps/sandbox/Dockerfile; keep in sync.
  */
 export function externalHarnessToolchainLines(): string[] {
-  return [];
+  return [
+    '',
+    'RUN sudo install -d -o "$(id -u)" -g "$(id -g)" \\',
+    '        /opt/kortix/codex /opt/kortix/codex/bin \\',
+    `        /opt/kortix/dsh /opt/kortix/dsh/bin ${DSH_PLUGINS_DIR}/dsh-agent-teams ${DSH_PLUGINS_DIR}/billion-context \\`,
+    '        /opt/kortix/hermes \\',
+    '    && npm install --prefix /opt/kortix/codex --no-save --ignore-scripts --no-audit --no-fund \\',
+    `        "@openai/codex@${CODEX_VERSION}" \\`,
+    `    && ln -sf /opt/kortix/codex/node_modules/.bin/codex ${CODEX_PATH} \\`,
+    '    && npm install --prefix /opt/kortix/dsh --no-save --ignore-scripts --no-audit --no-fund \\',
+    `        "${DSH_PACKAGE}@${DSH_VERSION}" \\`,
+    `        "@nanmicoder/dsh-agent-teams@${DSH_AGENT_TEAMS_VERSION}" \\`,
+    `        "billion-context@${DSH_BILLION_CONTEXT_VERSION}" \\`,
+    `    && ln -sf /opt/kortix/dsh/node_modules/.bin/dsh ${DSH_PATH} \\`,
+    `    && cp -a /opt/kortix/dsh/node_modules/@nanmicoder/dsh-agent-teams/. ${DSH_PLUGINS_DIR}/dsh-agent-teams/ \\`,
+    `    && if [ ! -e ${DSH_PLUGINS_DIR}/dsh-agent-teams/node_modules ]; then \\`,
+    `        ln -s /opt/kortix/dsh/node_modules ${DSH_PLUGINS_DIR}/dsh-agent-teams/node_modules; \\`,
+    '       fi \\',
+    `    && cp -a /opt/kortix/dsh/node_modules/billion-context/. ${DSH_PLUGINS_DIR}/billion-context/ \\`,
+    `    && if [ ! -e ${DSH_PLUGINS_DIR}/billion-context/node_modules ]; then \\`,
+    `        ln -s /opt/kortix/dsh/node_modules ${DSH_PLUGINS_DIR}/billion-context/node_modules; \\`,
+    '       fi \\',
+    '    && uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv \\',
+    `    && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent==${HERMES_VERSION}" \\`,
+    `    && test -x ${CODEX_PATH} \\`,
+    `    && test -x ${DSH_PATH} \\`,
+    `    && test -f ${DSH_PLUGINS_DIR}/dsh-agent-teams/package.json \\`,
+    `    && test -f ${DSH_PLUGINS_DIR}/billion-context/package.json \\`,
+    `    && test -x ${HERMES_PATH} \\`,
+    '    && chmod -R a+rX /opt/kortix/codex /opt/kortix/dsh /opt/kortix/hermes \\',
+    '    && { npm cache clean --force >/dev/null 2>&1 || true; } \\',
+    '    && { uv cache clean >/dev/null 2>&1 || true; } \\',
+    '    && rm -rf /home/kortix/.npm/_cacache /home/kortix/.cache/uv /home/kortix/.cache/pip /tmp/npm-*',
+  ];
 }
 
 /**

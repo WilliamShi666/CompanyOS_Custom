@@ -29,6 +29,17 @@ export type RuntimeVersions = {
   voxlSha256Arm64: string;
   /** pi packages every pi session loads, as pi sources: `npm:<name>@<exact version>`. */
   piSystemPackages: string[];
+  /** Pinned external harness packages installed into every sandbox image. */
+  externalHarnesses: {
+    codex: string;
+    deepseekHarness: {
+      package: string;
+      version: string;
+      agentTeams: string;
+      billionContext: string;
+    };
+    hermes: string;
+  };
 };
 
 export const RUNTIME_VERSIONS = runtimeVersions as RuntimeVersions;
@@ -74,6 +85,16 @@ export const CLAUDE_CODE_VERSION = RUNTIME_VERSIONS.claudeCode;
 export const CLAUDE_AGENT_SDK_VERSION = RUNTIME_VERSIONS.claudeAgentSdk;
 /** Where every image installs the Claude Code program (kortixd's default `KORTIX_CLAUDE_PATH`). */
 export const CLAUDE_CODE_PATH = '/opt/kortix/claude/bin/claude';
+export const CODEX_VERSION = RUNTIME_VERSIONS.externalHarnesses.codex;
+export const CODEX_PATH = '/opt/kortix/codex/bin/codex';
+export const DSH_PACKAGE = RUNTIME_VERSIONS.externalHarnesses.deepseekHarness.package;
+export const DSH_VERSION = RUNTIME_VERSIONS.externalHarnesses.deepseekHarness.version;
+export const DSH_AGENT_TEAMS_VERSION = RUNTIME_VERSIONS.externalHarnesses.deepseekHarness.agentTeams;
+export const DSH_BILLION_CONTEXT_VERSION = RUNTIME_VERSIONS.externalHarnesses.deepseekHarness.billionContext;
+export const DSH_PATH = '/opt/kortix/dsh/bin/dsh';
+export const DSH_PLUGINS_DIR = '/opt/kortix/dsh/plugins';
+export const HERMES_VERSION = RUNTIME_VERSIONS.externalHarnesses.hermes;
+export const HERMES_PATH = '/opt/kortix/hermes/venv/bin/hermes';
 export const VOXL_VERSION = RUNTIME_VERSIONS.voxl;
 export const VOXL_SHA256_AMD64 = RUNTIME_VERSIONS.voxlSha256Amd64;
 export const VOXL_SHA256_ARM64 = RUNTIME_VERSIONS.voxlSha256Arm64;

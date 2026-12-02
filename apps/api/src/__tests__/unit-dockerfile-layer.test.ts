@@ -106,7 +106,8 @@ describe('buildLayeredDockerfile', () => {
     expect(merged).toContain('Kortix runtime layer (auto-injected)');
     expect(merged).toContain(`agent-browser@${AGENT_BROWSER_VERSION}`);
     expect(merged).toContain('uv python install --default 3.12.13');
-    expect(merged).not.toContain('uv venv');
+    expect(merged).not.toContain('/home/kortix/.venv');
+    expect(merged).toContain('uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv');
     expect(merged).toContain(
       'uv pip install --python /home/kortix/.local/bin/python3 --break-system-packages',
     );

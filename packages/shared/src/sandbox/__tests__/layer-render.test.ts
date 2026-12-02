@@ -23,6 +23,16 @@ import {
   AGENT_BROWSER_VERSION,
   BUN_SHA256_AMD64,
   BUN_SHA256_ARM64,
+  CODEX_PATH,
+  CODEX_VERSION,
+  DSH_AGENT_TEAMS_VERSION,
+  DSH_BILLION_CONTEXT_VERSION,
+  DSH_PACKAGE,
+  DSH_PATH,
+  DSH_PLUGINS_DIR,
+  DSH_VERSION,
+  HERMES_PATH,
+  HERMES_VERSION,
   PLAYWRIGHT_VERSION,
   PNPM_SHA256_AMD64,
   PNPM_SHA256_ARM64,
@@ -117,9 +127,14 @@ describe('the Python runtime is managed by uv', () => {
 
   test('does not install or mutate the distro Python', () => {
     expect(toolchain).not.toContain('python3 python3-dev python3-pip python3-venv');
-    expect(toolchain.match(/uv pip install/g)).toHaveLength(1);
+    // One install targets the managed floor (/home/kortix/.local/bin/python3)
+    // and one targets the isolated Hermes venv (/opt/kortix/hermes/venv/bin/python).
+    expect(toolchain.match(/uv pip install/g)).toHaveLength(2);
     expect(toolchain).toContain(
       'uv pip install --python /home/kortix/.local/bin/python3 --break-system-packages',
+    );
+    expect(toolchain).toContain(
+      `uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent==${HERMES_VERSION}"`,
     );
     expect(toolchain).not.toContain('uv pip install --system');
   });
@@ -227,5 +242,34 @@ describe('the entrypoint survives providers that discard image USER/ENV', () => 
 
   test('build verifies entrypoint syntax before wiring it as the entrypoint', () => {
     expect(rendered).toContain('&& bash -n /usr/local/bin/kortix-entrypoint');
+  });
+});
+
+describe('external harness toolchains', () => {
+  const rendered = buildLayeredDockerfile(CASES[0]!.opts);
+
+  test('installs pinned codex, dsh (+ prebaked plugins), and hermes strictly after Chromium and before artifacts', () => {
+    const doctorAt = rendered.indexOf('agent-browser doctor');
+    const codexAt = rendered.indexOf(`"@openai/codex@${CODEX_VERSION}"`);
+    const dshAt = rendered.indexOf(`"${DSH_PACKAGE}@${DSH_VERSION}"`);
+    const hermesAt = rendered.indexOf(`"hermes-agent==${HERMES_VERSION}"`);
+    const copyAgentAt = rendered.indexOf('COPY kortix-agent.gz /tmp/kortix-agent.gz');
+
+    expect(doctorAt).toBeGreaterThan(-1);
+    expect(codexAt).toBeGreaterThan(doctorAt);
+    expect(dshAt).toBeGreaterThan(codexAt);
+    expect(hermesAt).toBeGreaterThan(dshAt);
+    expect(copyAgentAt).toBeGreaterThan(hermesAt);
+
+    expect(rendered).toContain(CODEX_PATH);
+    expect(rendered).toContain(DSH_PATH);
+    expect(rendered).toContain(`${DSH_PLUGINS_DIR}/dsh-agent-teams/package.json`);
+    expect(rendered).toContain(`${DSH_PLUGINS_DIR}/billion-context/package.json`);
+    expect(rendered).toContain(`"@nanmicoder/dsh-agent-teams@${DSH_AGENT_TEAMS_VERSION}"`);
+    expect(rendered).toContain(`"billion-context@${DSH_BILLION_CONTEXT_VERSION}"`);
+    expect(rendered).toContain(HERMES_PATH);
+    expect(rendered).toContain('{ npm cache clean --force >/dev/null 2>&1 || true; }');
+    expect(rendered).toContain('{ uv cache clean >/dev/null 2>&1 || true; }');
+    expect(rendered).not.toMatch(/^\s*RUN\b[^\n]*<<-?/m);
   });
 });

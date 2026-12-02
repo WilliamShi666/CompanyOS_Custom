@@ -240,10 +240,6 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   })
   bootMark('proxy-up')
 
-  const sessionLogPromise: Promise<SessionLogBoot | null | Error> = hasControlPlaneSession
-    ? reconcileSessionLog(hooks.sessionLogPort(service)).catch((err: unknown) => (err instanceof Error ? err : new Error(String(err))))
-    : Promise.resolve(null)
-
   const claimPromise =
     bootstrapSession && hasControlPlaneSession
       ? claimInitialTurn()
@@ -257,16 +253,22 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
           })
       : Promise.resolve(null)
 
-  const logBoot = await sessionLogPromise
-  if (logBoot instanceof Error) {
-    bootState.initialRuntimeSessionError = `session log restore failed: ${logBoot.message}`
-    logger.error(`[boot:${harnessId}] session log restore failed`, { err: bootState.initialRuntimeSessionError })
+  await gitReady
+  if (!(await startWithRetries(service, bootState, harnessId))) {
     await mcpBridge.stop().catch(() => {})
     return
   }
 
-  await gitReady
-  if (!(await startWithRetries(service, bootState, harnessId))) {
+  // Run after `startWithRetries`: external services gate `service.runtime()` on `started = true`.
+  const logBoot: SessionLogBoot | null | Error = hasControlPlaneSession
+    ? await reconcileSessionLog(hooks.sessionLogPort(service)).catch((err: unknown) =>
+        err instanceof Error ? err : new Error(String(err)),
+      )
+    : null
+  if (logBoot instanceof Error) {
+    bootState.initialRuntimeSessionError = `session log restore failed: ${logBoot.message}`
+    logger.error(`[boot:${harnessId}] session log restore failed`, { err: bootState.initialRuntimeSessionError })
+    await service.lifecycle.stop().catch(() => {})
     await mcpBridge.stop().catch(() => {})
     return
   }
