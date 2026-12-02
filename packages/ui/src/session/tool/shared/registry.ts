@@ -34,7 +34,13 @@ function resolveKey(name: string, kind?: string): string | undefined {
 
 export const ToolRegistry = {
   register(name: string, component: ToolComponent) {
-    if (!firstRow.has(name)) firstRow.set(name, component);
+    const first = firstRow.get(name);
+    // Re-evaluating a built-in module under dev HMR assigns a new function
+    // identity with the same component name; keep `replaced()` false so SSR
+    // continues to match a fresh client bundle.
+    if (!first || (component.name && first.name === component.name)) {
+      firstRow.set(name, component);
+    }
     registry.set(name, component);
   },
   keys(): string[] {

@@ -38,3 +38,14 @@ test('a read call renders as a file chip until a host registers its own read row
   expect(markup).not.toContain('aria-label="Open a.md"');
   expect(markup).toContain('data-testid="host-read-row"');
 });
+
+test('re-registering a built-in component with the same function name (dev HMR) does not flip replaced()', () => {
+  const existing = ToolRegistry.get('question');
+  expect(existing).toBeDefined();
+  expect(ToolRegistry.replaced('question')).toBe(false);
+
+  const QuestionTool = existing!.bind(null) as typeof existing & { displayName?: string };
+  Object.defineProperty(QuestionTool, 'name', { value: existing!.name });
+  ToolRegistry.register('question', QuestionTool);
+  expect(ToolRegistry.replaced('question')).toBe(false);
+});
