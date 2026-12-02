@@ -6,11 +6,13 @@
  */
 import { createHash } from 'node:crypto';
 import { CHANNELS } from '@kortix/shared/channel-descriptors';
+import { UnsafeEgressError, safeEgressFetch } from '../../shared/ssrf-guard';
 import { type ChannelAccessPort, cleanName } from '../core/channel-access';
 import { readCapped } from '../core/download';
 import { FeishuApiError, feishuGetUser } from './api';
 import {
   FEISHU_USER_ID,
+  type FeishuInstall,
   feishuRequester,
   loadFeishuCredentials,
   loadFeishuInstall,
@@ -27,14 +29,55 @@ const TRUSTED_AVATAR_HOST_SUFFIXES = [
   '.bytedance.com',
 ];
 
-function isTrustedFeishuAvatarUrl(url: string): boolean {
+export function isTrustedFeishuAvatarUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== '443') return false;
     const host = parsed.hostname.toLowerCase();
     return TRUSTED_AVATAR_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
   } catch {
     return false;
+  }
+}
+
+export function serializeFeishuInstallation(install: FeishuInstall) {
+  return {
+    installed: true,
+    app_id: install.appId,
+    bot_open_id: install.botOpenId,
+    bot_name: install.botName,
+    region: install.region,
+    allowed_user_ids: install.allowedUserIds,
+    access_request_count: install.accessRequests.length,
+  };
+}
+
+export async function fetchFeishuAvatarPhoto(
+  ref: string,
+  maxBytes: number,
+  egressFetch: typeof safeEgressFetch = safeEgressFetch,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!isTrustedFeishuAvatarUrl(ref)) return null;
+  try {
+    const res = await egressFetch(ref, {
+      allowHttp: false,
+      maxRedirects: 2,
+      checkUrl: (u) => {
+        if (!isTrustedFeishuAvatarUrl(u.href)) {
+          throw new UnsafeEgressError('untrusted avatar host', u.href);
+        }
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.status === 429 || res.status >= 500) {
+      throw new Error(`feishu avatar unavailable (${res.status})`);
+    }
+    if (!res.ok) return null;
+    return readCapped(res, maxBytes);
+  } catch (error) {
+    if (error instanceof UnsafeEgressError) return null;
+    throw error;
   }
 }
 
@@ -62,17 +105,7 @@ export const feishuAccessPort: ChannelAccessPort = {
 
   async installation(projectId) {
     const install = await loadFeishuInstall(projectId);
-    return (
-      install && {
-        installed: true,
-        app_id: install.appId,
-        bot_open_id: install.botOpenId,
-        bot_name: install.botName,
-        region: install.region,
-        allowed_user_ids: install.allowedUserIds,
-        access_requests: install.accessRequests,
-      }
-    );
+    return install && serializeFeishuInstallation(install);
   },
 
   requester: feishuRequester,
@@ -103,12 +136,6 @@ export const feishuAccessPort: ChannelAccessPort = {
   },
 
   async fetchPhoto(_projectId, ref, maxBytes) {
-    if (!isTrustedFeishuAvatarUrl(ref)) return null;
-    const res = await fetch(ref, { signal: AbortSignal.timeout(5_000) });
-    if (res.status === 429 || res.status >= 500) {
-      throw new Error(`feishu avatar unavailable (${res.status})`);
-    }
-    if (!res.ok) return null;
-    return readCapped(res, maxBytes);
+    return fetchFeishuAvatarPhoto(ref, maxBytes);
   },
 };

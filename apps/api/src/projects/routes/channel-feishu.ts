@@ -13,6 +13,7 @@ import { feishuAccessPort } from '../../channels/feishu/access';
 import { FeishuApiError, feishuGetBotInfo } from '../../channels/feishu/api';
 import {
   FEISHU_USER_ID,
+  FeishuAppInUseError,
   loadFeishuInstall,
   loadFeishuInstallByAppId,
   releaseFeishuInstall,
@@ -151,14 +152,27 @@ export function registerChannelFeishuRoutes(): void {
         );
       }
 
-      await saveFeishuInstall({
-        projectId: ctx.projectId,
-        appId,
-        appSecret,
-        region,
-        botOpenId: bot.openId,
-        botName: bot.appName,
-      });
+      try {
+        await saveFeishuInstall({
+          projectId: ctx.projectId,
+          appId,
+          appSecret,
+          region,
+          botOpenId: bot.openId,
+          botName: bot.appName,
+        });
+      } catch (error) {
+        if (error instanceof FeishuAppInUseError) {
+          return c.json(
+            {
+              error: 'This Feishu app is already connected to another workspace',
+              code: 'feishu_app_in_use',
+            },
+            409,
+          );
+        }
+        throw error;
+      }
 
       if (allowed?.success) {
         await setFeishuAllowedUserIds(ctx.projectId, allowed.data);

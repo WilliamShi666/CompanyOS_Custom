@@ -6,6 +6,8 @@
  * `kortix.yaml`, where its accounts, who may use them and its tool rules live.
  */
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
+import { isPrivateIp } from '@kortix/shared/ssrf-guard';
 import { canonicalCatalogId, type ConnectorCatalogDetail, type ConnectorSurfaceVariant } from './connector-catalog';
 
 export class CatalogInstallError extends Error {}
@@ -20,50 +22,14 @@ const BLOCKED_EXACT_HOSTS = new Set([
 
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain', '.home.arpa'];
 
-function isBlockedIpv4(host: string): boolean {
-  const parts = host.split('.');
-  if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return false;
-  const nums = parts.map(Number);
-  if (nums.some((n) => n < 0 || n > 255)) return true;
-  const [a, b] = nums as [number, number, number, number];
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function isBlockedIpv6(rawHost: string): boolean {
-  if (!rawHost.startsWith('[') || !rawHost.endsWith(']')) return false;
-  const ip = rawHost.slice(1, -1).toLowerCase();
-  if (ip === '::' || ip === '::1') return true;
-  // Loopback / unspecified in expanded form
-  if (/^(0+:)+0*[01]$/.test(ip)) return true;
-  // Unique local (fc00::/7), link-local (fe80::/10), multicast (ff00::/8)
-  if (/^(fc|fd|fe[89ab]|ff)[0-9a-f]{0,2}:/.test(ip)) return true;
-  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or canonical WHATWG ::ffff:7f00:1)
-  if (ip.startsWith('::ffff:')) {
-    const tail = ip.slice('::ffff:'.length);
-    if (tail.includes('.')) return isBlockedIpv4(tail);
-    const hexParts = tail.split(':');
-    if (hexParts.length === 2 && hexParts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
-      const hi = parseInt(hexParts[0]!, 16);
-      const lo = parseInt(hexParts[1]!, 16);
-      return isBlockedIpv4(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
-    }
-    return true;
-  }
-  return false;
-}
-
 function isBlockedPrivateHostname(hostname: string): boolean {
   if (!hostname) return true;
   if (BLOCKED_EXACT_HOSTS.has(hostname)) return true;
   if (BLOCKED_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix))) return true;
-  if (isBlockedIpv4(hostname)) return true;
-  if (isBlockedIpv6(hostname)) return true;
+  const literal = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (hostname.startsWith('[') || hostname.endsWith(']') || isIP(literal) !== 0) {
+    return isPrivateIp(literal);
+  }
   return false;
 }
 

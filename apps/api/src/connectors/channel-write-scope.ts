@@ -170,9 +170,9 @@ function refuse(message: string): ChannelWriteGate {
 export const TELEGRAM_READS: ReadonlySet<string> = new Set(['get_chat', 'get_me']);
 
 /**
- * The Feishu catalog actions that do not write into a chat. Every other Feishu
- * action writes into a chat or message and is confined when called from a
- * Feishu-originated session.
+ * The Feishu catalog actions that do not write into a chat. Inside a confined
+ * Feishu-originated session, both reads and writes are confined to that
+ * session's own chats.
  */
 export const FEISHU_READS: ReadonlySet<string> = new Set(['list_messages', 'get_chat']);
 
@@ -264,10 +264,29 @@ export function feishuChatId(value: unknown): string | null {
 
 const FEISHU_MESSAGE_ID_PATTERN = /^om_[A-Za-z0-9_-]{4,128}$/;
 
+/** Injectable dependencies for Feishu session confinement (used by tests). */
+export interface FeishuScopeDeps {
+  sessionChats?: (projectId: string, sessionId: string | null) => Promise<string[] | null>;
+  resolveMessageChatId?: (projectId: string, messageId: string) => Promise<string | null>;
+}
+
+async function defaultFeishuMessageChatId(projectId: string, messageId: string): Promise<string | null> {
+  const [{ loadFeishuCredentials }, { feishuGetMessageChatId }] = await Promise.all([
+    import('../channels/feishu/installs'),
+    import('../channels/feishu/api'),
+  ]);
+  const creds = await loadFeishuCredentials(projectId);
+  if (!creds) return null;
+  return feishuGetMessageChatId(creds, messageId, { timeoutMs: 5_000 }).catch(() => null);
+}
+
 /**
- * Why a session that answers Feishu chats `own` may not run a Feishu write
- * action with `args`, or null when it may. `own` null: the session answers no
- * Feishu chat (e.g. web/trigger automation) and may write to any chat.
+ * Synchronous argument-level confinement for a Feishu-originated session
+ * answering chats `own`, or null when the arguments pass static checks.
+ * `own` null: the session answers no Feishu chat (e.g. web/trigger automation)
+ * and is unconfined. Message-targeted writes (`reply_message`, `update_message`,
+ * `add_reaction`) additionally require server-side chat resolution via
+ * `feishuCallRefusal`.
  */
 export function feishuWriteRefusal(
   actionPath: string,
@@ -277,7 +296,7 @@ export function feishuWriteRefusal(
   if (!own) return null;
   const answers = own.length
     ? `This session answers Feishu chat ${own.join(' or ')} only.`
-    : "This session's Feishu chat is not on record, so it writes to no chat.";
+    : "This session's Feishu chat is not on record, so it accesses no chat.";
   if (actionPath === 'send_message') {
     const idType = args.receive_id_type ?? 'chat_id';
     if (idType !== 'chat_id') {
@@ -286,6 +305,20 @@ export function feishuWriteRefusal(
     const id = feishuChatId(args.receive_id);
     if (id && own.includes(id)) return null;
     return `${answers} It does not send messages to other chats.`;
+  }
+  if (actionPath === 'list_messages') {
+    const containerType = args.container_id_type ?? 'chat';
+    if (containerType !== 'chat') {
+      return `${answers} It may only list messages in its own chat, not by ${String(containerType)}.`;
+    }
+    const id = feishuChatId(args.container_id);
+    if (id && own.includes(id)) return null;
+    return `${answers} It does not list messages from other chats.`;
+  }
+  if (actionPath === 'get_chat') {
+    const id = feishuChatId(args.chat_id);
+    if (id && own.includes(id)) return null;
+    return `${answers} It does not read metadata for other chats.`;
   }
   if (actionPath === 'reply_message' || actionPath === 'update_message' || actionPath === 'add_reaction') {
     if (own.length === 0) {
@@ -297,7 +330,37 @@ export function feishuWriteRefusal(
     }
     return null;
   }
-  return `The Feishu connector does not run write action "${actionPath}" inside a confined Feishu chat session.`;
+  return `The Feishu connector does not run action "${actionPath}" inside a confined Feishu chat session.`;
+}
+
+/**
+ * Full confinement check for a Feishu connector call (reads and writes).
+ * For message-targeted writes (`reply_message`, `update_message`, `add_reaction`),
+ * resolves the message's `chat_id` server-side via Feishu `GET /im/v1/messages/{message_id}`
+ * and fails closed if the message cannot be resolved or belongs to another chat.
+ */
+export async function feishuCallRefusal(
+  projectId: string,
+  actionPath: string,
+  args: Record<string, unknown>,
+  own: string[] | null,
+  resolveMessageChatId: (projectId: string, messageId: string) => Promise<string | null> = defaultFeishuMessageChatId,
+): Promise<string | null> {
+  if (!own) return null;
+  const syncRefusal = feishuWriteRefusal(actionPath, args, own);
+  if (syncRefusal) return syncRefusal;
+  if (actionPath === 'reply_message' || actionPath === 'update_message' || actionPath === 'add_reaction') {
+    const msgId = args.message_id as string;
+    const resolved = await resolveMessageChatId(projectId, msgId).catch(() => null);
+    const chatId = feishuChatId(resolved);
+    if (!chatId || !own.includes(chatId)) {
+      const answers = own.length
+        ? `This session answers Feishu chat ${own.join(' or ')} only.`
+        : "This session's Feishu chat is not on record, so it accesses no chat.";
+      return `${answers} Message ${msgId} could not be verified as belonging to this session's chat.`;
+    }
+  }
+  return null;
 }
 
 /** A Discord snowflake as a string; null for anything else. */
@@ -336,11 +399,12 @@ export function telegramReplyRefusal(reply: unknown, own: string[] | null): stri
   return Object.hasOwn(reply, 'chat_id') ? telegramWriteRefusal(reply.chat_id, own) : null;
 }
 
-/** Reads are gated in channel-read-scope.ts; this gates the writes. */
+/** Reads are gated in channel-read-scope.ts; this gates the writes (and Feishu/Discord session confinement). */
 export async function gateChannelWrite(
   input: Omit<ChannelReadInput, 'risk'>,
   linkState: (projectId: string) => Promise<SlackLinkState> = slackLinkState,
   slackReads: SlackReadDeps = dbSlackReadDeps,
+  feishuDeps?: FeishuScopeDeps,
 ): Promise<ChannelWriteGate> {
   // Every Discord action, read or write: one bot token serves every project (channel-discord-scope.ts).
   if (input.platform === 'discord') {
@@ -354,9 +418,14 @@ export async function gateChannelWrite(
     return refusal ? refuse(refusal) : PASS;
   }
   if (input.platform === 'feishu') {
-    if (FEISHU_READS.has(input.actionPath)) return PASS;
-    const own = await sessionFeishuChats(input.projectId, input.sessionId ?? null);
-    const refusal = feishuWriteRefusal(input.actionPath, input.args, own);
+    const own = await (feishuDeps?.sessionChats ?? sessionFeishuChats)(input.projectId, input.sessionId ?? null);
+    const refusal = await feishuCallRefusal(
+      input.projectId,
+      input.actionPath,
+      input.args,
+      own,
+      feishuDeps?.resolveMessageChatId,
+    );
     return refusal ? refuse(refusal) : PASS;
   }
   if (input.platform !== 'slack' && input.platform !== 'teams') return PASS;

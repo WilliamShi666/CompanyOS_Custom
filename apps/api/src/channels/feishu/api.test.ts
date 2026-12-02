@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { UnsafeEgressError } from '../../shared/ssrf-guard';
+import {
+  fetchFeishuAvatarPhoto,
+  isTrustedFeishuAvatarUrl,
+  serializeFeishuInstallation,
+} from './access';
 import {
   clearFeishuTokenCache,
   FeishuApiError,
   feishuAddReaction,
   feishuDeleteReaction,
   feishuGetBotInfo,
+  feishuGetMessageChatId,
   feishuGetTenantAccessToken,
   feishuGetUser,
   feishuPatchMessage,
@@ -297,5 +304,123 @@ describe('feishu REST api & tenant_access_token cache', () => {
         { fetchFn },
       ),
     ).rejects.toThrow(FeishuApiError);
+  });
+
+  test('feishuGetMessageChatId resolves owning chat_id from GET /im/v1/messages/{message_id}', async () => {
+    const fetchFn: FeishuFetchFn = async (input, init) => {
+      const url = String(input);
+      expect(init?.method ?? 'GET').toBe('GET');
+      if (url.endsWith('/im/v1/messages/om_msg_in_chat_a')) {
+        return jsonResponse({
+          code: 0,
+          msg: 'ok',
+          data: { items: [{ message_id: 'om_msg_in_chat_a', chat_id: 'oc_chat_a1234' }] },
+        });
+      }
+      if (url.endsWith('/im/v1/messages/om_msg_empty')) {
+        return jsonResponse({ code: 0, msg: 'ok', data: { items: [] } });
+      }
+      return jsonResponse({ code: 404, msg: 'not found' }, 404);
+    };
+
+    const auth = { region: 'cn' as const, tenantAccessToken: 't-tok-12345678901234' };
+    expect(await feishuGetMessageChatId(auth, 'om_msg_in_chat_a', { fetchFn })).toBe('oc_chat_a1234');
+    expect(await feishuGetMessageChatId(auth, 'om_msg_empty', { fetchFn })).toBeNull();
+    await expect(feishuGetMessageChatId(auth, '../evil', { fetchFn })).rejects.toThrow(FeishuApiError);
+  });
+});
+
+describe('Feishu avatar egress guard and installation serialization', () => {
+  test('isTrustedFeishuAvatarUrl enforces https, default/443 port, no creds, and trusted CDN suffix', () => {
+    expect(isTrustedFeishuAvatarUrl('https://s1-imfile.feishucdn.com/static-resource/v1/a.png')).toBe(true);
+    expect(isTrustedFeishuAvatarUrl('https://s1-imfile.feishucdn.com:443/static-resource/v1/a.png')).toBe(true);
+    expect(isTrustedFeishuAvatarUrl('https://p1.byteimg.com/avatar.webp')).toBe(true);
+
+    // Non-443 ports must be rejected.
+    expect(isTrustedFeishuAvatarUrl('https://s1-imfile.feishucdn.com:8443/a.png')).toBe(false);
+    expect(isTrustedFeishuAvatarUrl('https://s1-imfile.feishucdn.com:80/a.png')).toBe(false);
+    expect(isTrustedFeishuAvatarUrl('https://s1-imfile.feishucdn.com:8080/a.png')).toBe(false);
+
+    // Non-https, credentials, and untrusted hosts must be rejected.
+    expect(isTrustedFeishuAvatarUrl('http://s1-imfile.feishucdn.com/a.png')).toBe(false);
+    expect(isTrustedFeishuAvatarUrl('https://user:pass@s1-imfile.feishucdn.com/a.png')).toBe(false);
+    expect(isTrustedFeishuAvatarUrl('https://evil.example/a.png')).toBe(false);
+    expect(isTrustedFeishuAvatarUrl('https://feishucdn.com.evil.example/a.png')).toBe(false);
+  });
+
+  test('fetchFeishuAvatarPhoto rejects non-443 port and untrusted redirect targets via safeEgressFetch checkUrl', async () => {
+    let called = false;
+    const neverFetch = (async () => {
+      called = true;
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as Parameters<typeof fetchFeishuAvatarPhoto>[2];
+
+    // Non-443 port rejected before fetch runs.
+    expect(await fetchFeishuAvatarPhoto('https://s1.feishucdn.com:8443/a.png', 1024, neverFetch)).toBeNull();
+    expect(called).toBe(false);
+
+    // Simulated redirect to untrusted host triggers checkUrl -> UnsafeEgressError -> returns null fail-closed.
+    let capturedMaxRedirects: number | undefined;
+    let capturedAllowHttp: boolean | undefined;
+    const redirectToEvil = (async (rawUrl: string, init?: { allowHttp?: boolean; maxRedirects?: number; checkUrl?: (u: URL, from: URL | null) => void }) => {
+      capturedMaxRedirects = init?.maxRedirects;
+      capturedAllowHttp = init?.allowHttp;
+      init?.checkUrl?.(new URL(rawUrl), null);
+      // Simulate 302 redirect to an untrusted host or non-443 port.
+      init?.checkUrl?.(new URL('https://attacker.example/steal.png'), new URL(rawUrl));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as Parameters<typeof fetchFeishuAvatarPhoto>[2];
+
+    expect(await fetchFeishuAvatarPhoto('https://s1.feishucdn.com/a.png', 1024, redirectToEvil)).toBeNull();
+    expect(capturedAllowHttp).toBe(false);
+    expect(capturedMaxRedirects).toBe(2);
+
+    // Simulated redirect to trusted host on non-443 port is also rejected.
+    const redirectToNon443 = (async (rawUrl: string, init?: { checkUrl?: (u: URL, from: URL | null) => void }) => {
+      init?.checkUrl?.(new URL(rawUrl), null);
+      init?.checkUrl?.(new URL('https://s1.feishucdn.com:9443/a.png'), new URL(rawUrl));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as Parameters<typeof fetchFeishuAvatarPhoto>[2];
+
+    expect(await fetchFeishuAvatarPhoto('https://s1.feishucdn.com/a.png', 1024, redirectToNon443)).toBeNull();
+
+    // Direct UnsafeEgressError (e.g. private IP DNS resolution) also returns null fail-closed.
+    const privateIpFetch = (async () => {
+      throw new UnsafeEgressError('blocked private ip', 'https://s1.feishucdn.com/a.png');
+    }) as Parameters<typeof fetchFeishuAvatarPhoto>[2];
+    expect(await fetchFeishuAvatarPhoto('https://s1.feishucdn.com/a.png', 1024, privateIpFetch)).toBeNull();
+
+    // Trusted URL returning bytes succeeds.
+    const okFetch = (async (rawUrl: string, init?: { checkUrl?: (u: URL, from: URL | null) => void }) => {
+      init?.checkUrl?.(new URL(rawUrl), null);
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200 });
+    }) as Parameters<typeof fetchFeishuAvatarPhoto>[2];
+    const bytes = await fetchFeishuAvatarPhoto('https://s1.feishucdn.com/a.png', 1024, okFetch);
+    expect(bytes).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  test('serializeFeishuInstallation exposes access_request_count and omits raw access_requests PII', () => {
+    const serialized = serializeFeishuInstallation({
+      projectId: 'proj-1',
+      appId: 'cli_demo',
+      region: 'cn',
+      botOpenId: 'ou_bot12345678',
+      botName: 'Demo Bot',
+      allowedUserIds: ['ou_allowed123456'],
+      accessRequests: [
+        { id: 'ou_pending123456', username: null, first_name: 'Synthetic User', last_name: null, last_seen: '2026-01-01T00:00:00.000Z' },
+        { id: 'ou_pending789012', username: null, first_name: 'Second User', last_name: null, last_seen: '2026-01-02T00:00:00.000Z' },
+      ],
+    });
+    expect(serialized).toEqual({
+      installed: true,
+      app_id: 'cli_demo',
+      bot_open_id: 'ou_bot12345678',
+      bot_name: 'Demo Bot',
+      region: 'cn',
+      allowed_user_ids: ['ou_allowed123456'],
+      access_request_count: 2,
+    });
+    expect('access_requests' in serialized).toBe(false);
   });
 });

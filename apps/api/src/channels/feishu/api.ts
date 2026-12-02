@@ -466,6 +466,28 @@ export async function feishuPatchMessage(
   );
 }
 
+/** `GET /im/v1/messages/{message_id}` — resolve the owning `chat_id` for a message. */
+export async function feishuGetMessageChatId(
+  auth: FeishuAuth,
+  messageId: string,
+  opts: FeishuRequestOptions = {},
+): Promise<string | null> {
+  const messageIdSeg = safeSegment(messageId, 'message_id');
+  const body = await feishuAuthedRequest(
+    auth,
+    {
+      method: 'GET',
+      path: `/im/v1/messages/${messageIdSeg}`,
+    },
+    opts,
+  );
+  const data = asRecord(body.data);
+  const items = Array.isArray(data.items) ? data.items : [];
+  const first = items.length > 0 ? asRecord(items[0]) : data;
+  const chatId = typeof first.chat_id === 'string' ? first.chat_id.trim() : '';
+  return chatId || null;
+}
+
 /** `POST /im/v1/messages/{message_id}/reactions` — add an emoji reaction to a message. */
 export async function feishuAddReaction(
   auth: FeishuAuth,

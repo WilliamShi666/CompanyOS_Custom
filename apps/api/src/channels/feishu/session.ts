@@ -20,7 +20,7 @@
 import { chatThreads } from '@kortix/db';
 import type { ChannelEnvelope } from '@kortix/shared';
 import { CHANNELS } from '@kortix/shared/channel-descriptors';
-import { and, eq, like, or } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { config } from '../../config';
 import { FEISHU_CHANNEL_CONNECTOR_SLUG } from '../../connectors/channels';
 import {
@@ -125,6 +125,11 @@ function parseThreadParts(threadId: string): { chatId: string; rootId?: string }
   const idx = threadId.indexOf(':');
   if (idx < 0) return { chatId: threadId };
   return { chatId: threadId.slice(0, idx), rootId: threadId.slice(idx + 1) || undefined };
+}
+
+/** Infer Feishu chat type (`group` vs `p2p`) from the canonical thread key (`chat_id` vs `chat_id:root_id`). */
+export function feishuChatTypeOfThread(threadId: string): 'group' | 'p2p' {
+  return parseThreadParts(threadId).rootId ? 'group' : 'p2p';
 }
 
 /** Settings row key (`chat_channel_bindings`): one row per Feishu chat so threads share `/model` & `/agent`. */
@@ -346,7 +351,7 @@ async function feishuThreadOfSession(
         eq(chatThreads.platform, 'feishu'),
         eq(chatThreads.platformTeamId, appId),
         eq(chatThreads.sessionId, sessionId),
-        or(eq(chatThreads.threadId, chatId), like(chatThreads.threadId, `${chatId}:%`)),
+        eq(sql`split_part(${chatThreads.threadId}, ':', 1)`, chatId),
       ),
     )
     .limit(1);
@@ -512,23 +517,27 @@ export function feishuEnvelope(input: {
 function answerFollowUp(
   event: IntegrationEvent,
   appId: string,
-  meta: { chatId: string; chatType: string; rootId?: string; messageId: string; senderOpenId: string },
+  meta: { chatId: string; chatType?: string; rootId?: string; messageId: string; senderOpenId: string },
 ): (threadId: string, answer: string) => Pick<ChannelMessage, 'keys' | 'followUp'> {
-  return (threadId, answer) => ({
-    keys: {
-      followUp: `feishu:${appId}:${event.id}`,
-      create: `feishu:create:${appId}:${event.id}`,
-      createClaim: threadCreateClaim('feishu', event.projectId, appId, threadId),
-    },
-    followUp: feishuEnvelope({
-      chatId: meta.chatId,
-      chatType: meta.chatType,
-      rootId: parseThreadParts(threadId).rootId ?? meta.rootId,
-      messageId: meta.messageId,
-      senderOpenId: meta.senderOpenId,
-      text: answer,
-    }),
-  });
+  return (threadId, answer) => {
+    const rootId = parseThreadParts(threadId).rootId ?? meta.rootId;
+    const chatType = meta.chatType ?? feishuChatTypeOfThread(threadId);
+    return {
+      keys: {
+        followUp: `feishu:${appId}:${event.id}`,
+        create: `feishu:create:${appId}:${event.id}`,
+        createClaim: threadCreateClaim('feishu', event.projectId, appId, threadId),
+      },
+      followUp: feishuEnvelope({
+        chatId: meta.chatId,
+        chatType,
+        rootId,
+        messageId: meta.messageId,
+        senderOpenId: meta.senderOpenId,
+        text: answer,
+      }),
+    };
+  };
 }
 
 export async function handleFeishuMessageEvent(
@@ -552,6 +561,8 @@ export async function handleFeishuMessageEvent(
     loadFeishuCredentials(event.projectId),
   ]);
   if (!install || !creds) return;
+  const eventAppId = typeof event.data.appId === 'string' ? event.data.appId : null;
+  if (eventAppId && install.appId !== eventAppId) return;
 
   const senderOpenId = sender?.sender_id?.open_id?.trim() ?? '';
   const { text, mentionedBot } = extractFeishuMessageText(
@@ -725,6 +736,8 @@ export async function handleFeishuCardActionEvent(
     loadFeishuCredentials(event.projectId),
   ]);
   if (!install || !creds) return;
+  const eventAppId = typeof event.data.appId === 'string' ? event.data.appId : null;
+  if (eventAppId && install.appId !== eventAppId) return;
 
   const operatorOpenId = payload.event.operator?.open_id?.trim() ?? '';
   if (!operatorOpenId || !install.allowedUserIds.includes(operatorOpenId)) return;
@@ -788,7 +801,6 @@ export async function handleFeishuCardActionEvent(
       },
       answerFollowUp(event, install.appId, {
         chatId,
-        chatType: 'p2p',
         messageId,
         senderOpenId: operatorOpenId,
       }),
@@ -814,6 +826,9 @@ export async function handleFeishuInboundWsEvent(
 
   const message = typed.event?.message;
   if (!message?.chat_id || !message?.message_id) return;
+
+  const install = await loadFeishuInstall(projectId);
+  if (!install || install.appId !== meta.appId) return;
 
   const eventId = meta.eventId ?? typed.header?.event_id ?? message.message_id;
   await emitIntegrationEvent({
@@ -846,7 +861,7 @@ export async function handleFeishuInboundCardAction(
 ): Promise<FeishuCardCallbackResponse | void> {
   const cardPayload = payload as FeishuCardActionPayload;
   const install = await loadFeishuInstall(projectId);
-  if (!install) {
+  if (!install || install.appId !== meta.appId) {
     return { toast: { type: 'error', content: 'Feishu is not connected to this workspace.' } };
   }
 

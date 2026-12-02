@@ -3,7 +3,7 @@
  * interactive card callback handling (`card.action.trigger` with `{ k: 'ka' }`).
  */
 import { chatThreads, projectSessions } from '@kortix/db';
-import { and, desc, eq, like, or } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { isApprovalExpired } from '../../connectors/approval-expiry';
 import { logger } from '../../lib/logger';
 import {
@@ -162,7 +162,7 @@ async function sessionBelongsToFeishuChat(
         eq(chatThreads.platformTeamId, appId),
         eq(chatThreads.projectId, projectId),
         eq(chatThreads.sessionId, sessionId),
-        or(eq(chatThreads.threadId, chatId), like(chatThreads.threadId, `${chatId}:%`)),
+        eq(sql`split_part(${chatThreads.threadId}, ':', 1)`, chatId),
       ),
     )
     .limit(1);
@@ -272,21 +272,20 @@ export async function handleFeishuApprovalAction(
       ? payload.event.context.open_message_id.trim()
       : null;
 
+  if (!contextChatId) {
+    return { toast: { type: 'error', content: 'That approval is not bound to this chat.' } };
+  }
+
   if (recordedCard) {
-    if (contextChatId && recordedCard.chat_id !== contextChatId) {
+    if (recordedCard.chat_id !== contextChatId) {
       return { toast: { type: 'error', content: 'That approval does not belong to this chat.' } };
     }
-    if (contextMessageId && recordedCard.message_id !== contextMessageId) {
+    if (!contextMessageId || recordedCard.message_id !== contextMessageId) {
       return { toast: { type: 'error', content: 'That approval card does not match this call.' } };
     }
   }
 
-  const targetChatId = contextChatId ?? recordedCard?.chat_id ?? null;
-  if (!targetChatId) {
-    return { toast: { type: 'error', content: 'That approval is not bound to this chat.' } };
-  }
-
-  const belongs = await d.sessionBelongsToChat(projectId, install.appId, targetChatId, row.sessionId);
+  const belongs = await d.sessionBelongsToChat(projectId, install.appId, contextChatId, row.sessionId);
   if (!belongs) {
     return { toast: { type: 'error', content: 'That approval is not bound to this chat.' } };
   }

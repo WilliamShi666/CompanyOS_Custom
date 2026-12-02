@@ -8,9 +8,11 @@ import { describe, expect, test } from 'bun:test';
 import { CHANNEL_READ_SCOPES, CONVERSATION_NOT_IN_PROJECT } from './channel-read-scope';
 import {
   FEISHU_READS,
+  type FeishuScopeDeps,
   SLACK_WRITE_TARGETS,
   type SlackLinkState,
   TELEGRAM_READS,
+  feishuCallRefusal,
   feishuWriteRefusal,
   gateChannelWrite,
   slackWriteRefusal,
@@ -312,11 +314,97 @@ describe('Feishu writes', () => {
     }
   });
 
-  test('Feishu reads bypass write confinement in gateChannelWrite', async () => {
-    for (const action of ['list_messages', 'get_chat'] as const) {
+  test('gateChannelWrite resolves message_id chat_id for reply_message, update_message, and add_reaction', async () => {
+    const msgToChat: Record<string, string | null> = {
+      om_own_msg_001: OWN_CHAT,
+      om_other_msg_002: OTHER_CHAT,
+      om_missing_003: null,
+    };
+    const deps: FeishuScopeDeps = {
+      sessionChats: async () => [OWN_CHAT],
+      resolveMessageChatId: async (_projectId, messageId) => {
+        if (messageId === 'om_throws_004') throw new Error('feishu down');
+        return msgToChat[messageId] ?? null;
+      },
+    };
+    const gate = (actionPath: string, args: Record<string, unknown>) =>
+      gateChannelWrite(
+        { projectId: MINE, sessionId: 'sess-feishu-1', platform: 'feishu', actionPath, args },
+        linkOf('linked').linkState,
+        READS,
+        deps,
+      );
+
+    for (const action of ['reply_message', 'update_message', 'add_reaction'] as const) {
+      // Message belonging to own chat A is allowed.
+      expect((await gate(action, { message_id: 'om_own_msg_001' })).refusal).toBeNull();
+      // Message belonging to chat B is refused.
+      expect((await gate(action, { message_id: 'om_other_msg_002' })).refusal?.reason).toBe(
+        CONVERSATION_NOT_IN_PROJECT,
+      );
+      // Unresolvable message (null or thrown error) fails closed.
+      expect((await gate(action, { message_id: 'om_missing_003' })).refusal?.reason).toBe(
+        CONVERSATION_NOT_IN_PROJECT,
+      );
+      expect((await gate(action, { message_id: 'om_throws_004' })).refusal?.reason).toBe(
+        CONVERSATION_NOT_IN_PROJECT,
+      );
+    }
+  });
+
+  test('gateChannelWrite confines list_messages and get_chat for Feishu sessions while keeping unconfined sessions open', async () => {
+    const confinedDeps: FeishuScopeDeps = {
+      sessionChats: async () => [OWN_CHAT],
+      resolveMessageChatId: async () => OWN_CHAT,
+    };
+    const gateConfined = (actionPath: string, args: Record<string, unknown>) =>
+      gateChannelWrite(
+        { projectId: MINE, sessionId: 'sess-feishu-1', platform: 'feishu', actionPath, args },
+        linkOf('linked').linkState,
+        READS,
+        confinedDeps,
+      );
+
+    // list_messages: own chat allowed, other chat refused, thread/unknown container refused fail-closed.
+    expect(
+      (await gateConfined('list_messages', { container_id_type: 'chat', container_id: OWN_CHAT })).refusal,
+    ).toBeNull();
+    expect(
+      (await gateConfined('list_messages', { container_id_type: 'chat', container_id: OTHER_CHAT })).refusal?.reason,
+    ).toBe(CONVERSATION_NOT_IN_PROJECT);
+    expect(
+      (await gateConfined('list_messages', { container_id_type: 'thread', container_id: 'omt_123456' })).refusal?.reason,
+    ).toBe(CONVERSATION_NOT_IN_PROJECT);
+
+    // get_chat: own chat allowed, other chat refused.
+    expect((await gateConfined('get_chat', { chat_id: OWN_CHAT })).refusal).toBeNull();
+    expect((await gateConfined('get_chat', { chat_id: OTHER_CHAT })).refusal?.reason).toBe(
+      CONVERSATION_NOT_IN_PROJECT,
+    );
+
+    // Unconfined session (web/trigger: sessionChats returns null) may read any chat.
+    const unconfinedDeps: FeishuScopeDeps = {
+      sessionChats: async () => null,
+      resolveMessageChatId: async () => null,
+    };
+    for (const [action, args] of [
+      ['list_messages', { container_id_type: 'chat', container_id: OTHER_CHAT }],
+      ['get_chat', { chat_id: OTHER_CHAT }],
+      ['reply_message', { message_id: 'om_any_001' }],
+    ] as const) {
       expect(
-        (await gateChannelWrite({ projectId: MINE, platform: 'feishu', actionPath: action, args: {} })).refusal,
+        (
+          await gateChannelWrite(
+            { projectId: MINE, platform: 'feishu', actionPath: action, args },
+            linkOf('linked').linkState,
+            READS,
+            unconfinedDeps,
+          )
+        ).refusal,
       ).toBeNull();
     }
+
+    // Direct helper check for unconfined null.
+    expect(await feishuCallRefusal(MINE, 'get_chat', { chat_id: OTHER_CHAT }, null)).toBeNull();
   });
 });

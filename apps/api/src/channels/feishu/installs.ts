@@ -9,7 +9,7 @@
  */
 import { chatChannelBindings, chatInstalls, chatThreads } from '@kortix/db';
 import { CHANNELS } from '@kortix/shared/channel-descriptors';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { projectsView } from '../../workspaces/rows';
@@ -105,6 +105,13 @@ function deleteFeishuBindings(projectId: string) {
     .where(and(eq(chatChannelBindings.platform, 'feishu'), eq(chatChannelBindings.projectId, projectId)));
 }
 
+export class FeishuAppInUseError extends Error {
+  constructor(appId: string) {
+    super(`Feishu app ${appId} is already connected to another workspace`);
+    this.name = 'FeishuAppInUseError';
+  }
+}
+
 export async function saveFeishuInstall(input: {
   projectId: string;
   appId: string;
@@ -113,24 +120,57 @@ export async function saveFeishuInstall(input: {
   botOpenId: string | null;
   botName: string | null;
 }): Promise<void> {
-  const [previous] = await db
-    .delete(chatInstalls)
-    .where(and(eq(chatInstalls.platform, 'feishu'), eq(chatInstalls.projectId, input.projectId)))
-    .returning({ appId: chatInstalls.platformTeamId });
+  const previousAppId = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`feishu_app:${input.appId}`}, 0))`,
+    );
 
-  await db
-    .insert(chatInstalls)
-    .values({ platform: 'feishu', platformTeamId: input.appId, projectId: input.projectId })
-    .onConflictDoNothing();
+    const [existingOwner] = await tx
+      .select({ projectId: chatInstalls.projectId })
+      .from(chatInstalls)
+      .innerJoin(
+        projectsView,
+        and(eq(projectsView.projectId, chatInstalls.projectId), eq(projectsView.status, 'active')),
+      )
+      .where(
+        and(
+          eq(chatInstalls.platform, 'feishu'),
+          eq(chatInstalls.platformTeamId, input.appId),
+          ne(chatInstalls.projectId, input.projectId),
+        ),
+      )
+      .limit(1);
 
-  if (previous?.appId && previous.appId !== input.appId) {
+    if (existingOwner) {
+      throw new FeishuAppInUseError(input.appId);
+    }
+
+    const [previous] = await tx
+      .delete(chatInstalls)
+      .where(and(eq(chatInstalls.platform, 'feishu'), eq(chatInstalls.projectId, input.projectId)))
+      .returning({ appId: chatInstalls.platformTeamId });
+
+    await tx
+      .insert(chatInstalls)
+      .values({ platform: 'feishu', platformTeamId: input.appId, projectId: input.projectId })
+      .onConflictDoNothing();
+
+    if (previous?.appId && previous.appId !== input.appId) {
+      await tx
+        .delete(chatChannelBindings)
+        .where(and(eq(chatChannelBindings.platform, 'feishu'), eq(chatChannelBindings.projectId, input.projectId)));
+      await tx
+        .delete(chatThreads)
+        .where(and(eq(chatThreads.platform, 'feishu'), eq(chatThreads.projectId, input.projectId)));
+    }
+
+    return previous?.appId ?? null;
+  });
+
+  if (previousAppId && previousAppId !== input.appId) {
     await clearChannelAccessRequests('feishu', input.projectId);
-    await deleteFeishuBindings(input.projectId);
-    await db
-      .delete(chatThreads)
-      .where(and(eq(chatThreads.platform, 'feishu'), eq(chatThreads.projectId, input.projectId)));
-    clearFeishuTokenCache('cn', previous.appId);
-    clearFeishuTokenCache('intl', previous.appId);
+    clearFeishuTokenCache('cn', previousAppId);
+    clearFeishuTokenCache('intl', previousAppId);
   }
 
   clearFeishuTokenCache('cn', input.appId);

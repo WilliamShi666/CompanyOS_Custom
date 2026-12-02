@@ -5,7 +5,7 @@ import { connectorConfig } from '../../connectors/materialize';
 import type { PendingApprovalRow } from '../../projects/lib/connector-approval-decision';
 import { type FeishuApprovalActionDeps, handleFeishuApprovalAction } from './approval';
 import { feishuRequester } from './installs';
-import { feishuEnvelope, feishuThreadId, shouldProcessFeishuMessage } from './session';
+import { feishuChatTypeOfThread, feishuEnvelope, feishuThreadId, shouldProcessFeishuMessage } from './session';
 import { type FeishuCardActionPayload, feishuApiBase } from './types';
 
 const PROJECT_ID = 'proj-feishu-001';
@@ -127,6 +127,72 @@ describe('Feishu approval card callbacks (fail-closed)', () => {
     );
     expect(unboundSessionRes.toast?.type).toBe('error');
     expect(unboundSessionRes.card).toBeUndefined();
+    expect(decided).toBe(false);
+  });
+
+  test('fails closed when open_chat_id is missing or open_message_id is missing/mismatched', async () => {
+    let decided = false;
+    let checkedChat = false;
+    const deps: Partial<FeishuApprovalActionDeps> = {
+      loadApprovalRow: async () => makeRow(),
+      sessionBelongsToChat: async () => {
+        checkedChat = true;
+        return true;
+      },
+      decideConnectorApproval: async () => {
+        decided = true;
+        return 'resolved';
+      },
+    };
+
+    // Missing open_chat_id must fail closed (must NOT fall back to recordedCard.chat_id).
+    const missingChatPayload: FeishuCardActionPayload = {
+      ...makeCardPayload(),
+      event: {
+        ...makeCardPayload().event,
+        context: { open_message_id: MSG_ID },
+      },
+    };
+    const missingChatRes = await handleFeishuApprovalAction(
+      PROJECT_ID,
+      { appId: 'cli_syntheticapp001', allowedUserIds: [ALLOWED_USER] },
+      missingChatPayload,
+      deps,
+    );
+    expect(missingChatRes.toast?.type).toBe('error');
+    expect(missingChatRes.card).toBeUndefined();
+    expect(checkedChat).toBe(false);
+    expect(decided).toBe(false);
+
+    // Missing open_message_id when recordedCard exists must fail closed.
+    const missingMsgPayload: FeishuCardActionPayload = {
+      ...makeCardPayload(),
+      event: {
+        ...makeCardPayload().event,
+        context: { open_chat_id: CHAT_ID },
+      },
+    };
+    const missingMsgRes = await handleFeishuApprovalAction(
+      PROJECT_ID,
+      { appId: 'cli_syntheticapp001', allowedUserIds: [ALLOWED_USER] },
+      missingMsgPayload,
+      deps,
+    );
+    expect(missingMsgRes.toast?.type).toBe('error');
+    expect(missingMsgRes.card).toBeUndefined();
+    expect(checkedChat).toBe(false);
+    expect(decided).toBe(false);
+
+    // Mismatched open_message_id when recordedCard exists must fail closed.
+    const wrongMsgRes = await handleFeishuApprovalAction(
+      PROJECT_ID,
+      { appId: 'cli_syntheticapp001', allowedUserIds: [ALLOWED_USER] },
+      makeCardPayload({ chatId: CHAT_ID, messageId: 'om_differentcard999' }),
+      deps,
+    );
+    expect(wrongMsgRes.toast?.type).toBe('error');
+    expect(wrongMsgRes.card).toBeUndefined();
+    expect(checkedChat).toBe(false);
     expect(decided).toBe(false);
   });
 
@@ -313,6 +379,8 @@ describe('Feishu message mention gating, thread IDs, and requester validation', 
     expect(
       feishuThreadId({ chat_id: CHAT_ID, chat_type: 'group', root_id: 'om_root001', message_id: MSG_ID }),
     ).toBe(`${CHAT_ID}:om_root001`);
+    expect(feishuChatTypeOfThread(CHAT_ID)).toBe('p2p');
+    expect(feishuChatTypeOfThread(`${CHAT_ID}:om_root001`)).toBe('group');
 
     const dmEnv = feishuEnvelope({
       chatId: CHAT_ID,
