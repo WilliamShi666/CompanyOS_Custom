@@ -98,9 +98,9 @@ describe('runExternalHarnessBoot', () => {
         cfg,
         bootTime: Date.now(),
         bootState,
-        bootMark: (label) => bootState.timeline.push({ label, at: new Date().toISOString(), ms: 0 }),
+        bootMark: (label) => bootState.timeline.push({ label, atMs: 0 }),
         serve: () => ({
-          server: {} as ReturnType<HarnessService['queries']['bind']> extends never ? never : any,
+          server: {} as any,
           shutdown: async () => {},
         }),
       },
@@ -127,7 +127,7 @@ describe('runExternalHarnessBoot', () => {
             },
             proxy: {
               blockedPorts: () => [],
-              readiness: async () => ({ ready: started }),
+              readiness: async () => (started ? { ready: true } : { ready: false, phase: 'down', details: {} }),
               forward: async () => ({ status: 404, statusText: 'Not Found', headers: new Headers(), body: '' }),
             },
             control: {
@@ -135,13 +135,13 @@ describe('runExternalHarnessBoot', () => {
               bind: () => ({
                 applyEnvironment: async () => ({} as never),
                 refresh: async () => ({} as never),
-                abort: async () => ({ outcome: 'not-pinned', body: {} }),
+                abort: async () => ({ outcome: 'not-pinned', body: { ok: false, error: 'not started' } }),
               }),
             },
             diagnostics: {
               capabilities: async () => [],
               health: async () => ({} as never),
-              report: async () => ({}),
+              report: async () => ({}) as never,
               logSources: () => [],
               readLog: () => ({ label: 'daemon', text: null }),
             },
