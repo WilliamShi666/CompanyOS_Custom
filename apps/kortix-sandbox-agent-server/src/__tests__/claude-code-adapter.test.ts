@@ -617,4 +617,47 @@ describe('claude-code adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('keeps HarnessMcpBridge alive across restart and reconfigure', async () => {
+    const workspace = makeTempDir('cc-reconf-ws-')
+    const stateRoot = makeTempDir('cc-reconf-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'claude-code',
+      KORTIX_MODEL: 'anthropic/claude-sonnet-4-6',
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-cc-reconf',
+      agentName: 'default',
+      directory: workspace,
+      stateDir: join(stateRoot, 'claude-code'),
+      cloudTeam: false,
+    })
+    const initialMcp = await mcpBridge.start()
+
+    const service = createClaudeCodeHarnessService(cfg, undefined, {
+      sessionId: 'sess-cc-reconf',
+      llmProxyPort: 4411,
+      mcpBridge,
+      env,
+    })
+
+    await service.lifecycle.start()
+    try {
+      await service.lifecycle.restart()
+      expect(mcpBridge.url).toBe(initialMcp.url)
+      expect(service.lifecycle.getState()).toBe('ok')
+
+      env.KORTIX_MODEL = 'anthropic/claude-opus-4-6'
+      await service.runtime()!.reconfigure()
+      expect(mcpBridge.url).toBe(initialMcp.url)
+      expect(service.runtime()?.selectedModel()).toBe('anthropic/claude-opus-4-6')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

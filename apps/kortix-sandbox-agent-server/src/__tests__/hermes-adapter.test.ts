@@ -431,4 +431,72 @@ describe('hermes adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('keeps HarnessMcpBridge alive across reconfigure and restart and updates config.yaml', async () => {
+    const workspace = makeTempDir('hm-reconf-ws-')
+    const stateRoot = makeTempDir('hm-reconf-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'hermes',
+      KORTIX_HERMES_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'deepseek/deepseek-flash',
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-hm-reconf',
+      agentName: 'default',
+      directory: workspace,
+      stateDir: join(stateRoot, 'hermes'),
+      cloudTeam: false,
+    })
+    const initialMcp = await mcpBridge.start()
+    let startCount = 0
+    const seenSessionNewUrls: string[] = []
+
+    const service = createHermesHarnessService(cfg, undefined, {
+      sessionId: 'sess-hm-reconf',
+      llmProxyPort: 4414,
+      mcpBridge,
+      env,
+      hooks: {
+        createTransport: async () => {
+          startCount += 1
+          return {
+            pid: 9200 + startCount,
+            async sendRequest(method, params) {
+              if (method === 'session/new') {
+                const servers = params?.mcpServers as Array<{ url?: string }> | undefined
+                if (servers?.[0]?.url) seenSessionNewUrls.push(servers[0].url)
+                return { sessionId: `hm-reconf-${startCount}` }
+              }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse() {},
+            onNotification() {},
+            onServerRequest() {},
+            onExit() {},
+            async close() {},
+          } satisfies HermesAcpTransport
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      env.KORTIX_MODEL = 'anthropic/claude-sonnet-4-6'
+      await service.runtime()!.reconfigure()
+      expect(startCount).toBe(2)
+      expect(service.lifecycle.getState()).toBe('ok')
+      expect(mcpBridge.url).toBe(initialMcp.url)
+      expect(seenSessionNewUrls).toEqual([initialMcp.url, initialMcp.url])
+      const configYaml = readFileSync(join(stateRoot, 'hermes', 'config.yaml'), 'utf8')
+      expect(configYaml).toContain('default: "anthropic/claude-sonnet-4-6"')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

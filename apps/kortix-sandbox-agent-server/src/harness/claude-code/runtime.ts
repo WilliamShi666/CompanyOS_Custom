@@ -164,19 +164,22 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   async start(): Promise<void> {
     this.claudeCfg = loadClaudeCodeEnvironment(this.env)
     mkdirSync(this.claudeCfg.claudeConfigDir, { recursive: true, mode: 0o700 })
+    await this.mcpBridge?.start()
     this.state = 'ok'
     this.lastError = null
   }
 
-  async stop(): Promise<void> {
+  async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
     await this.abort()
     this.asks.parkAll()
-    await this.mcpBridge?.stop().catch(() => {})
+    if (!options?.keepMcpBridge) {
+      await this.mcpBridge?.stop().catch(() => {})
+    }
     this.state = 'down'
   }
 
   async restart(): Promise<void> {
-    await this.stop()
+    await this.stop({ keepMcpBridge: true })
     await this.start()
   }
 

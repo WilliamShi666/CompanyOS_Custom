@@ -928,4 +928,73 @@ describe.skipIf(!REAL_DSH_BIN)('deepseek-harness real dsh@0.2.2-rc.5 stdio smoke
       mockServer.stop(true)
     }
   }, 30_000)
+
+  test('keeps HarnessMcpBridge alive across reconfigure and restart without throwing HarnessMcpBridge has not started', async () => {
+    const workspace = makeTempDir('dsh-reconf-ws-')
+    const stateRoot = makeTempDir('dsh-reconf-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'deepseek-harness',
+      KORTIX_DSH_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'deepseek/deepseek-flash',
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-dsh-reconf',
+      agentName: 'default',
+      directory: workspace,
+      stateDir: join(stateRoot, 'deepseek-harness'),
+      cloudTeam: false,
+    })
+    const initialMcp = await mcpBridge.start()
+    let startCount = 0
+    const seenSessionNewUrls: string[] = []
+
+    const service = createDeepSeekHarnessService(cfg, undefined, {
+      sessionId: 'sess-dsh-reconf',
+      llmProxyPort: 4413,
+      mcpBridge,
+      env,
+      hooks: {
+        createTransport: async () => {
+          startCount += 1
+          return {
+            pid: 9100 + startCount,
+            async sendRequest(method, params) {
+              if (method === 'initialize') return { protocolVersion: 1 }
+              if (method === 'session/new') {
+                const servers = params?.mcpServers as Array<{ url?: string }> | undefined
+                if (servers?.[0]?.url) seenSessionNewUrls.push(servers[0].url)
+                return { sessionId: `dsh-reconf-${startCount}` }
+              }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse() {},
+            onEvent() {},
+            onServerRequest() {},
+            onExit() {},
+            async close() {},
+          } satisfies DshTransport
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      env.KORTIX_MODEL = 'deepseek/deepseek-chat'
+      await service.runtime()!.reconfigure()
+      expect(startCount).toBe(2)
+      expect(service.lifecycle.getState()).toBe('ok')
+      expect(mcpBridge.url).toBe(initialMcp.url)
+      expect(seenSessionNewUrls).toEqual([initialMcp.url, initialMcp.url])
+      const yaml = readFileSync(join(stateRoot, 'deepseek-harness', 'kortix.patch.yml'), 'utf8')
+      expect(yaml).toContain('deepseek/deepseek-chat')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

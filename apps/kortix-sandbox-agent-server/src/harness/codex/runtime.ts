@@ -299,6 +299,7 @@ export class CodexRuntime implements ExternalRuntimeHandle {
   async start(): Promise<void> {
     this.codexCfg = loadCodexEnvironment(this.env)
     mkdirSync(this.codexCfg.codexHome, { recursive: true, mode: 0o700 })
+    await this.mcpBridge?.start()
     this.writeConfig()
 
     const binaryPath = this.codexCfg.codexExecutablePath
@@ -352,19 +353,21 @@ export class CodexRuntime implements ExternalRuntimeHandle {
     this.lastError = null
   }
 
-  async stop(): Promise<void> {
+  async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
     this.turnQueue = []
     this.asks.parkAll()
     if (this.transport) {
       await this.transport.close().catch(() => {})
       this.transport = null
     }
-    await this.mcpBridge?.stop().catch(() => {})
+    if (!options?.keepMcpBridge) {
+      await this.mcpBridge?.stop().catch(() => {})
+    }
     this.state = 'down'
   }
 
   async restart(): Promise<void> {
-    await this.stop()
+    await this.stop({ keepMcpBridge: true })
     await this.start()
   }
 
@@ -374,6 +377,7 @@ export class CodexRuntime implements ExternalRuntimeHandle {
     if (this.state === 'ok') {
       await this.restart()
     } else {
+      await this.mcpBridge?.start()
       this.writeConfig()
     }
   }

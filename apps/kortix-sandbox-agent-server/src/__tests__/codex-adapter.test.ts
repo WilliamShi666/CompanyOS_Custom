@@ -379,4 +379,67 @@ describe('codex adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('keeps HarnessMcpBridge alive across reconfigure and restart without throwing HarnessMcpBridge has not started', async () => {
+    const workspace = makeTempDir('cx-reconf-ws-')
+    const stateRoot = makeTempDir('cx-reconf-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'codex',
+      KORTIX_CODEX_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'openai/gpt-5.4',
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-cx-reconf',
+      agentName: 'default',
+      directory: workspace,
+      stateDir: join(stateRoot, 'codex'),
+      cloudTeam: false,
+    })
+    const initialMcp = await mcpBridge.start()
+    let startCount = 0
+
+    const service = createCodexHarnessService(cfg, undefined, {
+      sessionId: 'sess-cx-reconf',
+      llmProxyPort: 4412,
+      mcpBridge,
+      env,
+      hooks: {
+        createTransport: async () => {
+          startCount += 1
+          return {
+            pid: 9000 + startCount,
+            async sendRequest(method) {
+              if (method === 'thread/start') return { thread: { id: `cx-reconf-${startCount}` } }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse() {},
+            onNotification() {},
+            onServerRequest() {},
+            onExit() {},
+            async close() {},
+          } satisfies CodexJsonRpcTransport
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      env.KORTIX_MODEL = 'openai/codex-mini-latest'
+      await service.runtime()!.reconfigure()
+      expect(startCount).toBe(2)
+      expect(service.lifecycle.getState()).toBe('ok')
+      expect(mcpBridge.url).toBe(initialMcp.url)
+      const toml = readFileSync(join(stateRoot, 'codex', 'config.toml'), 'utf8')
+      expect(toml).toContain(initialMcp.url)
+      expect(toml).toContain('model = "openai/codex-mini-latest"')
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

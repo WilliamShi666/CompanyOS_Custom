@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
@@ -310,24 +310,28 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     ]
   }
 
-  async start(): Promise<void> {
-    this.hermesCfg = loadHermesEnvironment(this.env)
+  writeConfig(): string {
     mkdirSync(this.hermesCfg.hermesHome, { recursive: true, mode: 0o700 })
     const configYamlPath = join(this.hermesCfg.hermesHome, 'config.yaml')
-    if (!existsSync(configYamlPath)) {
-      // Hermes 0.19+ ignores OPENAI_BASE_URL and reads endpoint/default model from config.yaml.
-      const lines = [
-        'model:',
-        '  provider: custom',
-        `  base_url: http://127.0.0.1:${this.llmProxyPort}/v1`,
-        `  api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`,
-        '  api_mode: chat_completions',
-      ]
-      if (this.hermesCfg.hermesModel) {
-        lines.push(`  default: ${JSON.stringify(this.hermesCfg.hermesModel)}`)
-      }
-      writeFileSync(configYamlPath, `${lines.join('\n')}\n`, { mode: 0o600 })
+    // Hermes 0.19+ ignores OPENAI_BASE_URL and reads endpoint/default model from config.yaml.
+    const lines = [
+      'model:',
+      '  provider: custom',
+      `  base_url: http://127.0.0.1:${this.llmProxyPort}/v1`,
+      `  api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`,
+      '  api_mode: chat_completions',
+    ]
+    if (this.hermesCfg.hermesModel) {
+      lines.push(`  default: ${JSON.stringify(this.hermesCfg.hermesModel)}`)
     }
+    writeFileSync(configYamlPath, `${lines.join('\n')}\n`, { mode: 0o600 })
+    return configYamlPath
+  }
+
+  async start(): Promise<void> {
+    this.hermesCfg = loadHermesEnvironment(this.env)
+    this.writeConfig()
+    await this.mcpBridge?.start()
 
     const binaryPath = this.hermesCfg.hermesExecutablePath
     if (!binaryPath) {
@@ -394,19 +398,21 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     this.lastError = null
   }
 
-  async stop(): Promise<void> {
+  async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
     this.turnQueue = []
     this.asks.parkAll()
     if (this.transport) {
       await this.transport.close().catch(() => {})
       this.transport = null
     }
-    await this.mcpBridge?.stop().catch(() => {})
+    if (!options?.keepMcpBridge) {
+      await this.mcpBridge?.stop().catch(() => {})
+    }
     this.state = 'down'
   }
 
   async restart(): Promise<void> {
-    await this.stop()
+    await this.stop({ keepMcpBridge: true })
     await this.start()
   }
 
@@ -415,6 +421,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
     if (this.state === 'ok') {
       await this.restart()
+    } else {
+      this.writeConfig()
     }
   }
 

@@ -402,6 +402,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
     mkdirSync(this.dshCfg.dshStateDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
+    await this.mcpBridge?.start()
     const written = this.writeConfig(initialModelOverride)
 
     const binaryPath = this.dshCfg.dshExecutablePath
@@ -482,19 +483,21 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     this.lastError = null
   }
 
-  async stop(): Promise<void> {
+  async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
     this.turnQueue = []
     this.asks.parkAll()
     if (this.transport) {
       await this.transport.close().catch(() => {})
       this.transport = null
     }
-    await this.mcpBridge?.stop().catch(() => {})
+    if (!options?.keepMcpBridge) {
+      await this.mcpBridge?.stop().catch(() => {})
+    }
     this.state = 'down'
   }
 
   async restart(): Promise<void> {
-    await this.stop()
+    await this.stop({ keepMcpBridge: true })
     await this.start()
   }
 
@@ -504,6 +507,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     if (this.state === 'ok') {
       await this.restart()
     } else {
+      await this.mcpBridge?.start()
       this.writeConfig()
     }
   }
