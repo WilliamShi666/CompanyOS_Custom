@@ -30,6 +30,7 @@ const CLI_PLATFORM: Record<string, ChannelSend['platform']> = {
   teams: 'Teams',
   slack: 'Slack',
   telegram: 'Telegram',
+  feishu: 'Feishu',
 };
 
 /**

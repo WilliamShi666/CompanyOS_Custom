@@ -14,6 +14,7 @@ export type SessionInvocationSource =
   | 'telegram'
   | 'teams'
   | 'discord'
+  | 'feishu'
   | 'trigger:webhook'
   | 'trigger:cron'
   | 'trigger:manual'

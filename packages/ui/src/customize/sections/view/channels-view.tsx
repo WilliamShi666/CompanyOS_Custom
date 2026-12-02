@@ -111,6 +111,7 @@ import {
 import { TeamsChannelMock, TeamsConnectCard } from '../component/teams-connect-card';
 import { TelegramChannelRow } from '../component/telegram-channel-row';
 import { DiscordChannelRow } from '../component/discord-channel-row';
+import { FeishuChannelRow } from '../component/feishu-channel-row';
 import { SlackChannelMock, SlackConnectCard } from '../component/slack-connect-card';
 import { ChannelHeroLayoutProvider } from '../component/channel-hero-frame';
 import { EmailHero } from '../../connectors/detail/email-inboxes';
@@ -260,6 +261,16 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
             projectId={projectId}
             canWrite={canWrite}
             channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('discord')} /> : null}
+          />
+        );
+      }
+      case 'feishu': {
+        const count = channelCounts.get('feishu') ?? 0;
+        return (
+          <FeishuChannelRow
+            projectId={projectId}
+            canWrite={canWrite}
+            channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('feishu')} /> : null}
           />
         );
       }
@@ -637,8 +648,10 @@ function describeEffectiveModel(binding: ChannelBinding): string {
 }
 
 function BindingBrandMark({ platform }: { platform: string }) {
-  if (platform !== 'teams' && platform !== 'slack') return null;
-  return <ChannelBrandMark platform={platform === 'teams' ? 'Teams' : 'Slack'} />;
+  if (platform === 'teams') return <ChannelBrandMark platform="Teams" />;
+  if (platform === 'slack') return <ChannelBrandMark platform="Slack" />;
+  if (platform === 'feishu') return <ChannelBrandMark platform="Feishu" />;
+  return null;
 }
 
 /**
@@ -869,6 +882,10 @@ function bindingScope(binding: ChannelBinding, tI18nComplete: UiTranslator): str
     if (binding.channelType === 'private') return tI18nComplete.raw('textcd3e16057d09');
     if (binding.channelType === 'group' || binding.channelType === 'supergroup') return tI18nComplete.raw('text28c7d3f8b75d');
     if (binding.channelType === 'channel') return tI18nComplete.raw('textce4683e7013a');
+  }
+  if (binding.platform === 'feishu') {
+    if (binding.channelType === 'p2p') return tI18nComplete.raw('textcd3e16057d09');
+    if (binding.channelType === 'group') return tI18nComplete.raw('text28c7d3f8b75d');
   }
   return binding.workspaceId;
 }

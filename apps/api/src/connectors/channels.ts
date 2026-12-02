@@ -10,6 +10,7 @@
  * mirrors the in-sandbox `slack` CLI 1:1 for full parity. See KORTIX-206.
  */
 import { CHANNELS, type ChannelPlatformId, channelConnectorSlug, isChannelPlatform } from '@kortix/shared/channel-descriptors';
+import { feishuApiBase } from '../channels/feishu/types';
 import { config } from '../config';
 import type { ConnectorAuth } from './call';
 import type { ActionBinding, NormalizedAction, Risk } from './types';
@@ -30,6 +31,7 @@ export const TEAMS_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('teams');
 export const EMAIL_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('email');
 export const TELEGRAM_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('telegram');
 export const DISCORD_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('discord');
+export const FEISHU_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('feishu');
 
 export function channelDefaultSlug(platform: string): string {
   return isChannelPlatform(platform) ? channelConnectorSlug(platform) : platform;
@@ -57,6 +59,7 @@ const API_BASE: Record<ChannelPlatformId, () => string> = {
   email: () => config.RESEND_API_URL,
   telegram: () => config.TELEGRAM_API_URL,
   discord: () => config.DISCORD_API_URL,
+  feishu: () => feishuApiBase('cn'),
 };
 
 /** Per-platform API base — the connector's baseUrl, where http bindings resolve. */
@@ -851,12 +854,177 @@ const DISCORD_ACTIONS: ChannelActionDef[] = [
   },
 ];
 
+const FEISHU_MESSAGE_ID = {
+  type: 'string',
+  description: 'Feishu message id (om_...).',
+} as const;
+
+/**
+ * The Feishu / Lark channel catalog: IM messaging, replies, card updates,
+ * reactions, and read-only chat history. Bearer tenant_access_token is
+ * resolved server-side from the project's Feishu install credentials.
+ */
+const FEISHU_ACTIONS: ChannelActionDef[] = [
+  {
+    path: 'send_message',
+    method: 'im/v1/messages',
+    verb: 'POST',
+    name: 'Send message',
+    description:
+      `Send a message to a Feishu chat or user, at most ${CHANNELS.feishu.messageChars} characters. ` +
+      'Set `receive_id_type` (default `chat_id`), `receive_id`, `msg_type` (`text`, `post`, or `interactive`), and JSON-serialized `content`.',
+    risk: 'write',
+    properties: {
+      receive_id_type: {
+        type: 'string',
+        description: 'Recipient id type: `chat_id` (default), `open_id`, `user_id`, `union_id`, or `email`.',
+        'x-in': 'query',
+      },
+      receive_id: {
+        type: 'string',
+        description: 'Recipient id matching `receive_id_type` (e.g. `oc_...` for a chat).',
+      },
+      msg_type: {
+        type: 'string',
+        description: 'Message type: `text`, `post`, or `interactive`.',
+      },
+      content: {
+        type: 'string',
+        description: 'JSON-serialized message content, e.g. `{"text":"Hello"}`.',
+      },
+      uuid: {
+        type: 'string',
+        description: 'Optional idempotency key (up to 50 chars).',
+      },
+    },
+    required: ['receive_id', 'msg_type', 'content'],
+    defaults: { receive_id_type: 'chat_id', msg_type: 'text' },
+  },
+  {
+    path: 'reply_message',
+    method: 'im/v1/messages/{message_id}/reply',
+    verb: 'POST',
+    name: 'Reply to message',
+    description: 'Reply to a Feishu message or thread. Requires `message_id`, `msg_type`, and JSON-serialized `content`.',
+    risk: 'write',
+    properties: {
+      message_id: FEISHU_MESSAGE_ID,
+      msg_type: {
+        type: 'string',
+        description: 'Message type: `text`, `post`, or `interactive`.',
+      },
+      content: {
+        type: 'string',
+        description: 'JSON-serialized message content, e.g. `{"text":"Hello"}`.',
+      },
+      reply_in_thread: {
+        type: 'boolean',
+        description: 'Reply inside the message thread (default true).',
+      },
+      uuid: {
+        type: 'string',
+        description: 'Optional idempotency key (up to 50 chars).',
+      },
+    },
+    required: ['message_id', 'msg_type', 'content'],
+    defaults: { msg_type: 'text', reply_in_thread: true },
+  },
+  {
+    path: 'update_message',
+    method: 'im/v1/messages/{message_id}',
+    verb: 'PATCH',
+    name: 'Update card message',
+    description: 'Patch an interactive card message in place. Requires `message_id` and JSON-serialized card `content`.',
+    risk: 'write',
+    properties: {
+      message_id: FEISHU_MESSAGE_ID,
+      content: {
+        type: 'string',
+        description: 'JSON-serialized Feishu interactive card payload.',
+      },
+    },
+    required: ['message_id', 'content'],
+  },
+  {
+    path: 'add_reaction',
+    method: 'im/v1/messages/{message_id}/reactions',
+    verb: 'POST',
+    name: 'Add reaction',
+    description: 'Add a Feishu emoji reaction to a message. Requires `message_id` and `reaction_type` (`{"emoji_type":"OK"}`).',
+    risk: 'write',
+    properties: {
+      message_id: FEISHU_MESSAGE_ID,
+      reaction_type: {
+        type: 'object',
+        description: 'Reaction payload with `emoji_type`, e.g. `{"emoji_type":"THUMBSUP"}`.',
+      },
+    },
+    required: ['message_id', 'reaction_type'],
+  },
+  {
+    path: 'list_messages',
+    method: 'im/v1/messages',
+    verb: 'GET',
+    name: 'List messages',
+    description: 'List recent messages in a Feishu chat or thread. Requires `container_id_type` (`chat` or `thread`) and `container_id`.',
+    risk: 'read',
+    properties: {
+      container_id_type: {
+        type: 'string',
+        description: 'Container type: `chat` (default) or `thread`.',
+      },
+      container_id: {
+        type: 'string',
+        description: 'Chat id (`oc_...`) or thread id (`omt_...`).',
+      },
+      start_time: {
+        type: 'string',
+        description: 'Optional start timestamp (seconds since epoch).',
+      },
+      end_time: {
+        type: 'string',
+        description: 'Optional end timestamp (seconds since epoch).',
+      },
+      sort_type: {
+        type: 'string',
+        description: 'Optional sort order: `ByCreateTimeAsc` or `ByCreateTimeDesc`.',
+      },
+      page_size: {
+        type: 'integer',
+        description: 'Max messages per page (1-50).',
+      },
+      page_token: {
+        type: 'string',
+        description: 'Pagination cursor from a previous response.',
+      },
+    },
+    required: ['container_id_type', 'container_id'],
+    defaults: { container_id_type: 'chat' },
+  },
+  {
+    path: 'get_chat',
+    method: 'im/v1/chats/{chat_id}',
+    verb: 'GET',
+    name: 'Get chat',
+    description: 'Fetch metadata for a Feishu chat (`oc_...`).',
+    risk: 'read',
+    properties: {
+      chat_id: {
+        type: 'string',
+        description: 'Feishu chat id (`oc_...`).',
+      },
+    },
+    required: ['chat_id'],
+  },
+];
+
 const CHANNEL_ACTIONS: Record<ChannelPlatformId, ChannelActionDef[]> = {
   slack: SLACK_ACTIONS,
   teams: TEAMS_ACTIONS,
   email: EMAIL_ACTIONS,
   telegram: TELEGRAM_ACTIONS,
   discord: DISCORD_ACTIONS,
+  feishu: FEISHU_ACTIONS,
 };
 
 /**

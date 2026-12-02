@@ -55,6 +55,21 @@ export function bindProjectPlatformSecurity(projectId: string) {
         removeUser: (userId: string) => P.removeChannelUser(projectId, 'discord', userId),
         dismissAccessRequest: (userId: string) => P.dismissChannelAccessRequest(projectId, 'discord', userId),
       },
+      feishu: {
+        installation: () => P.getFeishuInstallation(projectId),
+        connect: (input: Parameters<typeof P.connectFeishu>[1]) => P.connectFeishu(projectId, input),
+        /** Replace the whole allowed list. Prefer `allowUser` / `removeUser` for one person. */
+        setAllowedUsers: (userIds: string[]) => P.setFeishuAllowedUsers(projectId, userIds),
+        disconnect: () => P.disconnectFeishu(projectId),
+        /** The allowed users and the people who asked for access, with their Feishu names. */
+        users: () => P.listChannelUsers(projectId, 'feishu'),
+        allowUser: (userId: string) => P.allowChannelUser(projectId, 'feishu', userId),
+        removeUser: (userId: string) => P.removeChannelUser(projectId, 'feishu', userId),
+        dismissAccessRequest: (userId: string) => P.dismissChannelAccessRequest(projectId, 'feishu', userId),
+        /** A user's profile photo through the Kortix API (the app secret stays server-side); null when none. */
+        userPhoto: (userId: string, version?: string | null, signal?: AbortSignal) =>
+          P.getChannelUserPhoto(projectId, 'feishu', userId, version, signal),
+      },
       email: {
         installation: (connectorSlug?: string | null) =>
           P.getEmailInstallation(projectId, connectorSlug),

@@ -81,6 +81,22 @@ export const CHANNEL_ACCESS: Record<
       removeDescription: 'discordRemoveDescription',
     },
   },
+  feishu: {
+    parseUserId: (raw) => {
+      const id = raw.trim();
+      return CHANNELS.feishu.access.userId.test(id) ? id : null;
+    },
+    idPlaceholder: CHANNELS.feishu.access.idPlaceholder,
+    idInputMode: CHANNELS.feishu.access.idInputMode,
+    copy: {
+      descriptionKey: 'feishuUsersDescription',
+      emptyDescription: 'feishuUsersEmptyDescription',
+      loadError: 'feishuUsersLoadError',
+      addByIdHint: 'feishuAddByIdHint',
+      addByIdInvalid: 'feishuAddByIdInvalid',
+      removeDescription: 'feishuRemoveDescription',
+    },
+  },
 };
 
 /** First and last name, else @username, else the id. */

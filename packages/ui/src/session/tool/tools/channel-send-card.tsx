@@ -14,6 +14,7 @@ const REPLIED_IN_KEY: Record<ChannelSend['platform'], string> = {
   Slack: 'textfc73e9ad2dae',
   Telegram: 'text8faf56a14a8d',
   Discord: 'text3416de570ab5',
+  Feishu: 'textf31540000002',
 };
 
 /** "Replied in Microsoft Teams" — the row title for a channel send. */

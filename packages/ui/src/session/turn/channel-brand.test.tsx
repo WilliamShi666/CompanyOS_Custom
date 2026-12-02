@@ -34,4 +34,10 @@ describe('a badge with no brand of its own', () => {
     expect(svg).toContain('currentColor');
     expect(svg).not.toContain('#29B6F6');
   });
+
+  test('Feishu draws its own bird-wing mark in brand blue', () => {
+    const svg = renderToStaticMarkup(<ChannelBrandMark platform="Feishu" />);
+    expect(svg).toContain('#3370FF');
+    expect(CHANNEL_BRAND_COLOR.Feishu).toBe('#3370FF');
+  });
 });

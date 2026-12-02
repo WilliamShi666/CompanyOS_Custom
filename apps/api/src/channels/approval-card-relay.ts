@@ -11,9 +11,11 @@ import { connectorCalls, connectorHeldCalls, projectSessions } from '@kortix/db'
 import { eq, sql } from 'drizzle-orm';
 import { approvalPreviewReviewable, isPlainRecord } from '../connectors/args-preview';
 import type { ApprovalDecision, PendingApprovalRow } from '../projects/lib/connector-approval-decision';
-import type { HeldRunCardState } from './core/held-run-card';
+import { HELD_RUN_CARD_TEXT, type HeldRunCardState } from './core/held-run-card';
 import { db } from '../shared/db';
 import { lookupChatUserForKortixUser } from './core/identity';
+import { postFeishuApprovalCard, updateFeishuApprovalCard } from './feishu/approval';
+import type { FeishuApprovalOutcomeStatus } from './feishu/render';
 import { loadSlackTokenForProject } from './install-store';
 import { postBlocks, updateBlocks } from './slack-api';
 import { buildApprovalCardBlocks, buildApprovalOutcomeBlocks, slackUserIdsIn } from './slack/approval-card';
@@ -27,7 +29,8 @@ import { conversationRefForSession } from './teams/turn';
 
 export type ChatApprovalCardRef =
   | { platform: 'slack'; team_id: string; channel: string; ts: string }
-  | { platform: 'teams'; session_id: string; activity_id: string };
+  | { platform: 'teams'; session_id: string; activity_id: string }
+  | { platform: 'feishu'; chat_id: string; message_id: string };
 
 export interface PostApprovalCardInput {
   projectId: string;
@@ -88,8 +91,13 @@ export async function postApprovalCard(input: PostApprovalCardInput): Promise<{ 
   const thread = await slackThreadOf(input.sessionId);
   if (!thread) {
     const teams = await postTeamsApprovalCard(input.sessionId, cardInput);
-    if (!teams) return { posted: false };
-    await recordCard(input.executionId, { platform: 'teams', session_id: input.sessionId, activity_id: teams.activityId });
+    if (teams) {
+      await recordCard(input.executionId, { platform: 'teams', session_id: input.sessionId, activity_id: teams.activityId });
+      return { posted: true };
+    }
+    const feishu = await postFeishuApprovalCard(input.sessionId, cardInput);
+    if (!feishu) return { posted: false };
+    await recordCard(input.executionId, feishu);
     return { posted: true };
   }
   if (thread.projectId !== input.projectId) return { posted: false };
@@ -137,6 +145,9 @@ function cardRefOf(resultSummary: Record<string, unknown>): ChatApprovalCardRef 
   const card = resultSummary.chat_card as Record<string, unknown> | undefined;
   if (card?.platform === 'slack' && card.team_id && card.channel && card.ts) return card as ChatApprovalCardRef;
   if (card?.platform === 'teams' && card.session_id && card.activity_id) return card as ChatApprovalCardRef;
+  if (card?.platform === 'feishu' && typeof card.chat_id === 'string' && card.chat_id && typeof card.message_id === 'string' && card.message_id) {
+    return card as ChatApprovalCardRef;
+  }
   return null;
 }
 
@@ -203,6 +214,32 @@ export async function markApprovalCardDecided(input: {
         }),
       );
     }
+    return;
+  }
+  if (card.platform === 'feishu') {
+    let status: FeishuApprovalOutcomeStatus;
+    let detail: string | null = null;
+    if (input.decision === 'expired') {
+      status = 'expired';
+    } else if (input.decision === 'deny') {
+      status = 'denied';
+    } else if (held?.run === 'running') {
+      status = 'running';
+    } else if (held?.run === 'ok') {
+      status = 'succeeded';
+    } else if (held?.run) {
+      status = 'failed';
+      detail = HELD_RUN_CARD_TEXT[held.run];
+    } else {
+      status = 'approved';
+    }
+    await updateFeishuApprovalCard(input.projectId, card, {
+      actionPath,
+      status,
+      decidedBy: input.decision === 'expired' ? null : (held?.deciderLabel ?? 'a teammate in Kortix'),
+      note: input.note || null,
+      detail,
+    });
     return;
   }
   // A card in a Slack workspace this Kortix workspace no longer holds stays as it is.

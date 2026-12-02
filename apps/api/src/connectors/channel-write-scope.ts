@@ -169,6 +169,13 @@ function refuse(message: string): ChannelWriteGate {
  */
 export const TELEGRAM_READS: ReadonlySet<string> = new Set(['get_chat', 'get_me']);
 
+/**
+ * The Feishu catalog actions that do not write into a chat. Every other Feishu
+ * action writes into a chat or message and is confined when called from a
+ * Feishu-originated session.
+ */
+export const FEISHU_READS: ReadonlySet<string> = new Set(['list_messages', 'get_chat']);
+
 /** How many sessions up the lineage `sessionChannelChats` reads. */
 const LINEAGE_HOPS = 8;
 
@@ -178,6 +185,8 @@ const SESSION_CHATS = {
   telegram: { chat: (m: Record<string, unknown>) => telegramChatId(m.chat_id), ofThread: (id: string) => id.split(':')[0]! },
   // A thread is the Discord channel the conversation runs in: a thread or a DM.
   discord: { chat: (m: Record<string, unknown>) => discordChannelId(m.thread_id), ofThread: (id: string) => id },
+  // A thread is `chat_id` (p2p) or `<chat_id>:<root_id>` (group thread).
+  feishu: { chat: (m: Record<string, unknown>) => feishuChatId(m.chat_id), ofThread: (id: string) => id.split(':')[0]! },
 } as const;
 
 /**
@@ -243,6 +252,54 @@ export function sessionTelegramChats(projectId: string, sessionId: string | null
   return sessionChannelChats('telegram', projectId, sessionId);
 }
 
+/** The Feishu chats a session answers (`sessionChannelChats`). */
+export function sessionFeishuChats(projectId: string, sessionId: string | null): Promise<string[] | null> {
+  return sessionChannelChats('feishu', projectId, sessionId);
+}
+
+/** A Feishu chat id (`oc_...`); null for anything else. */
+export function feishuChatId(value: unknown): string | null {
+  return typeof value === 'string' && /^oc_[A-Za-z0-9_-]{4,128}$/.test(value) ? value : null;
+}
+
+const FEISHU_MESSAGE_ID_PATTERN = /^om_[A-Za-z0-9_-]{4,128}$/;
+
+/**
+ * Why a session that answers Feishu chats `own` may not run a Feishu write
+ * action with `args`, or null when it may. `own` null: the session answers no
+ * Feishu chat (e.g. web/trigger automation) and may write to any chat.
+ */
+export function feishuWriteRefusal(
+  actionPath: string,
+  args: Record<string, unknown>,
+  own: string[] | null,
+): string | null {
+  if (!own) return null;
+  const answers = own.length
+    ? `This session answers Feishu chat ${own.join(' or ')} only.`
+    : "This session's Feishu chat is not on record, so it writes to no chat.";
+  if (actionPath === 'send_message') {
+    const idType = args.receive_id_type ?? 'chat_id';
+    if (idType !== 'chat_id') {
+      return `${answers} It may only send to its own chat_id, not by ${String(idType)}.`;
+    }
+    const id = feishuChatId(args.receive_id);
+    if (id && own.includes(id)) return null;
+    return `${answers} It does not send messages to other chats.`;
+  }
+  if (actionPath === 'reply_message' || actionPath === 'update_message' || actionPath === 'add_reaction') {
+    if (own.length === 0) {
+      return `${answers} It does not send, edit or react to messages in other chats.`;
+    }
+    const msgId = typeof args.message_id === 'string' ? args.message_id : '';
+    if (!FEISHU_MESSAGE_ID_PATTERN.test(msgId)) {
+      return '`message_id` must be a valid Feishu message id (om_...).';
+    }
+    return null;
+  }
+  return `The Feishu connector does not run write action "${actionPath}" inside a confined Feishu chat session.`;
+}
+
 /** A Discord snowflake as a string; null for anything else. */
 export function discordChannelId(value: unknown): string | null {
   return typeof value === 'string' && /^\d{17,20}$/.test(value) ? value : null;
@@ -294,6 +351,12 @@ export async function gateChannelWrite(
     if (TELEGRAM_READS.has(input.actionPath)) return PASS;
     const own = await sessionTelegramChats(input.projectId, input.sessionId ?? null);
     const refusal = telegramWriteRefusal(input.args.chat_id, own) ?? telegramReplyRefusal(input.args.reply_parameters, own);
+    return refusal ? refuse(refusal) : PASS;
+  }
+  if (input.platform === 'feishu') {
+    if (FEISHU_READS.has(input.actionPath)) return PASS;
+    const own = await sessionFeishuChats(input.projectId, input.sessionId ?? null);
+    const refusal = feishuWriteRefusal(input.actionPath, input.args, own);
     return refusal ? refuse(refusal) : PASS;
   }
   if (input.platform !== 'slack' && input.platform !== 'teams') return PASS;

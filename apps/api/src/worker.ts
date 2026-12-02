@@ -12,6 +12,7 @@ import './lib/sentry';
 import './channels/core/session-notice';
 import './channels/telegram/session';
 import './channels/discord/session';
+import './channels/feishu/session';
 
 /**
  * The worker entry point: `bun run src/worker.ts`.

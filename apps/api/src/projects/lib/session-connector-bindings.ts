@@ -24,6 +24,7 @@ import {
   loadTeamsInstall,
   loadTelegramInstall,
   loadDiscordInstall,
+  loadFeishuInstall,
 } from '../../channels/install-store';
 import {
   credentialExists,
@@ -138,6 +139,9 @@ export async function connectorConnectionIsConnected(input: {
       }
       if (platform === 'discord') {
         return (await loadDiscordInstall(connector.projectId).catch(() => null)) !== null;
+      }
+      if (platform === 'feishu') {
+        return (await loadFeishuInstall(connector.projectId).catch(() => null)) !== null;
       }
       if (platform === 'email') {
         // An email account is connected while it is its inbox's active account.

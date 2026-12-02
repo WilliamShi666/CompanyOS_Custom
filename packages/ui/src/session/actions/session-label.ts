@@ -38,6 +38,7 @@ export type SessionSourceKind =
   | 'slack'
   | 'telegram'
   | 'discord'
+  | 'feishu'
   | 'teams'
   | 'email'
   | 'schedule'
@@ -78,6 +79,8 @@ export function sessionSource(session: ProjectSession, tI18nComplete: UiTranslat
     return { kind: 'telegram', label: tI18nComplete.raw('textacdd1e734125'), triggerSlug: null };
   if (source === 'discord')
     return { kind: 'discord', label: tI18nComplete.raw('text053bc65874ad'), triggerSlug: null };
+  if (source === 'feishu')
+    return { kind: 'feishu', label: tI18nComplete.raw('textf31540000001'), triggerSlug: null };
   if (source === 'teams')
     return { kind: 'teams', label: tI18nComplete.raw('texta7b52b269a23'), triggerSlug: null };
   if (source === 'email')
@@ -192,6 +195,7 @@ export type SessionSourceFilter =
   | 'slack'
   | 'telegram'
   | 'discord'
+  | 'feishu'
   | 'teams'
   | 'email'
   | 'schedule'
@@ -205,6 +209,7 @@ export const SESSION_SOURCE_FILTERS: Array<{ value: SessionSourceFilter; label: 
   { value: 'slack', label: 'Slack' },
   { value: 'telegram', label: 'Telegram' },
   { value: 'discord', label: 'Discord' },
+  { value: 'feishu', label: 'Feishu' },
   { value: 'teams', label: 'Teams' },
   { value: 'email', label: 'Email' },
   { value: 'schedule', label: 'Scheduled' },

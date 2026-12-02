@@ -57,7 +57,7 @@ export function connectorConfig(
         // Slack/Teams/email all authenticate with `Bearer <token>`.
         return {
           platform: spec.platform,
-          baseUrl: channelApiBase(spec.platform ?? ''),
+          baseUrl: spec.baseUrl || channelApiBase(spec.platform ?? ''),
           auth: channelAuth(spec.platform ?? ''),
         };
       case 'computer':

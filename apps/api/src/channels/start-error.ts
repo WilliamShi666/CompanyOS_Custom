@@ -72,6 +72,15 @@ export const DISCORD_START_ERROR_COMMANDS: StartErrorCommands = {
   commandVerb: 'Use',
 };
 
+/** Feishu renders card markdown and plain text: `/status` shows chat settings; connection lives in Kortix. */
+export const FEISHU_START_ERROR_COMMANDS: StartErrorCommands = {
+  surface: 'chat',
+  settings: '/status',
+  switchProject: 'Channels → Feishu in the Kortix workspace',
+  login: 'Channels → Feishu in the Kortix workspace',
+  commandVerb: 'Send',
+};
+
 /** Plain-text next step per `classifyTurnError` title (slack/errors.ts). Another title ('Run failed') gets the fallback.
  *  The verb before a slash command is the platform's own: Telegram says "Send /new", Discord "Use /new". */
 export function runErrorAdvice(title: string, commands: StartErrorCommands): string {

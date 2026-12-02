@@ -16,6 +16,13 @@ import {
   getDiscordInstallation,
   getDiscordMode,
   setDiscordAllowedUsers,
+  connectFeishu,
+  disconnectFeishu,
+  getFeishuInstallation,
+  setFeishuAllowedUsers,
+  type ConnectFeishuInput,
+  type FeishuInstallation,
+  type FeishuRegion,
   connectSlack,
   allowChannelUser,
   dismissChannelAccessRequest,
@@ -900,6 +907,149 @@ test('the access routes take the Discord platform', async () => {
   await allowChannelUser('P1', 'discord', '223456789012345678');
   expect(last().url).toContain('/workspaces/P1/channels/discord/allowed-users');
   expect(last().body).toEqual({ user_id: '223456789012345678' });
+});
+
+test('getFeishuInstallation reads the installation and normalizes uninstalled and installed shapes', async () => {
+  const region: FeishuRegion = 'cn';
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      app_id: 'cli_a1b2c3d4e5',
+      bot_open_id: 'ou_bot12345678',
+      bot_name: 'Kortix Bot',
+      region,
+      allowed_user_ids: ['ou_12345678'],
+      access_requests: [{ user_id: 'ou_99999999', last_seen: '2026-12-01T00:00:00.000Z' }],
+    },
+  };
+  const install: FeishuInstallation | null = await getFeishuInstallation('P1');
+  expect(last()).toMatchObject({ method: 'GET' });
+  expect(last().url).toContain('/workspaces/P1/channels/feishu/installation');
+  expect(install).toEqual({
+    app_id: 'cli_a1b2c3d4e5',
+    bot_open_id: 'ou_bot12345678',
+    bot_name: 'Kortix Bot',
+    region: 'cn',
+    allowed_user_ids: ['ou_12345678'],
+    access_request_count: 1,
+  });
+
+  // Also supports the Telegram-style flat shape with access_request_count.
+  nextResponse = {
+    status: 200,
+    body: {
+      app_id: 'cli_intl001',
+      bot_open_id: null,
+      bot_name: null,
+      region: 'intl',
+      allowed_user_ids: [],
+      access_request_count: 2,
+    },
+  };
+  expect(await getFeishuInstallation('P1')).toEqual({
+    app_id: 'cli_intl001',
+    bot_open_id: null,
+    bot_name: null,
+    region: 'intl',
+    allowed_user_ids: [],
+    access_request_count: 2,
+  });
+
+  nextResponse = { status: 200, body: { installed: false } };
+  expect(await getFeishuInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 200, body: null };
+  expect(await getFeishuInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 404, body: { error: 'Feishu is not connected' } };
+  expect(await getFeishuInstallation('P1')).toBeNull();
+});
+
+test('connectFeishu posts credentials, region, and allowed user ids', async () => {
+  const input: ConnectFeishuInput = {
+    app_id: 'cli_a1b2c3d4e5',
+    app_secret: 'secret_xyz',
+    region: 'intl',
+    allowed_user_ids: ['ou_12345678'],
+  };
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      app_id: 'cli_a1b2c3d4e5',
+      bot_open_id: 'ou_bot12345678',
+      bot_name: 'Kortix Lark',
+      region: 'intl',
+      allowed_user_ids: ['ou_12345678'],
+      access_requests: [],
+    },
+  };
+  const result = await connectFeishu('P1', input);
+  expect(last()).toMatchObject({
+    method: 'POST',
+    body: input,
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/feishu/connect');
+  expect(result).toEqual({
+    app_id: 'cli_a1b2c3d4e5',
+    bot_open_id: 'ou_bot12345678',
+    bot_name: 'Kortix Lark',
+    region: 'intl',
+    allowed_user_ids: ['ou_12345678'],
+    access_request_count: 0,
+  });
+
+  nextResponse = { status: 400, body: { error: 'Feishu rejected the credentials', code: 'feishu_credentials_rejected' } };
+  await expect(connectFeishu('P1', { app_id: 'cli_bad', app_secret: 'bad' })).rejects.toThrow(
+    'Feishu rejected the credentials',
+  );
+});
+
+test('setFeishuAllowedUsers replaces the allowed list', async () => {
+  nextResponse = { status: 200, body: { allowed_user_ids: ['ou_12345678', 'ou_87654321'] } };
+  const result = await setFeishuAllowedUsers('P1', ['ou_12345678', 'ou_87654321']);
+  expect(last()).toMatchObject({
+    method: 'PUT',
+    body: { allowed_user_ids: ['ou_12345678', 'ou_87654321'] },
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/feishu/allowed-users');
+  expect(result.allowed_user_ids).toEqual(['ou_12345678', 'ou_87654321']);
+});
+
+test('disconnectFeishu deletes the installation and throws on failure', async () => {
+  nextResponse = { status: 200, body: { disconnected: true } };
+  await disconnectFeishu('P1');
+  expect(last()).toMatchObject({ method: 'DELETE' });
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/feishu$/);
+
+  nextResponse = { status: 403, body: { error: 'forbidden' } };
+  await expect(disconnectFeishu('P1')).rejects.toThrow();
+});
+
+test('the access routes take the Feishu platform', async () => {
+  nextResponse = { status: 200, body: { allowed: [], requests: [] } };
+  await listChannelUsers('P1', 'feishu');
+  expect(last().url).toContain('/workspaces/P1/channels/feishu/users');
+
+  nextResponse = { status: 200, body: { allowed_user_ids: ['ou_12345678'], access_request_count: 0 } };
+  await allowChannelUser('P1', 'feishu', 'ou_12345678');
+  expect(last().url).toContain('/workspaces/P1/channels/feishu/allowed-users');
+  expect(last().body).toEqual({ user_id: 'ou_12345678' });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await removeChannelUser('P1', 'feishu', 'ou_12345678');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/feishu/allowed-users/ou_12345678',
+  });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await dismissChannelAccessRequest('P1', 'feishu', 'ou_99999999');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/feishu/access-requests/ou_99999999',
+  });
 });
 
 // The published unions stay literal; the private channel descriptor in

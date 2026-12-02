@@ -8,7 +8,7 @@
  */
 
 /** The `platform` of a `channel` connector. The order is the manifest schema's enum order. */
-export const CHANNEL_PLATFORM_IDS = ['slack', 'teams', 'email', 'telegram', 'discord'] as const;
+export const CHANNEL_PLATFORM_IDS = ['slack', 'teams', 'email', 'telegram', 'discord', 'feishu'] as const;
 export type ChannelPlatformId = (typeof CHANNEL_PLATFORM_IDS)[number];
 
 interface ChannelDescriptor {
@@ -86,6 +86,22 @@ export const CHANNELS = {
       idPlaceholder: '123456789012345678',
       idsPlaceholder: '123456789012345678, 876543210987654321',
       idInputMode: 'numeric',
+    },
+  },
+  feishu: {
+    label: 'Feishu',
+    envelope: 'Feishu',
+    catalog: {
+      domain: 'feishu.cn',
+      description: 'Message the agent in Feishu / Lark: mentions, DMs, threads and approval cards.',
+    },
+    messageChars: 4000,
+    buttons: { max: 6, dataBytes: 256 },
+    access: {
+      userId: /^ou_[A-Za-z0-9]{8,64}$/,
+      idPlaceholder: 'ou_xxxxxxxxxxxxxxxx',
+      idsPlaceholder: 'ou_xxxxxxxxxxxxxxxx, ou_yyyyyyyyyyyyyyyy',
+      idInputMode: 'text',
     },
   },
 } as const satisfies Record<ChannelPlatformId, ChannelDescriptor>;

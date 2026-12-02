@@ -7,9 +7,11 @@
 import { describe, expect, test } from 'bun:test';
 import { CHANNEL_READ_SCOPES, CONVERSATION_NOT_IN_PROJECT } from './channel-read-scope';
 import {
+  FEISHU_READS,
   SLACK_WRITE_TARGETS,
   type SlackLinkState,
   TELEGRAM_READS,
+  feishuWriteRefusal,
   gateChannelWrite,
   slackWriteRefusal,
   telegramReplyRefusal,
@@ -257,5 +259,64 @@ describe('Telegram writes', () => {
     expect(telegramWriteRefusal(111222333, [])).toBe(
       "This session's Telegram chat is not on record, so it writes to no chat. It does not send to, edit or delete messages in other chats.",
     );
+  });
+});
+
+describe('Feishu writes', () => {
+  const OWN_CHAT = 'oc_a1b2c3d4e5f6';
+  const OTHER_CHAT = 'oc_999988887777';
+
+  test('every Feishu action except the two reads is classified as a write', () => {
+    const writes = channelCatalog('feishu').filter((a) => !FEISHU_READS.has(a.path));
+    expect(writes.map((a) => a.path).sort()).toEqual([
+      'add_reaction',
+      'reply_message',
+      'send_message',
+      'update_message',
+    ]);
+    expect([...FEISHU_READS].sort()).toEqual(['get_chat', 'list_messages']);
+  });
+
+  test('a session no Feishu chat started writes to any chat or recipient', () => {
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'chat_id', receive_id: OTHER_CHAT }, null),
+    ).toBeNull();
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'open_id', receive_id: 'ou_1234567890' }, null),
+    ).toBeNull();
+  });
+
+  test("a Feishu chat's session sends only to its own chat_id", () => {
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'chat_id', receive_id: OWN_CHAT }, [OWN_CHAT]),
+    ).toBeNull();
+    expect(
+      feishuWriteRefusal('send_message', { receive_id: OWN_CHAT }, [OWN_CHAT]),
+    ).toBeNull();
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'chat_id', receive_id: OTHER_CHAT }, [OWN_CHAT]),
+    ).toContain(OWN_CHAT);
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'open_id', receive_id: 'ou_1234567890' }, [OWN_CHAT]),
+    ).toContain('chat_id');
+    expect(
+      feishuWriteRefusal('send_message', { receive_id_type: 'chat_id', receive_id: 'not-a-chat' }, [OWN_CHAT]),
+    ).toContain(OWN_CHAT);
+  });
+
+  test('message-targeted Feishu writes require a valid om_ message id and fail closed when own chats are empty', () => {
+    for (const action of ['reply_message', 'update_message', 'add_reaction'] as const) {
+      expect(feishuWriteRefusal(action, { message_id: 'om_abcdef123456' }, [OWN_CHAT])).toBeNull();
+      expect(feishuWriteRefusal(action, { message_id: 'bad_id' }, [OWN_CHAT])).toContain('message_id');
+      expect(feishuWriteRefusal(action, { message_id: 'om_abcdef123456' }, [])).toContain('not on record');
+    }
+  });
+
+  test('Feishu reads bypass write confinement in gateChannelWrite', async () => {
+    for (const action of ['list_messages', 'get_chat'] as const) {
+      expect(
+        (await gateChannelWrite({ projectId: MINE, platform: 'feishu', actionPath: action, args: {} })).refusal,
+      ).toBeNull();
+    }
   });
 });

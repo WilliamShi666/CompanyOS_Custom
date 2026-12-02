@@ -7,9 +7,11 @@ import {
   verifyEmailDomain,
   connectSlack,
   connectTelegram,
+  connectFeishu,
   disconnectEmail,
   disconnectSlack,
   disconnectTelegram,
+  disconnectFeishu,
   getEmailInstallation,
   getEmailMode,
   getSlackInstallation,
@@ -19,6 +21,7 @@ import {
   getDiscordInstallation,
   getDiscordMode,
   disconnectDiscord,
+  getFeishuInstallation,
   getChannelUserPhoto,
   listChannelUsers,
   allowChannelUser,
@@ -37,6 +40,9 @@ import {
   type TelegramInstallation,
   type DiscordInstallation,
   type DiscordMode,
+  type ConnectFeishuInput,
+  type FeishuInstallation,
+  type FeishuRegion,
   type ChannelAccessList,
   type ChannelAccessPlatform,
   type ChannelUser,
@@ -56,6 +62,8 @@ export type {
   TelegramInstallation,
   DiscordInstallation,
   DiscordMode,
+  FeishuInstallation,
+  FeishuRegion,
   ChannelAccessPlatform,
   ChannelUser,
 };
@@ -361,6 +369,45 @@ export function useDisconnectDiscord() {
     onSuccess: (_data, projectId) => {
       qc.invalidateQueries({ queryKey: discordKey(projectId) });
       qc.removeQueries({ queryKey: usersKey('discord', projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+const feishuKey = (projectId: string | null) => installKey('feishu', projectId);
+const feishuUsersKey = (projectId: string) => usersKey('feishu', projectId);
+
+/** The project's Feishu / Lark bot. Pass null to keep the query off. */
+export function useFeishuInstall(projectId: string | null) {
+  return useQuery({
+    queryKey: feishuKey(projectId),
+    enabled: !!projectId,
+    staleTime: 30_000,
+    queryFn: () => (projectId ? getFeishuInstallation(projectId) : null),
+  });
+}
+
+export function useConnectFeishu() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...body }: { projectId: string } & ConnectFeishuInput) =>
+      connectFeishu(projectId, body),
+    onSuccess: (_data, { projectId }) => {
+      qc.invalidateQueries({ queryKey: feishuKey(projectId) });
+      // Another app sees other users: never show the old app's list.
+      qc.removeQueries({ queryKey: feishuUsersKey(projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+export function useDisconnectFeishu() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => disconnectFeishu(projectId),
+    onSuccess: (_data, projectId) => {
+      qc.invalidateQueries({ queryKey: feishuKey(projectId) });
+      qc.removeQueries({ queryKey: feishuUsersKey(projectId) });
       qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
     },
   });

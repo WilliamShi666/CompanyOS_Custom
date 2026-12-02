@@ -3,6 +3,7 @@
 import { ChatCircleIcon } from '@phosphor-icons/react';
 import { Discord, DISCORD_BLURPLE } from '../../internal/icons/discord';
 import { Email } from '../../internal/icons/email';
+import { Feishu, FEISHU_BLUE } from '../../internal/icons/feishu';
 import { MicrosoftTeams } from '../../internal/icons/microsoft-teams';
 import { Slack } from '../../internal/icons/slack';
 import type { UiTranslator } from '../../i18n';
@@ -27,6 +28,7 @@ export const CHANNEL_BRAND_COLOR: Record<ChannelPlatform, string | undefined> = 
   Teams: '#5B5FC7',
   Email: undefined,
   Discord: DISCORD_BLURPLE,
+  Feishu: FEISHU_BLUE,
 };
 
 const TELEGRAM_PATH =
@@ -49,6 +51,7 @@ export function ChannelBrandMark({
   if (platform === 'Slack') return <Slack className={className} />;
   if (platform === 'Email') return <Email className={className} />;
   if (platform === 'Discord') return <Discord className={className} />;
+  if (platform === 'Feishu') return <Feishu className={className} />;
   if (platform !== 'Telegram') return <ChatCircleIcon className={className} aria-hidden="true" />;
   return (
     <svg className={className} viewBox="0 0 24 24" fill={CHANNEL_BRAND_COLOR.Telegram} aria-hidden="true">

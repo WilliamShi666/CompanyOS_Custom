@@ -26,7 +26,9 @@ import {
   loadTeamsTenantForProject,
   loadTelegramBotToken,
   loadDiscordInstall,
+  loadFeishuCredentials,
 } from '../channels/install-store';
+import { feishuGetTenantAccessToken } from '../channels/feishu/api';
 import { discordConfigured } from '../channels/discord/api';
 import { approvalPageUrl } from '../setup-links/token';
 import { config } from '../config';
@@ -311,6 +313,11 @@ async function channelToken(
   if (platform === 'telegram') return loadTelegramBotToken(projectId);
   // The Kortix Discord application's token, for a project with a server installed.
   if (platform === 'discord') return (await loadDiscordInstall(projectId)) && discordConfigured() ? config.DISCORD_BOT_TOKEN : null;
+  if (platform === 'feishu') {
+    const creds = await loadFeishuCredentials(projectId);
+    if (!creds) return null;
+    return feishuGetTenantAccessToken(creds).catch(() => null);
+  }
   return null;
 }
 

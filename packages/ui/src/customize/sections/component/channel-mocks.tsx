@@ -27,6 +27,13 @@ const TELEGRAM_UI = {
 /** Discord's own colours, so the mock reads as Discord at a glance: its blurple, and white on it. */
 const DISCORD_UI = { '--discord-accent': '#5865f2', '--discord-on-accent': '#ffffff' } as CSSProperties;
 
+/** Feishu's own colours, so the mock reads as Feishu / Lark at a glance: its brand blue and soft tint. */
+const FEISHU_UI = {
+  '--feishu-accent': '#3370ff',
+  '--feishu-bubble': 'light-dark(#e8f0ff, #1f335c)',
+  '--feishu-on-accent': '#ffffff',
+} as CSSProperties;
+
 /** An inbox thread: Maya writes to the project's address and the agent replies in the thread. */
 export function EmailThreadMock() {
   const t = useTranslations('connectorPages');
@@ -129,6 +136,36 @@ export function DiscordThreadMock() {
             <p className="text-foreground text-pretty">{t('mockDiscordReply')}</p>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** A Feishu / Lark chat thread: Maya asks the bot in a group or DM and the agent replies. */
+export function FeishuChatMock() {
+  const t = useTranslations('connectorPages');
+  return (
+    <div className="flex min-w-0 flex-1 flex-col" style={FEISHU_UI}>
+      <div className="flex items-center gap-2.5 border-b px-5 py-3">
+        <span className="flex size-7 items-center justify-center rounded-full bg-(--feishu-accent)">
+          <Kortix className="size-3.5 text-(--feishu-on-accent)" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-foreground text-sm font-semibold">Kortix</p>
+          <p className="text-muted-foreground text-xs">{t('mockFeishuBot')}</p>
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col justify-end gap-2.5 px-5 py-4 text-sm">
+        <p className="text-foreground ms-auto max-w-[80%] rounded-lg rounded-br-xs bg-(--feishu-bubble) px-3 py-2 text-pretty">
+          {t('mockFeishuAsk')}
+        </p>
+        <p className="text-foreground bg-muted max-w-[80%] rounded-lg rounded-bl-xs px-3 py-2 text-pretty">
+          {t('mockFeishuReply')}
+        </p>
+      </div>
+      <div className="mx-5 mb-4 flex h-9 items-center justify-between rounded-full border px-3">
+        <span className="bg-muted h-2 w-28 rounded-full" />
+        <PaperPlaneTiltIcon className="size-4 shrink-0 text-(--feishu-accent)" />
       </div>
     </div>
   );

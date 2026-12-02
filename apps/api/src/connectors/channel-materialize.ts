@@ -5,7 +5,9 @@ import {
   loadTeamsInstall,
   loadTelegramInstall,
   loadDiscordInstall,
+  loadFeishuInstall,
 } from '../channels/install-store';
+import { feishuApiBase } from '../channels/feishu/types';
 /**
  * Auto-materialize channel connectors from platform installs.
  *
@@ -121,6 +123,15 @@ export async function synthesizeChannelConnectors(
     (await loadDiscordInstall(projectId).catch(() => null))
   ) {
     specs.push(channelSpec('discord', discordSlug));
+  }
+
+  // Feishu: the app install is the registration, with its regional Open API base.
+  const feishuSlug = channelDefaultSlug('feishu');
+  if (!channelAlreadyDeclared(declared, 'feishu', feishuSlug)) {
+    const feishuInstall = await loadFeishuInstall(projectId).catch(() => null);
+    if (feishuInstall) {
+      specs.push(channelSpec('feishu', feishuSlug, channelLabel('feishu'), feishuApiBase(feishuInstall.region)));
+    }
   }
 
   // One `kortix_email` connector; every inbox is one of its accounts. Not

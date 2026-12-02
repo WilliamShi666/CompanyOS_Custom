@@ -9,6 +9,12 @@ export { emailWebhookApp, registerEmailWebhookRoutes } from "./email-webhook";
 export { telegramInbound } from "./telegram/inbound";
 export { discordInbound } from "./discord/inbound";
 export { discordOauthApp, registerDiscordOauthRoutes } from "./discord/oauth";
+export {
+  feishuPort,
+  handleFeishuInboundCardAction,
+  handleFeishuInboundWsEvent,
+} from "./feishu/session";
+export * from "./feishu/installs";
 export { channelAppWebhookRoutes, channelWebhookRoutes } from "./inbound/webhook-routes";
 export { slackOauthApp } from "./slack-oauth";
 export { slackIdentityApp } from "./slack/identity-routes";

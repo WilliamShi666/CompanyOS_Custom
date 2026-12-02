@@ -8,12 +8,14 @@ import { deleteSlackInstall } from './slack/installs';
 import { deleteTeamsInstall } from './teams/installs';
 import { releaseTelegramBot } from './telegram/installs';
 import { releaseDiscordInstall } from './discord/installs';
+import { releaseFeishuInstall } from './feishu/installs';
 
 export * from './slack/installs';
 export * from './email/installs';
 export * from './teams/installs';
 export * from './telegram/installs';
 export * from './discord/installs';
+export * from './feishu/installs';
 
 /**
  * The project delete releases its chat channels; the tombstone keeps their rows
@@ -25,6 +27,7 @@ export * from './discord/installs';
 export async function releaseProjectChannels(projectId: string): Promise<void> {
   await releaseTelegramBot(projectId);
   await releaseDiscordInstall(projectId);
+  await releaseFeishuInstall(projectId);
   await deleteSlackInstall(projectId);
   await deleteTeamsInstall(projectId);
   await db

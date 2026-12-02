@@ -31,6 +31,7 @@ import { startCaptureWorkers, stopCaptureWorkers } from './capture';
 import { startCaptureHealthWorker, stopCaptureHealthWorker } from './capture-health';
 import { startDiscordGateway, stopDiscordGateway } from './discord-gateway';
 import { startDriveWorkers, stopDriveWorkers } from './drive';
+import { startFeishuGateway, stopFeishuGateway } from './feishu-gateway';
 import { startGatewaySpendBackfillWorker, stopGatewaySpendBackfillWorker } from './gateway-spend-backfill';
 import { startGrantExpirySweeper, stopGrantExpirySweeper } from './grant-expiry';
 import { startNotificationWorker, stopNotificationWorker } from './notification';
@@ -125,6 +126,8 @@ export const JOBS: readonly Job[] = [
   { ticks: { 'teams-turn-gc': 20 * MIN }, start: startTeamsTurnGc, stop: stopTeamsTurnGc },
   // The Discord Gateway: the one connection that delivers the bot's messages (channels/discord/gateway.ts).
   { ticks: { 'discord-gateway': 10 * MIN }, start: startDiscordGateway, stop: stopDiscordGateway },
+  // The Feishu / Lark WebSocket Long Connection gateway: reconciles one WS client per active Feishu app.
+  { ticks: { 'feishu-gateway': 10 * MIN }, start: startFeishuGateway, stop: stopFeishuGateway },
   // Scheduled account deletions past their 14-day grace; the first tick drains the backlog.
   { ticks: { 'account-deletion': 2 * HOUR }, start: startAccountDeletionSchedule, stop: stopAccountDeletionSchedule },
   // The unread-row email digest and the 90-day retention sweep.

@@ -1100,6 +1100,7 @@ function SessionListSection({
     slack: 'slack',
     telegram: 'telegram',
     discord: 'discord',
+    feishu: 'feishu',
     teams: 'teams',
     email: 'email',
     schedule: 'scheduled',

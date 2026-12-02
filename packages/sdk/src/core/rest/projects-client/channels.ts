@@ -1,4 +1,4 @@
-// Project channels — Slack, Teams, email, Telegram and Discord connection installs.
+// Project channels — Slack, Teams, email, Telegram, Discord and Feishu connection installs.
 
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
@@ -215,7 +215,7 @@ export interface TelegramUsers {
 }
 
 /** A chat platform whose bot keeps an allowed-user list and access requests. */
-export type ChannelAccessPlatform = 'telegram' | 'discord';
+export type ChannelAccessPlatform = 'telegram' | 'discord' | 'feishu';
 
 /** A chat user, as the platform's bot knows them. */
 export interface ChannelUser {
@@ -1023,4 +1023,109 @@ export async function setDiscordAllowedUsers(projectId: string, userIds: string[
 export async function disconnectDiscord(projectId: string): Promise<void> {
   const res = await backendApi.delete(discordPath(projectId), { showErrors: false });
   if (!res.success) throw new Error(res.error?.message ?? 'Failed to disconnect Discord');
+}
+
+/** Feishu regional API deployment: China (`open.feishu.cn`) or International Lark (`open.larksuite.com`). */
+export type FeishuRegion = 'cn' | 'intl';
+
+/** A project's Feishu / Lark self-built bot. */
+export interface FeishuInstallation {
+  app_id: string;
+  bot_open_id: string | null;
+  bot_name: string | null;
+  region: FeishuRegion;
+  /** Feishu open_ids (`ou_...`) allowed to talk to the bot; anyone else gets a pairing reply. */
+  allowed_user_ids: string[];
+  /** How many people messaged the bot privately and are not allowed yet. */
+  access_request_count?: number;
+}
+
+export interface ConnectFeishuInput {
+  /** Feishu / Lark self-built app ID (`cli_...`). */
+  app_id: string;
+  /** Feishu / Lark self-built app secret. Sent once and stored server-side. */
+  app_secret: string;
+  /** `'cn'` (open.feishu.cn, default) or `'intl'` (open.larksuite.com). */
+  region?: FeishuRegion;
+  allowed_user_ids?: string[];
+}
+
+type FeishuInstallationWire =
+  | { installed: false }
+  | (FeishuInstallation & {
+      installed?: true;
+      access_requests?: ReadonlyArray<unknown>;
+    });
+
+function normalizeFeishuInstallation(raw: FeishuInstallationWire | null | undefined): FeishuInstallation | null {
+  if (!raw) return null;
+  if ('installed' in raw && raw.installed === false) return null;
+  if (!('app_id' in raw) || typeof raw.app_id !== 'string' || !raw.app_id) return null;
+  const accessRequestCount =
+    typeof raw.access_request_count === 'number'
+      ? raw.access_request_count
+      : Array.isArray(raw.access_requests)
+        ? raw.access_requests.length
+        : undefined;
+  return {
+    app_id: raw.app_id,
+    bot_open_id: raw.bot_open_id ?? null,
+    bot_name: raw.bot_name ?? null,
+    region: raw.region === 'intl' ? 'intl' : 'cn',
+    allowed_user_ids: Array.isArray(raw.allowed_user_ids) ? raw.allowed_user_ids : [],
+    ...(accessRequestCount !== undefined ? { access_request_count: accessRequestCount } : {}),
+  };
+}
+
+// A literal path, so route-contract.test.ts resolves the Feishu routes to
+// `/channels/feishu/…` and fails when the API drops one.
+const feishuPath = (projectId: string) => `/workspaces/${encodeURIComponent(projectId)}/channels/feishu`;
+
+/** The project's Feishu / Lark bot, or null when none is connected. */
+export async function getFeishuInstallation(projectId: string): Promise<FeishuInstallation | null> {
+  const res = await backendApi.get<FeishuInstallationWire | null>(
+    `${feishuPath(projectId)}/installation`,
+    { showErrors: false },
+  );
+  if (!res.success) return null;
+  return normalizeFeishuInstallation(res.data);
+}
+
+/** Connect a Feishu / Lark self-built bot: Kortix verifies the app credentials and stores the secret server-side. */
+export async function connectFeishu(
+  projectId: string,
+  input: ConnectFeishuInput,
+): Promise<FeishuInstallation> {
+  const data = unwrap(
+    await backendApi.post<FeishuInstallationWire>(
+      `${feishuPath(projectId)}/connect`,
+      input,
+      { showErrors: false },
+    ),
+    'Failed to connect Feishu',
+  );
+  const normalized = normalizeFeishuInstallation(data);
+  if (!normalized) throw new Error('Failed to connect Feishu');
+  return normalized;
+}
+
+/** Replace the Feishu user open_ids allowed to talk to the bot. */
+export async function setFeishuAllowedUsers(
+  projectId: string,
+  userIds: string[],
+): Promise<ChannelAccessList & { allowed_user_ids: string[] }> {
+  return unwrap(
+    await backendApi.put<ChannelAccessList & { allowed_user_ids: string[] }>(
+      `${feishuPath(projectId)}/allowed-users`,
+      { allowed_user_ids: userIds },
+      { showErrors: false },
+    ),
+    'Failed to update allowed Feishu users',
+  );
+}
+
+/** Disconnect the project's Feishu / Lark bot and close its WebSocket gateway connection. */
+export async function disconnectFeishu(projectId: string): Promise<void> {
+  const res = await backendApi.delete(feishuPath(projectId), { showErrors: false });
+  if (!res.success) throw new Error(res.error?.message ?? 'Failed to disconnect Feishu');
 }

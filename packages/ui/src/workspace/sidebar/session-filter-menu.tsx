@@ -378,6 +378,7 @@ export function SessionFilterMenu({
     slack: sectionLabels.slack,
     telegram: sectionLabels.telegram,
     discord: sectionLabels.discord,
+    feishu: sectionLabels.feishu,
     teams: sectionLabels.teams,
     email: sectionLabels.email,
     schedule: sectionLabels.schedule,

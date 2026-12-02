@@ -108,8 +108,8 @@ export function shouldReuseConnectorCatalog(input: {
 
 /** The catalog a channel or computer connector gets from code, never from the network. */
 function builtCatalog(spec: ConnectorSpec): { actions: NormalizedAction[]; server: string | null } | null {
-  // Server = the platform API base.
-  if (spec.provider === 'channel') return { actions: channelCatalog(spec.platform ?? ''), server: channelApiBase(spec.platform ?? '') };
+  // Server = the platform API base (or per-install regional baseUrl, e.g. Feishu cn vs intl).
+  if (spec.provider === 'channel') return { actions: channelCatalog(spec.platform ?? ''), server: spec.baseUrl || channelApiBase(spec.platform ?? '') };
   // The tunnel RPC method set. The connector config binds the machine at materialization.
   if (spec.provider === 'computer') return { actions: computerCatalog(), server: null };
   return null;

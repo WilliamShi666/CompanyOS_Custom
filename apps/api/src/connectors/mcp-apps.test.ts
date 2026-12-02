@@ -278,11 +278,11 @@ describe('What Kortix built, in the catalogue', () => {
       toolkits: async () => [toolkit('telegram', 'Telegram')],
     });
     const kortix = items.filter((item) => item.kind === 'kortix').map((item) => item.id);
-    expect(kortix).toEqual(['native:slack', 'native:teams', 'native:email', 'native:telegram', 'native:discord', 'native:computer']);
+    expect(kortix).toEqual(['native:slack', 'native:teams', 'native:email', 'native:telegram', 'native:discord', 'native:feishu', 'native:computer']);
     const catalog = createConnectorCatalog({ source: { items: async () => items, surfaces: () => [] } });
     expect((await catalog.list({ q: 'slack' })).items[0]?.id).toBe('native:slack');
     expect((await catalog.list({ q: 'telegram' })).items.map((item) => item.id)).toEqual(['native:telegram']);
-    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(6);
+    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(7);
     expect((await catalog.list({ q: 'computer' })).items[0]).toMatchObject({ id: 'native:computer', kind: 'kortix', kortix: { app: 'computer' } });
     // Links from before the rename (`channel:<platform>`) still open the app.
     expect((await catalog.detail('channel:email')).item.id).toBe('native:email');
@@ -290,6 +290,25 @@ describe('What Kortix built, in the catalogue', () => {
     await expect(catalog.detail('channel:nope')).rejects.toThrow('Connector not found');
     const ways = await connectorsV2Surfaces('telegram.org', { items: async () => items, surfaces: async () => [] });
     expect(ways.map((way) => [way.kind, way.recommended === true])).toEqual([['kortix', true], ['composio', false]]);
+  });
+
+  test('feishu.cn merges native:feishu channel and Feishu MCP into a single Discover card with no duplicate domain', async () => {
+    const catalog = v2Catalog();
+    const feishuList = await catalog.list({ q: 'feishu' });
+    const feishuDomainCards = feishuList.items.filter((item) => item.domain === 'feishu.cn');
+    expect(feishuDomainCards).toHaveLength(1);
+    expect(feishuDomainCards[0]?.id).toBe('native:feishu');
+
+    const ways = await connectorsV2Surfaces('feishu.cn', {
+      items: () => connectorsV2Items({ apps: () => availableMcpApps(new Map()), index: async () => [], toolkits: async () => [] }),
+      surfaces: async () => [],
+    });
+    expect(ways[0]).toMatchObject({ id: 'native:feishu', kind: 'kortix', recommended: true });
+    expect(ways.filter((w) => w.kind === 'mcp').map((w) => w.url)).toEqual([
+      'https://mcp.feishu.cn/mcp',
+      'https://mcp.larksuite.com/mcp',
+      'https://cn.mcp.kortix.com/feishu',
+    ]);
   });
 });
 
