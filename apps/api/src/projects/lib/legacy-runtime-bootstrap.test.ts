@@ -250,6 +250,22 @@ describe('classifyDaemonHealth', () => {
     expect(opencode.staleReasons).toEqual(['missing_capability']);
   });
 
+  test('external kortixd harnesses and pi-minimal without config.release.v1 classify as current (never stale missing_capability)', () => {
+    const block = (id: string) => ({ id, version: null, state: 'ok', ready: true, error: null, session: { id: null, required: false }, turn: null, details: {} });
+    for (const harnessId of ['pi', 'pi-minimal', 'claude-code', 'codex', 'deepseek-harness', 'hermes'] as const) {
+      const classified = classifyDaemonHealth(
+        {
+          ...CURRENT_HEALTH,
+          harness: block(harnessId),
+          capabilities: ['file.import', 'file.append'],
+        },
+        MANIFEST,
+      );
+      expect(classified.klass).toBe('current');
+      expect(classified.staleReasons).toEqual([]);
+    }
+  });
+
   test('agentSwapPending: true is stale immediately — no grace window; a running box has no natural self-promotion path', () => {
     const health = { ...CURRENT_HEALTH, runtime: { ...CURRENT_HEALTH.runtime, components: { ...CURRENT_HEALTH.runtime.components, agent: 'staged' }, agentSwapPending: true } };
     const c = classifyDaemonHealth(health, MANIFEST);

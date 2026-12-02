@@ -40,6 +40,7 @@
  * and in the audit ledger, never silent. The script restores the legacy
  * entrypoint and relaunches the old chain if the new daemon does not answer.
  */
+import { HARNESS_IDS } from '@kortix/api-contract';
 import { healthHarnessId, healthRuntimeState } from '@kortix/api-contract/runtime-relay';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -336,11 +337,13 @@ export function classifyDaemonHealth(
   const capabilities = Array.isArray(h.capabilities)
     ? h.capabilities.filter((c): c is string => typeof c === 'string')
     : [];
-  // pi daemons advertise `config.release.v1` since pi applies config releases
-  // (harness/pi/config-release.ts). It is still not REQUIRED of a pi box: one
-  // that runs an older daemon gets it through its runtime-assets update, and
-  // requiring it relaunched every idle pi box on session open (W0).
-  const required = healthHarnessId(h) === 'pi' ? [] : REQUIRED_RUNTIME_CAPABILITIES;
+  // Only legacy/unknown runtimes (e.g. OpenCode or no harness block) require
+  // `config.release.v1`. All modern kortixd harnesses (pi, pi-minimal,
+  // claude-code, codex, deepseek-harness, hermes) classify without it — external
+  // harnesses use createExternalControlService which omits `config.release.v1`.
+  const harnessId = healthHarnessId(h);
+  const isModernKortixdHarness = harnessId !== null && (HARNESS_IDS as readonly string[]).includes(harnessId);
+  const required = isModernKortixdHarness ? [] : REQUIRED_RUNTIME_CAPABILITIES;
   const missingCapabilities = required.filter((cap) => !capabilities.includes(cap));
   if (missingCapabilities.length > 0) {
     staleReasons.push('missing_capability');
