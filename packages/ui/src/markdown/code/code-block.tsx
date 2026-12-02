@@ -4,7 +4,7 @@ import { CopyButton } from '../copy-button';
 import { languageLabel } from '../unified-markdown-utils';
 import { cn } from '../../lib/utils';
 import { useIsDark } from '../../hooks/use-is-dark';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { CODE_SETTLE_MS, useSettledValue } from '../../lib/settle';
 import {
@@ -23,6 +23,10 @@ interface HighlightResult {
   html: string;
   unbounded: boolean;
 }
+
+const emptySubscribe = () => () => {};
+const getClientHydrated = () => true;
+const getServerHydrated = () => false;
 
 export function HighlightedCode({
   code,
@@ -50,6 +54,10 @@ export function HighlightedCode({
    */
   isStreaming?: boolean;
 }) {
+  // Server SSR and initial client hydration must agree even when the server
+  // process already warmed Shiki's module-level grammar cache on an earlier
+  // request while the fresh browser tab has not loaded the grammar yet.
+  const hydrated = useSyncExternalStore(emptySubscribe, getClientHydrated, getServerHydrated);
   const isDark = useIsDark();
   // Which half of the one palette to draw. There is no third option.
   const theme: CodeThemeName = isDark ? SHIKI_THEME_DARK : SHIKI_THEME_LIGHT;
@@ -70,11 +78,11 @@ export function HighlightedCode({
     };
   }, [target, language, theme, opts]);
 
-  // A settled block reads its HTML synchronously from the cache (or the loaded
-  // grammar) during render, so a remount never flashes plain → colour. Only a
-  // grammar that is not loaded yet goes through the async result above.
+  // A settled client block reads its HTML synchronously from the cache (or the
+  // loaded grammar) during render, so a remount never flashes plain → colour.
+  // Only a grammar that is not loaded yet goes through the async result above.
   const html =
-    target === null
+    !hydrated || target === null
       ? null
       : (highlightSync(target, language, theme, opts) ??
         (result &&

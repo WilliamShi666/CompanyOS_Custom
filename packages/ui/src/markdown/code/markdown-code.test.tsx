@@ -2,9 +2,13 @@ import { KATEX_FENCE_LANGUAGES } from '../katex-markdown';
 import { probeFileAvailability, resetFileAvailability } from '../../internal/files/file-availability';
 import { UiProvider } from '../../providers/ui-provider';
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { isHexColor } from '../inline-chip';
+import { TooltipProvider } from '../../primitives/tooltip';
 import { OutputPathsContext } from './output-paths-context';
 import { MarkdownCode, type MarkdownCodeProps } from './markdown-code';
 import { highlightAsync, SHIKI_THEME_LIGHT } from './shiki-highlighter';
@@ -393,15 +397,57 @@ describe('MarkdownCode with wrapped children', () => {
 describe('MarkdownCode — highlighting while a message streams', () => {
   const CODE = 'const answer: number = 42;\nexport default answer;';
 
-  test('a settled block renders Shiki HTML on its first render once the grammar is loaded', async () => {
-    // Warm the lazy highlighter and the grammar, as the first block on a page does.
+  test('a settled block renders plain on SSR (hydration-safe) and Shiki HTML on first client render once the grammar is loaded', async () => {
+    // Warm the lazy highlighter and the grammar, as an earlier page or server render does.
     expect(await highlightAsync('const warm = 1;', 'typescript', SHIKI_THEME_LIGHT)).toContain(
       '<pre',
     );
 
-    const markup = render({ className: 'language-typescript', children: CODE });
+    // Server render must stay plain so a cold browser hydrating the page matches.
+    const ssrMarkup = render({ className: 'language-typescript', children: CODE });
+    expect(ssrMarkup).not.toContain('class="shiki');
 
-    expect(markup).toContain('class="shiki');
+    // A client mount/remount reads the warmed cache synchronously on its first render.
+    const win = new Window();
+    const globals: Record<string, unknown> = {
+      window: win,
+      document: win.document,
+      navigator: win.navigator,
+      HTMLElement: win.HTMLElement,
+      Element: win.Element,
+      Node: win.Node,
+      MutationObserver: win.MutationObserver,
+      requestAnimationFrame: win.requestAnimationFrame.bind(win),
+      cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const saved = new Map(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+    for (const [k, v] of Object.entries(globals)) {
+      Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+    }
+    const container = win.document.createElement('div') as unknown as HTMLElement;
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <UiProvider components={HOST_COMPONENTS}>
+            <TooltipProvider>
+              <MarkdownCode className="language-typescript">{CODE}</MarkdownCode>
+            </TooltipProvider>
+          </UiProvider>,
+        );
+      });
+      expect(container.innerHTML).toContain('class="shiki');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      await win.happyDOM.abort();
+      for (const [k, desc] of saved) {
+        if (desc) Object.defineProperty(globalThis, k, desc);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
   });
 
   test('a streaming block renders plain text, never a tokenizer pass per delta', async () => {

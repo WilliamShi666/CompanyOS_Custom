@@ -1,10 +1,10 @@
 import { toolCallBlock } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act, type ReactElement } from 'react';
-import { createRoot } from 'react-dom/client';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 
 import type { ToolPart } from '../../../internal/session-types';
 import { TooltipProvider } from '../../../primitives/tooltip';
@@ -823,5 +823,58 @@ describe('one grid per turn (R38)', () => {
     }
     // The figure is the inline-size container the rows measure.
     expect(html).toMatch(/<figure class="[^"]*@container/);
+  });
+
+  test('BusyLabel elapsed timer hydrates cleanly when clock ticks between SSR and client mount', async () => {
+    const startedAt = 1_700_000_000_000;
+    let fakeNow = startedAt + 42_000;
+    const nowSpy = spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    const element = card({ status: 'running', time: { start: startedAt } });
+    const ssrHtml = renderToString(element);
+    expect(ssrHtml).toContain('0:42');
+
+    // Advance clock past a second boundary before client hydration.
+    fakeNow = startedAt + 44_000;
+    const win = new Window();
+    const globals: Record<string, unknown> = {
+      window: win,
+      document: win.document,
+      navigator: win.navigator,
+      HTMLElement: win.HTMLElement,
+      Element: win.Element,
+      Node: win.Node,
+      MutationObserver: win.MutationObserver,
+      getComputedStyle: win.getComputedStyle.bind(win),
+      requestAnimationFrame: win.requestAnimationFrame.bind(win),
+      cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const saved = new Map(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+    for (const [k, v] of Object.entries(globals)) {
+      Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+    }
+    const container = win.document.createElement('div') as unknown as HTMLElement;
+    container.innerHTML = ssrHtml;
+    const errors: string[] = [];
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, element, {
+          onRecoverableError: (err) => errors.push(String(err)),
+        });
+      });
+      expect(errors).toEqual([]);
+      expect(container.textContent).toContain('Generating image');
+    } finally {
+      nowSpy.mockRestore();
+      await act(async () => {
+        root?.unmount();
+      });
+      await win.happyDOM.abort();
+      for (const [k, desc] of saved) {
+        if (desc) Object.defineProperty(globalThis, k, desc);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
   });
 });

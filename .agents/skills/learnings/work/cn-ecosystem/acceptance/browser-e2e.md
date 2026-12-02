@@ -18,7 +18,7 @@
 
 ---
 
-## 二、用例矩阵（14 项核心浏览器端到端旅程）
+## 二、用例矩阵（20 项核心浏览器端到端旅程）
 
 ### Part A：登录与工作区主页基线
 
@@ -48,6 +48,19 @@
 | **E2E-12** | 飞书详情页、BYO 引导安装、真机换票与风险分级 | 点开 `飞书 (Feishu)` 详情页，核对内置套件与官方远程 MCP 双接入面；通过友好 BYO 表单填入本地 `FEISHU_APP_ID`/`FEISHU_APP_SECRET`（`Region: China`）完成安装与工具同步 | 详情页双语标题与 `Built-in Adapter` / `Official Direct` 描述准确；安装无需手写 JSON；保存后自动换票并同步出工具列表（内置 15 工具或远程 10 工具），Tools/Policy 页准确展示 `read` / `write` / `destructive` 风险分级 |
 | **E2E-13** | 企业微信出口提示与语雀 `*.yuque.com` 域名校验 | 分别打开 `企业微信 (WeCom)` 与 `语雀 (Yuque)` 安装表单；在语雀域名框先输 `yuque.com.evil.example`，再改输 `team.yuque.com` | 企微表单展示可信公网出口 IP 白名单与 `KORTIX_WECOM_EGRESS_PROXY_URL` 提示；语雀拦截伪装域名 `yuque.com.evil.example`、放行合法 `team.yuque.com` |
 | **E2E-14** | 真实会话调用中国生态连接器（闭环） | 待 **E2E-03** 沙盒启动与 **E2E-12** 飞书连接均通过后，在真实对话中让 Agent 列出已连接的飞书工具并调用一个只读工具（如 `im_list_chats` / `drive_list_files`） | Agent 经连接器网关成功调用并返回结果，且沙盒侧零密钥泄露 |
+
+### Part D：全 6 Harness 实机单文件 Markdown 创建验收 (`E2E-15`..`E2E-20`)
+
+> **前置条件**：工作区已配置可用模型密钥（如 DeepSeek / AICodeWith），且 Platinum 沙盒模板已包含 6 套 Harness 运行时二进制。每个用例均通过工作区主页 `HarnessSelector` 选中对应 Harness 与兼容模型，发起新建会话并提示 Agent 在 `/workspace` 中创建唯一的单文件 Markdown（要求不改动其他文件）。
+
+| 编号 | 用例名称 | 人类操作步骤 | 通过标准 (Pass Criteria) |
+| :--- | :--- | :--- | :--- |
+| **E2E-15** | `Roys Alpha` (`pi`) 单文件 Markdown 创建 | 在主页选定 `Roys Alpha`（`pi`）及兼容模型，发送指令让 Agent 在 `/workspace/hello-pi.md` 写入单文件 Markdown 总结并报告完成 | Platinum 会话启动成功（`ready`），Agent 仅创建 `/workspace/hello-pi.md`（文件可在文件面板或回复中确认存在且非空），回合正常结束，**0 Console Error / 0 `502`** |
+| **E2E-16** | `Pi` (`pi-minimal`) 单文件 Markdown 创建 | 在主页选定 `Pi`（`pi-minimal`）及兼容 `openai-chat` 模型，发送指令让 Agent 在 `/workspace/hello-pi-minimal.md` 写入单文件 Markdown 并报告完成 | 会话启动成功（`ready`），右侧头部与侧边栏显示 `Pi`，`/workspace/hello-pi-minimal.md` 成功写入且无多余文件，回合正常结束，**0 Console Error / 0 `502`** |
+| **E2E-17** | `Claude Code` (`claude-code`) 单文件 Markdown 创建 | 在主页选定 `Claude Code`（`claude-code`）及兼容 `anthropic-messages` 模型，发送指令让 Agent 在 `/workspace/hello-claude-code.md` 写入单文件 Markdown 并报告完成 | 会话启动成功（`ready`、`external-boot` 正常），右侧头部与侧边栏显示 `Claude Code`，`/workspace/hello-claude-code.md` 成功创建且非空，回合正常结束，**0 Console Error / 0 `502`** |
+| **E2E-18** | `Codex` (`codex`) 单文件 Markdown 创建 | 在主页选定 `Codex`（`codex`）及兼容 `openai-responses` 模型，发送指令让 Agent 在 `/workspace/hello-codex.md` 写入单文件 Markdown 并报告完成 | 会话启动成功（`ready`、`codex` 二进制就绪），右侧头部与侧边栏显示 `Codex`，`/workspace/hello-codex.md` 成功创建且非空，回合正常结束，**0 Console Error / 0 `502`** |
+| **E2E-19** | `DeepSeek Harness` (`deepseek-harness`) 单文件 Markdown 创建 | 在主页选定 `DeepSeek Harness`（`deepseek-harness`）及兼容 `openai-chat` / `anthropic-messages` 模型，发送指令让 Agent 在 `/workspace/hello-deepseek-harness.md` 写入单文件 Markdown 并报告完成 | 会话启动成功（`ready`、`dsh` 二进制就绪），右侧头部与侧边栏显示 `DeepSeek Harness`，`/workspace/hello-deepseek-harness.md` 成功创建且非空，回合正常结束，**0 Console Error / 0 `502`** |
+| **E2E-20** | `Hermes` (`hermes`) 单文件 Markdown 创建 | 在主页选定 `Hermes`（`hermes`）及兼容模型，发送指令让 Agent 在 `/workspace/hello-hermes.md` 写入单文件 Markdown 并报告完成 | 会话启动成功（`ready`、`hermes` 二进制就绪），右侧头部与侧边栏显示 `Hermes`，`/workspace/hello-hermes.md` 成功创建且非空，回合正常结束，**0 Console Error / 0 `502`** |
 
 ---
 

@@ -1,4 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { bundledLanguages } from 'shiki/langs';
 import { HighlightedCode } from './code-block';
@@ -102,6 +105,55 @@ test('retained async HTML cannot satisfy the opposite mode while its grammar rel
     });
     importer.mockRestore();
     __testing.loadedLangs.delete('ruby');
+    __testing.shikiCache.clear();
+  }
+});
+
+test('server-warmed grammar hydrates without mismatch on a cold client render', async () => {
+  const code = 'const ok: boolean = true;\n';
+  expect(await highlightAsync(code, 'ts', SHIKI_THEME_LIGHT)).toContain('class="shiki');
+  const ssrHtml = renderToString(<HighlightedCode code={code} language="ts" />);
+  expect(ssrHtml).not.toContain('class="shiki');
+
+  // Simulate a cold browser tab whose grammar cache has not loaded yet.
+  __testing.shikiCache.clear();
+  __testing.loadedLangs.delete('ts');
+
+  const win = new Window();
+  const globals: Record<string, unknown> = {
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    HTMLElement: win.HTMLElement,
+    Element: win.Element,
+    Node: win.Node,
+    MutationObserver: win.MutationObserver,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const saved = new Map(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, v] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  }
+  const container = win.document.createElement('div') as unknown as HTMLElement;
+  container.innerHTML = ssrHtml;
+  const errors: string[] = [];
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, <HighlightedCode code={code} language="ts" />, {
+        onRecoverableError: (err) => errors.push(String(err)),
+      });
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await act(async () => {
+      root?.unmount();
+    });
+    await win.happyDOM.abort();
+    for (const [k, desc] of saved) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else Reflect.deleteProperty(globalThis, k);
+    }
     __testing.shikiCache.clear();
   }
 });

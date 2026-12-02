@@ -43,6 +43,7 @@ function BusyLabel({ seed, label, startedAt }: { seed: string; label: string; st
   const timed = startedAt !== undefined;
   useEffect(() => {
     if (!timed) return;
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [timed]);
@@ -52,7 +53,11 @@ function BusyLabel({ seed, label, startedAt }: { seed: string; label: string; st
       <TextShimmer duration={1} spread={2} className="text-xs">
         {label}
       </TextShimmer>
-      {timed ? <span className="tabular-nums">{formatImageGenElapsed(now - (startedAt ?? mountedAt))}</span> : null}
+      {timed ? (
+        <span className="tabular-nums" suppressHydrationWarning>
+          {formatImageGenElapsed(Math.max(0, now - (startedAt ?? mountedAt)))}
+        </span>
+      ) : null}
     </span>
   );
 }
