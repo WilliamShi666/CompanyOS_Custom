@@ -30,6 +30,7 @@ export type CodexReasoningEffort = 'low' | 'medium' | 'high';
 export type CodexSandboxMode = 'workspace-write' | 'danger-full-access';
 export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'plan';
 export type DeepSeekMode = 'standard' | 'code' | 'minimal' | 'creator';
+export type DeepSeekPlugin = 'dsh-agent-teams' | 'billion-context';
 
 export interface HarnessOptions extends Record<string, unknown> {
   subagent_isolation?: SubagentIsolation;
@@ -37,6 +38,7 @@ export interface HarnessOptions extends Record<string, unknown> {
   sandbox_mode?: CodexSandboxMode;
   permission_mode?: ClaudePermissionMode;
   mode?: DeepSeekMode;
+  plugins?: DeepSeekPlugin[];
 }
 
 export interface HarnessChoiceMeta {
@@ -90,6 +92,11 @@ const DEEPSEEK_MODE_CHOICES: ReadonlyArray<{ value: DeepSeekMode; label: string 
   { value: 'code', label: 'Code' },
   { value: 'minimal', label: 'Minimal' },
   { value: 'creator', label: 'Creator' },
+];
+
+const DEEPSEEK_PLUGIN_CHOICES: ReadonlyArray<{ value: DeepSeekPlugin; label: string }> = [
+  { value: 'dsh-agent-teams', label: 'Agent Teams' },
+  { value: 'billion-context', label: 'Billion Context' },
 ];
 
 /** Read `wire_apis` (or `wireApis`) from a model object when the catalog provides it. */
@@ -166,6 +173,7 @@ export function countActiveHarnessOptions(
     if (options.permission_mode && options.permission_mode !== 'default') count += 1;
   } else if (harness === 'deepseek-harness') {
     if (options.mode && options.mode !== 'standard') count += 1;
+    if (options.plugins?.length) count += options.plugins.length;
   }
   return count;
 }
@@ -175,7 +183,11 @@ export function compactHarnessOptions(
   options: HarnessOptions | undefined,
 ): Record<string, unknown> | undefined {
   if (!options) return undefined;
-  const entries = Object.entries(options).filter(([, value]) => value !== undefined && value !== null && value !== '');
+  const entries = Object.entries(options).filter(([, value]) => {
+    if (value === undefined || value === null || value === '') return false;
+    if (Array.isArray(value) && value.length === 0) return false;
+    return true;
+  });
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
@@ -281,13 +293,48 @@ export function HarnessOptionsPopover({
       )}
 
       {harness === 'deepseek-harness' && (
-        <OptionChipGroup
-          label="Mode"
-          value={options.mode ?? 'standard'}
-          choices={DEEPSEEK_MODE_CHOICES}
-          onSelect={(next) => patch({ mode: next })}
-          disabled={disabled}
-        />
+        <>
+          <OptionChipGroup
+            label="Mode"
+            value={options.mode ?? 'standard'}
+            choices={DEEPSEEK_MODE_CHOICES}
+            onSelect={(next) => patch({ mode: next })}
+            disabled={disabled}
+          />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted-foreground text-xs">Plugins</span>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Plugins">
+              {DEEPSEEK_PLUGIN_CHOICES.map((plugin) => {
+                const active = Boolean(options.plugins?.includes(plugin.value));
+                return (
+                  <button
+                    key={plugin.value}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    data-deepseek-plugin={plugin.value}
+                    onClick={() => {
+                      const current = options.plugins ?? [];
+                      const next = active
+                        ? current.filter((item) => item !== plugin.value)
+                        : [...current, plugin.value];
+                      patch({ plugins: next.length > 0 ? next : undefined });
+                    }}
+                    className={cn(
+                      'border-border duration-fast rounded-md border px-2 py-0.5 text-xs transition-colors motion-reduce:transition-none',
+                      'focus-visible:ring-ring outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50',
+                      active
+                        ? 'bg-active text-foreground font-medium'
+                        : 'text-muted-foreground hover:bg-hover hover:text-foreground bg-transparent',
+                    )}
+                  >
+                    {plugin.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

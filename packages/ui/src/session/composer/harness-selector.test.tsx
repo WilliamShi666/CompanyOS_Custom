@@ -284,7 +284,7 @@ describe('HarnessSelector and HarnessOptionsPopover', () => {
       wrap(
         createElement(HarnessOptionsPopover, {
           harness: 'deepseek-harness',
-          options: { mode: 'code' },
+          options: { mode: 'code', plugins: ['dsh-agent-teams'] },
           onChange: () => {},
         }),
       ),
@@ -293,11 +293,21 @@ describe('HarnessSelector and HarnessOptionsPopover', () => {
     expect(deepseekHtml).toContain('Code');
     expect(deepseekHtml).toContain('Minimal');
     expect(deepseekHtml).toContain('Creator');
+    expect(deepseekHtml).toContain('Agent Teams');
+    expect(deepseekHtml).toContain('Billion Context');
+    expect(deepseekHtml).toContain('data-deepseek-plugin="dsh-agent-teams"');
+    expect(deepseekHtml).toContain('data-deepseek-plugin="billion-context"');
     expect(deepseekHtml).not.toContain('Reasoner');
     expect(deepseekHtml).not.toContain('>Chat<');
     expect(countActiveHarnessOptions('deepseek-harness', { mode: 'standard' })).toBe(0);
     expect(countActiveHarnessOptions('deepseek-harness', { mode: 'code' })).toBe(1);
-    expect(compactHarnessOptions({ subagent_isolation: 'separate', mode: undefined })).toEqual({
+    expect(
+      countActiveHarnessOptions('deepseek-harness', {
+        mode: 'code',
+        plugins: ['dsh-agent-teams', 'billion-context'],
+      }),
+    ).toBe(3);
+    expect(compactHarnessOptions({ subagent_isolation: 'separate', mode: undefined, plugins: [] })).toEqual({
       subagent_isolation: 'separate',
     });
   });

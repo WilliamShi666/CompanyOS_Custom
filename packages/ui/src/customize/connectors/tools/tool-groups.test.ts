@@ -188,6 +188,7 @@ describe('toolBucket', () => {
   test("the server's likely_risk wins over the enforced risk", () => {
     expect(toolBucket({ path: 'read_wiki_contents', name: 'read_wiki_contents', risk: 'write', likely_risk: 'read' })).toBe('read');
     expect(toolBucket({ path: 'ask_wiki_question', name: 'ask_wiki_question', risk: 'write', likely_risk: 'unknown' })).toBe('unclassified');
+    expect(toolBucket({ path: 'docx_append_blocks', name: 'docx_append_blocks', risk: 'write', likely_risk: 'unknown' }, ['feishu'])).toBe('write');
   });
   test('groups come in read, write, unclassified order', () => {
     const groups = groupToolsByRisk(

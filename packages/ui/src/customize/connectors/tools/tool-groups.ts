@@ -8,7 +8,7 @@ export interface ToolGroup {
 }
 
 const READ_NAME = /^(get|list|read|search|fetch|find|query|describe|lookup|view|show|count|check)(?:\s|$)/i;
-const WRITE_NAME = /^(create|update|delete|send|post|remove|archive|set|add|edit|patch|put|insert|upsert|move|reply|cancel|close|invite|upload|merge|assign)(?:\s|$)/i;
+const WRITE_NAME = /^(create|update|delete|send|post|remove|archive|set|add|append|write|edit|patch|put|insert|upsert|move|reply|cancel|close|invite|upload|merge|assign)(?:\s|$)/i;
 
 /**
  * Which bucket a tool sits in. The server's `likely_risk` wins, then the
@@ -29,6 +29,14 @@ export function toolBucket(
   const words = humanizeToolName(action.name?.trim() || action.path, appNames);
   if (READ_NAME.test(words)) return 'read';
   if (WRITE_NAME.test(words)) return 'write';
+  // Resource-prefixed tool names (e.g. `docx_append_blocks` -> `Docx append blocks`)
+  // carry the action verb as the second word when 3+ words are present.
+  const spaceIdx = words.indexOf(' ');
+  const rest = spaceIdx >= 0 ? words.slice(spaceIdx + 1) : '';
+  if (rest.includes(' ')) {
+    if (READ_NAME.test(rest)) return 'read';
+    if (WRITE_NAME.test(rest)) return 'write';
+  }
   return 'unclassified';
 }
 
