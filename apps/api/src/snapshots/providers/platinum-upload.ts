@@ -3,8 +3,23 @@ import { httpStatusFromMessage } from './platinum-poll-classify';
 import { assertSafePresignedUploadUrl, parseUploadHostAllowlist, sanitizeUrlForLog } from './upload-url-guard';
 
 const UPLOAD_ATTEMPTS = 3;
-const UPLOAD_MIN_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_UPLOAD_MIN_TIMEOUT_MS = 10 * 60_000;
+const UPLOAD_MIN_TIMEOUT_FLOOR_MS = 60_000;
+const UPLOAD_MIN_TIMEOUT_CEIL_MS = 60 * 60_000;
 const UPLOAD_TIMEOUT_MS_PER_GIB = 60_000;
+
+/** Minimum per-attempt S3 upload timeout; overridable via KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS for slow uplinks. */
+export function uploadMinTimeoutMs(): number {
+  const raw = Number(process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS);
+  if (
+    Number.isFinite(raw) &&
+    raw >= UPLOAD_MIN_TIMEOUT_FLOOR_MS &&
+    raw <= UPLOAD_MIN_TIMEOUT_CEIL_MS
+  ) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_UPLOAD_MIN_TIMEOUT_MS;
+}
 
 /** 408 (S3 idle-timeout), our own AbortSignal timeout, and 5xx are transient
  *  — worth a fresh presign + retry. Anything else (400/401/403/404/...) is a
@@ -58,7 +73,10 @@ export async function uploadWithRetry(
   retryBaseMs = 2_000,
 ): Promise<string> {
   const sizeBytes = Bun.file(tarPath).size;
-  const timeoutMs = Math.max(UPLOAD_MIN_TIMEOUT_MS, Math.ceil((sizeBytes / 1024 ** 3) * UPLOAD_TIMEOUT_MS_PER_GIB));
+  const timeoutMs = Math.max(
+    uploadMinTimeoutMs(),
+    Math.ceil((sizeBytes / 1024 ** 3) * UPLOAD_TIMEOUT_MS_PER_GIB),
+  );
   for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt++) {
     try {
       const { upload_url, context_s3_key } = await presignFn();

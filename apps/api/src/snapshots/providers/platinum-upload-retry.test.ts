@@ -20,6 +20,7 @@ setTestEnv('FRONTEND_URL', 'http://localhost:3000');
 setTestEnv('INTERNAL_KORTIX_ENV', 'dev');
 
 const { uploadWithRetry } = await import('./platinum');
+const { uploadMinTimeoutMs } = await import('./platinum-upload');
 
 const originalFetch = globalThis.fetch;
 const created: string[] = [];
@@ -121,4 +122,21 @@ describe('platinum uploadWithRetry — large-context resilience', () => {
     expect(key).toBe('key');
     expect(sawRedirectError).toBe(true);
   }, 15_000);
+
+  test('uploadMinTimeoutMs defaults to 10 min and honors bounded KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS', () => {
+    const prev = process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS;
+    try {
+      delete process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS;
+      expect(uploadMinTimeoutMs()).toBe(10 * 60_000);
+      process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS = '1800000';
+      expect(uploadMinTimeoutMs()).toBe(1_800_000);
+      process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS = '1000';
+      expect(uploadMinTimeoutMs()).toBe(10 * 60_000);
+      process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS = '99999999';
+      expect(uploadMinTimeoutMs()).toBe(10 * 60_000);
+    } finally {
+      if (prev === undefined) delete process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS;
+      else process.env.KORTIX_PLATINUM_UPLOAD_MIN_TIMEOUT_MS = prev;
+    }
+  });
 });
