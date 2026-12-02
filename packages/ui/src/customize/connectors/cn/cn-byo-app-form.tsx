@@ -1,6 +1,7 @@
 'use client';
 
 import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
+import { parseMcpServersJson } from '@kortix/shared/connector-sections';
 import { useId } from 'react';
 
 import { cn } from '../../../lib/utils';
@@ -359,4 +360,164 @@ export function YuqueNamespaceField({
       )}
     </Field>
   );
+}
+
+const BLOCKED_INSTANCE_EXACT_HOSTS = new Set([
+  'localhost',
+  'ip6-localhost',
+  'ip6-loopback',
+  'metadata',
+  'metadata.google.internal',
+]);
+
+const BLOCKED_INSTANCE_HOST_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.localdomain',
+  '.home.arpa',
+];
+
+function isBlockedInstanceIpv4(host: string): boolean {
+  const parts = host.split('.');
+  if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return false;
+  const nums = parts.map(Number);
+  if (nums.some((n) => n < 0 || n > 255)) return true;
+  const [a, b] = nums as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isBlockedInstanceIpv6(rawHost: string): boolean {
+  if (!rawHost.startsWith('[') || !rawHost.endsWith(']')) return false;
+  const ip = rawHost.slice(1, -1).toLowerCase();
+  if (ip === '::' || ip === '::1') return true;
+  if (/^(0+:)+0*[01]$/.test(ip)) return true;
+  if (/^(fc|fd|fe[89ab]|ff)[0-9a-f]{0,2}:/.test(ip)) return true;
+  if (ip.startsWith('::ffff:')) {
+    const tail = ip.slice('::ffff:'.length);
+    if (tail.includes('.')) return isBlockedInstanceIpv4(tail);
+    const hexParts = tail.split(':');
+    if (hexParts.length === 2 && hexParts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
+      const hi = parseInt(hexParts[0]!, 16);
+      const lo = parseInt(hexParts[1]!, 16);
+      return isBlockedInstanceIpv4(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
+    }
+    return true;
+  }
+  return false;
+}
+
+export type CnInstanceUrlValidation =
+  | {
+      ok: true;
+      url: string;
+      transport?: 'http' | 'sse';
+      fromJson: boolean;
+    }
+  | {
+      ok: false;
+      error: string;
+      fromJson: boolean;
+    };
+
+/** Validate a direct HTTPS instance MCP URL with loopback/private SSRF guards and optional `allowedHosts`. */
+export function validateCnInstanceUrlClient(
+  rawUrl: string,
+  allowedHosts?: readonly string[],
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Instance MCP URL is required.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Enter a valid https:// MCP URL or paste a mcpServers JSON snippet.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Instance MCP URL must use https://.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Instance MCP URL must not contain embedded credentials.' };
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (
+    !hostname ||
+    BLOCKED_INSTANCE_EXACT_HOSTS.has(hostname) ||
+    BLOCKED_INSTANCE_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix)) ||
+    isBlockedInstanceIpv4(hostname) ||
+    isBlockedInstanceIpv6(hostname)
+  ) {
+    return {
+      ok: false,
+      error: `Host "${hostname || 'unknown'}" is not allowed (private or local addresses are blocked).`,
+    };
+  }
+  const normalizedAllowed = (allowedHosts ?? [])
+    .map((h) => h.trim().toLowerCase().replace(/^\.+|\.+$/g, ''))
+    .filter(Boolean);
+  if (
+    normalizedAllowed.length > 0 &&
+    !normalizedAllowed.some((host) => hostname === host || hostname.endsWith(`.${host}`))
+  ) {
+    return {
+      ok: false,
+      error: `URL host "${hostname}" must match ${normalizedAllowed.join(' or ')}.`,
+    };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+/**
+ * Parse and validate either a raw `https://...` instance MCP URL or a pasted
+ * `mcpServers` JSON snippet (auto-extracting `url` and `transport`).
+ */
+export function parseCnInstanceUrlInput(
+  raw: string,
+  allowedHosts?: readonly string[],
+): CnInstanceUrlValidation {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Instance MCP URL is required.', fromJson: false };
+  }
+  if (trimmed.startsWith('{')) {
+    const parsed = parseMcpServersJson(trimmed);
+    if (!parsed.ok) {
+      return { ok: false, error: parsed.error, fromJson: true };
+    }
+    const server = parsed.servers[0];
+    if (!server) {
+      return { ok: false, error: 'No MCP server URL found in JSON.', fromJson: true };
+    }
+    const checked = validateCnInstanceUrlClient(server.url, allowedHosts);
+    if (!checked.ok) {
+      return { ok: false, error: checked.error, fromJson: true };
+    }
+    return {
+      ok: true,
+      url: checked.url,
+      transport: server.transport,
+      fromJson: true,
+    };
+  }
+  const checked = validateCnInstanceUrlClient(trimmed, allowedHosts);
+  if (!checked.ok) {
+    return { ok: false, error: checked.error, fromJson: false };
+  }
+  const inferredTransport: 'http' | 'sse' | undefined = /\/sse(\/|$)/i.test(new URL(checked.url).pathname)
+    ? 'sse'
+    : undefined;
+  return {
+    ok: true,
+    url: checked.url,
+    ...(inferredTransport ? { transport: inferredTransport } : {}),
+    fromJson: false,
+  };
 }

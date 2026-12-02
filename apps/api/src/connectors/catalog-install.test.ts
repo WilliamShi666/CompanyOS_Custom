@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { CatalogInstallError, CatalogInstallNeedsUrl, catalogInstallDraft, catalogSlug, connectorIdentity, freeSlug, installedSlugs } from './catalog-install';
+import {
+  CatalogInstallError,
+  CatalogInstallNeedsUrl,
+  catalogInstallDraft,
+  catalogSlug,
+  connectorIdentity,
+  freeSlug,
+  installedSlugs,
+  validateCnInstanceUrl,
+} from './catalog-install';
 import type { ConnectorCatalogDetail } from './connector-catalog';
 import { specOperations } from './catalog-tools';
 
@@ -180,6 +189,158 @@ describe('one profile per way: the identity an install matches on', () => {
     });
     // A URL for an app whose ways all have one is ignored: the recommended way installs.
     expect(catalogInstallDraft(detail, { url: 'https://elsewhere.example.test/mcp' }).draft).toMatchObject({ url: 'https://mcp.stripe.com' });
+  });
+});
+
+describe('CN instance_url guided validation and install', () => {
+  test('validateCnInstanceUrl accepts valid https URLs and enforces exact/subdomain allowedHosts', () => {
+    expect(
+      validateCnInstanceUrl('https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp', [
+        'dashscope.aliyuncs.com',
+      ]),
+    ).toEqual({
+      ok: true,
+      url: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+    });
+
+    expect(
+      validateCnInstanceUrl('https://sub.cloud.tencent.com/mcp', [
+        'cloud.tencent.com',
+        'tencentcloudapi.com',
+        'tcloudbase.com',
+      ]),
+    ).toEqual({
+      ok: true,
+      url: 'https://sub.cloud.tencent.com/mcp',
+    });
+
+    expect(
+      validateCnInstanceUrl('https://MCP.API-INFERENCE.MODELSCOPE.NET/inst-abc/sse', [
+        'mcp.api-inference.modelscope.net',
+      ]),
+    ).toEqual({
+      ok: true,
+      url: 'https://mcp.api-inference.modelscope.net/inst-abc/sse',
+    });
+  });
+
+  test('validateCnInstanceUrl rejects non-https schemes, credentials, private/loopback hosts, and host spoofing', () => {
+    const rejected = [
+      '',
+      'not-a-url',
+      'http://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'https://user:pass@dashscope.aliyuncs.com/mcp',
+      'https://localhost/mcp',
+      'https://127.0.0.1/mcp',
+      'https://10.0.0.5/mcp',
+      'https://172.16.0.1/mcp',
+      'https://172.31.255.1/mcp',
+      'https://192.168.1.10/mcp',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://[::1]/mcp',
+      'https://[::ffff:127.0.0.1]/mcp',
+      'https://[fc00::1]/mcp',
+      'https://[fe80::1]/mcp',
+      'https://printer.local/mcp',
+      'https://service.internal/mcp',
+    ];
+    for (const candidate of rejected) {
+      expect(validateCnInstanceUrl(candidate).ok, candidate).toBe(false);
+    }
+
+    // Host spoofing prevention
+    for (const spoof of [
+      'https://evil-modelscope.net/inst/sse',
+      'https://mcp.api-inference.modelscope.net.evil.com/inst/sse',
+      'https://notdashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+    ]) {
+      expect(
+        validateCnInstanceUrl(spoof, ['mcp.api-inference.modelscope.net', 'dashscope.aliyuncs.com'])
+          .ok,
+        spoof,
+      ).toBe(false);
+    }
+  });
+
+  test('catalogInstallDraft for instance_url cards requires a valid instanceUrl and never falls back to placeholder URL', () => {
+    const modelscopeDetail: ConnectorCatalogDetail = {
+      item: {
+        ...detail.item,
+        id: 'kortix:modelscope',
+        slug: 'modelscope',
+        name: 'ModelScope Plaza',
+        domain: 'modelscope.cn',
+        sourceTrust: 'managed_plaza',
+        plazaGroup: 'modelscope',
+        cnSetup: {
+          mode: 'instance_url',
+          sharedSecretName: 'PLAZA_MODELSCOPE_API_KEY',
+          requiresApiKey: false,
+          defaultTransport: 'sse',
+          allowedHosts: ['mcp.api-inference.modelscope.net'],
+          urlPlaceholder: 'https://mcp.api-inference.modelscope.net/<instance-id>/sse',
+          urlHint: 'Paste your per-user SSE URL.',
+          docsUrl: 'https://www.modelscope.cn/mcp',
+        },
+      },
+      variants: [
+        {
+          id: 'kortix:modelscope:mcp',
+          kind: 'mcp',
+          name: 'ModelScope Plaza',
+          url: 'https://mcp.api-inference.modelscope.net/sse',
+          docs: 'https://www.modelscope.cn/mcp',
+          description: null,
+          transports: ['sse'],
+          requiresAuth: true,
+          command: null,
+          connector: {
+            provider: 'mcp',
+            url: 'https://mcp.api-inference.modelscope.net/sse',
+            transport: 'sse',
+            auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+          },
+          oneClick: false,
+          recommended: true,
+        },
+      ],
+    };
+
+    // Missing URL must fail with CatalogInstallError (never install placeholder URL)
+    expect(() => catalogInstallDraft(modelscopeDetail)).toThrow(CatalogInstallError);
+    // Disallowed host must fail
+    expect(() =>
+      catalogInstallDraft(modelscopeDetail, { instanceUrl: 'https://evil-modelscope.net/1/sse' }),
+    ).toThrow(CatalogInstallError);
+    // Non-HTTPS must fail
+    expect(() =>
+      catalogInstallDraft(modelscopeDetail, {
+        instanceUrl: 'http://mcp.api-inference.modelscope.net/1/sse',
+      }),
+    ).toThrow(CatalogInstallError);
+
+    // Valid instanceUrl uses defaultTransport ('sse') and replaces placeholder URL
+    const built = catalogInstallDraft(modelscopeDetail, {
+      instanceUrl: 'https://mcp.api-inference.modelscope.net/my-inst-1/sse',
+    });
+    expect(built.draft).toMatchObject({
+      slug: 'modelscope-plaza',
+      provider: 'mcp',
+      url: 'https://mcp.api-inference.modelscope.net/my-inst-1/sse',
+      transport: 'sse',
+      auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+    });
+    expect(built.way.url).toBe('https://mcp.api-inference.modelscope.net/my-inst-1/sse');
+
+    // Explicit transport override works
+    const httpOverride = catalogInstallDraft(modelscopeDetail, {
+      instanceUrl: 'https://mcp.api-inference.modelscope.net/my-inst-2/mcp',
+      transport: 'http',
+    });
+    expect(httpOverride.draft.transport).toBe('http');
+    expect(httpOverride.way.transports).toEqual(['http']);
   });
 });
 

@@ -222,6 +222,8 @@ export async function runInstallWithSubmission(
     name: input.name,
     asNewProfile: input.asNewProfile,
     headers: input.submission?.headers,
+    instanceUrl: input.submission?.instanceUrl,
+    transport: input.submission?.transport,
   });
   let credentialResult: PostInstallCredentialResult = {
     configured: false,

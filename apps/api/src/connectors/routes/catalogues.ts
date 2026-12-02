@@ -186,6 +186,12 @@ const InstallBody = z.object({
   url: z.string().optional().openapi({
     description: 'The server URL of an MCP way the catalogue lists without one. From an agent session, a URL nobody approved yet answers 403 `custom_connector_needs_human` with `setup_url`.',
   }),
+  instanceUrl: z.string().optional().openapi({
+    description: 'User-provided MCP instance URL for guided `instance_url` catalog entries.',
+  }),
+  transport: z.enum(['http', 'sse']).optional().openapi({
+    description: 'Optional MCP transport (`http` or `sse`) for guided `instance_url` catalog entries.',
+  }),
   as_new_profile: z.boolean().optional().openapi({
     description: 'Add another profile of a way the project already has. Default: answer the existing profile (`existing: true`).',
   }),
@@ -304,7 +310,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
         const blocked = await managedPlazaPolicyBlocked(deps, projectId);
         if (blocked) return c.json(blocked, 403);
       }
-      if (body.url) {
+      if (body.url || body.instanceUrl) {
         const refused = await customSourceRefusal(c, deps, projectId, draft);
         if (refused) return c.json(refused, 403);
       }

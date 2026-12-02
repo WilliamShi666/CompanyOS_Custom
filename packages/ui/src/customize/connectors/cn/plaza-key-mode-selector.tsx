@@ -38,6 +38,7 @@ export function PlazaKeyModeSelector({
   hasPersonalKey = false,
   byoKeyValue,
   onByoKeyValueChange,
+  optional = false,
   disabled = false,
 }: {
   plazaGroup: string;
@@ -52,6 +53,7 @@ export function PlazaKeyModeSelector({
   hasPersonalKey?: boolean;
   byoKeyValue: string;
   onByoKeyValueChange: (value: string) => void;
+  optional?: boolean;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -60,7 +62,9 @@ export function PlazaKeyModeSelector({
 
   return (
     <div className="space-y-2" role="radiogroup" aria-label={`${groupName} API key mode`}>
-      <FieldLabel>{groupName} API key</FieldLabel>
+      <FieldLabel>
+        {groupName} API key{optional ? ' (optional)' : ''}
+      </FieldLabel>
       <ul className="divide-border border-border divide-y rounded-md border">
         <li className="px-3 py-2.5">
           <button

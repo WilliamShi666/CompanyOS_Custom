@@ -13,6 +13,8 @@ import {
   detectCnByoPreset,
   emptyCnByoAppDraft,
   isYuqueConnector,
+  parseCnInstanceUrlInput,
+  validateCnInstanceUrlClient,
   validateYuqueNamespace,
   type CnByoAppDraft,
 } from './cn-byo-app-form';
@@ -240,5 +242,72 @@ describe('Yuque enterprise namespace validation and field', () => {
 
     const err = renderer.root.find((n) => n.props['data-slot'] === 'yuque-namespace-error');
     expect(JSON.stringify(err.children)).toContain('*.yuque.com');
+  });
+});
+
+describe('CN instance_url client validator & mcpServers JSON extraction', () => {
+  test('validates https URLs, enforces allowedHosts exact/subdomain match, and blocks SSRF/spoofing', () => {
+    expect(
+      validateCnInstanceUrlClient('https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp', [
+        'dashscope.aliyuncs.com',
+      ]),
+    ).toEqual({
+      ok: true,
+      url: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+    });
+
+    expect(
+      validateCnInstanceUrlClient('https://svc.cloud.tencent.com/mcp', [
+        'cloud.tencent.com',
+        'tencentcloudapi.com',
+        'tcloudbase.com',
+      ]).ok,
+    ).toBe(true);
+
+    for (const bad of [
+      '',
+      'http://dashscope.aliyuncs.com/mcp',
+      'https://localhost/mcp',
+      'https://127.0.0.1/mcp',
+      'https://10.0.0.1/mcp',
+      'https://192.168.1.1/mcp',
+      'https://169.254.169.254/latest',
+      'https://[::1]/mcp',
+      'https://user:pass@dashscope.aliyuncs.com/mcp',
+      'https://evil-modelscope.net/inst/sse',
+      'https://mcp.api-inference.modelscope.net.evil.com/inst/sse',
+    ]) {
+      expect(
+        validateCnInstanceUrlClient(bad, [
+          'dashscope.aliyuncs.com',
+          'mcp.api-inference.modelscope.net',
+        ]).ok,
+        bad,
+      ).toBe(false);
+    }
+  });
+
+  test('extracts url and transport from pasted mcpServers JSON snippet', () => {
+    const json = JSON.stringify({
+      mcpServers: {
+        modelscope_demo: {
+          url: 'https://mcp.api-inference.modelscope.net/abc123/sse',
+          type: 'sse',
+        },
+      },
+    });
+    expect(parseCnInstanceUrlInput(json, ['mcp.api-inference.modelscope.net'])).toEqual({
+      ok: true,
+      url: 'https://mcp.api-inference.modelscope.net/abc123/sse',
+      transport: 'sse',
+      fromJson: true,
+    });
+
+    const spoofJson = JSON.stringify({
+      mcpServers: {
+        bad: { url: 'https://evil-modelscope.net/abc123/sse' },
+      },
+    });
+    expect(parseCnInstanceUrlInput(spoofJson, ['mcp.api-inference.modelscope.net']).ok).toBe(false);
   });
 });

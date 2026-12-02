@@ -1,15 +1,40 @@
 import { describe, expect, test } from 'bun:test';
 import { CN_CATALOG_APPS } from './cn-catalog';
-import { MCP_APPS, availableMcpApps, connectorsV2Items, connectorsV2Surfaces } from './mcp-apps';
+import {
+  MCP_APPS,
+  availableMcpApps,
+  connectorsV2Items,
+  connectorsV2Surfaces,
+  mcpAppCatalogItem,
+  mcpAppSurface,
+} from './mcp-apps';
 import { createConnectorCatalog } from './connector-catalog';
 
-describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', () => {
-  test('contains >= 20 apps with unique slugs/domains, https URLs, bilingual names, aliases, sourceTrust, and china-ecosystem category', () => {
-    expect(CN_CATALOG_APPS.length).toBeGreaterThanOrEqual(20);
+const REMOVED_DEAD_SLUGS = [
+  'qiniu',
+  'coze',
+  'wps',
+  'modelscope_fetch',
+  'bailian_tianyancha',
+  'bailian_alipay',
+  'bailian_aliyun_ops',
+  'tencent_cos',
+  'tencent_cls',
+  'tencent_cloudbase',
+] as const;
+
+describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)', () => {
+  test('contains exactly 16 verified apps with unique slugs/domains, https URLs, bilingual names, aliases, sourceTrust, and china-ecosystem category', () => {
+    expect(CN_CATALOG_APPS).toHaveLength(16);
 
     const allApps = [...MCP_APPS, ...CN_CATALOG_APPS];
     expect(new Set(allApps.map((app) => app.slug)).size).toBe(allApps.length);
     expect(new Set(allApps.map((app) => app.domain)).size).toBe(allApps.length);
+
+    const slugs = new Set(CN_CATALOG_APPS.map((app) => app.slug));
+    for (const removed of REMOVED_DEAD_SLUGS) {
+      expect(slugs.has(removed)).toBe(false);
+    }
 
     for (const app of CN_CATALOG_APPS) {
       expect(new URL(app.url).protocol).toBe('https:');
@@ -23,31 +48,127 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
       if (app.sourceTrust === 'managed_plaza') {
         expect(app.plazaGroup?.trim().length).toBeGreaterThan(0);
       }
+      if (app.cnSetup?.mode === 'instance_url') {
+        expect(app.cnSetup.urlPlaceholder?.trim().length).toBeGreaterThan(0);
+        expect(app.cnSetup.urlHint?.trim().length).toBeGreaterThan(0);
+        expect(app.cnSetup.allowedHosts?.length).toBeGreaterThan(0);
+        expect(['http', 'sse']).toContain(app.cnSetup.defaultTransport!);
+        expect(typeof app.cnSetup.requiresApiKey).toBe('boolean');
+        expect(mcpAppCatalogItem(app).oneClick).toBe(false);
+        expect(mcpAppSurface(app).oneClick).toBe(false);
+      }
     }
   });
 
-  test('covers ByteDance, Alibaba (Bailian + DingTalk + Amap + Yuque), Tencent (WeCom + Docs + Cloud), and ModelScope/Dev', () => {
-    const slugs = new Set(CN_CATALOG_APPS.map((app) => app.slug));
-    // ByteDance
-    expect(slugs.has('feishu')).toBe(true);
-    expect(slugs.has('coze')).toBe(true);
-    // Alibaba
-    expect(slugs.has('dingtalk')).toBe(true);
-    expect(slugs.has('amap')).toBe(true);
-    expect(slugs.has('yuque')).toBe(true);
-    const bailianApps = CN_CATALOG_APPS.filter((app) => app.plazaGroup === 'aliyun-bailian');
-    expect(bailianApps.length).toBeGreaterThanOrEqual(8);
-    // Tencent
-    expect(slugs.has('wecom')).toBe(true);
-    expect(slugs.has('tencent_docs')).toBe(true);
-    const tencentCloudApps = CN_CATALOG_APPS.filter((app) => app.plazaGroup === 'tencent-cloud');
-    expect(tencentCloudApps.length).toBeGreaterThanOrEqual(4);
-    // ModelScope & Dev/Productivity
-    const modelscopeApps = CN_CATALOG_APPS.filter((app) => app.plazaGroup === 'modelscope');
-    expect(modelscopeApps.length).toBeGreaterThanOrEqual(1);
-    expect(slugs.has('gitee')).toBe(true);
-    expect(slugs.has('wps')).toBe(true);
-    expect(slugs.has('flomo')).toBe(true);
+  test('organizes all 16 apps into Built-in Top 4, Official Direct (5), Bailian Curated Plaza (4), and Guided Instance Plaza (3)', () => {
+    const bySlug = new Map(CN_CATALOG_APPS.map((app) => [app.slug, app]));
+
+    // 1. Built-in Top 4 Suites
+    for (const slug of ['feishu', 'dingtalk', 'wecom', 'yuque']) {
+      expect(bySlug.has(slug)).toBe(true);
+    }
+
+    // 2. Official Direct Remote MCPs (5)
+    expect(bySlug.get('amap')).toMatchObject({
+      url: 'https://mcp.amap.com/mcp',
+      transport: 'http',
+      sourceTrust: 'official_direct',
+      connectorAuth: { type: 'custom', in: 'query', name: 'key', prefix: null },
+      cnSetup: { mode: 'api_key', docsUrl: 'https://lbs.amap.com/api/mcp-server/gettingstarted' },
+    });
+    expect(bySlug.get('gitee')).toMatchObject({
+      url: 'https://api.gitee.com/mcp',
+      transport: 'http',
+      sourceTrust: 'official_direct',
+      connectorAuth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+    });
+    expect(bySlug.get('tencent_docs')).toMatchObject({
+      url: 'https://docs.qq.com/openapi/mcp',
+      transport: 'http',
+      sourceTrust: 'official_direct',
+      connectorAuth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+      cnSetup: {
+        mode: 'api_key',
+        docsUrl: 'https://docs.qq.com/open/auth/mcp.html',
+      },
+    });
+    expect(bySlug.get('tencent_docs')?.cnSetup?.fields?.[0]).toMatchObject({
+      key: 'apiKey',
+      label: 'Tencent Docs Personal MCP Token',
+    });
+
+    const tencentLbs = bySlug.get('tencent_lbs');
+    expect(tencentLbs).toMatchObject({
+      url: 'https://mcp.map.qq.com/sse',
+      transport: 'sse',
+      sourceTrust: 'official_direct',
+      connectorAuth: { type: 'custom', in: 'query', name: 'key', prefix: null },
+      cnSetup: { mode: 'api_key', docsUrl: 'https://lbs.qq.com/' },
+    });
+    expect(tencentLbs?.plazaGroup).toBeUndefined();
+    expect(tencentLbs?.cnSetup?.fields?.[0]).toMatchObject({
+      key: 'apiKey',
+      label: 'Tencent LBS WebServiceAPI Key',
+    });
+
+    expect(bySlug.get('flomo')).toMatchObject({
+      url: 'https://flomoapp.com/mcp',
+      transport: 'http',
+      sourceTrust: 'official_direct',
+      connectorAuth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+      cnSetup: { mode: 'api_key', docsUrl: 'https://flomoapp.com/' },
+    });
+
+    // 3. Aliyun Bailian Curated Fixed Plaza MCPs (4)
+    expect(bySlug.get('bailian_web_search')?.url).toBe('https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp');
+    expect(bySlug.get('bailian_web_fetch')?.url).toBe('https://dashscope.aliyuncs.com/api/v1/mcps/WebFetch/mcp');
+    expect(bySlug.get('bailian_amap')?.url).toBe('https://dashscope.aliyuncs.com/api/v1/mcps/amap-maps/mcp');
+    expect(bySlug.get('bailian_wanxiang')?.url).toBe('https://dashscope.aliyuncs.com/api/v1/mcps/TextGenerateImage/mcp');
+    for (const slug of ['bailian_web_search', 'bailian_web_fetch', 'bailian_amap', 'bailian_wanxiang']) {
+      expect(bySlug.get(slug)).toMatchObject({
+        sourceTrust: 'managed_plaza',
+        plazaGroup: 'aliyun-bailian',
+        cnSetup: { mode: 'plaza_key', sharedSecretName: 'PLAZA_ALIYUN_BAILIAN_API_KEY' },
+      });
+    }
+
+    // 4. Dynamic Instance Guided Plaza Cards (3)
+    expect(bySlug.get('aliyun_bailian')).toMatchObject({
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'aliyun-bailian',
+      cnSetup: {
+        mode: 'instance_url',
+        sharedSecretName: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+        requiresApiKey: true,
+        defaultTransport: 'http',
+        allowedHosts: ['dashscope.aliyuncs.com'],
+        docsUrl: 'https://bailian.console.aliyun.com/',
+      },
+    });
+    expect(bySlug.get('modelscope')).toMatchObject({
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'modelscope',
+      cnSetup: {
+        mode: 'instance_url',
+        sharedSecretName: 'PLAZA_MODELSCOPE_API_KEY',
+        requiresApiKey: false,
+        defaultTransport: 'sse',
+        allowedHosts: ['mcp.api-inference.modelscope.net'],
+        docsUrl: 'https://www.modelscope.cn/mcp',
+      },
+    });
+    expect(bySlug.get('tencent_cloud_mcp')).toMatchObject({
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'tencent-cloud',
+      cnSetup: {
+        mode: 'instance_url',
+        sharedSecretName: 'PLAZA_TENCENT_CLOUD_API_KEY',
+        requiresApiKey: false,
+        defaultTransport: 'http',
+        allowedHosts: ['cloud.tencent.com', 'tencentcloudapi.com', 'tcloudbase.com'],
+        docsUrl: 'https://cloud.tencent.com/developer/mcp',
+      },
+    });
   });
 
   test('Feishu supports cn & intl region switching and token_exchange / OAuth2 dialect presets', async () => {
@@ -175,7 +296,7 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
     });
   });
 
-  test('connectorsV2Items() and catalog search expose CN entries by Chinese, English, and alias queries', async () => {
+  test('connectorsV2Items() and catalog search expose 16 CN entries by Chinese, English, and alias queries', async () => {
     const catalog = createConnectorCatalog({
       source: {
         items: () =>
@@ -190,12 +311,15 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
 
     const sections = await catalog.sections({ perCategory: 24 });
     const cnSection = sections.sections.find((s) => s.key === 'china-ecosystem');
-    expect(cnSection?.total).toBe(CN_CATALOG_APPS.length);
+    expect(cnSection?.total).toBe(16);
 
     expect((await catalog.list({ q: '字节' })).items[0]?.slug).toBe('feishu');
     expect((await catalog.list({ q: '企微' })).items[0]?.slug).toBe('wecom');
     expect((await catalog.list({ q: '魔搭' })).items[0]?.slug).toBe('modelscope');
-    expect((await catalog.list({ q: '天眼查' })).items[0]?.slug).toBe('bailian_tianyancha');
+    expect((await catalog.list({ q: '天眼查' })).items[0]?.slug).toBe('aliyun_bailian');
+    expect((await catalog.list({ q: 'WebFetch' })).items[0]?.slug).toBe('bailian_web_fetch');
+    expect((await catalog.list({ q: '网页抓取' })).items[0]?.slug).toBe('bailian_web_fetch');
+    expect((await catalog.list({ q: 'CloudBase' })).items[0]?.slug).toBe('tencent_cloud_mcp');
     expect((await catalog.list({ q: '飞书' })).items[0]?.cnSetup?.mode).toBe('token_exchange');
 
     const oneClickSections = await catalog.sections({
@@ -208,15 +332,15 @@ describe('P1-T7: curated China domestic ecosystem catalog (CN_CATALOG_APPS)', ()
     );
     expect(oneClickCnIndex).toBeGreaterThanOrEqual(0);
     expect(oneClickCnIndex).toBeLessThanOrEqual(2);
-    expect(oneClickSections.sections[oneClickCnIndex]?.total).toBe(CN_CATALOG_APPS.length);
+    expect(oneClickSections.sections[oneClickCnIndex]?.total).toBe(16);
 
     const oneClickCnList = await catalog.list({
       category: 'china-ecosystem',
       limit: 48,
       oneClick: true,
     });
-    expect(oneClickCnList.items.length).toBe(CN_CATALOG_APPS.length);
-    expect(oneClickCnList.total).toBe(CN_CATALOG_APPS.length);
+    expect(oneClickCnList.items.length).toBe(16);
+    expect(oneClickCnList.total).toBe(16);
 
     const feishuOneClick = await catalog.list({ q: '飞书', oneClick: true });
     expect(feishuOneClick.items[0]?.slug).toBe('feishu');

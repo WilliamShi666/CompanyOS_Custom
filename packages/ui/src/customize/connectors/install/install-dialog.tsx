@@ -3,9 +3,11 @@
 import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
 import { useId, useState } from 'react';
 
+import { cn } from '../../../lib/utils';
 import { Alert, AlertDescription } from '../../../primitives/alert';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
+import { ButtonGroup } from '../../../primitives/button-group';
 import { Field, FieldDescription, FieldLabel } from '../../../primitives/field';
 import { Input } from '../../../primitives/input';
 import Loading from '../../../primitives/loading';
@@ -29,6 +31,7 @@ import {
   detectCnByoPreset,
   emptyCnByoAppDraft,
   isYuqueConnector,
+  parseCnInstanceUrlInput,
   validateYuqueNamespace,
   type CnByoAppDraft,
   type CnByoPreset,
@@ -60,6 +63,8 @@ export interface InstallDialogSubmission {
   tokenExchange?: TokenExchangeConfig;
   apiKey?: string;
   headers?: Record<string, string>;
+  instanceUrl?: string;
+  transport?: 'http' | 'sse';
 }
 
 /** Kortix's own Google servers (the API's `connectors/google`): Kortix connects, not the vendor's MCP server. */
@@ -110,11 +115,24 @@ export function InstallDialog({
   const [renaming, setRenaming] = useState(false);
 
   const activePlazaGroup = plazaGroup ?? null;
-  const hasPlaza = Boolean(activePlazaGroup) || cnSetup?.mode === 'plaza_key';
+  const isInstanceUrl = cnSetup?.mode === 'instance_url';
+  const hasPlaza =
+    Boolean(activePlazaGroup) ||
+    cnSetup?.mode === 'plaza_key' ||
+    (isInstanceUrl && Boolean(cnSetup?.sharedSecretName));
   const [plazaMode, setPlazaMode] = useState<PlazaKeyMode>('shared');
   const [sharedKeyValue, setSharedKeyValue] = useState('');
   const [byoKeyValue, setByoKeyValue] = useState('');
   const [replaceShared, setReplaceShared] = useState(false);
+
+  const [instanceUrlInput, setInstanceUrlInput] = useState('');
+  const [instanceTransport, setInstanceTransport] = useState<'http' | 'sse'>(
+    () => cnSetup?.defaultTransport ?? (way.url?.includes('/sse') ? 'sse' : 'http'),
+  );
+  const instanceUrlValidation = isInstanceUrl
+    ? parseCnInstanceUrlInput(instanceUrlInput, cnSetup?.allowedHosts)
+    : null;
+  const instanceUrlHasInput = instanceUrlInput.trim().length > 0;
 
   const detectedPreset: CnByoPreset | null =
     way.kind !== 'composio' && way.kind !== 'kortix' && !hasPlaza
@@ -133,6 +151,7 @@ export function InstallDialog({
   const showApiKeyField =
     !hasPlaza &&
     !showByoForm &&
+    !isInstanceUrl &&
     cnSetup?.mode === 'api_key' &&
     Boolean(cnSetup.fields?.length);
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -155,19 +174,38 @@ export function InstallDialog({
     : null;
 
   const nameValid = name.trim().length > 0;
+  const plazaKeyRequired = !isInstanceUrl || cnSetup?.requiresApiKey !== false;
   const plazaValid =
     !hasPlaza ||
     !onConfirmOptions ||
+    !plazaKeyRequired ||
     (plazaMode === 'shared'
       ? (Boolean(plazaState?.sharedConfigured) && !replaceShared) ||
         (Boolean(plazaState?.canManageShared) && sharedKeyValue.trim().length > 0)
       : Boolean(plazaState?.hasPersonalKey) || byoKeyValue.trim().length > 0);
+  const instanceUrlValid = !isInstanceUrl || Boolean(instanceUrlValidation?.ok);
   const byoValid =
     !showByoForm ||
     !onConfirmOptions ||
     (useGenericCnFields ? tokenExchangeConfig !== null : cnByoAppDraftValid(byoDraft));
   const yuqueValid = !showYuqueNamespace || !onConfirmOptions || yuqueValidation.valid;
-  const valid = nameValid && plazaValid && byoValid && yuqueValid;
+  const valid = nameValid && instanceUrlValid && plazaValid && byoValid && yuqueValid;
+
+  const includePlazaSubmission =
+    hasPlaza &&
+    (plazaKeyRequired ||
+      (plazaMode === 'shared'
+        ? (Boolean(plazaState?.sharedConfigured) && !replaceShared) ||
+          sharedKeyValue.trim().length > 0
+        : Boolean(plazaState?.hasPersonalKey) || byoKeyValue.trim().length > 0));
+
+  const handleInstanceUrlChange = (next: string) => {
+    setInstanceUrlInput(next);
+    const parsed = parseCnInstanceUrlInput(next, cnSetup?.allowedHosts);
+    if (parsed.ok && parsed.transport) {
+      setInstanceTransport(parsed.transport);
+    }
+  };
 
   return (
     <Modal open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
@@ -189,7 +227,13 @@ export function InstallDialog({
             const trimmedName = name.trim();
             onConfirmOptions?.({
               name: trimmedName,
-              ...(hasPlaza
+              ...(isInstanceUrl && instanceUrlValidation?.ok
+                ? {
+                    instanceUrl: instanceUrlValidation.url,
+                    transport: instanceTransport,
+                  }
+                : {}),
+              ...(includePlazaSubmission
                 ? {
                     plaza: {
                       mode: plazaMode,
@@ -235,6 +279,102 @@ export function InstallDialog({
                 </Button>
               </p>
             )}
+            {isInstanceUrl ? (
+              <div className="space-y-4">
+                <Field
+                  data-invalid={
+                    (instanceUrlHasInput && !instanceUrlValidation?.ok) || undefined
+                  }
+                >
+                  <FieldLabel htmlFor={`${id}-instance-url`}>Instance MCP URL</FieldLabel>
+                  <Input
+                    id={`${id}-instance-url`}
+                    data-slot="cn-instance-url-input"
+                    value={instanceUrlInput}
+                    onChange={(event) => handleInstanceUrlChange(event.target.value)}
+                    placeholder={cnSetup?.urlPlaceholder ?? 'https://.../mcp'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={
+                      (instanceUrlHasInput && !instanceUrlValidation?.ok) || undefined
+                    }
+                    disabled={pending}
+                  />
+                  {instanceUrlHasInput && instanceUrlValidation && !instanceUrlValidation.ok ? (
+                    <p
+                      role="alert"
+                      data-slot="cn-instance-url-error"
+                      className="text-destructive text-xs"
+                    >
+                      {instanceUrlValidation.error}
+                    </p>
+                  ) : instanceUrlValidation?.ok && instanceUrlValidation.fromJson ? (
+                    <FieldDescription data-slot="cn-instance-url-parsed">
+                      Extracted{' '}
+                      <code className="font-mono text-xs">{instanceUrlValidation.url}</code> (
+                      {instanceTransport === 'sse' ? 'Legacy SSE' : 'Streamable HTTP'}).
+                    </FieldDescription>
+                  ) : (
+                    <FieldDescription>
+                      {cnSetup?.urlHint ??
+                        'Paste your https:// instance MCP URL or a mcpServers JSON snippet.'}
+                    </FieldDescription>
+                  )}
+                  {cnSetup?.docsUrl ? (
+                    <FieldDescription>
+                      <a
+                        data-slot="cn-instance-docs-link"
+                        href={cnSetup.docsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-foreground underline underline-offset-2"
+                      >
+                        Open console to copy instance URL
+                      </a>
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+                <Field>
+                  <FieldLabel>Transport</FieldLabel>
+                  <ButtonGroup className="w-full" data-slot="cn-instance-transport">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-transport="http"
+                      aria-pressed={instanceTransport === 'http'}
+                      disabled={pending}
+                      onClick={() => setInstanceTransport('http')}
+                      className={cn(
+                        'flex-1',
+                        instanceTransport === 'http'
+                          ? 'bg-secondary text-foreground'
+                          : 'text-muted-foreground',
+                      )}
+                    >
+                      Streamable HTTP
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-transport="sse"
+                      aria-pressed={instanceTransport === 'sse'}
+                      disabled={pending}
+                      onClick={() => setInstanceTransport('sse')}
+                      className={cn(
+                        'flex-1',
+                        instanceTransport === 'sse'
+                          ? 'bg-secondary text-foreground'
+                          : 'text-muted-foreground',
+                      )}
+                    >
+                      Legacy SSE
+                    </Button>
+                  </ButtonGroup>
+                </Field>
+              </div>
+            ) : null}
             {hasPlaza ? (
               <PlazaKeyModeSelector
                 plazaGroup={activePlazaGroup ?? 'aliyun-bailian'}
@@ -249,6 +389,7 @@ export function InstallDialog({
                 hasPersonalKey={plazaState?.hasPersonalKey ?? false}
                 byoKeyValue={byoKeyValue}
                 onByoKeyValueChange={setByoKeyValue}
+                optional={!plazaKeyRequired}
                 disabled={pending}
               />
             ) : null}

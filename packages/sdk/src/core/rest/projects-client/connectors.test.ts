@@ -2000,3 +2000,66 @@ test('getDiscoverConnector preserves CN metadata and template headers', async ()
     'X-Lark-MCP-Allowed-Tools': 'search-doc',
   });
 });
+
+test('installDiscoverConnector forwards instanceUrl & transport and CnSetupMetadata supports instance_url fields', async () => {
+  const setup: import('./connectors').CnSetupMetadata = {
+    mode: 'instance_url',
+    sharedSecretName: 'PLAZA_MODELSCOPE_API_KEY',
+    urlPlaceholder: 'https://mcp.api-inference.modelscope.net/<instance-id>/sse',
+    urlHint: 'Paste your per-user SSE URL or mcpServers JSON.',
+    allowedHosts: ['mcp.api-inference.modelscope.net'],
+    defaultTransport: 'sse',
+    requiresApiKey: false,
+    docsUrl: 'https://www.modelscope.cn/mcp',
+  };
+  nextResponse = {
+    status: 200,
+    body: {
+      item: {
+        id: 'kortix:modelscope',
+        kind: 'mcp',
+        slug: 'modelscope',
+        name: 'ModelScope Plaza',
+        description: null,
+        url: 'https://modelscope.cn',
+        icon: null,
+        domain: 'modelscope.cn',
+        categories: ['china-ecosystem'],
+        feeds: ['kortix'],
+        popularity: null,
+        sourceTrust: 'managed_plaza',
+        plazaGroup: 'modelscope',
+        cnSetup: setup,
+      },
+      variants: [],
+    },
+  };
+  const detail = await getDiscoverConnector('P1', 'kortix:modelscope');
+  expect(detail.item.cnSetup?.mode).toBe('instance_url');
+  expect(detail.item.cnSetup?.allowedHosts).toEqual(['mcp.api-inference.modelscope.net']);
+  expect(detail.item.cnSetup?.defaultTransport).toBe('sse');
+  expect(detail.item.cnSetup?.requiresApiKey).toBe(false);
+
+  nextResponse = {
+    status: 200,
+    body: {
+      ok: true,
+      slug: 'modelscope-plaza',
+      name: 'ModelScope Plaza',
+      provider: 'mcp',
+      way: { id: 'kortix:modelscope:mcp', kind: 'mcp', name: 'ModelScope Plaza', oneClick: false },
+      next: 'ready',
+    },
+  };
+  const installed = await installDiscoverConnector('P1', {
+    id: 'kortix:modelscope',
+    instanceUrl: 'https://mcp.api-inference.modelscope.net/abc123/sse',
+    transport: 'sse',
+  });
+  expect(last().body).toEqual({
+    id: 'kortix:modelscope',
+    instanceUrl: 'https://mcp.api-inference.modelscope.net/abc123/sse',
+    transport: 'sse',
+  });
+  expect(installed.ok).toBe(true);
+});

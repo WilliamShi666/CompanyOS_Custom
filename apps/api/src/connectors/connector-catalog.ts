@@ -141,7 +141,7 @@ export interface CnTokenExchangeTemplate {
 }
 
 export interface CnSetupMetadata {
-  mode: 'token_exchange' | 'plaza_key' | 'api_key' | 'oauth2_dialect' | 'none';
+  mode: 'token_exchange' | 'plaza_key' | 'api_key' | 'oauth2_dialect' | 'instance_url' | 'none';
   fields?: CnSetupField[];
   regions?: CnSetupRegionOption[];
   tokenExchange?: CnTokenExchangeTemplate;
@@ -149,6 +149,11 @@ export interface CnSetupMetadata {
   sharedSecretName?: string;
   docsUrl?: string;
   authHint?: string;
+  urlPlaceholder?: string;
+  urlHint?: string;
+  allowedHosts?: readonly string[];
+  defaultTransport?: 'http' | 'sse';
+  requiresApiKey?: boolean;
 }
 
 export interface ConnectorCatalogItem {

@@ -548,6 +548,50 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
       authSecret: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
       config: { url: 'https://dashscope.aliyuncs.com/api/v1/mcps/amap-maps/mcp', transport: 'http' },
     } as unknown as ConnectorRow);
+
+    // Dynamic instance_url plaza hosts still classify under their managed plaza group,
+    // while Tencent LBS (official_direct) does not.
+    const dynamicBailian = toGatewayConnector({
+      connectorId: 'c2',
+      projectId: 'p1',
+      slug: 'bailian-web-parser',
+      name: 'Bailian WebParser',
+      providerType: 'mcp',
+      enabled: true,
+      status: 'active',
+      authSecret: null,
+      config: { url: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp', transport: 'http' },
+    } as unknown as ConnectorRow);
+    expect(dynamicBailian.sourceTrust).toBe('managed_plaza');
+    expect(dynamicBailian.plazaGroup).toBe('aliyun-bailian');
+
+    const dynamicModelscope = toGatewayConnector({
+      connectorId: 'c3',
+      projectId: 'p1',
+      slug: 'ms-inst',
+      name: 'ModelScope Inst',
+      providerType: 'mcp',
+      enabled: true,
+      status: 'active',
+      authSecret: null,
+      config: { url: 'https://mcp.api-inference.modelscope.net/abc123/sse', transport: 'sse' },
+    } as unknown as ConnectorRow);
+    expect(dynamicModelscope.sourceTrust).toBe('managed_plaza');
+    expect(dynamicModelscope.plazaGroup).toBe('modelscope');
+
+    const tencentLbsGw = toGatewayConnector({
+      connectorId: 'c4',
+      projectId: 'p1',
+      slug: 'tencent-lbs',
+      name: 'Tencent LBS',
+      providerType: 'mcp',
+      enabled: true,
+      status: 'active',
+      authSecret: null,
+      config: { url: 'https://mcp.map.qq.com/sse', transport: 'sse' },
+    } as unknown as ConnectorRow);
+    expect(tencentLbsGw.sourceTrust).toBe('official_direct');
+    expect(tencentLbsGw.plazaGroup).toBeUndefined();
     expect(gw.sourceTrust).toBe('managed_plaza');
     expect(gw.plazaGroup).toBe('aliyun-bailian');
   });
@@ -710,5 +754,116 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
     );
     expect(ssrfCredentialRes.status).toBe(400);
     expect(created).toEqual(['feishu']);
+  });
+
+  test('Phase 2.5: /discover/install enforces instanceUrl validation and transport override for instance_url cards', async () => {
+    const createdDrafts: Array<Record<string, unknown>> = [];
+    const router = createConnectorRouter({
+      featureFlagEnabled: async () => false,
+      resolvePrincipal: async () => null,
+      resolveProjectPrincipal: async () => null,
+      makeGatewayDeps: (() => ({})) as unknown as ConnectorRouterDeps['makeGatewayDeps'],
+      listCatalog: async () => [],
+      resolveAdmin: async () => ({ accountId: 'acct-1', userId: 'user-1' }),
+      listConnectors: async () => [],
+      syncConnectors: async () => ({ synced: 0, errors: [] }),
+      allowManagedPlazaConnectors: async () => true,
+      getDiscoverConnector: async () => ({
+        item: {
+          id: 'kortix:aliyun_bailian',
+          kind: 'mcp',
+          slug: 'aliyun_bailian',
+          name: 'Aliyun Bailian',
+          domain: 'bailian.console.aliyun.com',
+          description: 'Bailian custom plaza MCP',
+          url: 'https://bailian.console.aliyun.com',
+          icon: null,
+          categories: ['china-ecosystem', 'developer-tools'],
+          feeds: ['kortix'],
+          popularity: null,
+          sourceTrust: 'managed_plaza',
+          plazaGroup: 'aliyun-bailian',
+          cnSetup: {
+            mode: 'instance_url',
+            sharedSecretName: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+            requiresApiKey: true,
+            defaultTransport: 'http',
+            allowedHosts: ['dashscope.aliyuncs.com'],
+            urlPlaceholder: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+            docsUrl: 'https://bailian.console.aliyun.com/',
+          },
+        },
+        variants: [
+          {
+            id: 'kortix:aliyun_bailian:mcp',
+            kind: 'mcp',
+            name: 'Aliyun Bailian',
+            url: 'https://dashscope.aliyuncs.com/api/v1/mcps',
+            docs: 'https://bailian.console.aliyun.com/',
+            description: null,
+            transports: ['http'],
+            requiresAuth: true,
+            command: null,
+            connector: {
+              provider: 'mcp',
+              url: 'https://dashscope.aliyuncs.com/api/v1/mcps',
+              transport: 'http',
+              auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+            },
+            oneClick: false,
+            recommended: true,
+          },
+        ],
+      }),
+      createConnector: async (_p, _a, draft) => {
+        createdDrafts.push(draft);
+        return { ok: true, sync: { synced: 1, errors: [] } };
+      },
+    } as ConnectorRouterDeps);
+
+    // Missing instanceUrl -> 400
+    const missingRes = await router.fetch(
+      new Request('http://x/projects/p1/discover/install', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 'kortix:aliyun_bailian' }),
+      }),
+    );
+    expect(missingRes.status).toBe(400);
+
+    // Disallowed host -> 400
+    const spoofRes = await router.fetch(
+      new Request('http://x/projects/p1/discover/install', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id: 'kortix:aliyun_bailian',
+          instanceUrl: 'https://dashscope.aliyuncs.com.evil.com/api/v1/mcps/WebParser/mcp',
+        }),
+      }),
+    );
+    expect(spoofRes.status).toBe(400);
+
+    // Valid instanceUrl + transport -> 200 and persists validated URL (never placeholder)
+    const okRes = await router.fetch(
+      new Request('http://x/projects/p1/discover/install', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id: 'kortix:aliyun_bailian',
+          instanceUrl: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+          transport: 'sse',
+          name: 'Bailian WebParser',
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(createdDrafts).toHaveLength(1);
+    expect(createdDrafts[0]).toMatchObject({
+      slug: 'bailian-webparser',
+      provider: 'mcp',
+      url: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+      transport: 'sse',
+    });
   });
 });

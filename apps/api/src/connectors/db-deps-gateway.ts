@@ -57,6 +57,7 @@ import {
   resolveConnectionCredentialValue,
   resolveMemberCredentialAcrossConnectors,
 } from './credentials';
+import { cnHostnameMatchesAllowedHosts } from './catalog-install';
 import { availableMcpApps } from './mcp-apps';
 import { recordFinishedComposioAuthorization } from './db-deps-connect';
 import { connectorEgressFetch } from './egress';
@@ -348,9 +349,24 @@ export function plazaTrustMetaOf(
     plazaGroup = SHARED_SECRET_TO_PLAZA_GROUP.get(row.authSecret);
   }
   if ((!sourceTrust || !plazaGroup) && row.providerType === 'mcp') {
-    const key = normalizeMcpLookupKey(typeof cfg.url === 'string' ? cfg.url : null);
+    const rawUrl = typeof cfg.url === 'string' ? cfg.url : null;
+    const key = normalizeMcpLookupKey(rawUrl);
     if (key) {
-      const match = availableMcpApps().find((app) => normalizeMcpLookupKey(app.url) === key);
+      const apps = availableMcpApps();
+      let match = apps.find((app) => normalizeMcpLookupKey(app.url) === key);
+      if (!match && rawUrl) {
+        try {
+          const host = new URL(rawUrl).hostname;
+          match = apps.find(
+            (app) =>
+              app.cnSetup?.mode === 'instance_url' &&
+              Boolean(app.cnSetup.allowedHosts?.length) &&
+              cnHostnameMatchesAllowedHosts(host, app.cnSetup.allowedHosts!),
+          );
+        } catch {
+          // ignore malformed URL
+        }
+      }
       if (match) {
         if (!sourceTrust && isTrust(match.sourceTrust)) sourceTrust = match.sourceTrust;
         plazaGroup ??= match.plazaGroup;

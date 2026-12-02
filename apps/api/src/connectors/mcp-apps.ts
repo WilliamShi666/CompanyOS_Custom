@@ -359,6 +359,7 @@ export function mcpAppIcon(app: McpApp): string | null {
 export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
   const rank = POPULAR.indexOf(app.slug);
   const isvActive = Boolean(app.isvAuth && kortixOAuthClients().has(app.isvAuth.client));
+  const isInstanceUrl = app.cnSetup?.mode === 'instance_url';
   const cnSetup =
     isvActive && app.cnSetup
       ? { ...app.cnSetup, mode: 'oauth2_dialect' as const }
@@ -378,7 +379,7 @@ export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
     popularity: rank === -1 ? null : 1_000_000 + POPULAR.length - rank,
     mcpUrl: app.url,
     oauth: true,
-    oneClick: isvActive || app.auth.kind !== 'none' || !app.connectorAuth,
+    oneClick: !isInstanceUrl && (isvActive || app.auth.kind !== 'none' || !app.connectorAuth),
     ...(app.access ? { access: app.access } : {}),
     ...(app.displayNameZh ? { displayNameZh: app.displayNameZh } : {}),
     ...(app.displayNameEn ? { displayNameEn: app.displayNameEn } : {}),
@@ -391,15 +392,16 @@ export function mcpAppCatalogItem(app: McpApp): ConnectorCatalogItem {
 
 /** The one surface Install builds the connector from: the vendor's MCP server. */
 export function mcpAppSurface(app: McpApp): ConnectorSurfaceVariant {
-  const transport = app.transport ?? 'http';
+  const transport = app.cnSetup?.defaultTransport ?? app.transport ?? 'http';
   const isvActive = Boolean(app.isvAuth && kortixOAuthClients().has(app.isvAuth.client));
-  const oneClick = isvActive || app.auth.kind !== 'none' || !app.connectorAuth;
+  const isInstanceUrl = app.cnSetup?.mode === 'instance_url';
+  const oneClick = !isInstanceUrl && (isvActive || app.auth.kind !== 'none' || !app.connectorAuth);
   return {
     id: `kortix:${app.slug}:mcp`,
     kind: 'mcp',
     name: app.name,
     url: app.url,
-    docs: null,
+    docs: app.cnSetup?.docsUrl ?? null,
     description: app.description,
     transports: [transport],
     requiresAuth: true,

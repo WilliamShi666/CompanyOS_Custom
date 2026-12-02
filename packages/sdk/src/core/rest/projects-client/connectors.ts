@@ -2174,7 +2174,7 @@ export interface CnTokenExchangeTemplate {
 }
 
 export interface CnSetupMetadata {
-  mode: 'token_exchange' | 'plaza_key' | 'api_key' | 'oauth2_dialect' | 'none';
+  mode: 'token_exchange' | 'plaza_key' | 'api_key' | 'oauth2_dialect' | 'instance_url' | 'none';
   fields?: CnSetupField[];
   regions?: CnSetupRegionOption[];
   tokenExchange?: CnTokenExchangeTemplate;
@@ -2182,6 +2182,11 @@ export interface CnSetupMetadata {
   sharedSecretName?: string;
   docsUrl?: string;
   authHint?: string;
+  urlPlaceholder?: string;
+  urlHint?: string;
+  allowedHosts?: readonly string[];
+  defaultTransport?: 'http' | 'sse';
+  requiresApiKey?: boolean;
 }
 
 export interface DiscoverConnector {
@@ -2453,6 +2458,10 @@ export async function installDiscoverConnector(
     way?: string;
     name?: string;
     slug?: string;
+    /** User-provided instance MCP URL for guided `instance_url` catalog entries. */
+    instanceUrl?: string;
+    /** Optional MCP transport (`http` or `sse`) for guided `instance_url` catalog entries. */
+    transport?: 'http' | 'sse';
     /** Add a second profile of a way the project already has. */
     as_new_profile?: boolean;
   },

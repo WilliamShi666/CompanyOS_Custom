@@ -123,22 +123,32 @@ export async function runInstall(
     asNewProfile?: boolean;
     /** Optional non-secret static headers merged into the connector draft (e.g. X-Kortix-Yuque-Namespace). */
     headers?: Record<string, string>;
+    /** User-provided instance MCP URL for guided `instance_url` catalog entries. */
+    instanceUrl?: string;
+    /** Optional MCP transport override (`http` or `sse`) for guided `instance_url` entries. */
+    transport?: 'http' | 'sse';
   },
 ): Promise<InstallResult> {
   const { projectId, connectors } = input;
   const target = input.name?.trim() ? { ...input.target, appName: input.name.trim() } : input.target;
-  const existing = connectors.find((connector) =>
-    connectorInstalledFrom(connector, target.appName, target.provider),
-  );
+  const existing = input.instanceUrl
+    ? undefined
+    : connectors.find((connector) =>
+        connectorInstalledFrom(connector, target.appName, target.provider),
+      );
   if (existing && !input.asNewProfile) return { status: 'installed', slug: existing.slug, existing: true };
   const slugs = connectors.map((connector) => connector.slug);
   const slug = proposeConnectorConnectionSlug(target.appName, slugs, deps.random);
   const name = proposeConnectorConnectionName(target.appName, slugs);
   const baseDraft = target.buildDraft({ slug, name });
-  const draft =
-    input.headers && Object.keys(input.headers).length > 0
-      ? { ...baseDraft, headers: { ...(baseDraft.headers ?? {}), ...input.headers } }
-      : baseDraft;
+  const draft: ConnectorDraftInput = {
+    ...baseDraft,
+    ...(input.instanceUrl ? { url: input.instanceUrl } : {}),
+    ...(input.transport ? { transport: input.transport } : {}),
+    ...(input.headers && Object.keys(input.headers).length > 0
+      ? { headers: { ...(baseDraft.headers ?? {}), ...input.headers } }
+      : {}),
+  };
   const result = await deps.createConnector(projectId, draft);
   if (result.existing && result.slug) return { status: 'installed', slug: result.slug, existing: true };
   const syncError = connectorSyncErrorForSlug(result, slug);

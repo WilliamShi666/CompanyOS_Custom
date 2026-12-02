@@ -246,3 +246,127 @@ test('cnSetup api_key mode renders guided key field and emits apiKey when entere
     apiKey: 'amap-synthetic-key',
   });
 });
+
+test('cnSetup instance_url mode validates host, parses mcpServers JSON, toggles transport, and allows optional key when requiresApiKey=false', async () => {
+  const submissions: InstallDialogSubmission[] = [];
+  const renderer = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '魔搭 ModelScope',
+      way: { kind: 'mcp', oneClick: false, url: 'https://mcp.api-inference.modelscope.net/sse' },
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'modelscope',
+      plazaState: { sharedConfigured: false, canManageShared: true },
+      cnSetup: {
+        mode: 'instance_url',
+        sharedSecretName: 'PLAZA_MODELSCOPE_API_KEY',
+        requiresApiKey: false,
+        defaultTransport: 'sse',
+        allowedHosts: ['mcp.api-inference.modelscope.net'],
+        urlPlaceholder: 'https://mcp.api-inference.modelscope.net/<instance-id>/sse',
+        urlHint: 'Paste your per-user hosted SSE URL or mcpServers JSON.',
+        docsUrl: 'https://www.modelscope.cn/mcp',
+      },
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+      onConfirmOptions: (sub) => submissions.push(sub),
+    }),
+  );
+
+  // Docs link renders
+  const docsLink = renderer.root.find((n) => n.props['data-slot'] === 'cn-instance-docs-link');
+  expect(docsLink.props.href).toBe('https://www.modelscope.cn/mcp');
+
+  // Submit is disabled when URL is empty
+  const findSubmit = () =>
+    renderer.root.findAllByType('button').find((b) => b.props.type === 'submit');
+  expect(findSubmit()?.props.disabled).toBe(true);
+
+  const urlInput = () =>
+    renderer.root.find((n) => n.props['data-slot'] === 'cn-instance-url-input');
+
+  // Disallowed spoofed host displays inline error and blocks submit
+  await act(() => {
+    urlInput().props.onChange({ target: { value: 'https://evil-modelscope.net/abc/sse' } });
+  });
+  expect(findSubmit()?.props.disabled).toBe(true);
+  const errEl = renderer.root.find((n) => n.props['data-slot'] === 'cn-instance-url-error');
+  expect(JSON.stringify(errEl.children)).toContain('mcp.api-inference.modelscope.net');
+
+  // Pasting mcpServers JSON auto-extracts URL & transport and enables submit WITHOUT requiring an API key
+  await act(() => {
+    urlInput().props.onChange({
+      target: {
+        value: JSON.stringify({
+          mcpServers: {
+            ms_inst: {
+              url: 'https://mcp.api-inference.modelscope.net/inst-42/sse',
+              type: 'sse',
+            },
+          },
+        }),
+      },
+    });
+  });
+  expect(findSubmit()?.props.disabled).toBe(false);
+
+  // Can switch transport to Streamable HTTP manually
+  const httpBtn = renderer.root.find((n) => n.props['data-transport'] === 'http');
+  await act(() => {
+    httpBtn.props.onClick();
+  });
+
+  await act(async () => {
+    renderer.root.findByType('form').props.onSubmit({ preventDefault: () => {} });
+  });
+  expect(submissions[0]).toEqual({
+    name: '魔搭 ModelScope',
+    instanceUrl: 'https://mcp.api-inference.modelscope.net/inst-42/sse',
+    transport: 'http',
+  });
+});
+
+test('cnSetup instance_url mode enforces API key when requiresApiKey=true (Aliyun Bailian)', async () => {
+  const submissions: InstallDialogSubmission[] = [];
+  const renderer = await renderDialog(
+    React.createElement(InstallDialog, {
+      appName: '阿里云百炼',
+      way: { kind: 'mcp', oneClick: false, url: 'https://dashscope.aliyuncs.com/api/v1/mcps' },
+      sourceTrust: 'managed_plaza',
+      plazaGroup: 'aliyun-bailian',
+      plazaState: { sharedConfigured: true, canManageShared: true },
+      cnSetup: {
+        mode: 'instance_url',
+        sharedSecretName: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+        requiresApiKey: true,
+        defaultTransport: 'http',
+        allowedHosts: ['dashscope.aliyuncs.com'],
+        urlPlaceholder: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+        docsUrl: 'https://bailian.console.aliyun.com/',
+      },
+      open: true,
+      pending: false,
+      onOpenChange: () => {},
+      onConfirm: () => {},
+      onConfirmOptions: (sub) => submissions.push(sub),
+    }),
+  );
+
+  const urlInput = renderer.root.find((n) => n.props['data-slot'] === 'cn-instance-url-input');
+  await act(() => {
+    urlInput.props.onChange({
+      target: { value: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp' },
+    });
+  });
+
+  await act(async () => {
+    renderer.root.findByType('form').props.onSubmit({ preventDefault: () => {} });
+  });
+  expect(submissions[0]).toEqual({
+    name: '阿里云百炼',
+    instanceUrl: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp',
+    transport: 'http',
+    plaza: { mode: 'shared' },
+  });
+});

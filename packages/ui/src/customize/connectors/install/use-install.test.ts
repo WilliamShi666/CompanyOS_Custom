@@ -180,4 +180,55 @@ describe('runInstallWithSubmission', () => {
     expect(queryClient.getQueryState(['workspace-secrets', 'p1'])?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(qk.project.secrets('p1'))?.isInvalidated).toBe(true);
   });
+
+  test('overrides connector URL & transport from instanceUrl submission without falling back to placeholder URL', async () => {
+    const drafts: unknown[] = [];
+    const deps: InstallAndConfigureDeps = {
+      random: () => 'inst01',
+      createConnector: async (_projectId, draft) => {
+        drafts.push(draft);
+        return { sync: { synced: 1, errors: [] } };
+      },
+      setConnectorCredential: async () => ({ ok: true }),
+      upsertWorkspaceSecret: async () => ({}),
+      setConnectorSecretBinding: async () => ({ ok: true }),
+      reconcileMemberConnection: async () => {
+        throw new Error('unexpected');
+      },
+      updateConnectionCredential: async () => ({ ok: true }),
+      syncConnectors: async () => ({ synced: 1, errors: [] }),
+    };
+
+    const modelscopeTarget = discoverInstallTarget('ModelScope Plaza', {
+      id: 'kortix:modelscope:mcp',
+      kind: 'mcp',
+      name: 'ModelScope Plaza',
+      template: {
+        provider: 'mcp',
+        url: 'https://mcp.api-inference.modelscope.net/sse',
+        transport: 'sse',
+        auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer' },
+      },
+    });
+
+    const queryClient = new QueryClient();
+    await runInstallWithSubmission(deps, queryClient, {
+      projectId: 'p1',
+      target: modelscopeTarget,
+      connectors: [{ slug: 'modelscope-plaza-old001', provider: 'mcp', name: 'ModelScope Plaza' }],
+      plazaGroup: 'modelscope',
+      submission: {
+        name: 'ModelScope Plaza',
+        instanceUrl: 'https://mcp.api-inference.modelscope.net/user-99/sse',
+        transport: 'sse',
+      },
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      provider: 'mcp',
+      url: 'https://mcp.api-inference.modelscope.net/user-99/sse',
+      transport: 'sse',
+    });
+  });
 });
