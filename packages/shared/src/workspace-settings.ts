@@ -168,9 +168,9 @@ export function allowManagedPlazaConnectorsFromMetadata(
  * Standard project-secret identifiers shared by all connectors in a managed plaza group.
  */
 export const PLAZA_SHARED_SECRET_NAMES = {
-  'aliyun-bailian': 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY',
-  modelscope: 'KORTIX_PLAZA_MODELSCOPE_API_KEY',
-  'tencent-cloud': 'KORTIX_PLAZA_TENCENT_CLOUD_API_KEY',
+  'aliyun-bailian': 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+  modelscope: 'PLAZA_MODELSCOPE_API_KEY',
+  'tencent-cloud': 'PLAZA_TENCENT_CLOUD_API_KEY',
 } as const;
 
 export type PlazaGroup = keyof typeof PLAZA_SHARED_SECRET_NAMES;

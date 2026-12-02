@@ -64,9 +64,9 @@ export interface TokenExchangeConfig {
 ## 4. 广场单 Key 双模式解析设计
 
 - 广场命名密钥约定：
-  - 阿里云百炼工作区共享默认 Key：`project_secrets` 名称 `KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY`（成员个人覆盖存为对应连接器的 `ownerType: 'member'` 凭据，或成员级广场密钥槽位）。
-  - 魔搭 ModelScope 工作区共享默认 Key：`project_secrets` 名称 `KORTIX_PLAZA_MODELSCOPE_API_KEY`。
+  - 阿里云百炼工作区共享默认 Key：`project_secrets` 名称 `PLAZA_ALIYUN_BAILIAN_API_KEY`（成员个人覆盖存为对应连接器的 `ownerType: 'member'` 凭据，或成员级广场密钥槽位）。
+  - 魔搭 ModelScope 工作区共享默认 Key：`project_secrets` 名称 `PLAZA_MODELSCOPE_API_KEY`。
 - 安装属于 `plazaGroup: 'aliyun-bailian'` 的连接器时：
-  - 若用户选择**工作区共享默认 Key**：连接器自动绑定 `auth.secret = 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY'`，零重复复制；管理员后续将个人测试 Key 替换为企业账号 Key 时，仅更新这一处密钥，所有百炼 MCP 服务瞬时生效。
+  - 若用户选择**工作区共享默认 Key**：连接器自动绑定 `auth.secret = 'PLAZA_ALIYUN_BAILIAN_API_KEY'`，零重复复制；管理员后续将个人测试 Key 替换为企业账号 Key 时，仅更新这一处密钥，所有百炼 MCP 服务瞬时生效。
   - 若成员选择**使用我的个人 BYO Key**：在 `connector_connections` 上为当前 `userId` 创建/更新 `ownerType: 'member'` 连接及其专属加密凭据；调用时网关优先命中成员个人连接凭据，不消耗团队共享配额。
 - `allowManagedPlazaConnectors` 门禁：当工作区关闭该开关时，`POST /discover/install`、`POST /connectors` 与 `gateway.ts` 调用前检查 `sourceTrust === 'managed_plaza'`，返回 `403 managed_plaza_blocked_by_workspace_policy`。

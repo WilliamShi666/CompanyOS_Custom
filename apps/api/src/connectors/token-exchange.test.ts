@@ -545,7 +545,7 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
       providerType: 'mcp',
       enabled: true,
       status: 'active',
-      authSecret: 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY',
+      authSecret: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
       config: { url: 'https://dashscope.aliyuncs.com/api/v1/mcps/amap-maps/mcp', transport: 'http' },
     } as unknown as ConnectorRow);
     expect(gw.sourceTrust).toBe('managed_plaza');

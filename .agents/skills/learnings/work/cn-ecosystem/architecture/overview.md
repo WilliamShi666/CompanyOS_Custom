@@ -71,7 +71,7 @@ flowchart TB
 
 ### 链路 C：广场单 Key 双模式解析（工作区共享默认 + 成员自带 BYO）
 1. **调用解析顺序**（`db-deps-gateway.ts` + `credentials.ts`）：
-   - 显式 `connectionId` 凭据 → 当前成员个人连接（`ownerType: 'member'`, `ownerId: userId`）或成员个人广场 Key → 工作区共享连接（`ownerType: 'project'`）→ 项目共享广场密钥（`connectors.authSecret` → `project_secrets` 命名组，如 `KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY`）。
+   - 显式 `connectionId` 凭据 → 当前成员个人连接（`ownerType: 'member'`, `ownerId: userId`）或成员个人广场 Key → 工作区共享连接（`ownerType: 'project'`）→ 项目共享广场密钥（`connectors.authSecret` → `project_secrets` 命名组，如 `PLAZA_ALIYUN_BAILIAN_API_KEY`）。
 2. **管理员替换共享 Key**：更新项目级共享广场密钥后，所有绑定该 `plazaGroup` 且未设置个人 BYO 覆盖的连接器立即生效，无需逐个修改。
 3. **成员 BYO 覆盖**：成员在连接弹窗选择“Use My Own API Key”后写入 `ownerType: 'member'` 独立连接凭据，仅该成员调用生效。
 

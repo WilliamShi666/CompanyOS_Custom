@@ -9,6 +9,7 @@
  * and credential engine handle `token_exchange`, OAuth2 dialects, and dual-mode
  * plaza keys without per-vendor code branches.
  */
+import { PLAZA_SHARED_SECRET_NAMES } from '@kortix/shared/workspace-settings';
 import { cnMcpUrl } from './cn/host';
 import type { McpApp } from './mcp-apps';
 
@@ -21,9 +22,9 @@ const BEARER_AUTH = {
   prefix: 'Bearer',
 } as const;
 
-const BAILIAN_SHARED_SECRET = 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY';
-const MODELSCOPE_SHARED_SECRET = 'KORTIX_PLAZA_MODELSCOPE_API_KEY';
-const TENCENT_CLOUD_SHARED_SECRET = 'KORTIX_PLAZA_TENCENT_CLOUD_API_KEY';
+const BAILIAN_SHARED_SECRET = PLAZA_SHARED_SECRET_NAMES['aliyun-bailian'];
+const MODELSCOPE_SHARED_SECRET = PLAZA_SHARED_SECRET_NAMES.modelscope;
+const TENCENT_CLOUD_SHARED_SECRET = PLAZA_SHARED_SECRET_NAMES['tencent-cloud'];
 
 function bailianPlazaEntry(entry: {
   slug: string;

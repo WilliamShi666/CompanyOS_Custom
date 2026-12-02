@@ -53,12 +53,12 @@ describe('workspace settings registry', () => {
   });
 
   test('plazaSharedSecretName maps standard plaza groups', () => {
-    expect(PLAZA_SHARED_SECRET_NAMES['aliyun-bailian']).toBe('KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY');
-    expect(PLAZA_SHARED_SECRET_NAMES.modelscope).toBe('KORTIX_PLAZA_MODELSCOPE_API_KEY');
-    expect(PLAZA_SHARED_SECRET_NAMES['tencent-cloud']).toBe('KORTIX_PLAZA_TENCENT_CLOUD_API_KEY');
-    expect(plazaSharedSecretName('aliyun-bailian')).toBe('KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY');
-    expect(plazaSharedSecretName('modelscope')).toBe('KORTIX_PLAZA_MODELSCOPE_API_KEY');
-    expect(plazaSharedSecretName('tencent-cloud')).toBe('KORTIX_PLAZA_TENCENT_CLOUD_API_KEY');
+    expect(PLAZA_SHARED_SECRET_NAMES['aliyun-bailian']).toBe('PLAZA_ALIYUN_BAILIAN_API_KEY');
+    expect(PLAZA_SHARED_SECRET_NAMES.modelscope).toBe('PLAZA_MODELSCOPE_API_KEY');
+    expect(PLAZA_SHARED_SECRET_NAMES['tencent-cloud']).toBe('PLAZA_TENCENT_CLOUD_API_KEY');
+    expect(plazaSharedSecretName('aliyun-bailian')).toBe('PLAZA_ALIYUN_BAILIAN_API_KEY');
+    expect(plazaSharedSecretName('modelscope')).toBe('PLAZA_MODELSCOPE_API_KEY');
+    expect(plazaSharedSecretName('tencent-cloud')).toBe('PLAZA_TENCENT_CLOUD_API_KEY');
     expect(plazaSharedSecretName('unknown')).toBeNull();
     expect(plazaSharedSecretName(null)).toBeNull();
   });

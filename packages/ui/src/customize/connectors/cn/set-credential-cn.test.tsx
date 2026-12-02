@@ -70,8 +70,8 @@ mock.module('@kortix/sdk', () => ({
     items: mockSharedConfigured
       ? [
           {
-            identifier: 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY',
-            name: 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY',
+            identifier: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+            name: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
             project_id: 'p1',
             secret_id: 'sec_1',
             created_by: 'u1',
@@ -218,13 +218,13 @@ test('SetCredentialModal renders PlazaKeyModeSelector for aliyun-bailian and sup
     }),
   );
 
-  // Shared key is configured -> 1-click Save binds KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY
+  // Shared key is configured -> 1-click Save binds PLAZA_ALIYUN_BAILIAN_API_KEY
   await act(async () => {
     renderer.root.findByType('form').props.onSubmit({ preventDefault: () => {} });
     await flushQueries();
   });
   expect(secretBindings).toEqual([
-    { slug: 'bailian-amap', identifier: 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY' },
+    { slug: 'bailian-amap', identifier: 'PLAZA_ALIYUN_BAILIAN_API_KEY' },
   ]);
 
   // Switch to BYO mode and save personal key

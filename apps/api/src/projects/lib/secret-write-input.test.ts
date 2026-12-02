@@ -16,6 +16,35 @@ describe('resolveSecretWriteInput: names another part of Kortix owns', () => {
     expect(resolveSecretWriteInput({ name: 'TEAMS_WEBHOOK_URL', value: 'x' }, false)).toMatchObject({ ok: true });
     expect(resolveSecretWriteInput({ name: 'MY_MS_TEAMS_NOTE', value: 'x' }, false)).toMatchObject({ ok: true });
   });
+
+  test('plaza shared secret names (PLAZA_*) are accepted for connector broker while KORTIX_* remains reserved', () => {
+    expect(
+      resolveSecretWriteInput(
+        {
+          name: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+          identifier: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+          strategy: 'broker',
+          consumer: 'connector',
+          value: 'sk-test-bailian',
+        },
+        false,
+      ),
+    ).toMatchObject({
+      ok: true,
+      input: {
+        name: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+        identifier: 'PLAZA_ALIYUN_BAILIAN_API_KEY',
+        explicitStrategy: 'broker',
+        explicitConsumer: 'connector',
+      },
+    });
+    expect(
+      resolveSecretWriteInput(
+        { name: 'KORTIX_PLAZA_ALIYUN_BAILIAN_API_KEY', strategy: 'broker', consumer: 'connector', value: 'x' },
+        false,
+      ),
+    ).toMatchObject({ ok: false, status: 400 });
+  });
 });
 
 // CHARACTERIZATION of the strategy→consumer contract: which consumer each
