@@ -1,8 +1,8 @@
 ---
 title: China Domestic Ecosystem Connectors (中国本土生态连接器)
-status: Phase 0–2 implemented and verified on branch cn-ecosystem (2026-12-01); Phase 3 Channels scoped
+status: Phase 0–2 + Multi-Harness merged on dev and 20/20 Browser E2E PASS (2026-12-02); Phase 2.5 catalog audit & Phase 3 Channels queued
 owner: platform
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # 中国本土生态连接器规划与架构总览 (China Domestic Ecosystem Connectors)
@@ -58,7 +58,9 @@ updated: 2026-12-01
 - [Phase 1 架构设计](architecture/phase-1.md) — `token-exchange.ts` 契约、OAuth2 方言序列化、双模式 Key 解析与目录结构
 - [Phase 2 架构设计](architecture/phase-2.md) — `cn/host.ts` + `cn/server.ts` 宿主与四大套件工具契约设计
 
-### 4. 分阶段验收文档 (TDD + 安全 + 实机联调)
+### 4. 分阶段验收与交接文档 (TDD + 安全 + 实机联调)
 - [Phase 0 验收文档](acceptance/phase-0.md)
 - [Phase 1 验收文档](acceptance/phase-1.md)
 - [Phase 2 验收文档](acceptance/phase-2.md)
+- [统一浏览器端到端验收文档 (E2E-01 .. E2E-20)](acceptance/browser-e2e.md)
+- [2026-12-02 进度总结与跨会话交接文档](handoff-2026-12-02.md)
