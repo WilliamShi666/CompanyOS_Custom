@@ -67,19 +67,16 @@ test('concurrent buildSnapshot calls for the same snapshotName use isolated tar 
 
   const uploadedBodies: string[] = [];
 
-  globalThis.fetch = Object.assign(
-    async (_url: string, init?: RequestInit) => {
-      const idx = ++uploadCount;
-      if (idx === 2) {
-        await firstUploadFinished;
-        await secondUploadGate;
-      }
-      const body = init?.body as Blob;
-      uploadedBodies.push(await body.text());
-      return new Response('', { status: 200 });
-    },
-    { preconnect: originalFetch.preconnect },
-  );
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    const idx = ++uploadCount;
+    if (idx === 2) {
+      await firstUploadFinished;
+      await secondUploadGate;
+    }
+    const body = init?.body as Blob;
+    uploadedBodies.push(await body.text());
+    return new Response('', { status: 200 });
+  }) as unknown as typeof fetch;
 
   let templateSeq = 0;
   const adapter = new PlatinumAdapter({
