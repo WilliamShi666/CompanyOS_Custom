@@ -18,6 +18,7 @@ import {
 } from '@kortix/sdk';
 import { formatConnectorDisplayName } from '@kortix/shared/connector-sections';
 import { plazaSharedSecretName } from '@kortix/shared/workspace-settings';
+import { qk } from '@kortix/sdk/react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useUiRouter } from '../../../providers/ui-provider';
 import { useCallback, useRef, useState } from 'react';
@@ -31,6 +32,7 @@ import {
   type AppRef,
 } from '../connector-routes';
 import { useLocale, useTranslations } from '../../../i18n';
+import { connectorSyncErrorForSlug } from '../../sections/connector-connection-form';
 
 import type { SourceTrust } from '../cn/source-trust-badge';
 import {
@@ -87,53 +89,149 @@ async function fetchPlazaInstallState(
   };
 }
 
-async function applyPostInstallCredential(
+export interface PostInstallCredentialDeps {
+  setConnectorCredential: typeof setConnectorCredential;
+  upsertWorkspaceSecret: (
+    projectId: string,
+    input: Parameters<typeof upsertWorkspaceSecret>[1],
+  ) => Promise<unknown>;
+  setConnectorSecretBinding: typeof setConnectorSecretBinding;
+  reconcileMemberConnection: typeof reconcileMemberConnection;
+  updateConnectionCredential: typeof updateConnectionCredential;
+  syncConnectors: typeof syncConnectors;
+}
+
+const sdkPostInstallDeps: PostInstallCredentialDeps = {
+  setConnectorCredential,
+  upsertWorkspaceSecret,
+  setConnectorSecretBinding,
+  reconcileMemberConnection,
+  updateConnectionCredential,
+  syncConnectors,
+};
+
+export interface PostInstallCredentialResult {
+  configured: boolean;
+  savedWorkspaceSecret: boolean;
+  postSyncError: string | null;
+}
+
+async function runPostCredentialSync(
+  deps: Pick<PostInstallCredentialDeps, 'syncConnectors'>,
+  projectId: string,
+  slug: string,
+): Promise<string | null> {
+  try {
+    const sync = await deps.syncConnectors(projectId);
+    return connectorSyncErrorForSlug({ sync }, slug);
+  } catch (err) {
+    return err instanceof Error ? err.message : 'Sync failed';
+  }
+}
+
+export async function applyPostInstallCredential(
   projectId: string,
   slug: string,
   connectorLabel: string,
   plazaGroup: string | null | undefined,
   submission: InstallDialogSubmission | null,
-): Promise<boolean> {
-  if (!submission) return false;
+  deps: PostInstallCredentialDeps = sdkPostInstallDeps,
+): Promise<PostInstallCredentialResult> {
+  if (!submission) {
+    return { configured: false, savedWorkspaceSecret: false, postSyncError: null };
+  }
   if (submission.tokenExchange) {
-    await setConnectorCredential(projectId, slug, { token_exchange: submission.tokenExchange });
-    await syncConnectors(projectId).catch(() => null);
-    return true;
+    await deps.setConnectorCredential(projectId, slug, {
+      token_exchange: submission.tokenExchange,
+    });
+    const postSyncError = await runPostCredentialSync(deps, projectId, slug);
+    return { configured: true, savedWorkspaceSecret: false, postSyncError };
   }
   if (submission.plaza && plazaGroup) {
     const sharedSecretName = plazaSharedSecretName(plazaGroup);
     if (submission.plaza.mode === 'shared' && sharedSecretName) {
+      let savedWorkspaceSecret = false;
       if (submission.plaza.sharedKeyValue?.trim()) {
-        await upsertWorkspaceSecret(projectId, {
+        await deps.upsertWorkspaceSecret(projectId, {
           name: sharedSecretName,
           identifier: sharedSecretName,
           consumer: 'connector',
           strategy: 'broker',
           value: submission.plaza.sharedKeyValue.trim(),
         });
+        savedWorkspaceSecret = true;
       }
-      await setConnectorSecretBinding(projectId, slug, sharedSecretName);
-      await syncConnectors(projectId).catch(() => null);
-      return true;
+      await deps.setConnectorSecretBinding(projectId, slug, sharedSecretName);
+      const postSyncError = await runPostCredentialSync(deps, projectId, slug);
+      return { configured: true, savedWorkspaceSecret, postSyncError };
     }
     if (submission.plaza.mode === 'byo' && submission.plaza.byoKeyValue?.trim()) {
-      const connection = await reconcileMemberConnection(projectId, {
+      const connection = await deps.reconcileMemberConnection(projectId, {
         connector_alias: slug,
         label: connectorLabel.trim() || slug,
       });
-      await updateConnectionCredential(projectId, connection.connection_id, {
+      await deps.updateConnectionCredential(projectId, connection.connection_id, {
         value: submission.plaza.byoKeyValue.trim(),
       });
-      await syncConnectors(projectId).catch(() => null);
-      return true;
+      const postSyncError = await runPostCredentialSync(deps, projectId, slug);
+      return { configured: true, savedWorkspaceSecret: false, postSyncError };
     }
   }
   if (submission.apiKey?.trim()) {
-    await setConnectorCredential(projectId, slug, { value: submission.apiKey.trim() });
-    await syncConnectors(projectId).catch(() => null);
-    return true;
+    await deps.setConnectorCredential(projectId, slug, { value: submission.apiKey.trim() });
+    const postSyncError = await runPostCredentialSync(deps, projectId, slug);
+    return { configured: true, savedWorkspaceSecret: false, postSyncError };
   }
-  return false;
+  return { configured: false, savedWorkspaceSecret: false, postSyncError: null };
+}
+
+export interface InstallAndConfigureDeps extends InstallDeps, PostInstallCredentialDeps {}
+
+export async function runInstallWithSubmission(
+  deps: InstallAndConfigureDeps,
+  queryClient: QueryClient,
+  input: {
+    projectId: string;
+    target: InstallTarget;
+    connectors: readonly Pick<AdminConnector, 'slug' | 'provider' | 'name'>[];
+    name?: string;
+    asNewProfile?: boolean;
+    plazaGroup?: string | null;
+    submission?: InstallDialogSubmission | null;
+  },
+) {
+  const finalName = input.name?.trim() || input.target.appName;
+  const result = await runInstall(deps, {
+    projectId: input.projectId,
+    target: input.target,
+    connectors: input.connectors,
+    name: input.name,
+    asNewProfile: input.asNewProfile,
+    headers: input.submission?.headers,
+  });
+  const credentialResult = input.submission
+    ? await applyPostInstallCredential(
+        input.projectId,
+        result.slug,
+        finalName,
+        input.plazaGroup,
+        input.submission,
+        deps,
+      )
+    : { configured: false, savedWorkspaceSecret: false, postSyncError: null };
+
+  await invalidateConnections(queryClient, input.projectId);
+  if (credentialResult.savedWorkspaceSecret) {
+    await Promise.all([
+      queryClient
+        .invalidateQueries({ queryKey: ['workspace-secrets', input.projectId] })
+        .catch(() => undefined),
+      queryClient
+        .invalidateQueries({ queryKey: qk.project.secrets(input.projectId) })
+        .catch(() => undefined),
+    ]);
+  }
+  return { result, finalName, credentialResult };
 }
 
 /**
@@ -178,34 +276,34 @@ export function useInstall(
       /** Settles when every invalidated query has refetched. Never rejects. */
       const refresh = () => invalidateConnections(queryClient, projectId);
       setPendingKey(options.app?.slug ?? target.appName);
-      const finalName = options.name?.trim() || target.appName;
-      void runInstall(sdkInstallDeps, {
-        projectId,
-        target,
-        connectors: options.connectors,
-        name: options.name,
-        asNewProfile: options.asNewProfile,
-        headers: options.submission?.headers,
-      })
-        .then(async (result) => {
-          const failed = result.status === 'sync_failed';
-          let credentialConfigured = false;
-          if (!failed && options.submission) {
-            credentialConfigured = await applyPostInstallCredential(
-              projectId,
-              result.slug,
-              finalName,
-              options.plazaGroup,
-              options.submission,
+      void runInstallWithSubmission(
+        { ...sdkInstallDeps, ...sdkPostInstallDeps },
+        queryClient,
+        {
+          projectId,
+          target,
+          connectors: options.connectors,
+          name: options.name,
+          asNewProfile: options.asNewProfile,
+          plazaGroup: options.plazaGroup,
+          submission: options.submission,
+        },
+      )
+        .then(({ result, finalName, credentialResult }) => {
+          const initialFailed = result.status === 'sync_failed';
+          const effectiveError = credentialResult.configured
+            ? credentialResult.postSyncError
+            : initialFailed
+              ? result.error
+              : null;
+          if (effectiveError) {
+            warningToast(
+              t('installedSyncFailed', {
+                name: initialFailed ? result.name : finalName,
+                error: effectiveError,
+              }),
             );
-          }
-          // Before the navigation: the connector page reads the fresh list.
-          await refresh();
-          // The profile exists either way, so land on its page. A failed sync
-          // shows its reason and Retry there instead of opening Add account.
-          if (failed) {
-            warningToast(t('installedSyncFailed', { name: result.name, error: result.error }));
-          } else if (result.existing) {
+          } else if (result.status === 'installed' && result.existing) {
             successToast(t('installedAlready', { name: finalName }));
           } else {
             successToast(t('installed', { name: finalName }));
@@ -213,7 +311,10 @@ export function useInstall(
           router.push(
             connectorHref(projectId, result.slug, {
               app: options.app,
-              addAccount: !failed && !credentialConfigured && options.addAccount !== false,
+              addAccount:
+                !effectiveError &&
+                !credentialResult.configured &&
+                options.addAccount !== false,
             }),
           );
         })
