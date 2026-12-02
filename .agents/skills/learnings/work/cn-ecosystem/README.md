@@ -65,5 +65,8 @@ updated: 2026-12-02
 - [Phase 1 验收文档](acceptance/phase-1.md)
 - [Phase 2 验收文档](acceptance/phase-2.md)
 - [Phase 2.5 验收文档](acceptance/phase-2.5.md)
+- [Phase 3 架构设计（Wave 1 飞书 Channel）](architecture/phase-3.md)
+- [Phase 3 验收文档](acceptance/phase-3.md)
 - [统一浏览器端到端验收文档 (E2E-01 .. E2E-20)](acceptance/browser-e2e.md)
 - [2026-12-02 进度总结与跨会话交接文档](handoff-2026-12-02.md)
+- [2026-12-03 Phase 2.5 + Phase 3 Wave 1 交接文档](handoff-2026-12-03.md)
