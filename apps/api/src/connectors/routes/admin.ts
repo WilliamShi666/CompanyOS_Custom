@@ -204,15 +204,20 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       } catch (err) {
         // The egress guard refused the URL (private, local, non-https): the
         // user's input, never a server defect.
-        if (!(err instanceof UnsafeEgressError)) throw err;
-        return c.json(
-          {
-            error: INVALID_SOURCE_ADDRESS_CODE,
-            code: INVALID_SOURCE_ADDRESS_CODE,
-            message: `MCP server rejected: ${err.message}`,
-          },
-          400,
-        );
+        if (err instanceof UnsafeEgressError) {
+          return c.json(
+            {
+              error: INVALID_SOURCE_ADDRESS_CODE,
+              code: INVALID_SOURCE_ADDRESS_CODE,
+              message: `MCP server rejected: ${err.message}`,
+            },
+            400,
+          );
+        }
+        console.warn('[connectors] mcp-sign-in-check degraded on probe error', {
+          error: err instanceof Error ? err.name : typeof err,
+        });
+        return c.json({ requires_sign_in: true, one_click: false }, 200);
       }
     },
   );

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { UnsafeEgressError } from '../shared/ssrf-guard';
 import { discoverProtectedResourceOAuth2, mcpSignInCheck } from './oauth2-resource-discovery';
 
 type Route = (url: string, init?: RequestInit) => Response | Promise<Response>;
@@ -269,5 +270,48 @@ describe('mcpSignInCheck: can Kortix sign in to an MCP server in one click', () 
       requires_sign_in: false,
       one_click: false,
     });
+  });
+});
+
+describe('discoverProtectedResourceOAuth2 resilience & CN virtual host short-circuit', () => {
+  test('short-circuits https://cn.mcp.kortix.com/* without external probe', async () => {
+    let probed = false;
+    const result = await discoverProtectedResourceOAuth2(
+      { resourceUrl: 'https://cn.mcp.kortix.com/wecom', provider: 'mcp' },
+      {
+        fetchImpl: async () => {
+          probed = true;
+          return new Response('should not be called');
+        },
+      },
+    );
+    expect(probed).toBe(false);
+    expect(mcpSignInCheck(result)).toEqual({ requires_sign_in: true, one_click: false });
+  });
+
+  test('degrades cleanly when probe times out instead of throwing', async () => {
+    const result = await discoverProtectedResourceOAuth2(
+      { resourceUrl: 'https://slow.example.com/mcp', provider: 'mcp' },
+      {
+        fetchImpl: async () => {
+          throw new DOMException('The operation timed out.', 'TimeoutError');
+        },
+      },
+    );
+    expect(mcpSignInCheck(result)).toEqual({ requires_sign_in: true, one_click: false });
+    expect(result.warnings.some((w) => w.includes('timed out'))).toBe(true);
+  });
+
+  test('still rethrows UnsafeEgressError for private/non-https endpoints', async () => {
+    await expect(
+      discoverProtectedResourceOAuth2(
+        { resourceUrl: 'https://127.0.0.1/mcp', provider: 'mcp' },
+        {
+          fetchImpl: async () => {
+            throw new UnsafeEgressError('private address', 'https://127.0.0.1/mcp');
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(UnsafeEgressError);
   });
 });

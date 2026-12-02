@@ -102,8 +102,14 @@ export function sandboxCallbackUnreachableReason(): string | null {
 // One probe verdict is cached briefly: session create and restart are
 // user-facing paths and must not pay a fresh network round-trip on every call.
 const TUNNEL_PROBE_TTL_MS = 30_000;
-const TUNNEL_PROBE_TIMEOUT_MS = 3_000;
+const DEFAULT_TUNNEL_PROBE_TIMEOUT_MS = 8_000;
 let tunnelProbe: { base: string; reason: string | null; at: number } | null = null;
+
+export function tunnelProbeTimeoutMs(): number {
+  const raw = Number(process.env.KORTIX_TUNNEL_PROBE_TIMEOUT_MS);
+  if (Number.isFinite(raw) && raw >= 500 && raw <= 60_000) return Math.floor(raw);
+  return DEFAULT_TUNNEL_PROBE_TIMEOUT_MS;
+}
 
 /** Test seam: drop the cached verdict so a test can force a fresh probe. */
 export function resetTunnelProbeCache(): void {
@@ -138,7 +144,7 @@ export async function sandboxCallbackDeadTunnelReason(
   let reason: string | null = null;
   try {
     const res = await fetchImpl(`${base}/health`, {
-      signal: AbortSignal.timeout(TUNNEL_PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(tunnelProbeTimeoutMs()),
     });
     if (!res.ok) {
       reason =

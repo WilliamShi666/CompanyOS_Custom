@@ -363,6 +363,19 @@ describe('connector router: assertAllowedSourceAddress throw → structured 400 
     const text = await res.text();
     expect(text).not.toContain('invalid_source_address');
   });
+
+  test('POST /connectors/mcp-sign-in-check short-circuits cn.mcp.kortix.com without DNS lookup', async () => {
+    const { app } = buildRouter();
+    const res = await app.fetch(
+      new Request(`http://x/projects/${PROJECT}/connectors/mcp-sign-in-check`, {
+        method: 'POST',
+        headers: { ...admin, 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'https://cn.mcp.kortix.com/wecom' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ requires_sign_in: true, one_click: false });
+  });
 });
 
 // Characterize both public guards before sharing their string-only host policy.

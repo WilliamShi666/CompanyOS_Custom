@@ -14,6 +14,7 @@ import { getImpersonationContext } from '../shared/impersonation';
 import { parse as parseYaml } from 'yaml';
 import { hasEmailInboxes, loadSlackInstall, purgeLegacyEmailState } from '../channels/install-store';
 import { assertAllowedEndpointUrl, assertAllowedSourceAddress } from '../shared/source-address-guard';
+import { cnServiceForUrl } from './cn/host';
 import { safeEgressFetch, UnsafeEgressError } from '../shared/ssrf-guard';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { config } from '../config';
@@ -278,10 +279,13 @@ export async function discoverDraftConnectorAuth(
   return discoverConnectorAuthFromSource(await withProjectGitAuth(row), draft);
 }
 
+const DEFAULT_AUTH_DISCOVERY_TIMEOUT_MS = 10_000;
+
 /** Exported for contract tests (`unit-connector-spec-load-discovery.test.ts`). */
 export async function discoverConnectorAuthFromSource(
   project: GitBackedProject,
   draft: Record<string, unknown>,
+  options: { timeoutMs?: number } = {},
 ): Promise<ConnectorAuthDiscovery> {
   const provider = typeof draft.provider === 'string' ? draft.provider.toLowerCase() : '';
   if (
@@ -367,20 +371,25 @@ export async function discoverConnectorAuthFromSource(
   if (typeof endpoint !== 'string' || !endpoint.trim()) return EMPTY_AUTH_DISCOVERY;
   // A catalogue app Kortix signs in to with its own OAuth client takes a
   // bearer token, even when its server lists tools without one (Google's do).
-  if (provider === 'mcp' && mcpAppForUrl(endpoint)?.auth.kind === 'kortix_client') {
+  if (provider === 'mcp' && (mcpAppForUrl(endpoint)?.auth.kind === 'kortix_client' || cnServiceForUrl(endpoint))) {
     return discoverHttpAuthChallenge('Bearer', 'mcp endpoint');
   }
   assertAllowedEndpointUrl(endpoint);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_AUTH_DISCOVERY_TIMEOUT_MS;
   const isSseTransport =
     provider === 'mcp' &&
     typeof draft.transport === 'string' &&
     draft.transport.trim().toLowerCase() === 'sse';
   const probeSseGet = async () => {
     const controller = new AbortController();
+    const signal =
+      timeoutMs > 0
+        ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])
+        : controller.signal;
     const res = await safeEgressFetch(endpoint, {
       method: 'GET',
       headers: { Accept: 'text/event-stream' },
-      signal: controller.signal,
+      signal,
     });
     try {
       return discoverHttpAuthChallenge(res.headers.get('www-authenticate'), `${provider} endpoint`);
@@ -389,43 +398,59 @@ export async function discoverConnectorAuthFromSource(
       controller.abort();
     }
   };
-  if (isSseTransport) {
-    return probeSseGet();
-  }
-  const response = await safeEgressFetch(
-    endpoint,
-    provider === 'mcp' || provider === 'graphql'
-      ? {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: provider === 'mcp' ? 'application/json, text/event-stream' : 'application/json',
+  try {
+    if (isSseTransport) {
+      return await probeSseGet();
+    }
+    const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+    const response = await safeEgressFetch(
+      endpoint,
+      provider === 'mcp' || provider === 'graphql'
+        ? {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: provider === 'mcp' ? 'application/json, text/event-stream' : 'application/json',
+            },
+            body:
+              provider === 'mcp'
+                ? JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/list',
+                    params: {},
+                  })
+                : JSON.stringify({ query: 'query{__typename}' }),
+            ...(signal ? { signal } : {}),
+          }
+        : {
+            method: 'HEAD',
+            headers: { Accept: 'application/json, */*' },
+            ...(signal ? { signal } : {}),
           },
-          body:
-            provider === 'mcp'
-              ? JSON.stringify({
-                  jsonrpc: '2.0',
-                  id: 1,
-                  method: 'tools/list',
-                  params: {},
-                })
-              : JSON.stringify({ query: 'query{__typename}' }),
-        }
-      : { method: 'HEAD', headers: { Accept: 'application/json, */*' } },
-  );
-  if (
-    provider === 'mcp' &&
-    (response.status === 405 || response.status === 404) &&
-    !response.headers.get('www-authenticate') &&
-    /\/sse(\/|$)/i.test(new URL(endpoint).pathname)
-  ) {
-    await response.body?.cancel().catch(() => {});
-    return probeSseGet();
+    );
+    if (
+      provider === 'mcp' &&
+      (response.status === 405 || response.status === 404) &&
+      !response.headers.get('www-authenticate') &&
+      /\/sse(\/|$)/i.test(new URL(endpoint).pathname)
+    ) {
+      await response.body?.cancel().catch(() => {});
+      return await probeSseGet();
+    }
+    return discoverHttpAuthChallenge(
+      response.headers.get('www-authenticate'),
+      `${provider} endpoint`,
+    );
+  } catch (err) {
+    if (err instanceof UnsafeEgressError) throw err;
+    return {
+      ...EMPTY_AUTH_DISCOVERY,
+      warnings: [
+        `auth discovery probe failed: ${err instanceof Error ? err.message : 'network error'}`,
+      ],
+    };
   }
-  return discoverHttpAuthChallenge(
-    response.headers.get('www-authenticate'),
-    `${provider} endpoint`,
-  );
 }
 
 /**

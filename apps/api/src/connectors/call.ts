@@ -1140,6 +1140,8 @@ export function mcpJsonRpcError(data: unknown, secret?: string | null): string |
   return `${code} ${message}`;
 }
 
+const DEFAULT_MCP_LIST_TIMEOUT_MS = 15_000;
+
 /** List an MCP connector's tools through the same auth path used for tool calls. */
 export async function listMcpTools(opts: {
   url: string;
@@ -1149,9 +1151,16 @@ export async function listMcpTools(opts: {
   secret?: string | null;
   now?: () => Date;
   signal?: AbortSignal;
+  timeoutMs?: number;
   fetchImpl: FetchImpl;
 }): Promise<any[]> {
   const auth = opts.auth ?? NO_AUTH;
+  const budgetMs = opts.timeoutMs ?? DEFAULT_MCP_LIST_TIMEOUT_MS;
+  const timeoutSignal = budgetMs > 0 ? AbortSignal.timeout(budgetMs) : undefined;
+  const effectiveSignal =
+    opts.signal && timeoutSignal
+      ? AbortSignal.any([opts.signal, timeoutSignal])
+      : (opts.signal ?? timeoutSignal);
   let result: ExecResult;
   try {
     result = await performMcpExchange({
@@ -1164,9 +1173,14 @@ export async function listMcpTools(opts: {
       params: {},
       fetchImpl: opts.fetchImpl,
       now: opts.now ?? (() => new Date()),
-      signal: opts.signal,
+      signal: effectiveSignal,
     });
   } catch (err) {
+    if (timeoutSignal?.aborted && !opts.signal?.aborted) {
+      const timeoutErr = new Error(`MCP tools/list failed: timed out after ${budgetMs}ms`);
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
     if (
       err instanceof Error &&
       (err.message.startsWith('connector_egress_blocked:') ||

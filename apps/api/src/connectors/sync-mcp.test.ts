@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import type { ConnectorSpec } from '../projects/connectors';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
 import type { GitBackedProject } from '../projects/git';
+import { listMcpTools } from './call';
 import {
   catalogPersistenceState,
+  discoverConnectorAuthFromSource,
   mcpCatalogCredentialError,
   rematerializeCatalogAfterCredentialUpdate,
   resolveCatalog,
@@ -450,5 +452,31 @@ describe('MCP catalog materialization', () => {
     expect(seenMethods).toEqual(['GET', 'POST', 'POST', 'POST']);
     expect(result.error).toBeUndefined();
     expect(result.actions.map((a) => a.path)).toEqual(['ssetool']);
+  });
+
+  test('listMcpTools aborts cleanly when upstream exceeds timeoutMs', async () => {
+    await expect(
+      listMcpTools({
+        url: 'https://slow.example.com/mcp',
+        timeoutMs: 25,
+        fetchImpl: async (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener(
+              'abort',
+              () => reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError')),
+              { once: true },
+            );
+          }),
+      }),
+    ).rejects.toThrow(/timed out/i);
+  });
+
+  test('discoverConnectorAuthFromSource returns bearer for cn.mcp.kortix.com without DNS lookup', async () => {
+    const discovery = await discoverConnectorAuthFromSource(UNUSED_PROJECT, {
+      provider: 'mcp',
+      url: 'https://cn.mcp.kortix.com/wecom',
+    });
+    expect(discovery.status).toBe('detected');
+    expect(discovery.recommended?.type).toBe('bearer');
   });
 });

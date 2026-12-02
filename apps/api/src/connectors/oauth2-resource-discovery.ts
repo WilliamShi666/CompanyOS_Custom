@@ -13,6 +13,8 @@
  * credentials; it interprets metadata only.
  */
 import type { OAuth2ApplicationInput } from '@kortix/api-contract';
+import { UnsafeEgressError } from '../shared/ssrf-guard';
+import { cnServiceForUrl } from './cn/host';
 import { kortixClientApplication } from './mcp-apps';
 import {
   type AuthorizationServerMetadata,
@@ -198,9 +200,32 @@ export async function discoverProtectedResourceOAuth2(
 ): Promise<ProtectedResourceOAuth2Discovery> {
   const kortix = kortixClientApplication(input.resourceUrl);
   if (kortix) return kortixClientDiscovery(input.resourceUrl, kortix);
+  if (cnServiceForUrl(input.resourceUrl)) {
+    return {
+      resource_url: input.resourceUrl,
+      requires_authorization: true,
+      scopes: [],
+      warnings: [
+        'In-process CN MCP adapter uses guided connector setup rather than RFC 9728 OAuth discovery.',
+      ],
+    };
+  }
   const resourceUrl = new URL(input.resourceUrl);
   const warnings: string[] = [];
-  const response = await probe(input.resourceUrl, input.provider, runtime);
+  let response: Response;
+  try {
+    response = await probe(input.resourceUrl, input.provider, runtime);
+  } catch (err) {
+    if (err instanceof UnsafeEgressError) throw err;
+    return {
+      resource_url: input.resourceUrl,
+      requires_authorization: true,
+      scopes: [],
+      warnings: [
+        'Unauthenticated probe failed or timed out; automatic OAuth discovery was skipped.',
+      ],
+    };
+  }
   if (response.ok) {
     return {
       resource_url: input.resourceUrl,
