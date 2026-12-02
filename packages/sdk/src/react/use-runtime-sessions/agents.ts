@@ -62,6 +62,7 @@ export function useRuntimeAgents(options?: { directory?: string; projectId?: str
       const data = unwrap(result);
       return Array.isArray(data) ? data : Object.values(data as Record<string, Agent>);
     },
+    ...contract('config'),
     enabled: projectId ? true : runtimeReady,
     staleTime: projectId ? 30_000 : Infinity,
     gcTime: 10 * 60 * 1000,

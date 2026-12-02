@@ -154,17 +154,47 @@ const formatErrorMessage = (message: string, context?: ErrorContext): string => 
   return `${prefix}: ${message}`;
 };
 
+const TRANSPORT_FAILURE_MESSAGES = [
+  'Failed to fetch',
+  'Load failed',
+  'NetworkError when attempting to fetch resource.',
+  'Network request failed',
+] as const;
+
+function isTransientNetworkFailure(error: unknown, status: unknown): boolean {
+  if (typeof status === 'number') return false;
+  const message =
+    typeof (error as { message?: unknown } | null)?.message === 'string'
+      ? (error as { message: string }).message.trim()
+      : '';
+  return TRANSPORT_FAILURE_MESSAGES.some(
+    (prefix) => message === prefix || message.startsWith(`${prefix}:`),
+  );
+}
+
 export const handleApiError = (
   error: any,
   context: ErrorContext | undefined,
   tI18nComplete: UiTranslator,
 ): void => {
   const status = error?.status || error?.response?.status;
-  // Expected 4xx (auth, validation, forbidden, not-found, etc.) should not
-  // light up the Next.js dev overlay — they're user-facing business outcomes
-  // we already surface via toast. Keep server errors and network failures
-  // at console.error so real bugs still surface.
-  if (typeof status === 'number' && status >= 400 && status < 500) {
+  const errorMessage = typeof error?.message === 'string' ? error.message : '';
+  const isServerDeadline503 = status === 503 && isServerDeadlineNoiseMessage(errorMessage);
+  const isGitMirrorUnavailable503 =
+    status === 503 && isGitMirrorUnavailableNoiseMessage(errorMessage);
+  const isDeployInProgress503 = status === 503 && error?.code === 'deploy_in_progress';
+
+  // Expected 4xx and transient transport/timeout/restart failures should not
+  // light up the Next.js dev error overlay as an unhandled Console TypeError —
+  // log via console.warn instead while keeping toast/telemetry behavior intact.
+  if (
+    (typeof status === 'number' && status >= 400 && status < 500) ||
+    isSilentTimeoutError(error) ||
+    isServerDeadline503 ||
+    isGitMirrorUnavailable503 ||
+    isDeployInProgress503 ||
+    isTransientNetworkFailure(error, status)
+  ) {
     console.warn('API Error:', error, context);
   } else {
     console.error('API Error:', error, context);
@@ -215,24 +245,6 @@ export const handleApiError = (
   // a different message (`sandbox waking up`, `HTTP 503: Service Unavailable`)
   // still reports — only the typed deadline message the API's
   // `RequestDeadlineHTTPException` emits is excluded.
-  const errorMessage = typeof error?.message === 'string' ? error.message : '';
-  const isServerDeadline503 = status === 503 && isServerDeadlineNoiseMessage(errorMessage);
-  // The API's transient git-mirror 503 (`code: 'git_mirror_unavailable'`,
-  // message `git mirror is temporarily unavailable`) is the SAME expected,
-  // retryable degradation class as the server deadline above: the API already
-  // classifies the cause out of its OWN Sentry and answers a clean 503 +
-  // Retry-After; a session start that cold-clones the project mirror simply
-  // got a transient GitHub-edge/credential blip. Capturing it here pages the
-  // FRONTEND Sentry (app 2346967) for noise — Better Stack pattern `b4d05df2…`.
-  // The telemetry-side backstop for leak paths lives in browser-error-noise.ts
-  // (`isGitMirrorUnavailableNoiseMessage`); a genuine 503 with another
-  // message/code still reports.
-  const isGitMirrorUnavailable503 =
-    status === 503 && isGitMirrorUnavailableNoiseMessage(errorMessage);
-  // The previous API tasks answer `503 deploy_in_progress` while a release
-  // migration they predate rolls out (`resolveSessionInsertFailure`): accepted
-  // deploy downtime. The toast tells the user to retry; nothing to report.
-  const isDeployInProgress503 = status === 503 && error?.code === 'deploy_in_progress';
   const reportsServerError =
     status >= 500 && !isServerDeadline503 && !isGitMirrorUnavailable503 && !isDeployInProgress503;
   if (reportsServerError || error?.code === 'NETWORK_ERROR') {

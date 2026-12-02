@@ -18,6 +18,7 @@ import {
   resolveGateState,
   routeSessionIdFromParams,
   shouldPollForApproval,
+  unavailableSelfHealRefetchInterval,
   type AccessGateState,
 } from './project-access-boundary';
 
@@ -566,5 +567,40 @@ describe('one GET /projects/:id per project page load', () => {
       await client.invalidateQueries({ queryKey: qk.project.summary(PROJECT), refetchType: 'none' });
     });
     expect(gets).toBe(1);
+  });
+});
+
+describe('unavailableSelfHealRefetchInterval', () => {
+  test('retries transient unavailable errors with capped backoff and ignores 403/404 or settled data', () => {
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: undefined, error: new TypeError('Failed to fetch'), errorUpdateCount: 1 },
+      }),
+    ).toBe(2_000);
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: undefined, error: { status: 503 }, errorUpdateCount: 3 },
+      }),
+    ).toBe(8_000);
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: undefined, error: { status: 503 }, errorUpdateCount: 10 },
+      }),
+    ).toBe(15_000);
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: undefined, error: { status: 403 }, errorUpdateCount: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: undefined, error: { status: 404 }, errorUpdateCount: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      unavailableSelfHealRefetchInterval({
+        state: { status: 'error', data: { project_id: 'p1' }, error: new TypeError('Failed to fetch'), errorUpdateCount: 1 },
+      }),
+    ).toBe(false);
   });
 });

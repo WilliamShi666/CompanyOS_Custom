@@ -220,6 +220,14 @@ export function routeSessionIdFromParams(params: Record<string, unknown> | null 
  * load before). A user switch empties the cache before the new user is
  * published (`resetClientState`).
  */
+export function unavailableSelfHealRefetchInterval(query: {
+  state: { status: string; data?: unknown; error?: unknown; errorUpdateCount: number };
+}): number | false {
+  if (query.state.status !== 'error' || query.state.data !== undefined) return false;
+  if (gateStateForError(query.state.error) !== 'unavailable') return false;
+  return Math.min(2_000 * 2 ** Math.max(0, query.state.errorUpdateCount - 1), 15_000);
+}
+
 export function projectGateQuery(projectId: string) {
   return {
     queryKey: qk.project.summary(projectId),
@@ -258,6 +266,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
     // Keep a gone verdict across remounts; transient errors may recover.
     retryOnMount: (query) => errorStatus(query.state.error) !== 404,
     refetchOnMount: (query) => errorStatus(query.state.error) === 404 ? false : 'always',
+    refetchInterval: unavailableSelfHealRefetchInterval,
   });
 
   // Do not speculate on inaccessible projects: a deleted URL must settle

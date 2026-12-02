@@ -56,6 +56,9 @@ beforeEach(() => {
 
 type Config = {
   retry?: (failureCount: number, error: unknown) => boolean;
+  refetchInterval?: (query: {
+    state: { status: string; data?: unknown; error?: unknown; errorUpdateCount: number };
+  }) => number | false;
   queryKey?: unknown[];
   enabled?: boolean;
 };
@@ -115,5 +118,21 @@ describe('useRuntimeProviders runtime query retry policy (no project route)', ()
     );
     expect(config.retry!(0, bootRace)).toBe(true);
     expect(config.retry!(10, bootRace)).toBe(false);
+  });
+
+  test('self-heals after transient transport errors without polling 4xx errors', () => {
+    routeProjectId = 'P1';
+    const config = providers.useRuntimeProviders() as Config;
+    expect(typeof config.refetchInterval).toBe('function');
+    expect(
+      config.refetchInterval!({
+        state: { status: 'error', data: undefined, error: new TypeError('Failed to fetch'), errorUpdateCount: 1 },
+      }),
+    ).toBeGreaterThan(0);
+    expect(
+      config.refetchInterval!({
+        state: { status: 'error', data: undefined, error: new ApiError('Forbidden', { status: 403 }), errorUpdateCount: 1 },
+      }),
+    ).toBe(false);
   });
 });

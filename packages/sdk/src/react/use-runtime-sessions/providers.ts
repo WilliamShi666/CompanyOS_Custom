@@ -33,6 +33,14 @@ function isClientError(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500;
 }
 
+function selfHealExceptClientError(query: {
+  state: { status: string; data?: unknown; error?: unknown; errorUpdateCount: number };
+}): number | false {
+  if (isClientError(query.state.error)) return false;
+  const interval = contract('config').refetchInterval;
+  return typeof interval === 'function' ? interval(query) : interval;
+}
+
 /**
  * The composer's provider list. On a project route: the project's gateway
  * catalog (`GET /projects/:id/model-picker`) as the single `kortix` provider —
@@ -58,9 +66,11 @@ export function useRuntimeProviders() {
       });
       return projectLlmCatalogToProviderList(catalog);
     },
+    ...contract('config'),
     enabled: !!projectId,
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
+    refetchInterval: selfHealExceptClientError,
     retry: (failureCount, error) => !isClientError(error) && failureCount < 10,
     retryDelay: (attempt) => Math.min(1000 * Math.pow(2, attempt), 8000),
   });
@@ -85,9 +95,11 @@ export function useRuntimeProviders() {
       }
       return providers;
     },
+    ...contract('config'),
     enabled: !projectId && runtimeReady,
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
+    refetchInterval: selfHealExceptClientError,
     // The boot race (sandbox up, providers not yet wired) self-heals: keep
     // retrying with capped exponential backoff until real models appear.
     retry: (failureCount, error) => !isClientError(error) && failureCount < 10,

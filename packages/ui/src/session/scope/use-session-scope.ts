@@ -234,11 +234,21 @@ export function useSessionScope({ projectId, sessionId, agentName }: UseSessionS
       projectConfigState === undefined ||
       projectConfigState.status === 'pending');
 
+function scopeSelfHealRefetchInterval(query: {
+  state: { status: string; data?: unknown; error?: unknown; errorUpdateCount: number };
+}): number | false {
+  const status = (query.state.error as { status?: number } | null | undefined)?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) return false;
+  const interval = contract('config').refetchInterval;
+  return typeof interval === 'function' ? interval(query) : interval;
+}
+
   const scopeQuery = useQuery({
     queryKey: sessionScopeQueryKey(projectId, sessionId),
     queryFn: () => getProjectSessionScope(projectId as string, sessionId as string),
     enabled: Boolean(projectId && sessionId),
     retry: false,
+    refetchInterval: scopeSelfHealRefetchInterval,
     // `useSessionScope` mounts from several sibling surfaces on one session
     // view at once (the composer, the permission prompt, the overrides
     // toolbar, the scope control) — `staleTime: 0` meant every one of them
@@ -268,6 +278,7 @@ export function useSessionScope({ projectId, sessionId, agentName }: UseSessionS
     queryFn: () => loadSessionScopeCatalog(projectId as string, catalogSources, catalogPermits),
     enabled: Boolean(projectId) && catalogPermitsResolved,
     retry: false,
+    refetchInterval: scopeSelfHealRefetchInterval,
     staleTime: 30_000,
   });
 
