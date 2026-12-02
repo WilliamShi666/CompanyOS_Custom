@@ -800,6 +800,48 @@ describe('toToolView — harness-neutral tool fields', () => {
     ]);
   });
 
+  test('Codex apply_patch: extracts files from input.changes (array or record) when metadata.files is absent', () => {
+    const arrayView = toToolView(
+      toolPart(
+        'apply_patch',
+        done({
+          changes: [
+            { path: 'src/a.ts', kind: 'add', diff: '+hello' },
+            { path: 'src/b.ts', kind: { type: 'update' }, diff: '@@', move_path: 'src/b2.ts' },
+            { path: 'src/gone.ts', kind: 'delete' },
+          ],
+        }),
+      ),
+    );
+    expect(arrayView.files).toEqual([
+      { path: 'src/a.ts', type: 'add', patch: '+hello' },
+      { path: 'src/b.ts', type: 'update', patch: '@@', movePath: 'src/b2.ts' },
+      { path: 'src/gone.ts', type: 'delete' },
+    ]);
+
+    const recordView = toToolView(
+      toolPart(
+        'apply_patch',
+        done({
+          changes: {
+            'src/c.ts': { type: 'update', diff: '@@ -1 +1 @@' },
+            'src/d.ts': { kind: 'delete' },
+          },
+        }),
+      ),
+    );
+    expect(recordView.files).toEqual([
+      { path: 'src/c.ts', type: 'update', patch: '@@ -1 +1 @@' },
+      { path: 'src/d.ts', type: 'delete' },
+    ]);
+  });
+
+  test('Hermes patch: falls back to inputPath when metadata.files and input.changes are absent', () => {
+    const view = toToolView(toolPart('patch', done({ path: '/w/h.py', patch: '@@' })));
+    expect(view.kind).toBe('apply_patch');
+    expect(view.files).toEqual([{ path: '/w/h.py' }]);
+  });
+
   test('question answers, on either harness', () => {
     const view = toToolView(
       toolPart('question', done({ questions: [] }, { answers: [['Yes'], ['a', 'b']] })),

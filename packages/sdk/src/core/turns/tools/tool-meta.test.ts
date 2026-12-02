@@ -45,6 +45,18 @@ describe('getToolPrimaryArg', () => {
     expect(getToolPrimaryArg(part('edit', {}))).toBe('');
   });
 
+  test('multi-harness file tool aliases resolve their basename via toolKind + inputPath', () => {
+    expect(getToolPrimaryArg(part('Read', { file_path: '/w/src/a.ts' }))).toBe('a.ts');
+    expect(getToolPrimaryArg(part('Write', { file_path: '/w/out/b.md' }))).toBe('b.md');
+    expect(getToolPrimaryArg(part('Edit', { file_path: '/w/src/c.ts' }))).toBe('c.ts');
+    expect(getToolPrimaryArg(part('MultiEdit', { file_path: '/w/src/d.ts' }))).toBe('d.ts');
+    expect(getToolPrimaryArg(part('NotebookEdit', { notebook_path: '/w/n.ipynb' }))).toBe('n.ipynb');
+    expect(getToolPrimaryArg(part('read_file', { path: '/w/r.py' }))).toBe('r.py');
+    expect(getToolPrimaryArg(part('write_file', { path: '/w/w.py' }))).toBe('w.py');
+    expect(getToolPrimaryArg(part('create_file', { path: '/w/cr.py' }))).toBe('cr.py');
+    expect(getToolPrimaryArg(part('edit_file', { path: '/w/e.py' }))).toBe('e.py');
+  });
+
   test('grep quotes its pattern and names where it looked', () => {
     expect(getToolPrimaryArg(part('grep', { pattern: 'foo', path: '/src/lib/' }))).toBe(
       '"foo" in lib',
@@ -116,5 +128,40 @@ describe('contextToolTrigger', () => {
     expect(contextToolTrigger(part('read'), labels).title).toBe('Lire');
     expect(contextToolTrigger(part('grep'), labels).title).toBe('Chercher');
     expect(contextToolTrigger(part('bash'), labels).title).toBe('Shell');
+  });
+
+  test('multi-harness file tool aliases fall back to their toolKind label', () => {
+    expect(contextToolTrigger(part('Read', { file_path: '/w/a.ts' }))).toEqual({
+      title: 'Read',
+      subtitle: 'a.ts',
+    });
+    expect(contextToolTrigger(part('read_file', { path: '/w/r.py' }), { read: 'Lire' })).toEqual({
+      title: 'Lire',
+      subtitle: 'r.py',
+    });
+    expect(contextToolTrigger(part('Write', { file_path: '/w/b.md' }))).toEqual({
+      title: 'Write',
+      subtitle: 'b.md',
+    });
+    expect(contextToolTrigger(part('write_file', { path: '/w/c.md' }))).toEqual({
+      title: 'Write',
+      subtitle: 'c.md',
+    });
+    expect(contextToolTrigger(part('Edit', { file_path: '/w/d.ts' }))).toEqual({
+      title: 'Edit',
+      subtitle: 'd.ts',
+    });
+    expect(contextToolTrigger(part('NotebookEdit', { notebook_path: '/w/n.ipynb' }))).toEqual({
+      title: 'Edit',
+      subtitle: 'n.ipynb',
+    });
+    expect(contextToolTrigger(part('patch', { path: '/w/p.ts' }))).toEqual({
+      title: 'Apply Patch',
+      subtitle: '/w/p.ts',
+    });
+    expect(contextToolTrigger(part('patch_file', { path: '/w/p2.ts' }))).toEqual({
+      title: 'Apply Patch',
+      subtitle: '/w/p2.ts',
+    });
   });
 });

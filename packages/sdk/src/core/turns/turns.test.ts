@@ -336,12 +336,35 @@ describe('computeStatusFromPart', () => {
   });
 
   test('preserves unknown boundary names through the live turn caller', () => {
-    for (const tool of ['oc-read', 'apply-patch', 'morph-edit', 'context-info', 'constructor', '__proto__', '', 'IMAGE_SEARCH']) {
+    for (const tool of ['context-info', 'constructor', '__proto__', '', 'IMAGE_SEARCH']) {
       expect(getTurnStatus([{ part: toolPart(tool) }])).toBe('Working on it...');
     }
     expect(getTurnStatus([{ part: toolPart('image_search') }])).toBe('Searching for images...');
     expect(getTurnStatus([{ part: toolPart('image-search') }])).toBe('Searching for images...');
     expect(computeStatusFromPart(undefined)).toBeUndefined();
+  });
+
+  test('falls back to toolKind for multi-harness file and prefixed aliases', () => {
+    for (const tool of ['oc-read', 'Read', 'read_file', 'file_read']) {
+      expect(computeStatusFromPart(toolPart(tool))).toBe('Reading files...');
+    }
+    for (const tool of [
+      'apply-patch',
+      'morph-edit',
+      'Write',
+      'write_file',
+      'file_write',
+      'create_file',
+      'Edit',
+      'MultiEdit',
+      'NotebookEdit',
+      'edit_file',
+      'file_edit',
+      'patch',
+      'patch_file',
+    ]) {
+      expect(computeStatusFromPart(toolPart(tool))).toBe('Making changes...');
+    }
   });
 
   test('maps agent orchestration tools to delegation status', () => {

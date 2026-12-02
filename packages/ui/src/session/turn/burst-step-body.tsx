@@ -1,5 +1,5 @@
 import type { SessionLogBurstStep, ToolCallBlock } from '@kortix/sdk';
-import { normalizeActivityToolName } from '@kortix/sdk';
+import { toolKind } from '@kortix/sdk';
 import { ActivityFileChipStep, isFileChipCall } from './activity-file-chips';
 import { ActivityGroupStep } from './activity-group-step';
 import { ActivityStep, StepLabelRow } from './activity-step';
@@ -24,8 +24,8 @@ const hostRow = (call: ToolCallBlock) => ToolRegistry.replaced(call.name, call.k
 function isFileChipRun(calls: ReadonlyArray<ToolCallBlock>): boolean {
   const first = calls[0];
   if (!first || !isFileChipCall(first) || calls.some(hostRow)) return false;
-  const name = normalizeActivityToolName(first.name);
-  return calls.every((call) => isFileChipCall(call) && normalizeActivityToolName(call.name) === name);
+  const kind = toolKind(first.name);
+  return calls.every((call) => isFileChipCall(call) && toolKind(call.name) === kind);
 }
 
 /**

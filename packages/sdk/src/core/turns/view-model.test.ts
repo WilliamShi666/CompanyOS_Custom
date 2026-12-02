@@ -268,6 +268,38 @@ describe('toolViewModel — Claude Code edits', () => {
       ],
     });
   });
+
+  test('NotebookEdit resolves notebook_path and Write/Read resolve Claude Code tool names', () => {
+    const nb = classifyToolPart('NotebookEdit', {
+      status: 'completed',
+      input: { notebook_path: '/repo/n.ipynb', new_source: 'print(1)' },
+      output: 'ok',
+      title: '',
+      metadata: {},
+      time: { start: 0, end: 1 },
+    });
+    expect(toolViewModel(nb)).toEqual({ kind: 'file-edit', path: '/repo/n.ipynb', diff: undefined });
+
+    const wr = classifyToolPart('Write', {
+      status: 'completed',
+      input: { file_path: '/repo/out.md', content: '# Hi' },
+      output: 'ok',
+      title: '',
+      metadata: {},
+      time: { start: 0, end: 1 },
+    });
+    expect(toolViewModel(wr)).toEqual({ kind: 'file-write', path: '/repo/out.md', preview: '# Hi' });
+
+    const rd = classifyToolPart('Read', {
+      status: 'completed',
+      input: { file_path: '/repo/in.md' },
+      output: 'body',
+      title: '',
+      metadata: {},
+      time: { start: 0, end: 1 },
+    });
+    expect(toolViewModel(rd)).toEqual({ kind: 'file-read', path: '/repo/in.md', preview: 'body' });
+  });
 });
 
 describe('toolViewModel — search (grep/glob)', () => {

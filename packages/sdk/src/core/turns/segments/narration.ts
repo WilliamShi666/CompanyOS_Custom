@@ -715,7 +715,7 @@ export function narrateStep(family: StepFamily, calls: ReadonlyArray<ToolPart | 
 
   switch (family) {
     case 'explore': {
-      const reads = parts.filter((p) => normalizeName(p.tool) === 'read').length;
+      const reads = parts.filter((p) => toolKind(p.tool) === 'read').length;
       if (reads === n) return `Read ${n} ${plural(n, 'file', 'files')}`;
       if (reads === 0) return 'Looked through your files';
       return `Looked through your files · ${reads} read`;
@@ -723,7 +723,7 @@ export function narrateStep(family: StepFamily, calls: ReadonlyArray<ToolPart | 
     case 'edit': {
       // Count files, not calls: a write then an edit of one file is one file.
       const files = new Set(parts.map((p) => inputPath(rawInput(p))).filter(Boolean)).size || n;
-      const verb = parts.every((p) => normalizeName(p.tool) === 'write') ? 'Wrote' : 'Updated';
+      const verb = parts.every((p) => toolKind(p.tool) === 'write') ? 'Wrote' : 'Updated';
       if (files === 1) return arg ? `${verb} ${arg}` : `${verb} a file`;
       return `${verb} ${files} files`;
     }
@@ -927,7 +927,7 @@ export function narrateFailedStep(family: StepFamily, calls: ReadonlyArray<ToolP
       return "Couldn't read your files";
     case 'edit': {
       if (parts.length === 1) {
-        const verb = normalizeName(parts[0].tool) === 'write' ? 'write' : 'update';
+        const verb = toolKind(parts[0].tool) === 'write' ? 'write' : 'update';
         return arg ? `Couldn't ${verb} ${arg}` : `Couldn't ${verb} a file`;
       }
       return "Couldn't update some files";

@@ -11,6 +11,7 @@
 
 import { extractGatewayErrorDetails, rawErrorText, unwrapError } from './errors';
 import { isReasoningPart, isTextPart, isToolPart } from './parts';
+import { toolKind } from './tool-kind';
 import type {
   MessageInfoLike,
   MessageWithPartsLike,
@@ -173,7 +174,9 @@ export function computeStatusFromPart(part: PartLike | undefined): string | unde
   if (!part) return undefined;
 
   if (isToolPart(part)) {
-    return TOOL_STATUS.get((part as ToolPartLike).tool) ?? 'Working on it...';
+    const tool = (part as ToolPartLike).tool;
+    const kind = toolKind(tool);
+    return TOOL_STATUS.get(tool) ?? (kind !== 'other' ? TOOL_STATUS.get(kind) : undefined) ?? 'Working on it...';
   }
 
   if (isReasoningPart(part)) {

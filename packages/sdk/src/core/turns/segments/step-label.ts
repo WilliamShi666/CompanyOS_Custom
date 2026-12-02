@@ -10,6 +10,7 @@
  */
 import type { Part } from '../../runtime/client';
 import { isReasoningPart, isToolPart } from '../parts';
+import { toolKind } from '../tool-kind';
 import { humanizeSearchQuery } from '../tools/search-query';
 import { normalizeActivityToolName } from './session-activity-groups';
 import { isToolCallBlock, toolPartOf } from '../../session-log/tool-call';
@@ -75,10 +76,10 @@ interface VerbSpec {
 }
 
 const VERBS: Record<string, VerbSpec> = {
-  read: { verb: 'Read', running: 'Reading', objectKeys: ['filePath', 'path', 'file'] },
-  write: { verb: 'Wrote', running: 'Writing', objectKeys: ['filePath', 'path', 'file'] },
-  edit: { verb: 'Edited', running: 'Editing', objectKeys: ['filePath', 'path', 'file'] },
-  apply_patch: { verb: 'Edited', running: 'Editing', objectKeys: ['filePath', 'path'] },
+  read: { verb: 'Read', running: 'Reading', objectKeys: ['filePath', 'file_path', 'path', 'notebook_path', 'file'] },
+  write: { verb: 'Wrote', running: 'Writing', objectKeys: ['filePath', 'file_path', 'path', 'notebook_path', 'file'] },
+  edit: { verb: 'Edited', running: 'Editing', objectKeys: ['filePath', 'file_path', 'path', 'notebook_path', 'file'] },
+  apply_patch: { verb: 'Edited', running: 'Editing', objectKeys: ['filePath', 'file_path', 'path', 'notebook_path'] },
   bash: { verb: 'Ran', running: 'Running', objectKeys: ['command'] },
   glob: { verb: 'Searched', running: 'Searching', objectKeys: ['pattern'] },
   grep: { verb: 'Searched', running: 'Searching', objectKeys: ['pattern'] },
@@ -119,7 +120,7 @@ const VERBS: Record<string, VerbSpec> = {
  * bug for the same reason `Read /a/b/c/d/package.json` reads as noise.
  */
 function shorten(key: string, value: string): string {
-  if (key === 'filePath' || key === 'path' || key === 'file') {
+  if (key === 'filePath' || key === 'file_path' || key === 'path' || key === 'notebook_path' || key === 'file') {
     const segments = value.split('/');
     return segments[segments.length - 1] || value;
   }
@@ -152,7 +153,8 @@ export function stepLabel(call: Part | ToolCallBlock | SessionLogBlock): StepLab
   }
 
   const name = normalizeActivityToolName(part.tool);
-  const spec = VERBS[name];
+  const kind = toolKind(part.tool);
+  const spec = VERBS[name] ?? (kind !== 'other' ? VERBS[kind] : undefined);
   const input = (part.state as { input?: unknown } | undefined)?.input;
 
   // Unknown tools are labelled generically rather than dropped. Silent loss is

@@ -44,7 +44,8 @@ test('re-registering a built-in component with the same function name (dev HMR) 
   expect(existing).toBeDefined();
   expect(ToolRegistry.replaced('question')).toBe(false);
 
-  const QuestionTool = existing!.bind(null) as typeof existing & { displayName?: string };
+  const fn = existing as ((...args: unknown[]) => unknown) & { displayName?: string };
+  const QuestionTool = fn.bind(null) as NonNullable<typeof existing> & { displayName?: string };
   Object.defineProperty(QuestionTool, 'name', { value: existing!.name });
   ToolRegistry.register('question', QuestionTool);
   expect(ToolRegistry.replaced('question')).toBe(false);

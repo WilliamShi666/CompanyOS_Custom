@@ -47,15 +47,15 @@ function kind(value: ToolKind, names: string[]) {
   for (const name of names) TOOL_KIND[name] = value;
 }
 
-kind('read', ['read']);
+kind('read', ['read', 'Read', 'read_file', 'file_read']);
 kind('list', ['list', 'ls']);
 kind('glob', ['glob']);
 kind('grep', ['grep']);
-kind('write', ['write']);
-// Claude Code `MultiEdit` and `NotebookEdit` keep their case: a Claude Code name is not
-// lowered, so `Grep`, `Glob` and `LS` stay foreign to the native output parsers.
-kind('edit', ['edit', 'multiedit', 'morph_edit', 'MultiEdit', 'NotebookEdit']);
-kind('apply_patch', ['apply_patch', 'patch']);
+kind('write', ['write', 'Write', 'write_file', 'file_write', 'create_file']);
+// Claude Code `Read`/`Write`/`Edit`/`MultiEdit`/`NotebookEdit` keep their case: a Claude Code
+// name is not lowered, so `Grep`, `Glob` and `LS` stay foreign to the native output parsers.
+kind('edit', ['edit', 'multiedit', 'morph_edit', 'Edit', 'MultiEdit', 'NotebookEdit', 'edit_file', 'file_edit']);
+kind('apply_patch', ['apply_patch', 'patch', 'patch_file']);
 kind('bash', ['bash']);
 // pi's codemode: a script the model wrote that calls the other tools (its row lists them).
 // Its own kind — not `other` — so every family that derives from `toolKind`

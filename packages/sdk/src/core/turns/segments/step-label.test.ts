@@ -32,6 +32,39 @@ describe('stepLabel', () => {
     });
   });
 
+  test('multi-harness file aliases resolve verbs via toolKind and shorten file_path / notebook_path', () => {
+    expect(stepLabel(tool('Read', { file_path: '/workspace/src/a.ts' }))).toEqual({
+      verb: 'Read',
+      running: 'Reading',
+      object: 'a.ts',
+      tier: 'primary',
+    });
+    expect(stepLabel(tool('Write', { file_path: '/workspace/out/b.md' }))).toEqual({
+      verb: 'Wrote',
+      running: 'Writing',
+      object: 'b.md',
+      tier: 'primary',
+    });
+    expect(stepLabel(tool('write_file', { path: '/workspace/c.py' }))).toEqual({
+      verb: 'Wrote',
+      running: 'Writing',
+      object: 'c.py',
+      tier: 'primary',
+    });
+    expect(stepLabel(tool('NotebookEdit', { notebook_path: '/workspace/analysis.ipynb' }))).toEqual({
+      verb: 'Edited',
+      running: 'Editing',
+      object: 'analysis.ipynb',
+      tier: 'primary',
+    });
+    expect(stepLabel(tool('patch', { path: '/workspace/d.ts' }))).toEqual({
+      verb: 'Edited',
+      running: 'Editing',
+      object: 'd.ts',
+      tier: 'primary',
+    });
+  });
+
   test('bash is primary and its object is the command', () => {
     const label = stepLabel(tool('bash', { command: 'bun test enrichment' }));
     expect(label.verb).toBe('Ran');

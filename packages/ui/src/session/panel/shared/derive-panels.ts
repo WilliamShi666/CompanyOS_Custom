@@ -16,7 +16,7 @@
 import { parseArtifactUrl } from '../../../artifacts/frame-policy';
 import { toWorkspaceRelative } from '../../../internal/files/runtime-files';
 import { parseImageOutput } from '../../media/image-output-path';
-import type { PatchFileLite } from '../../tool/shared/patch-helpers';
+import { patchFilesFromCall } from '../../tool/shared/patch-files';
 import { parsePresentationOutput } from '@kortix/sdk';
 import { humanizeSearchQuery } from '@kortix/sdk';
 import {
@@ -33,7 +33,7 @@ import {
   familyForTool,
   narrationToolName as humanizeToolName,
 } from '@kortix/sdk';
-import { imageGenView, parseReachable, toolCallMetadata, toolKind, type ToolCallBlock } from '@kortix/sdk';
+import { imageGenView, inputPath, parseReachable, toolCallMetadata, toolKind, type ToolCallBlock } from '@kortix/sdk';
 import { multiAgentTool, parseKortixToolResult } from '../../tool/tools/kortix-tool-card';
 
 export interface OutputItemBase {
@@ -104,9 +104,7 @@ export interface ContextItem {
 }
 
 function filePathOf(call: ToolCallBlock): string | undefined {
-  const input = inputOf(call);
-  const p = input.filePath ?? input.file_path ?? input.path;
-  return typeof p === 'string' && p ? p : undefined;
+  return inputPath(inputOf(call));
 }
 
 /** `s` without trailing `/`. A loop, not `/\/+$/`: that regex backtracks
@@ -171,21 +169,17 @@ function rawOutputOf(call: ToolCallBlock): string {
  * skipped: there is nothing left for the user to open.
  */
 function applyPatchOutputs(call: ToolCallBlock): OutputItem[] {
-  const raw = toolCallMetadata(call).files;
-  if (!Array.isArray(raw)) return [];
-
   const items: OutputItem[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const file = entry as PatchFileLite;
+  for (const file of patchFilesFromCall(call)) {
     if (file.type === 'delete') continue;
+    const movePath = typeof file.movePath === 'string' ? file.movePath : '';
     const relativePath = typeof file.relativePath === 'string' ? file.relativePath : '';
     const filePath = typeof file.filePath === 'string' ? file.filePath : '';
-    const path = relativePath || filePath;
+    const path = movePath || relativePath || filePath;
     if (!path) continue;
     const name = basename(path);
     if (!name) continue;
-    items.push({ callID: call.call_id, name, path: filePath || path, kind: 'file' });
+    items.push({ callID: call.call_id, name, path: movePath || filePath || path, kind: 'file' });
   }
   return items;
 }

@@ -104,6 +104,19 @@ describe('narrateStep', () => {
     expect(narrateStep('explore', [part('read'), part('read'), part('read')])).toBe('Read 3 files');
   });
 
+  it('recognizes multi-harness read and write aliases via toolKind', () => {
+    expect(narrateStep('explore', [part('Read'), part('read_file')])).toBe('Read 2 files');
+    expect(narrateStep('edit', [part('Write', { file_path: '/a/report.md' })])).toBe(
+      'Wrote report.md',
+    );
+    expect(
+      narrateStep('edit', [
+        part('Write', { file_path: '/a/one.md' }),
+        part('write_file', { path: '/a/two.md' }),
+      ]),
+    ).toBe('Wrote 2 files');
+  });
+
   it('counts web searches', () => {
     expect(narrateStep('web', [part('web_search'), part('web_search')])).toBe(
       'Searched the web · 2 queries',
@@ -925,6 +938,12 @@ describe('narrateFailedStep (W7)', () => {
   it('a failed write names the file', () => {
     expect(narrateFailedStep('edit', [part('write', { filePath: 'budget.csv' })])).toBe(
       "Couldn't write budget.csv",
+    );
+    expect(narrateFailedStep('edit', [part('Write', { file_path: 'budget.csv' })])).toBe(
+      "Couldn't write budget.csv",
+    );
+    expect(narrateFailedStep('edit', [part('write_file', { path: 'notes.md' })])).toBe(
+      "Couldn't write notes.md",
     );
   });
 

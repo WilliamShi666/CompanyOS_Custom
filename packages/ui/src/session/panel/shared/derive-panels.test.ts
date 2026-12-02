@@ -962,3 +962,84 @@ describe('deriveOutputs — freshness (W11)', () => {
     expect(byName['c.md']).toBe('new');
   });
 });
+
+describe('deriveOutputs & deriveContext — all 6 harnesses', () => {
+  it('pi & pi-minimal: write and edit with path produce file outputs', () => {
+    const out = deriveOutputs([
+      part('write', { path: '/workspace/pi-out.md', content: 'hi' }),
+      part('edit', { path: '/workspace/pi-edit.ts', oldText: 'a', newText: 'b' }),
+    ]);
+    expect(out.map((o) => [o.name, o.path, o.kind])).toEqual([
+      ['pi-out.md', '/workspace/pi-out.md', 'file'],
+      ['pi-edit.ts', '/workspace/pi-edit.ts', 'file'],
+    ]);
+  });
+
+  it('deepseek-harness: write / write_file / create_file produce file outputs', () => {
+    const out = deriveOutputs([
+      part('write', { path: '/workspace/ds-1.md' }),
+      part('write_file', { file_path: '/workspace/ds-2.py' }),
+      part('create_file', { path: '/workspace/ds-3.ts' }),
+    ]);
+    expect(out.map((o) => [o.name, o.path])).toEqual([
+      ['ds-1.md', '/workspace/ds-1.md'],
+      ['ds-2.py', '/workspace/ds-2.py'],
+      ['ds-3.ts', '/workspace/ds-3.ts'],
+    ]);
+  });
+
+  it('claude-code: Write, Edit, MultiEdit, NotebookEdit produce outputs and Read populates context', () => {
+    const calls = [
+      part('Read', { file_path: '/workspace/README.md' }),
+      part('Write', { file_path: '/workspace/report.md', content: '# Hi' }),
+      part('Edit', { file_path: '/workspace/app.ts', old_string: 'a', new_string: 'b' }),
+      part('MultiEdit', { file_path: '/workspace/util.ts', edits: [{ old_string: '1', new_string: '2' }] }),
+      part('NotebookEdit', { notebook_path: '/workspace/analysis.ipynb', new_source: 'print(1)' }),
+    ];
+    expect(deriveOutputs(calls).map((o) => [o.name, o.path, o.kind])).toEqual([
+      ['report.md', '/workspace/report.md', 'file'],
+      ['app.ts', '/workspace/app.ts', 'file'],
+      ['util.ts', '/workspace/util.ts', 'file'],
+      ['analysis.ipynb', '/workspace/analysis.ipynb', 'file'],
+    ]);
+    const ctx = deriveContext(calls);
+    expect(ctx.files.map((f) => [f.label, f.path])).toEqual([['README.md', '/workspace/README.md']]);
+  });
+
+  it('codex: apply_patch with input.changes (array & record) and freeform *** Begin Patch text', () => {
+    const freeform = '*** Begin Patch\n*** Add File: src/freeform.ts\n+export const ok = true;\n*** Delete File: src/removed.ts\n*** End Patch\n';
+    const out = deriveOutputs([
+      part('apply_patch', {
+        changes: [
+          { path: 'src/codex-a.ts', kind: 'add', diff: '+1' },
+          { path: 'src/codex-del.ts', kind: 'delete' },
+        ],
+      }),
+      part('apply_patch', {
+        changes: {
+          'src/codex-b.ts': { type: 'update', diff: '@@' },
+        },
+      }),
+      part('apply_patch', { patchText: freeform }),
+    ]);
+    expect(out.map((o) => [o.name, o.path, o.kind])).toEqual([
+      ['codex-a.ts', 'src/codex-a.ts', 'file'],
+      ['codex-b.ts', 'src/codex-b.ts', 'file'],
+      ['freeform.ts', 'src/freeform.ts', 'file'],
+    ]);
+  });
+
+  it('hermes: write_file and patch produce outputs and read_file populates context', () => {
+    const calls = [
+      part('read_file', { path: '/workspace/in.py' }),
+      part('write_file', { path: '/workspace/out.py', content: 'print(1)' }),
+      part('patch', { path: '/workspace/main.py', patch: '@@' }),
+    ];
+    expect(deriveOutputs(calls).map((o) => [o.name, o.path, o.kind])).toEqual([
+      ['out.py', '/workspace/out.py', 'file'],
+      ['main.py', '/workspace/main.py', 'file'],
+    ]);
+    const ctx = deriveContext(calls);
+    expect(ctx.files.map((f) => [f.label, f.path])).toEqual([['in.py', '/workspace/in.py']]);
+  });
+});

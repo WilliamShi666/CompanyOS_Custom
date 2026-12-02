@@ -180,6 +180,47 @@ function defined<T extends object>(value: T): T {
 
 const FILE_TYPES = new Set(['add', 'update', 'delete', 'move']);
 
+function patchFileType(value: unknown): ToolFile['type'] | undefined {
+  const raw = text(value) ?? text(record(value)?.type);
+  return raw && FILE_TYPES.has(raw) ? (raw as ToolFile['type']) : undefined;
+}
+
+/** Codex app-server `input.changes`: array of change entries or a path-keyed record. */
+function codexChangesToFiles(changes: unknown): ToolFile[] {
+  if (Array.isArray(changes)) {
+    return changes.flatMap((raw) => {
+      const c = record(raw);
+      const path = c && (text(c.path) || text(c.relativePath) || text(c.filePath));
+      if (!c || !path) return [];
+      return [
+        defined<ToolFile>({
+          path,
+          type: patchFileType(c.kind) ?? patchFileType(c.type),
+          patch: text(c.patch) ?? text(c.diff),
+          movePath: text(c.move_path) ?? text(c.movePath),
+        }),
+      ];
+    });
+  }
+  const byPath = record(changes);
+  if (!byPath) return [];
+  const out: ToolFile[] = [];
+  for (const [path, raw] of Object.entries(byPath)) {
+    if (!path) continue;
+    const c = record(raw);
+    if (!c) continue;
+    out.push(
+      defined<ToolFile>({
+        path,
+        type: patchFileType(c.type) ?? patchFileType(c.kind),
+        patch: text(c.patch) ?? text(c.diff),
+        movePath: text(c.move_path) ?? text(c.movePath),
+      }),
+    );
+  }
+  return out;
+}
+
 /** The files a call touched, from whichever fields its harness sent. */
 function toolFiles(kind: ToolKind, input: Record<string, unknown>, metadata: Record<string, unknown>): ToolFile[] | undefined {
   if (kind === 'apply_patch') {
@@ -188,11 +229,10 @@ function toolFiles(kind: ToolKind, input: Record<string, unknown>, metadata: Rec
       const f = record(raw);
       const path = f && (text(f.relativePath) || text(f.filePath));
       if (!f || !path) return [];
-      const type = text(f.type);
       return [
         defined<ToolFile>({
           path,
-          type: type && FILE_TYPES.has(type) ? (type as ToolFile['type']) : undefined,
+          type: patchFileType(f.type),
           before: text(f.before),
           after: text(f.after),
           patch: text(f.patch) ?? text(f.diff),
@@ -202,7 +242,11 @@ function toolFiles(kind: ToolKind, input: Record<string, unknown>, metadata: Rec
         }),
       ];
     });
-    return out.length ? out : undefined;
+    if (out.length) return out;
+    const fromChanges = codexChangesToFiles(input.changes);
+    if (fromChanges.length) return fromChanges;
+    const single = inputPath(input);
+    return single ? [{ path: single }] : undefined;
   }
   const path = inputPath(input);
   if (!path) return undefined;

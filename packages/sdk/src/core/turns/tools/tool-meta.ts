@@ -74,15 +74,14 @@ export function getToolPrimaryArg(call: ToolPart | ToolCallBlock): string {
   const state = (part.state ?? {}) as KortixToolState;
   const input = state.input ?? {};
   const key = normalizeName(part.tool);
+  const kind = toolKind(part.tool);
+
+  if (kind === 'read' || kind === 'write' || kind === 'edit') {
+    const p = inputPath(input);
+    return p ? basename(p) : '';
+  }
 
   switch (key) {
-    case 'read':
-    case 'edit':
-    case 'write':
-    case 'morph_edit': {
-      const p = inputPath(input);
-      return p ? basename(p) : '';
-    }
     case 'glob':
       return input.pattern ? String(input.pattern) : '';
     case 'grep': {
@@ -234,8 +233,20 @@ export function contextToolTrigger(
     case 'project_list':
       return { title: l.workspace, subtitle: sub };
     default: {
-      const display = n.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-      return { title: display, subtitle: sub };
+      switch (toolKind(part.tool)) {
+        case 'read':
+          return { title: l.read, subtitle: sub };
+        case 'write':
+          return { title: l.write, subtitle: sub };
+        case 'edit':
+          return { title: l.edit, subtitle: sub };
+        case 'apply_patch':
+          return { title: l.applyPatch, subtitle: sub };
+        default: {
+          const display = n.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+          return { title: display, subtitle: sub };
+        }
+      }
     }
   }
 }

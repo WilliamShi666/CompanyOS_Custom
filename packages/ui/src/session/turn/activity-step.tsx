@@ -20,7 +20,7 @@ import { ToolPartRenderer } from '../tool/tool-renderers';
 import { cn } from '../../lib/utils';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { memo } from 'react';
-import { normalizeActivityToolName } from '@kortix/sdk';
+import { normalizeActivityToolName, toolKind } from '@kortix/sdk';
 import type { StepLabel } from '@kortix/sdk';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -48,7 +48,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 
 /** Exported so a group row can lead with the same glyph its members carry. */
 export function iconFor(call: ToolCallBlock) {
-  return ICONS[normalizeActivityToolName(call.name)] ?? StackIcon;
+  return ICONS[normalizeActivityToolName(call.name)] ?? ICONS[toolKind(call.name)] ?? StackIcon;
 }
 
 /**

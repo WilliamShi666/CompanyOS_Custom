@@ -61,6 +61,15 @@ describe('isFileChipCall', () => {
     // matched raw names would silently drop the aliased half of the traffic.
     expect(isFileChipCall(toolCallBlock(tool('1', 'oc-read', { status: 'completed' })))).toBe(true);
   });
+
+  test('Claude Code and Hermes read/write aliases are chips too', () => {
+    for (const name of ['Read', 'Write', 'read_file', 'write_file', 'file_read', 'file_write', 'create_file']) {
+      expect(isFileChipCall(toolCallBlock(tool('1', name, { status: 'completed' })))).toBe(true);
+    }
+    for (const name of ['Edit', 'MultiEdit', 'NotebookEdit', 'patch', 'patch_file']) {
+      expect(isFileChipCall(toolCallBlock(tool('1', name, { status: 'completed' })))).toBe(false);
+    }
+  });
 });
 
 describe('ActivityFileChipStep', () => {
@@ -150,6 +159,23 @@ describe('ActivityFileChipStep', () => {
       tool('2', 'write', { status: 'completed', input: { filePath: '/workspace/b.ts' } }),
     ]);
     expect(markup).toContain('Wrote 2 files');
+  });
+
+  test('multi-harness Write / write_file / Read resolve file_path and render chips', () => {
+    const writeMarkup = render([
+      tool('1', 'Write', { status: 'completed', input: { file_path: '/workspace/report.md' } }),
+      tool('2', 'write_file', { status: 'completed', input: { path: '/workspace/notes.py' } }),
+    ]);
+    expect(writeMarkup).toContain('Wrote 2 files');
+    expect(chipCount(writeMarkup)).toBe(2);
+    expect(writeMarkup).toContain('report.md');
+    expect(writeMarkup).toContain('notes.py');
+
+    const readMarkup = render([
+      tool('3', 'Read', { status: 'completed', input: { file_path: '/workspace/README.md' } }),
+    ]);
+    expect(readMarkup).toContain('Read /workspace/README.md');
+    expect(chipCount(readMarkup)).toBe(1);
   });
 
   test('a member still in flight shimmers and reads in the present tense', () => {

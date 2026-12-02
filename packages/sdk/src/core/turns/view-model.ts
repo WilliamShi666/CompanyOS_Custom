@@ -44,7 +44,7 @@
 import { stripAnsi } from './parts';
 import { isJsonObject } from './text-scan';
 import { editBlocks } from './edit-blocks';
-import { toolKind } from './tool-kind';
+import { inputPath, toolKind } from './tool-kind';
 import type { ToolView } from './classify';
 
 // ============================================================================
@@ -273,7 +273,7 @@ function shellViewModel(tool: ToolView): Extract<ToolViewModel, { kind: 'shell' 
 // ============================================================================
 
 function filePath(tool: ToolView): string {
-  return firstString(tool.input?.filePath, tool.input?.file_path, tool.input?.path) ?? '';
+  return inputPath(tool.input) ?? '';
 }
 
 function fileReadViewModel(tool: ToolView): Extract<ToolViewModel, { kind: 'file-read' }> {

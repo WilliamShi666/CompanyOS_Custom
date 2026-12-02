@@ -31,7 +31,7 @@ import { useContext, useMemo, useState } from 'react';
 
 import {
   PATCH_TYPE_STYLE,
-  patchFilesFromText,
+  patchFilesFromCall,
   RawPatchDiffView,
   type PatchFileLite,
 } from '../shared/patch-helpers';
@@ -63,13 +63,9 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
   const files = useMemo(() => {
     const raw = metadata.files;
     if (Array.isArray(raw)) return raw as PatchFileLite[];
-    // No `files` metadata (a Codex `apply_patch`): read the settled call's patch text — the
-    // whole input of a freeform call, else OpenCode's `patchText` or a wrapped `input`.
     if (call.status !== 'complete') return [];
-    const input = call.input as { patchText?: unknown; input?: unknown } | string | null;
-    const text = typeof input === 'string' ? input : (input?.patchText ?? input?.input);
-    return typeof text === 'string' ? patchFilesFromText(text) : [];
-  }, [metadata.files, call.status, call.input]);
+    return patchFilesFromCall(call);
+  }, [metadata.files, call]);
 
   const [expanded, setExpanded] = useState<number | null>(files.length === 1 ? 0 : null);
 

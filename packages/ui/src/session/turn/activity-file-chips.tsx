@@ -33,7 +33,7 @@ import { fileIconFor, getFilename, getFileType, getTypeLabel } from '../../inter
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { memo } from 'react';
-import { normalizeActivityToolName } from '@kortix/sdk';
+import { toolKind } from '@kortix/sdk';
 import { ChainStepTrigger } from './chain-step-trigger';
 
 import { ActivityStep, iconFor } from './activity-step';
@@ -52,17 +52,17 @@ const FILE_CHIP_TOOLS: ReadonlyMap<string, FileVerb> = new Map([
 ]);
 
 /** Input keys a file tool may carry its path under, in resolution order. */
-const PATH_KEYS = ['filePath', 'path', 'file'] as const;
+const PATH_KEYS = ['filePath', 'file_path', 'path', 'notebook_path', 'file'] as const;
 
 /**
  * True when this call is a whole-file read or write, i.e. eligible for a chip.
  *
- * `normalizeActivityToolName` is the same door `activity-step.tsx` and
- * `step-label.ts` go through, so an MCP id, an `oc-` alias and the bare name all
- * resolve to the one family here too.
+ * Resolved through `toolKind` so every harness's read/write aliases (`Read`,
+ * `Write`, `read_file`, `write_file`, `create_file`, `oc-read`, …) share one
+ * source of truth.
  */
 export function isFileChipCall(call: ToolCallBlock): boolean {
-  return FILE_CHIP_TOOLS.has(normalizeActivityToolName(call.name));
+  return FILE_CHIP_TOOLS.has(toolKind(call.name));
 }
 
 /**
@@ -213,7 +213,7 @@ function ActivityFileChipStepImpl({
   const { toDisplayPath } = useOcFileOpen();
 
   const first = calls[0];
-  const family = first ? FILE_CHIP_TOOLS.get(normalizeActivityToolName(first.name)) : undefined;
+  const family = first ? FILE_CHIP_TOOLS.get(toolKind(first.name)) : undefined;
 
   const paths: string[] = [];
   const seenPaths = new Set<string>();
@@ -392,6 +392,7 @@ function ActivityFileChipStepImpl({
  */
 const FileChip = memo(FileChipImpl);
 FileChip.displayName = 'FileChip';
+export const ActivityFileChip = FileChip;
 
 /** `calls` is a fresh array per merge while a turn streams — see `same-parts.ts`. */
 export const ActivityFileChipStep = memo(

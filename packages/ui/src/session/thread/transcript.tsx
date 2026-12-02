@@ -94,6 +94,7 @@ import { useOptionalSessionPanel } from '../panel/session-panel-provider';
 import { Composer as SessionChatInput } from '../composer/composer';
 import { ConnectProviderDialog } from '../models/model-selector';
 import { TurnOutcomes } from '../outcomes/turn-outcomes';
+import { TurnFileOutputs } from '../turn/turn-file-outputs';
 import { SessionRetryDisplay, TurnErrorDisplay } from '../status/session-error-banner';
 import { showTurnBusyIndicator } from '@kortix/sdk';
 import type {
@@ -2395,6 +2396,7 @@ function TurnFooter(
     )}
     {/* A stopped turn remains distinct from a completed answer, including an own stop. */}
     {!working && !turn.autoRetry?.continued && (stoppedBy || errors.turnErrorIsAbort) && <TurnStoppedBy name={stoppedBy ?? undefined} />}
+    {!working && <TurnFileOutputs blocks={model.blocks} />}
     {/* ── Outcomes — what this turn left behind ──
         Always visible, unlike the hover-revealed action bar below. A hidden
         record of a change request is a trust bug: the point of

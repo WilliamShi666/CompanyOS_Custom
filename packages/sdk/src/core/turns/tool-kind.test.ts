@@ -36,6 +36,15 @@ describe('toolKind', () => {
     ['morph_edit', 'edit'],
     ['apply_patch', 'apply_patch'],
     ['patch', 'apply_patch'],
+    ['patch_file', 'apply_patch'],
+    // Hermes / DeepSeek / generic file tool aliases
+    ['read_file', 'read'],
+    ['file_read', 'read'],
+    ['write_file', 'write'],
+    ['file_write', 'write'],
+    ['create_file', 'write'],
+    ['edit_file', 'edit'],
+    ['file_edit', 'edit'],
     ['webfetch', 'webfetch'],
     ['web_fetch', 'webfetch'],
     ['scrape_webpage', 'webfetch'],
@@ -80,10 +89,14 @@ describe('toolKind', () => {
 
 describe('toolKind of Claude Code names', () => {
   test.each([
+    ['Read', 'read'],
+    ['Write', 'write'],
+    ['Edit', 'edit'],
     ['MultiEdit', 'edit'],
     ['NotebookEdit', 'edit'],
     // Not lowered: the web reads these outputs as another harness's, not as a native listing.
     ['Grep', 'other'],
+    ['Glob', 'other'],
     ['LS', 'other'],
   ] as const)('%s → %s', (name, kind) => {
     expect(toolKind(name)).toBe(kind);
