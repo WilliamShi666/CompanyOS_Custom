@@ -222,6 +222,25 @@ describe('discoverConnectorAuthFromSource respects mcp transport', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  test('degrades on probe error without leaking URL query credentials in warnings', async () => {
+    dnsResults['api.example.com'] = [{ address: '93.184.216.34', family: 4 }];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('connect failed for https://api.example.com/mcp?api_key=secret-query-val');
+    }) as unknown as typeof fetch;
+    try {
+      const discovery = await discoverConnectorAuthFromSource({} as GitBackedProject, {
+        provider: 'mcp',
+        url: 'https://api.example.com/mcp?api_key=secret-query-val',
+      });
+      expect(discovery.status).toBe('none');
+      expect(discovery.warnings.join(' ')).not.toContain('secret-query-val');
+      expect(discovery.warnings.join(' ')).toContain('auth discovery probe failed');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
 
 describe('cn.mcp.kortix.com virtual host interception', () => {

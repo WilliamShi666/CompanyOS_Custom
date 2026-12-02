@@ -143,4 +143,41 @@ describe('runInstallWithSubmission', () => {
       postSyncError: 'upstream timed out',
     });
   });
+
+  test('still invalidates workspace-secrets cache if upsertWorkspaceSecret succeeds before binding throws', async () => {
+    const deps: InstallAndConfigureDeps = {
+      random: () => 'binderr1',
+      createConnector: async () => ({ sync: { synced: 1, errors: [] } }),
+      setConnectorCredential: async () => ({ ok: true }),
+      upsertWorkspaceSecret: async () => ({}),
+      setConnectorSecretBinding: async () => {
+        throw new Error('binding failed');
+      },
+      reconcileMemberConnection: async () => {
+        throw new Error('unexpected');
+      },
+      updateConnectionCredential: async () => ({ ok: true }),
+      syncConnectors: async () => ({ synced: 0, errors: [] }),
+    };
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['workspace-secrets', 'p1'], { items: [] });
+    queryClient.setQueryData(qk.project.secrets('p1'), { items: [] });
+
+    await expect(
+      runInstallWithSubmission(deps, queryClient, {
+        projectId: 'p1',
+        target: bailianTarget,
+        connectors: [],
+        plazaGroup: 'aliyun-bailian',
+        submission: {
+          name: '百炼 · 高德地图 (Bailian Amap)',
+          plaza: { mode: 'shared', sharedKeyValue: 'sk-synthetic-plaza' },
+        },
+      }),
+    ).rejects.toThrow('binding failed');
+
+    expect(queryClient.getQueryState(['workspace-secrets', 'p1'])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(qk.project.secrets('p1'))?.isInvalidated).toBe(true);
+  });
 });

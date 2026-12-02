@@ -444,11 +444,10 @@ export async function discoverConnectorAuthFromSource(
     );
   } catch (err) {
     if (err instanceof UnsafeEgressError) throw err;
+    const kind = err instanceof Error && err.name ? err.name : 'network_error';
     return {
       ...EMPTY_AUTH_DISCOVERY,
-      warnings: [
-        `auth discovery probe failed: ${err instanceof Error ? err.message : 'network error'}`,
-      ],
+      warnings: [`auth discovery probe failed (${kind})`],
     };
   }
 }

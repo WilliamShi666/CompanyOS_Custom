@@ -4,7 +4,7 @@
 **测试目标环境**：`http://localhost:3000`（Web）、`http://localhost:8008`（API）、`http://localhost:8090`（LLM Gateway）  
 **测试视角**：真实人类用户视角，通过 `agent-browser` 驱动真实浏览器点击、输入、断言可见内容、捕获 Console/Network 异常与截图留证。
 
-> **安全红线**：本文档不含任何真实密码、API Key 或个人敏感信息。实机测试账号与测试凭据由执行者从本机未入库的 `/home/williamshi666/.config/kortix-local/cn-test-creds.env` 读取，严禁在日志、截图说明或代码提交中回显明文密钥。
+> **安全红线**：本文档不含任何真实密码、API Key 或个人敏感信息。实机测试账号与测试凭据由执行者从本机未入库的 `~/.config/kortix-local/cn-test-creds.env` 读取，严禁在日志、截图说明或代码提交中回显明文密钥。
 
 ---
 

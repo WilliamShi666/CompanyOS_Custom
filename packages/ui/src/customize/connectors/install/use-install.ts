@@ -187,6 +187,20 @@ export async function applyPostInstallCredential(
 
 export interface InstallAndConfigureDeps extends InstallDeps, PostInstallCredentialDeps {}
 
+async function invalidateWorkspaceSecrets(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<void> {
+  await Promise.all([
+    queryClient
+      .invalidateQueries({ queryKey: ['workspace-secrets', projectId] })
+      .catch(() => undefined),
+    queryClient
+      .invalidateQueries({ queryKey: qk.project.secrets(projectId) })
+      .catch(() => undefined),
+  ]);
+}
+
 export async function runInstallWithSubmission(
   deps: InstallAndConfigureDeps,
   queryClient: QueryClient,
@@ -209,27 +223,33 @@ export async function runInstallWithSubmission(
     asNewProfile: input.asNewProfile,
     headers: input.submission?.headers,
   });
-  const credentialResult = input.submission
-    ? await applyPostInstallCredential(
+  let credentialResult: PostInstallCredentialResult = {
+    configured: false,
+    savedWorkspaceSecret: false,
+    postSyncError: null,
+  };
+  const attemptedSharedSecretSave = Boolean(
+    input.submission?.plaza?.mode === 'shared' &&
+      input.plazaGroup &&
+      plazaSharedSecretName(input.plazaGroup) &&
+      input.submission.plaza.sharedKeyValue?.trim(),
+  );
+  try {
+    if (input.submission) {
+      credentialResult = await applyPostInstallCredential(
         input.projectId,
         result.slug,
         finalName,
         input.plazaGroup,
         input.submission,
         deps,
-      )
-    : { configured: false, savedWorkspaceSecret: false, postSyncError: null };
-
-  await invalidateConnections(queryClient, input.projectId);
-  if (credentialResult.savedWorkspaceSecret) {
-    await Promise.all([
-      queryClient
-        .invalidateQueries({ queryKey: ['workspace-secrets', input.projectId] })
-        .catch(() => undefined),
-      queryClient
-        .invalidateQueries({ queryKey: qk.project.secrets(input.projectId) })
-        .catch(() => undefined),
-    ]);
+      );
+    }
+  } finally {
+    await invalidateConnections(queryClient, input.projectId);
+    if (credentialResult.savedWorkspaceSecret || attemptedSharedSecretSave) {
+      await invalidateWorkspaceSecrets(queryClient, input.projectId);
+    }
   }
   return { result, finalName, credentialResult };
 }
@@ -319,11 +339,13 @@ export function useInstall(
           );
         })
         .catch(async (error: Error) => {
-          // A failure can land after the connector was created. A retry must
-          // see it, or it creates a second one: Install stays pending until
-          // the refreshed list has arrived.
+          // A failure can land after the connector or shared secret was created.
+          // A retry must see them instead of creating duplicates or stale state.
           errorToast(error.message || tI18nComplete.raw('texta34a2714da91'));
-          await refresh();
+          await Promise.all([
+            refresh(),
+            invalidateWorkspaceSecrets(queryClient, projectId),
+          ]);
         })
         .finally(() => setPendingKey(null));
     },
