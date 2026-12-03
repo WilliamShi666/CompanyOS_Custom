@@ -428,7 +428,13 @@ export function useInstall(
           // A Kortix catalogue app or a one-click server is the vendor's MCP
           // server: a one-click sign-in opens the one-step MCP dialog (which
           // names the profile too); anything else asks for the name first.
-          const oneClickServer = entry.connector.feeds.includes('kortix') || recommended?.oneClick === true || entry.connector.oneClick === true;
+          // Guided CN ecosystem entries (`cnSetup`) always open the guided setup
+          // modal from both the catalog grid and the app detail page.
+          const oneClickServer =
+            !detail.item.cnSetup &&
+            (entry.connector.feeds.includes('kortix') ||
+              recommended?.oneClick === true ||
+              entry.connector.oneClick === true);
           let addAccount: boolean | undefined;
           if (oneClickServer && mcpUrl && onMcpServer) {
             const check = await checkMcpServerSignIn(projectId, mcpUrl).catch(() => null);

@@ -1,8 +1,8 @@
 ---
 title: China Domestic Ecosystem Connectors (中国本土生态连接器)
-status: Phase 0–2 + Multi-Harness merged on dev and 20/20 Browser E2E PASS (2026-12-02); Phase 2.5 catalog audit & Phase 3 Channels queued
+status: Phase 0–3.5 (26 CN catalog apps incl. 10 Enterprise Core Systems + Feishu/DingTalk/WeCom Channels) audited (0 blockers), Browser E2E PASS, and merged into dev (2026-12-04)
 owner: platform
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 
 # 中国本土生态连接器规划与架构总览 (China Domestic Ecosystem Connectors)
@@ -52,6 +52,8 @@ updated: 2026-12-02
 - [Phase 2 Spec](specs/phase-2.md) — `cn.mcp.kortix.com` Top 4 进程内 MCP 套件、ISV 槽位与轮询事件
 - [Phase 2.5 Spec](specs/phase-2.5.md) — 全 6 Harness 文件产出展示 + 中国生态 24 款目录实测审计与零死链硬化
 - [Phase 3 Spec（边界规划）](specs/phase-3.md) — 飞书/钉钉/企微 Channels 接口契约与演进边界
+- [Phase 3 Wave 2 Spec](specs/phase-3-wave2.md) — 钉钉 Stream 与企业微信 HTTP AES-CBC 双向渠道契约
+- [Phase 3.5 Enterprise Core Systems Spec](specs/phase-3.5-enterprise.md) — 研发/ERP/财务/CRM/合同/HR/电商 10 大企业核心系统 MCP 契约
 
 ### 3. 总体与分阶段架构设计
 - [总体架构文档](architecture/overview.md) — 系统分层图、核心链路、DB Schema 零/最小变更验证与安全红线
@@ -70,3 +72,4 @@ updated: 2026-12-02
 - [统一浏览器端到端验收文档 (E2E-01 .. E2E-20)](acceptance/browser-e2e.md)
 - [2026-12-02 进度总结与跨会话交接文档](handoff-2026-12-02.md)
 - [2026-12-03 Phase 2.5 + Phase 3 Wave 1 交接文档](handoff-2026-12-03.md)
+- [2026-12-04 Phase 3 Wave 2 + Phase 3.5 企业核心系统交接文档](handoff-2026-12-04.md)
