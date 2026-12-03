@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cnMcpUrl, cnServiceForUrl, KORTIX_CN_MCP_ORIGIN } from './host';
+import { CN_SERVICES, cnMcpUrl, cnServiceForUrl, KORTIX_CN_MCP_ORIGIN } from './host';
 import { dispatchCnMcp } from './server';
 
 function rpcReq(
@@ -15,12 +15,12 @@ function rpcReq(
 }
 
 describe('cn/host + cn/server dispatchCnMcp', () => {
-  test('cnServiceForUrl parses virtual CN endpoints strictly', () => {
-    expect(cnMcpUrl('feishu')).toBe(`${KORTIX_CN_MCP_ORIGIN}/feishu`);
-    expect(cnServiceForUrl('https://cn.mcp.kortix.com/feishu')).toBe('feishu');
-    expect(cnServiceForUrl('https://cn.mcp.kortix.com/wecom')).toBe('wecom');
-    expect(cnServiceForUrl('https://cn.mcp.kortix.com/dingtalk')).toBe('dingtalk');
-    expect(cnServiceForUrl('https://cn.mcp.kortix.com/yuque')).toBe('yuque');
+  test('cnServiceForUrl parses all 14 virtual CN endpoints strictly', () => {
+    expect(CN_SERVICES).toHaveLength(14);
+    for (const service of CN_SERVICES) {
+      expect(cnMcpUrl(service)).toBe(`${KORTIX_CN_MCP_ORIGIN}/${service}`);
+      expect(cnServiceForUrl(`${KORTIX_CN_MCP_ORIGIN}/${service}`)).toBe(service);
+    }
     expect(cnServiceForUrl('https://cn.mcp.kortix.com/unknown')).toBeNull();
     expect(cnServiceForUrl('https://cn.mcp.kortix.com/feishu/extra')).toBeNull();
     expect(cnServiceForUrl('https://google.mcp.kortix.com/feishu')).toBeNull();
@@ -114,6 +114,31 @@ describe('cn/host + cn/server dispatchCnMcp', () => {
       )
     ).json()) as { result: { tools: Array<{ name: string }> } };
     expect(yuqueList.result.tools.length).toBeGreaterThanOrEqual(8);
+
+    const enterpriseAuthChecks: Array<[string, Record<string, string>]> = [
+      ['yunxiao', { 'x-yunxiao-token': 'pt-test' }],
+      ['zentao', { Token: 'zt-test' }],
+      ['tapd', { Authorization: `Basic ${Buffer.from('u:p').toString('base64')}` }],
+      ['kingdee', { Authorization: 'Bearer kd-test' }],
+      ['yonyou', { Authorization: 'Bearer yy-test' }],
+      ['fxiaoke', { Authorization: 'Bearer fx-test' }],
+      ['esign', { 'X-Tsign-Open-Token': 'es-test' }],
+      ['moka', { Authorization: `Basic ${Buffer.from('k:').toString('base64')}` }],
+      ['jushuitan', { Authorization: 'Bearer jst-test' }],
+      ['youzan', { Authorization: 'Bearer yz-test' }],
+    ];
+    for (const [svc, authHeader] of enterpriseAuthChecks) {
+      const listRes = await dispatchCnMcp(
+        rpcReq(
+          `https://cn.mcp.kortix.com/${svc}`,
+          { jsonrpc: '2.0', id: 6, method: 'tools/list' },
+          authHeader,
+        ),
+      );
+      expect(listRes.status).toBe(200);
+      const parsed = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
+      expect(parsed.result.tools).toHaveLength(6);
+    }
   });
 
   test('P2-T2: maps Feishu 99991663 upstream auth failure through dispatchCnMcp to HTTP 401 WWW-Authenticate', async () => {

@@ -5,8 +5,14 @@
  */
 
 import { DINGTALK_TOOLS } from './dingtalk';
-import { type CnService, cnServiceForUrl } from './host';
+import { ESIGN_TOOLS } from './esign';
 import { FEISHU_TOOLS } from './feishu';
+import { FXIAOKE_TOOLS } from './fxiaoke';
+import { type CnService, cnServiceForUrl } from './host';
+import { JUSHUITAN_TOOLS } from './jushuitan';
+import { KINGDEE_TOOLS } from './kingdee';
+import { MOKA_TOOLS } from './moka';
+import { TAPD_TOOLS } from './tapd';
 import {
   type CnFetch,
   type CnTool,
@@ -16,7 +22,11 @@ import {
   ToolInputError,
 } from './tool';
 import { WECOM_TOOLS } from './wecom';
+import { YONYOU_TOOLS } from './yonyou';
+import { YOUZAN_TOOLS } from './youzan';
+import { YUNXIAO_TOOLS } from './yunxiao';
 import { YUQUE_TOOLS } from './yuque';
+import { ZENTAO_TOOLS } from './zentao';
 
 const SERVER_INFO = { name: 'kortix-cn', version: '1.0.0' };
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
@@ -39,6 +49,26 @@ function getDefaultTools(service: CnService): readonly CnTool[] | undefined {
       return DINGTALK_TOOLS;
     case 'yuque':
       return YUQUE_TOOLS;
+    case 'yunxiao':
+      return YUNXIAO_TOOLS;
+    case 'zentao':
+      return ZENTAO_TOOLS;
+    case 'tapd':
+      return TAPD_TOOLS;
+    case 'kingdee':
+      return KINGDEE_TOOLS;
+    case 'yonyou':
+      return YONYOU_TOOLS;
+    case 'fxiaoke':
+      return FXIAOKE_TOOLS;
+    case 'esign':
+      return ESIGN_TOOLS;
+    case 'moka':
+      return MOKA_TOOLS;
+    case 'jushuitan':
+      return JUSHUITAN_TOOLS;
+    case 'youzan':
+      return YOUZAN_TOOLS;
   }
 }
 
@@ -70,15 +100,39 @@ function rpcError(id: unknown, code: number, message: string, status = 200): Res
   );
 }
 
+const SENSITIVE_AUTH_HEADERS = [
+  'x-auth-token',
+  'x-yunxiao-token',
+  'token',
+  'x-tsign-open-token',
+  'x-jushuitan-app-secret',
+] as const;
+
 function extractToken(headers: Headers): string | null {
   const auth = headers.get('authorization');
   if (auth) {
-    const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
-    if (match?.[1]?.trim()) return match[1].trim();
+    const bearer = /^Bearer\s+(.+)$/i.exec(auth.trim());
+    if (bearer?.[1]?.trim()) return bearer[1].trim();
+    const basic = /^Basic\s+(.+)$/i.exec(auth.trim());
+    if (basic?.[1]?.trim()) return basic[1].trim();
   }
-  const xAuth = headers.get('x-auth-token');
-  if (xAuth?.trim()) return xAuth.trim();
+  for (const name of SENSITIVE_AUTH_HEADERS) {
+    if (name === 'x-jushuitan-app-secret') continue;
+    const val = headers.get(name)?.trim();
+    if (val) return val;
+  }
   return null;
+}
+
+function collectSecretsForRedaction(ctx: CnToolContext): string[] {
+  const secrets = [ctx.token];
+  const auth = ctx.headers.get('authorization')?.trim();
+  if (auth) secrets.push(auth);
+  for (const name of SENSITIVE_AUTH_HEADERS) {
+    const val = ctx.headers.get(name)?.trim();
+    if (val) secrets.push(val);
+  }
+  return secrets;
 }
 
 function toolListing(tool: CnTool) {
@@ -201,14 +255,15 @@ async function handleRpc(
           result: toolResult(result),
         });
       } catch (err) {
+        const secrets = collectSecretsForRedaction(ctx);
         if (err instanceof CnUpstreamAuthError) {
-          return unauthorized(sanitizeErrorText(err.message, [ctx.token]));
+          return unauthorized(sanitizeErrorText(err.message, secrets));
         }
         const rawMessage = err instanceof Error ? err.message : String(err);
         const safeMessage =
           err instanceof ToolInputError
-            ? sanitizeErrorText(rawMessage, [ctx.token])
-            : sanitizeErrorText(rawMessage, [ctx.token]);
+            ? sanitizeErrorText(rawMessage, secrets)
+            : sanitizeErrorText(rawMessage, secrets);
         return Response.json({
           jsonrpc: '2.0',
           id,

@@ -23,9 +23,9 @@ const REMOVED_DEAD_SLUGS = [
   'tencent_cloudbase',
 ] as const;
 
-describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)', () => {
-  test('contains exactly 16 verified apps with unique slugs/domains, https URLs, bilingual names, aliases, sourceTrust, and china-ecosystem category', () => {
-    expect(CN_CATALOG_APPS).toHaveLength(16);
+describe('Phase 2.5 + Phase 3.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)', () => {
+  test('contains exactly 26 verified apps with unique slugs/domains, https URLs, bilingual names, aliases, sourceTrust, and china-ecosystem category', () => {
+    expect(CN_CATALOG_APPS).toHaveLength(26);
 
     const allApps = [...MCP_APPS, ...CN_CATALOG_APPS];
     expect(new Set(allApps.map((app) => app.slug)).size).toBe(allApps.length);
@@ -60,7 +60,7 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
     }
   });
 
-  test('organizes all 16 apps into Built-in Top 4, Official Direct (5), Bailian Curated Plaza (4), and Guided Instance Plaza (3)', () => {
+  test('organizes all 26 apps into Built-in Top 4, Official Direct (5), Bailian Curated Plaza (4), Guided Instance Plaza (3), and Enterprise Core Systems (10)', () => {
     const bySlug = new Map(CN_CATALOG_APPS.map((app) => [app.slug, app]));
 
     // 1. Built-in Top 4 Suites
@@ -169,6 +169,44 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
         docsUrl: 'https://cloud.tencent.com/developer/mcp',
       },
     });
+
+    // 5. Built-in China Enterprise Core Systems (10)
+    const enterpriseSlugs = [
+      'yunxiao',
+      'zentao',
+      'tapd',
+      'kingdee',
+      'yonyou',
+      'fxiaoke',
+      'esign',
+      'moka',
+      'jushuitan',
+      'youzan',
+    ] as const;
+    for (const slug of enterpriseSlugs) {
+      expect(bySlug.get(slug)).toMatchObject({
+        url: `https://cn.mcp.kortix.com/${slug}`,
+        transport: 'http',
+        sourceTrust: 'builtin_adapter',
+      });
+      expect(bySlug.get(slug)?.cnSetup?.docsUrl).toMatch(/^https:\/\//);
+    }
+    expect(bySlug.get('youzan')?.cnSetup).toMatchObject({
+      mode: 'token_exchange',
+      tokenExchange: {
+        token_url: 'https://open.youzanyun.com/auth/token',
+        method: 'POST',
+        request_format: 'json',
+      },
+    });
+    expect(bySlug.get('fxiaoke')?.cnSetup).toMatchObject({
+      mode: 'token_exchange',
+      tokenExchange: {
+        token_url: 'https://open.fxiaoke.com/cgi/corpAccessToken/get/V2',
+        method: 'POST',
+        request_format: 'json',
+      },
+    });
   });
 
   test('Feishu supports cn & intl region switching and token_exchange / OAuth2 dialect presets', async () => {
@@ -232,21 +270,24 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
       connectorsV2Items({ apps: () => availableMcpApps(new Map()), index: async () => [], toolkits: async () => [] });
 
     const wecomSurfaces = await connectorsV2Surfaces('work.weixin.qq.com', { items, surfaces: async () => [] });
-    expect(wecomSurfaces[0]).toMatchObject({
+    const wecomMcp = wecomSurfaces.find((s) => s.kind === 'mcp');
+    expect(wecomMcp).toMatchObject({
       url: 'https://cn.mcp.kortix.com/wecom',
       sourceTrust: 'builtin_adapter',
       connector: { provider: 'mcp', url: 'https://cn.mcp.kortix.com/wecom', transport: 'http' },
     });
 
     const dingtalkSurfaces = await connectorsV2Surfaces('dingtalk.com', { items, surfaces: async () => [] });
-    expect(dingtalkSurfaces[0]).toMatchObject({
+    const dingtalkMcp = dingtalkSurfaces.find((s) => s.kind === 'mcp');
+    expect(dingtalkMcp).toMatchObject({
       url: 'https://cn.mcp.kortix.com/dingtalk',
       sourceTrust: 'builtin_adapter',
       connector: { provider: 'mcp', url: 'https://cn.mcp.kortix.com/dingtalk', transport: 'http' },
     });
 
     const yuqueSurfaces = await connectorsV2Surfaces('yuque.com', { items, surfaces: async () => [] });
-    expect(yuqueSurfaces[0]).toMatchObject({
+    const yuqueMcp = yuqueSurfaces.find((s) => s.kind === 'mcp');
+    expect(yuqueMcp).toMatchObject({
       url: 'https://cn.mcp.kortix.com/yuque',
       sourceTrust: 'builtin_adapter',
       connector: {
@@ -298,7 +339,7 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
     });
   });
 
-  test('connectorsV2Items() and catalog search expose 16 CN entries by Chinese, English, and alias queries', async () => {
+  test('connectorsV2Items() and catalog search expose 26 CN entries by Chinese, English, and alias queries', async () => {
     const catalog = createConnectorCatalog({
       source: {
         items: () =>
@@ -311,9 +352,9 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
       },
     });
 
-    const sections = await catalog.sections({ perCategory: 24 });
+    const sections = await catalog.sections({ perCategory: 32 });
     const cnSection = sections.sections.find((s) => s.key === 'china-ecosystem');
-    expect(cnSection?.total).toBe(16);
+    expect(cnSection?.total).toBe(26);
 
     expect((await catalog.list({ q: '字节' })).items[0]?.slug).toBe('feishu');
     expect((await catalog.list({ q: '企微' })).items[0]?.slug).toBe('wecom');
@@ -323,9 +364,19 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
     expect((await catalog.list({ q: '网页抓取' })).items[0]?.slug).toBe('bailian_web_fetch');
     expect((await catalog.list({ q: 'CloudBase' })).items[0]?.slug).toBe('tencent_cloud_mcp');
     expect((await catalog.list({ q: '飞书' })).items[0]?.cnSetup?.mode).toBe('token_exchange');
+    expect((await catalog.list({ q: '云效' })).items[0]?.slug).toBe('yunxiao');
+    expect((await catalog.list({ q: '禅道' })).items[0]?.slug).toBe('zentao');
+    expect((await catalog.list({ q: 'TAPD' })).items[0]?.slug).toBe('tapd');
+    expect((await catalog.list({ q: '金蝶云' })).items[0]?.slug).toBe('kingdee');
+    expect((await catalog.list({ q: '用友' })).items[0]?.slug).toBe('yonyou');
+    expect((await catalog.list({ q: '纷享销客' })).items[0]?.slug).toBe('fxiaoke');
+    expect((await catalog.list({ q: 'e签宝' })).items[0]?.slug).toBe('esign');
+    expect((await catalog.list({ q: 'Moka' })).items[0]?.slug).toBe('moka');
+    expect((await catalog.list({ q: '聚水潭' })).items[0]?.slug).toBe('jushuitan');
+    expect((await catalog.list({ q: '有赞' })).items[0]?.slug).toBe('youzan');
 
     const oneClickSections = await catalog.sections({
-      perCategory: 24,
+      perCategory: 32,
       maxCategories: 12,
       oneClick: true,
     });
@@ -334,15 +385,15 @@ describe('Phase 2.5: hardened China domestic ecosystem catalog (CN_CATALOG_APPS)
     );
     expect(oneClickCnIndex).toBeGreaterThanOrEqual(0);
     expect(oneClickCnIndex).toBeLessThanOrEqual(2);
-    expect(oneClickSections.sections[oneClickCnIndex]?.total).toBe(16);
+    expect(oneClickSections.sections[oneClickCnIndex]?.total).toBe(26);
 
     const oneClickCnList = await catalog.list({
       category: 'china-ecosystem',
       limit: 48,
       oneClick: true,
     });
-    expect(oneClickCnList.items.length).toBe(16);
-    expect(oneClickCnList.total).toBe(16);
+    expect(oneClickCnList.items.length).toBe(26);
+    expect(oneClickCnList.total).toBe(26);
 
     const feishuOneClick = await catalog.list({ q: '飞书', oneClick: true });
     expect(feishuOneClick.items[0]?.slug).toBe('feishu');

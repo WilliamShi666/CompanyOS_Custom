@@ -7,7 +7,22 @@
 
 export const KORTIX_CN_MCP_ORIGIN = 'https://cn.mcp.kortix.com';
 
-export const CN_SERVICES = ['feishu', 'wecom', 'dingtalk', 'yuque'] as const;
+export const CN_SERVICES = [
+  'feishu',
+  'wecom',
+  'dingtalk',
+  'yuque',
+  'yunxiao',
+  'zentao',
+  'tapd',
+  'kingdee',
+  'yonyou',
+  'fxiaoke',
+  'esign',
+  'moka',
+  'jushuitan',
+  'youzan',
+] as const;
 
 export type CnService = (typeof CN_SERVICES)[number];
 
