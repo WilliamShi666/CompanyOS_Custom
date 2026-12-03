@@ -198,7 +198,7 @@ async function fetchJsonWithTimeout(
   }
 
   try {
-    const res = await fetchFn(url, { ...init, signal: controller.signal });
+    const res = await fetchFn(url, { ...init, redirect: 'manual', signal: controller.signal });
     const rawText = await res.text();
     let parsed: Record<string, unknown> = {};
     if (rawText.trim()) {

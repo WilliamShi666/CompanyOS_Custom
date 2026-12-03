@@ -35,13 +35,17 @@ import {
 const DEFAULT_KINGDEE_BASE_URL = 'https://api.kingdee.com';
 const KINGDEE_AUTH_ERROR_CODES = new Set([401, 1000200001, 1000200002, 1000200003]);
 
-/** Resolve and SSRF-validate the Kingdee Cloud API gateway URL. */
+/** Resolve and SSRF-validate the Kingdee Cloud API gateway URL from connector headers only. */
 export function resolveKingdeeBaseUrl(
   args: Record<string, unknown>,
   headers: Headers,
 ): { baseUrl: string; host: string } {
+  if (args.base_url !== undefined && args.base_url !== null && String(args.base_url).trim() !== '') {
+    throw new ToolInputError(
+      "Kingdee 'base_url' must be configured via X-Kingdee-Base-Url connector header, not tool arguments",
+    );
+  }
   const raw =
-    optStr(args, 'base_url') ??
     headers.get('x-kingdee-base-url')?.trim() ??
     headers.get('x-kortix-kingdee-base-url')?.trim();
   return validateEnterpriseBaseUrl(raw, {
@@ -118,7 +122,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     description: 'Query customer master records in Kingdee Cloud.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('Optional tenant HTTPS gateway URL (defaults to https://api.kingdee.com).'),
       search: s('Optional customer name or code keyword.'),
       page: i('Page number (default 1).'),
       page_size: i('Page size (default 20).'),
@@ -142,7 +145,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     description: 'Query material / SKU master data in Kingdee Cloud.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('Optional tenant HTTPS gateway URL.'),
       search: s('Optional material name or SKU code keyword.'),
       page: i('Page number.'),
       page_size: i('Page size.'),
@@ -166,7 +168,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     description: 'Query real-time warehouse stock levels in Kingdee Cloud.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('Optional tenant HTTPS gateway URL.'),
       material_id: s('Optional material ID filter.'),
       stock_id: s('Optional warehouse/stock ID filter.'),
       page: i('Page number.'),
@@ -192,7 +193,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     description: 'List sales orders in Kingdee Cloud SCM.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('Optional tenant HTTPS gateway URL.'),
       bill_no: s('Optional sales order bill number.'),
       customer_id: s('Optional customer ID filter.'),
       page: i('Page number.'),
@@ -219,7 +219,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     annotations: WRITE,
     inputSchema: schema(
       {
-        base_url: s('Optional tenant HTTPS gateway URL.'),
         customer_id: s('Kingdee customer ID.'),
         bill_date: s('Order date in YYYY-MM-DD format.'),
         material_entity: arr(anyObj('Sales order line item.'), 'Order line items (material_id, qty, price).'),
@@ -251,7 +250,6 @@ export const KINGDEE_TOOLS: readonly CnTool[] = [
     annotations: DESTRUCTIVE,
     inputSchema: schema(
       {
-        base_url: s('Optional tenant HTTPS gateway URL.'),
         voucher_ids: strs('List of Kingdee accounting voucher IDs to audit.'),
         operate_type: enumStr(['audit', 'unaudit'], "Operation type: 'audit' or 'unaudit' (default 'audit')."),
         remark: s('Optional audit reason/remark.'),

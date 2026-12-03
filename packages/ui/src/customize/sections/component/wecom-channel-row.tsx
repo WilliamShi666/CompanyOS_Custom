@@ -45,7 +45,7 @@ import { WeComChatMock } from './channel-mocks';
 import { ChannelDisconnectButton, ChannelRow } from './channel-row';
 
 const WECOM = CHANNELS.wecom;
-const ENCODING_AES_KEY_PATTERN = /^[A-Za-z0-9]{43}$/;
+const ENCODING_AES_KEY_PATTERN = /^[A-Za-z0-9+/]{43}$/;
 
 /** "ZhangSan, LiSi" → ["ZhangSan","LiSi"]; null when any entry is not a valid WeCom userid. */
 export function parseWeComUserIds(raw: string): string[] | null {

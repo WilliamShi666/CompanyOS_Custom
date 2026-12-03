@@ -366,10 +366,9 @@ export function wecomWriteRefusal(
     : "This session's WeCom user is not on record, so it accesses no chat.";
 
   if (actionPath === 'send_message') {
-    const hasParty = typeof args.toparty === 'string' && args.toparty.trim().length > 0;
-    const hasTag = typeof args.totag === 'string' && args.totag.trim().length > 0;
-    const hasChatId = typeof args.chatid === 'string' && args.chatid.trim().length > 0;
-    if (hasParty || hasTag || hasChatId) {
+    const hasBroadcastArg = (value: unknown): boolean =>
+      value !== undefined && value !== null && (typeof value !== 'string' || value.trim().length > 0);
+    if (hasBroadcastArg(args.toparty) || hasBroadcastArg(args.totag) || hasBroadcastArg(args.chatid)) {
       return `${answers} It may not broadcast to departments, tags, or other chats.`;
     }
     if (typeof args.touser !== 'string' || !args.touser.trim()) {
@@ -389,10 +388,14 @@ export function wecomWriteRefusal(
   }
 
   if (actionPath === 'update_template_card') {
+    const hasAtAll =
+      args.atall !== undefined && args.atall !== null && args.atall !== 0 && args.atall !== false;
+    const hasNonEmptyBroadcastList = (value: unknown): boolean =>
+      value !== undefined && value !== null && (!Array.isArray(value) || value.length > 0);
     if (
-      args.atall === 1 ||
-      (Array.isArray(args.partyids) && args.partyids.length > 0) ||
-      (Array.isArray(args.tagids) && args.tagids.length > 0)
+      hasAtAll ||
+      hasNonEmptyBroadcastList(args.partyids) ||
+      hasNonEmptyBroadcastList(args.tagids)
     ) {
       return `${answers} It may not update template cards for departments, tags, or all users.`;
     }

@@ -62,10 +62,15 @@ async function jushuitanCall(
   path: string,
   biz: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  if (args.app_secret !== undefined && args.app_secret !== null && String(args.app_secret).trim() !== '') {
+    throw new ToolInputError(
+      "Jushuitan 'app_secret' must be configured via X-Jushuitan-App-Secret connector header, not tool arguments",
+    );
+  }
   const appKey = optStr(args, 'app_key') ?? ctx.headers.get('x-jushuitan-app-key')?.trim();
-  const appSecret = optStr(args, 'app_secret') ?? ctx.headers.get('x-jushuitan-app-secret')?.trim();
+  const appSecret = ctx.headers.get('x-jushuitan-app-secret')?.trim();
   if (!appKey) throw new ToolInputError("'app_key' is required (or pass X-Jushuitan-App-Key header)");
-  if (!appSecret) throw new ToolInputError("'app_secret' is required (or pass X-Jushuitan-App-Secret header)");
+  if (!appSecret) throw new ToolInputError("'X-Jushuitan-App-Secret' connector header is required");
 
   const timestamp = String(Math.floor(Date.now() / 1000));
   const unsigned: Record<string, string> = {
@@ -115,7 +120,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema({
       app_key: s('Jushuitan App Key (optional if X-Jushuitan-App-Key header is set).'),
-      app_secret: s('Jushuitan App Secret (optional if X-Jushuitan-App-Secret header is set).'),
       sku_ids: strs('Optional list of SKU IDs to filter by.'),
       modified_begin: s('Optional start timestamp (YYYY-MM-DD HH:mm:ss).'),
       modified_end: s('Optional end timestamp (YYYY-MM-DD HH:mm:ss).'),
@@ -144,7 +148,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema({
       app_key: s('Jushuitan App Key.'),
-      app_secret: s('Jushuitan App Secret.'),
       sku_ids: strs('Optional list of SKU IDs.'),
       wms_co_id: i('Optional warehouse ID.'),
       page_index: i('Page index (default 1).'),
@@ -170,7 +173,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema({
       app_key: s('Jushuitan App Key.'),
-      app_secret: s('Jushuitan App Secret.'),
       status: s("Optional order status filter, e.g. 'WaitConfirm', 'Delivering', 'Sent'."),
       so_ids: strs('Optional list of external storefront order IDs.'),
       modified_begin: s('Optional start timestamp.'),
@@ -202,7 +204,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema({
       app_key: s('Jushuitan App Key.'),
-      app_secret: s('Jushuitan App Secret.'),
       as_ids: strs('Optional list of after-sales ticket IDs.'),
       modified_begin: s('Optional start timestamp.'),
       modified_end: s('Optional end timestamp.'),
@@ -232,7 +233,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     inputSchema: schema(
       {
         app_key: s('Jushuitan App Key.'),
-        app_secret: s('Jushuitan App Secret.'),
         o_id: s('Internal Jushuitan order ID.'),
         remark: s('Remark text to save.'),
         is_append: b('Whether to append to existing remark (default true).'),
@@ -255,7 +255,6 @@ export const JUSHUITAN_TOOLS: readonly CnTool[] = [
     inputSchema: schema(
       {
         app_key: s('Jushuitan App Key.'),
-        app_secret: s('Jushuitan App Secret.'),
         o_id: s('Internal Jushuitan order ID.'),
         lc_id: s('Logistics carrier code (e.g. SF, YTO, ZTO).'),
         l_id: s('Waybill / tracking number.'),

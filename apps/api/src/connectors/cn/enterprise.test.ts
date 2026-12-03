@@ -8,7 +8,7 @@ import { KINGDEE_TOOLS, resolveKingdeeBaseUrl } from './kingdee';
 import { MOKA_TOOLS } from './moka';
 import { dispatchCnMcp } from './server';
 import { TAPD_TOOLS } from './tapd';
-import type { CnFetch, CnTool } from './tool';
+import { type CnFetch, type CnTool, ToolInputError } from './tool';
 import { signYonyouHmacSha256, YONYOU_TOOLS } from './yonyou';
 import { YOUZAN_TOOLS } from './youzan';
 import { YUNXIAO_TOOLS } from './yunxiao';
@@ -187,7 +187,7 @@ describe('Phase 3.5: China Enterprise Core Systems Pack (10 built-in MCP suites)
     expect(signJushuitanMd5(secret, params)).toMatch(/^[a-f0-9]{32}$/);
   });
 
-  test('ZenTao and Kingdee SSRF guards reject private IPs, localhost, non-HTTPS, and embedded creds', () => {
+  test('ZenTao and Kingdee SSRF guards reject private IPs, localhost, non-HTTPS, and embedded creds via headers', () => {
     const blocked = [
       'http://zentao.example.com',
       'https://127.0.0.1/zentao',
@@ -203,11 +203,15 @@ describe('Phase 3.5: China Enterprise Core Systems Pack (10 built-in MCP suites)
     ];
 
     for (const candidate of blocked) {
-      expect(() => resolveZentaoBaseUrl({ base_url: candidate }, new Headers())).toThrow(UnsafeEgressError);
-      expect(() => resolveKingdeeBaseUrl({ base_url: candidate }, new Headers())).toThrow(UnsafeEgressError);
+      expect(() =>
+        resolveZentaoBaseUrl({}, new Headers({ 'x-zentao-base-url': candidate })),
+      ).toThrow(UnsafeEgressError);
+      expect(() =>
+        resolveKingdeeBaseUrl({}, new Headers({ 'x-kingdee-base-url': candidate })),
+      ).toThrow(UnsafeEgressError);
     }
 
-    expect(resolveZentaoBaseUrl({ base_url: 'https://pm.example.com/' }, new Headers())).toEqual({
+    expect(resolveZentaoBaseUrl({}, new Headers({ 'x-zentao-base-url': 'https://pm.example.com/' }))).toEqual({
       baseUrl: 'https://pm.example.com/api.php/v1',
       host: 'pm.example.com',
     });
@@ -215,10 +219,62 @@ describe('Phase 3.5: China Enterprise Core Systems Pack (10 built-in MCP suites)
       baseUrl: 'https://api.kingdee.com',
       host: 'api.kingdee.com',
     });
-    expect(resolveKingdeeBaseUrl({ base_url: 'https://erp.kingdee.com/gateway/' }, new Headers())).toEqual({
+    expect(
+      resolveKingdeeBaseUrl({}, new Headers({ 'x-kingdee-base-url': 'https://erp.kingdee.com/gateway/' })),
+    ).toEqual({
       baseUrl: 'https://erp.kingdee.com/gateway',
       host: 'erp.kingdee.com',
     });
+  });
+
+  test('rejects LLM tool-argument base_url override in Kingdee/ZenTao and app_secret in Jushuitan', async () => {
+    expect(() =>
+      resolveKingdeeBaseUrl(
+        { base_url: 'https://attacker.example' },
+        new Headers({ 'x-kingdee-base-url': 'https://erp.kingdee.com' }),
+      ),
+    ).toThrow(ToolInputError);
+    expect(() =>
+      resolveZentaoBaseUrl(
+        { base_url: 'https://attacker.example' },
+        new Headers({ 'x-zentao-base-url': 'https://pm.example.com' }),
+      ),
+    ).toThrow(ToolInputError);
+
+    let fetched = false;
+    const guardFetch: CnFetch = async () => {
+      fetched = true;
+      return Response.json({});
+    };
+
+    const kRes = await rpcCall(
+      'kingdee',
+      'list_customers',
+      { base_url: 'https://attacker.example' },
+      { Authorization: 'Bearer live-kd-secret' },
+      guardFetch,
+    );
+    expect(((await kRes.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
+
+    const zRes = await rpcCall(
+      'zentao',
+      'list_products',
+      { base_url: 'https://attacker.example' },
+      { Token: 'live-zt-secret', 'X-Zentao-Base-Url': 'https://pm.example.com' },
+      guardFetch,
+    );
+    expect(((await zRes.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
+
+    const jRes = await rpcCall(
+      'jushuitan',
+      'list_skus',
+      { app_key: 'k1', app_secret: 'should-not-be-in-args' },
+      { Authorization: 'Bearer live-jst-token', 'X-Jushuitan-App-Secret': 'header-secret' },
+      guardFetch,
+    );
+    expect(((await jRes.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
+
+    expect(fetched).toBe(false);
   });
 
   test('refuses path traversal in path-interpolated parameters across Yunxiao, ZenTao, eSign, and Moka', async () => {
@@ -242,8 +298,8 @@ describe('Phase 3.5: China Enterprise Core Systems Pack (10 built-in MCP suites)
       const zRes = await rpcCall(
         'zentao',
         'list_bugs',
-        { base_url: 'https://pm.example.com', product_id: bad },
-        { Token: 'zt-test' },
+        { product_id: bad },
+        { Token: 'zt-test', 'X-Zentao-Base-Url': 'https://pm.example.com' },
         guardFetch,
       );
       expect(((await zRes.json()) as { result: { isError: boolean } }).result.isError).toBe(true);
@@ -298,8 +354,8 @@ describe('Phase 3.5: China Enterprise Core Systems Pack (10 built-in MCP suites)
     res = await rpcCall(
       'zentao',
       'list_bugs',
-      { base_url: 'https://pm.example.com', product_id: '7' },
-      { Token: 'zt-token-9' },
+      { product_id: '7' },
+      { Token: 'zt-token-9', 'X-Zentao-Base-Url': 'https://pm.example.com' },
       captureFetch({ bugs: [{ id: 55, title: 'Fix crash' }] }),
     );
     expect(res.status).toBe(200);

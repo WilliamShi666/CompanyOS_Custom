@@ -19,6 +19,7 @@ import {
   reqStr,
   s,
   schema,
+  ToolInputError,
   WRITE,
 } from './tool';
 import {
@@ -28,13 +29,17 @@ import {
   validateEnterpriseBaseUrl,
 } from './enterprise-helpers';
 
-/** Resolve and SSRF-validate a ZenTao instance base URL. */
+/** Resolve and SSRF-validate a ZenTao instance base URL from connector headers only. */
 export function resolveZentaoBaseUrl(
   args: Record<string, unknown>,
   headers: Headers,
 ): { baseUrl: string; host: string } {
+  if (args.base_url !== undefined && args.base_url !== null && String(args.base_url).trim() !== '') {
+    throw new ToolInputError(
+      "ZenTao 'base_url' must be configured via X-Zentao-Base-Url connector header, not tool arguments",
+    );
+  }
   const raw =
-    optStr(args, 'base_url') ??
     headers.get('x-zentao-base-url')?.trim() ??
     headers.get('x-kortix-zentao-base-url')?.trim();
   const { baseUrl, host } = validateEnterpriseBaseUrl(raw, { label: 'ZenTao' });
@@ -75,7 +80,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     description: 'List products from a ZenTao instance.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('HTTPS ZenTao instance URL (optional if X-Zentao-Base-Url header is configured).'),
       page: i('Page number.'),
       limit: i('Page size.'),
     }),
@@ -94,7 +98,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     description: 'List projects from a ZenTao instance.',
     annotations: READ,
     inputSchema: schema({
-      base_url: s('HTTPS ZenTao instance URL.'),
       page: i('Page number.'),
       limit: i('Page size.'),
     }),
@@ -114,7 +117,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema(
       {
-        base_url: s('HTTPS ZenTao instance URL.'),
         product_id: s('ZenTao product ID.'),
         status: s('Optional story status filter.'),
         page: i('Page number.'),
@@ -143,7 +145,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     annotations: READ,
     inputSchema: schema(
       {
-        base_url: s('HTTPS ZenTao instance URL.'),
         product_id: s('ZenTao product ID.'),
         status: s('Optional bug status filter.'),
         page: i('Page number.'),
@@ -172,7 +173,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     annotations: WRITE,
     inputSchema: schema(
       {
-        base_url: s('HTTPS ZenTao instance URL.'),
         product_id: s('ZenTao product ID.'),
         title: s('Bug title.'),
         severity: i('Severity level (1-4, default 3).'),
@@ -210,7 +210,6 @@ export const ZENTAO_TOOLS: readonly CnTool[] = [
     annotations: WRITE,
     inputSchema: schema(
       {
-        base_url: s('HTTPS ZenTao instance URL.'),
         task_id: s('ZenTao task ID.'),
         status: s("Target status: 'wait', 'doing', 'done', 'pause', 'cancel', or 'closed'."),
         assigned_to: s('Optional assignee username.'),

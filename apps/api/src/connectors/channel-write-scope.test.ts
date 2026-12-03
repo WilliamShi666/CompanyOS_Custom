@@ -502,14 +502,26 @@ describe('WeCom writes', () => {
     expect(wecomWriteRefusal('send_message', { touser: OWN_USER, toparty: '1' }, [OWN_USER])).toContain('departments');
     expect(wecomWriteRefusal('send_message', { touser: OWN_USER, totag: '2' }, [OWN_USER])).toContain('tags');
     expect(wecomWriteRefusal('send_message', { touser: OWN_USER, chatid: 'chat_001' }, [OWN_USER])).toContain('other chats');
+    // Non-string broadcast args must also be refused (gateway skips JSON schema type checks for channels).
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, toparty: 1 }, [OWN_USER])).toContain('departments');
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, totag: 2 }, [OWN_USER])).toContain('tags');
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, chatid: 99 }, [OWN_USER])).toContain('other chats');
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, toparty: '' }, [OWN_USER])).toBeNull();
     expect(wecomWriteRefusal('send_message', { touser: '' }, [OWN_USER])).not.toBeNull();
     expect(wecomWriteRefusal('send_message', { touser: OWN_USER }, [])).toContain('not on record');
   });
 
   test('confined WeCom session confines update_template_card and get_user', async () => {
     expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER] }, [OWN_USER])).toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: 0, partyids: [], tagids: [] }, [OWN_USER])).toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: false }, [OWN_USER])).toBeNull();
     expect(wecomWriteRefusal('update_template_card', { userids: [OTHER_USER] }, [OWN_USER])).not.toBeNull();
     expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: 1 }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: '1' }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: true }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: 2 }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], partyids: 1 }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], tagids: '1' }, [OWN_USER])).not.toBeNull();
     expect(wecomWriteRefusal('update_template_card', {}, [OWN_USER])).not.toBeNull();
 
     expect(wecomWriteRefusal('get_user', { userid: OWN_USER }, [OWN_USER])).toBeNull();
