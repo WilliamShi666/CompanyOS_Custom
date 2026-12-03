@@ -14,8 +14,12 @@ import type { ApprovalDecision, PendingApprovalRow } from '../projects/lib/conne
 import { HELD_RUN_CARD_TEXT, type HeldRunCardState } from './core/held-run-card';
 import { db } from '../shared/db';
 import { lookupChatUserForKortixUser } from './core/identity';
+import { postDingTalkApprovalCard, updateDingTalkApprovalCard } from './dingtalk/approval';
+import type { DingTalkApprovalOutcomeStatus } from './dingtalk/render';
 import { postFeishuApprovalCard, updateFeishuApprovalCard } from './feishu/approval';
 import type { FeishuApprovalOutcomeStatus } from './feishu/render';
+import { postWeComApprovalCard, updateWeComApprovalCard } from './wecom/approval';
+import type { WeComApprovalOutcomeStatus } from './wecom/render';
 import { loadSlackTokenForProject } from './install-store';
 import { postBlocks, updateBlocks } from './slack-api';
 import { buildApprovalCardBlocks, buildApprovalOutcomeBlocks, slackUserIdsIn } from './slack/approval-card';
@@ -30,7 +34,9 @@ import { conversationRefForSession } from './teams/turn';
 export type ChatApprovalCardRef =
   | { platform: 'slack'; team_id: string; channel: string; ts: string }
   | { platform: 'teams'; session_id: string; activity_id: string }
-  | { platform: 'feishu'; chat_id: string; message_id: string };
+  | { platform: 'feishu'; chat_id: string; message_id: string }
+  | { platform: 'dingtalk'; conversation_id: string; conversation_type: '1' | '2'; sender_staff_id?: string | null; out_track_id: string }
+  | { platform: 'wecom'; to_user: string; task_id: string; response_code?: string | null };
 
 export interface PostApprovalCardInput {
   projectId: string;
@@ -96,8 +102,18 @@ export async function postApprovalCard(input: PostApprovalCardInput): Promise<{ 
       return { posted: true };
     }
     const feishu = await postFeishuApprovalCard(input.sessionId, cardInput);
-    if (!feishu) return { posted: false };
-    await recordCard(input.executionId, feishu);
+    if (feishu) {
+      await recordCard(input.executionId, feishu);
+      return { posted: true };
+    }
+    const dingtalk = await postDingTalkApprovalCard(input.sessionId, cardInput);
+    if (dingtalk) {
+      await recordCard(input.executionId, dingtalk);
+      return { posted: true };
+    }
+    const wecom = await postWeComApprovalCard(input.sessionId, cardInput);
+    if (!wecom) return { posted: false };
+    await recordCard(input.executionId, wecom);
     return { posted: true };
   }
   if (thread.projectId !== input.projectId) return { posted: false };
@@ -146,6 +162,12 @@ function cardRefOf(resultSummary: Record<string, unknown>): ChatApprovalCardRef 
   if (card?.platform === 'slack' && card.team_id && card.channel && card.ts) return card as ChatApprovalCardRef;
   if (card?.platform === 'teams' && card.session_id && card.activity_id) return card as ChatApprovalCardRef;
   if (card?.platform === 'feishu' && typeof card.chat_id === 'string' && card.chat_id && typeof card.message_id === 'string' && card.message_id) {
+    return card as ChatApprovalCardRef;
+  }
+  if (card?.platform === 'dingtalk' && typeof card.conversation_id === 'string' && card.conversation_id && typeof card.out_track_id === 'string' && card.out_track_id) {
+    return card as ChatApprovalCardRef;
+  }
+  if (card?.platform === 'wecom' && typeof card.to_user === 'string' && card.to_user && typeof card.task_id === 'string' && card.task_id) {
     return card as ChatApprovalCardRef;
   }
   return null;
@@ -239,6 +261,55 @@ export async function markApprovalCardDecided(input: {
       decidedBy: input.decision === 'expired' ? null : (held?.deciderLabel ?? 'a teammate in Kortix'),
       note: input.note || null,
       detail,
+    });
+    return;
+  }
+  if (card.platform === 'dingtalk') {
+    let status: DingTalkApprovalOutcomeStatus;
+    let detail: string | null = null;
+    if (input.decision === 'expired') {
+      status = 'expired';
+    } else if (input.decision === 'deny') {
+      status = 'denied';
+    } else if (held?.run === 'running') {
+      status = 'running';
+    } else if (held?.run === 'ok') {
+      status = 'succeeded';
+    } else if (held?.run) {
+      status = 'failed';
+      detail = HELD_RUN_CARD_TEXT[held.run];
+    } else {
+      status = 'approved';
+    }
+    await updateDingTalkApprovalCard(input.projectId, card, {
+      actionPath,
+      status,
+      decidedBy: input.decision === 'expired' ? null : (held?.deciderLabel ?? 'a teammate in Kortix'),
+      note: input.note || null,
+      detail,
+    });
+    return;
+  }
+  if (card.platform === 'wecom') {
+    let status: WeComApprovalOutcomeStatus;
+    if (input.decision === 'expired') {
+      status = 'expired';
+    } else if (input.decision === 'deny') {
+      status = 'denied';
+    } else if (held?.run === 'running') {
+      status = 'running';
+    } else if (held?.run === 'ok') {
+      status = 'succeeded';
+    } else if (held?.run) {
+      status = 'failed';
+    } else {
+      status = 'approved';
+    }
+    await updateWeComApprovalCard(input.projectId, card, {
+      actionPath,
+      status,
+      decidedBy: input.decision === 'expired' ? null : (held?.deciderLabel ?? 'a teammate in Kortix'),
+      note: input.note || null,
     });
     return;
   }

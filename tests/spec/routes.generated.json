@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1873,
-  "aliases": 730,
+  "count": 1911,
+  "aliases": 748,
   "routes": [
     {
       "method": "GET",
@@ -1574,6 +1574,14 @@
       "path": "/v1/channels/teams/identity/preview"
     },
     {
+      "method": "GET",
+      "path": "/v1/channels/wecom/webhook/:projectId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/channels/wecom/webhook/:projectId"
+    },
+    {
       "method": "POST",
       "path": "/v1/chrome/attach"
     },
@@ -3075,6 +3083,51 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/access-requests/:user_id",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/access-requests/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/allowed-users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/allowed-users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/allowed-users/:user_id",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/connect",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/connect"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/installation",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/installation"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/dingtalk/users/:user_id/photo",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/dingtalk/users/:user_id/photo"
+    },
+    {
+      "method": "DELETE",
       "path": "/v1/projects/:workspaceId/channels/discord",
       "aliasOf": "/v1/workspaces/:workspaceId/channels/discord"
     },
@@ -3377,6 +3430,51 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/channels/telegram/users/:user_id/photo",
       "aliasOf": "/v1/workspaces/:workspaceId/channels/telegram/users/:user_id/photo"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/wecom",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/wecom/access-requests/:user_id",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/access-requests/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/channels/wecom/allowed-users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/channels/wecom/allowed-users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/wecom/allowed-users/:user_id",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/channels/wecom/connect",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/connect"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/wecom/installation",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/installation"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/wecom/users",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/wecom/users/:user_id/photo",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/wecom/users/:user_id/photo"
     },
     {
       "method": "POST",
@@ -6187,6 +6285,42 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/access-requests/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/allowed-users/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/connect"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/installation"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/dingtalk/users/:user_id/photo"
+    },
+    {
+      "method": "DELETE",
       "path": "/v1/workspaces/:workspaceId/channels/discord"
     },
     {
@@ -6428,6 +6562,42 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/channels/telegram/users/:user_id/photo"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/access-requests/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/allowed-users/:user_id"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/connect"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/installation"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/users"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/wecom/users/:user_id/photo"
     },
     {
       "method": "POST",

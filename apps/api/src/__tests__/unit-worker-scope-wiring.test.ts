@@ -75,6 +75,7 @@ const WORKERS: Record<string, string> = {
   'teams-turn-gc': 'worker/jobs/teams-turn-gc.ts',
   'discord-gateway': 'worker/jobs/discord-gateway.ts',
   'feishu-gateway': 'worker/jobs/feishu-gateway.ts',
+  'dingtalk-gateway': 'worker/jobs/dingtalk-gateway.ts',
   'job-queue': 'replica/job-queue.ts',
   'trigger-event-poll': 'replica/trigger-event-poll.ts',
   'capture-store-bucket': 'worker/jobs/capture.ts',

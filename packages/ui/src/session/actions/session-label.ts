@@ -39,6 +39,8 @@ export type SessionSourceKind =
   | 'telegram'
   | 'discord'
   | 'feishu'
+  | 'dingtalk'
+  | 'wecom'
   | 'teams'
   | 'email'
   | 'schedule'
@@ -81,6 +83,10 @@ export function sessionSource(session: ProjectSession, tI18nComplete: UiTranslat
     return { kind: 'discord', label: tI18nComplete.raw('text053bc65874ad'), triggerSlug: null };
   if (source === 'feishu')
     return { kind: 'feishu', label: tI18nComplete.raw('textf31540000001'), triggerSlug: null };
+  if (source === 'dingtalk')
+    return { kind: 'dingtalk', label: tI18nComplete.raw('textd1a97a000001'), triggerSlug: null };
+  if (source === 'wecom')
+    return { kind: 'wecom', label: tI18nComplete.raw('text9ec010000001'), triggerSlug: null };
   if (source === 'teams')
     return { kind: 'teams', label: tI18nComplete.raw('texta7b52b269a23'), triggerSlug: null };
   if (source === 'email')
@@ -196,6 +202,8 @@ export type SessionSourceFilter =
   | 'telegram'
   | 'discord'
   | 'feishu'
+  | 'dingtalk'
+  | 'wecom'
   | 'teams'
   | 'email'
   | 'schedule'
@@ -210,6 +218,8 @@ export const SESSION_SOURCE_FILTERS: Array<{ value: SessionSourceFilter; label: 
   { value: 'telegram', label: 'Telegram' },
   { value: 'discord', label: 'Discord' },
   { value: 'feishu', label: 'Feishu' },
+  { value: 'dingtalk', label: 'DingTalk' },
+  { value: 'wecom', label: 'WeCom' },
   { value: 'teams', label: 'Teams' },
   { value: 'email', label: 'Email' },
   { value: 'schedule', label: 'Scheduled' },

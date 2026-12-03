@@ -23,6 +23,18 @@ import {
   type ConnectFeishuInput,
   type FeishuInstallation,
   type FeishuRegion,
+  connectDingTalk,
+  disconnectDingTalk,
+  getDingTalkInstallation,
+  setDingTalkAllowedUsers,
+  type ConnectDingTalkInput,
+  type DingTalkInstallation,
+  connectWeCom,
+  disconnectWeCom,
+  getWeComInstallation,
+  setWeComAllowedUsers,
+  type ConnectWeComInput,
+  type WeComInstallation,
   connectSlack,
   allowChannelUser,
   dismissChannelAccessRequest,
@@ -1049,6 +1061,259 @@ test('the access routes take the Feishu platform', async () => {
   expect(last()).toMatchObject({
     method: 'DELETE',
     url: 'http://test.local/workspaces/P1/channels/feishu/access-requests/ou_99999999',
+  });
+});
+
+test('getDingTalkInstallation reads the installation and normalizes uninstalled and installed shapes', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      app_key: 'ding_app_key_123',
+      robot_code: 'robot_code_123',
+      allowed_user_ids: ['staff_001'],
+      access_request_count: 2,
+    },
+  };
+  const install: DingTalkInstallation | null = await getDingTalkInstallation('P1');
+  expect(last()).toMatchObject({ method: 'GET' });
+  expect(last().url).toContain('/workspaces/P1/channels/dingtalk/installation');
+  expect(install).toEqual({
+    app_key: 'ding_app_key_123',
+    robot_code: 'robot_code_123',
+    allowed_user_ids: ['staff_001'],
+    access_request_count: 2,
+  });
+
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      app_key: 'ding_app_key_456',
+      robot_code: null,
+      allowed_user_ids: [],
+      access_request_count: 0,
+    },
+  };
+  expect(await getDingTalkInstallation('P1')).toEqual({
+    app_key: 'ding_app_key_456',
+    robot_code: null,
+    allowed_user_ids: [],
+    access_request_count: 0,
+  });
+
+  nextResponse = { status: 200, body: { installed: false } };
+  expect(await getDingTalkInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 200, body: null };
+  expect(await getDingTalkInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 404, body: { error: 'DingTalk is not connected' } };
+  expect(await getDingTalkInstallation('P1')).toBeNull();
+});
+
+test('connectDingTalk posts credentials, robot_code, and allowed user ids', async () => {
+  const input: ConnectDingTalkInput = {
+    app_key: 'ding_app_key_123',
+    app_secret: 'ding_secret_xyz',
+    robot_code: 'robot_code_123',
+    allowed_user_ids: ['staff_001'],
+  };
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      app_key: 'ding_app_key_123',
+      robot_code: 'robot_code_123',
+      allowed_user_ids: ['staff_001'],
+      access_request_count: 0,
+    },
+  };
+  const result = await connectDingTalk('P1', input);
+  expect(last()).toMatchObject({
+    method: 'POST',
+    body: input,
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/dingtalk/connect');
+  expect(result).toEqual({
+    app_key: 'ding_app_key_123',
+    robot_code: 'robot_code_123',
+    allowed_user_ids: ['staff_001'],
+    access_request_count: 0,
+  });
+
+  nextResponse = { status: 400, body: { error: 'DingTalk rejected the credentials', code: 'dingtalk_credentials_rejected' } };
+  await expect(connectDingTalk('P1', { app_key: 'bad', app_secret: 'bad' })).rejects.toThrow(
+    'DingTalk rejected the credentials',
+  );
+});
+
+test('setDingTalkAllowedUsers replaces the allowed list', async () => {
+  nextResponse = { status: 200, body: { allowed_user_ids: ['staff_001', 'staff_002'] } };
+  const result = await setDingTalkAllowedUsers('P1', ['staff_001', 'staff_002']);
+  expect(last()).toMatchObject({
+    method: 'PUT',
+    body: { allowed_user_ids: ['staff_001', 'staff_002'] },
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/dingtalk/allowed-users');
+  expect(result.allowed_user_ids).toEqual(['staff_001', 'staff_002']);
+});
+
+test('disconnectDingTalk deletes the installation and throws on failure', async () => {
+  nextResponse = { status: 200, body: { disconnected: true } };
+  await disconnectDingTalk('P1');
+  expect(last()).toMatchObject({ method: 'DELETE' });
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/dingtalk$/);
+
+  nextResponse = { status: 403, body: { error: 'forbidden' } };
+  await expect(disconnectDingTalk('P1')).rejects.toThrow();
+});
+
+test('the access routes take the DingTalk platform', async () => {
+  nextResponse = { status: 200, body: { allowed: [], requests: [] } };
+  await listChannelUsers('P1', 'dingtalk');
+  expect(last().url).toContain('/workspaces/P1/channels/dingtalk/users');
+
+  nextResponse = { status: 200, body: { allowed_user_ids: ['staff_001'], access_request_count: 0 } };
+  await allowChannelUser('P1', 'dingtalk', 'staff_001');
+  expect(last().url).toContain('/workspaces/P1/channels/dingtalk/allowed-users');
+  expect(last().body).toEqual({ user_id: 'staff_001' });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await removeChannelUser('P1', 'dingtalk', 'staff_001');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/dingtalk/allowed-users/staff_001',
+  });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await dismissChannelAccessRequest('P1', 'dingtalk', 'staff_002');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/dingtalk/access-requests/staff_002',
+  });
+});
+
+test('getWeComInstallation reads the installation and normalizes uninstalled and installed shapes', async () => {
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      corp_id: 'ww1234567890abcdef',
+      agent_id: 1000002,
+      webhook_url: 'https://api.kortix.com/v1/webhooks/wecom/P1',
+      has_callback_config: true,
+      allowed_user_ids: ['ZhangSan'],
+      access_request_count: 1,
+    },
+  };
+  const install: WeComInstallation | null = await getWeComInstallation('P1');
+  expect(last()).toMatchObject({ method: 'GET' });
+  expect(last().url).toContain('/workspaces/P1/channels/wecom/installation');
+  expect(install).toEqual({
+    corp_id: 'ww1234567890abcdef',
+    agent_id: 1000002,
+    webhook_url: 'https://api.kortix.com/v1/webhooks/wecom/P1',
+    has_callback_config: true,
+    allowed_user_ids: ['ZhangSan'],
+    access_request_count: 1,
+  });
+
+  nextResponse = { status: 200, body: { installed: false } };
+  expect(await getWeComInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 200, body: null };
+  expect(await getWeComInstallation('P1')).toBeNull();
+
+  nextResponse = { status: 404, body: { error: 'WeCom is not connected' } };
+  expect(await getWeComInstallation('P1')).toBeNull();
+});
+
+test('connectWeCom posts corp credentials, agent_id, optional callback config, and allowed user ids', async () => {
+  const input: ConnectWeComInput = {
+    corp_id: 'ww1234567890abcdef',
+    corp_secret: 'wecom_secret_xyz',
+    agent_id: 1000002,
+    callback_token: 'cb_token_123',
+    encoding_aes_key: 'a'.repeat(43),
+    allowed_user_ids: ['ZhangSan'],
+  };
+  nextResponse = {
+    status: 200,
+    body: {
+      installed: true,
+      corp_id: 'ww1234567890abcdef',
+      agent_id: 1000002,
+      webhook_url: 'https://api.kortix.com/v1/webhooks/wecom/P1',
+      has_callback_config: true,
+      allowed_user_ids: ['ZhangSan'],
+      access_request_count: 0,
+    },
+  };
+  const result = await connectWeCom('P1', input);
+  expect(last()).toMatchObject({
+    method: 'POST',
+    body: input,
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/wecom/connect');
+  expect(result).toEqual({
+    corp_id: 'ww1234567890abcdef',
+    agent_id: 1000002,
+    webhook_url: 'https://api.kortix.com/v1/webhooks/wecom/P1',
+    has_callback_config: true,
+    allowed_user_ids: ['ZhangSan'],
+    access_request_count: 0,
+  });
+
+  nextResponse = { status: 400, body: { error: 'WeCom rejected the credentials', code: 'wecom_credentials_rejected' } };
+  await expect(
+    connectWeCom('P1', { corp_id: 'wwbad', corp_secret: 'bad', agent_id: 1000002 }),
+  ).rejects.toThrow('WeCom rejected the credentials');
+});
+
+test('setWeComAllowedUsers replaces the allowed list', async () => {
+  nextResponse = { status: 200, body: { allowed_user_ids: ['ZhangSan', 'LiSi'] } };
+  const result = await setWeComAllowedUsers('P1', ['ZhangSan', 'LiSi']);
+  expect(last()).toMatchObject({
+    method: 'PUT',
+    body: { allowed_user_ids: ['ZhangSan', 'LiSi'] },
+  });
+  expect(last().url).toContain('/workspaces/P1/channels/wecom/allowed-users');
+  expect(result.allowed_user_ids).toEqual(['ZhangSan', 'LiSi']);
+});
+
+test('disconnectWeCom deletes the installation and throws on failure', async () => {
+  nextResponse = { status: 200, body: { disconnected: true } };
+  await disconnectWeCom('P1');
+  expect(last()).toMatchObject({ method: 'DELETE' });
+  expect(last().url).toMatch(/\/workspaces\/P1\/channels\/wecom$/);
+
+  nextResponse = { status: 403, body: { error: 'forbidden' } };
+  await expect(disconnectWeCom('P1')).rejects.toThrow();
+});
+
+test('the access routes take the WeCom platform', async () => {
+  nextResponse = { status: 200, body: { allowed: [], requests: [] } };
+  await listChannelUsers('P1', 'wecom');
+  expect(last().url).toContain('/workspaces/P1/channels/wecom/users');
+
+  nextResponse = { status: 200, body: { allowed_user_ids: ['ZhangSan'], access_request_count: 0 } };
+  await allowChannelUser('P1', 'wecom', 'ZhangSan');
+  expect(last().url).toContain('/workspaces/P1/channels/wecom/allowed-users');
+  expect(last().body).toEqual({ user_id: 'ZhangSan' });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await removeChannelUser('P1', 'wecom', 'ZhangSan');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/wecom/allowed-users/ZhangSan',
+  });
+
+  nextResponse = { status: 200, body: { allowed_user_ids: [], access_request_count: 0 } };
+  await dismissChannelAccessRequest('P1', 'wecom', 'LiSi');
+  expect(last()).toMatchObject({
+    method: 'DELETE',
+    url: 'http://test.local/workspaces/P1/channels/wecom/access-requests/LiSi',
   });
 });
 

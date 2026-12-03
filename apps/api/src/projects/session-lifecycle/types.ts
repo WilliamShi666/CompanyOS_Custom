@@ -15,6 +15,8 @@ export type SessionInvocationSource =
   | 'teams'
   | 'discord'
   | 'feishu'
+  | 'dingtalk'
+  | 'wecom'
   | 'trigger:webhook'
   | 'trigger:cron'
   | 'trigger:manual'

@@ -1185,6 +1185,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/webhooks/discord': { action: 'webhook.discord.interaction.receive', title: 'Received Discord interaction' },
   'GET /v1/webhooks/discord/oauth/callback': { action: 'webhook.discord.oauth.callback', title: 'Received Discord install callback' },
   'POST /v1/webhooks/telegram/:workspaceId': { action: 'webhook.telegram.update.receive', title: 'Received Telegram update' },
+  'GET /v1/channels/wecom/webhook/:projectId': { action: 'webhook.wecom.verify', title: 'Verified WeCom callback URL' },
+  'POST /v1/channels/wecom/webhook/:projectId': { action: 'webhook.wecom.event.receive', title: 'Received WeCom callback event' },
   'ENTRY app_origin': { action: 'app.origin.access', title: 'Opened deployed Kortix App' },
   'ENTRY app_origin:websocket': { action: 'app.origin.websocket.connect', title: 'Opened Kortix App WebSocket' },
   'ENTRY preview_origin': { action: 'sandbox.preview.access', title: 'Opened sandbox preview' },

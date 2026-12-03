@@ -27,8 +27,12 @@ import {
   loadTelegramBotToken,
   loadDiscordInstall,
   loadFeishuCredentials,
+  loadDingTalkCredentials,
+  loadWeComCredentials,
 } from '../channels/install-store';
+import { dingtalkGetAccessToken } from '../channels/dingtalk/api';
 import { feishuGetTenantAccessToken } from '../channels/feishu/api';
+import { wecomGetAccessToken } from '../channels/wecom/api';
 import { discordConfigured } from '../channels/discord/api';
 import { approvalPageUrl } from '../setup-links/token';
 import { config } from '../config';
@@ -317,6 +321,16 @@ async function channelToken(
     const creds = await loadFeishuCredentials(projectId);
     if (!creds) return null;
     return feishuGetTenantAccessToken(creds).catch(() => null);
+  }
+  if (platform === 'dingtalk') {
+    const creds = await loadDingTalkCredentials(projectId);
+    if (!creds) return null;
+    return dingtalkGetAccessToken(creds).catch(() => null);
+  }
+  if (platform === 'wecom') {
+    const creds = await loadWeComCredentials(projectId);
+    if (!creds) return null;
+    return wecomGetAccessToken(creds).catch(() => null);
   }
   return null;
 }

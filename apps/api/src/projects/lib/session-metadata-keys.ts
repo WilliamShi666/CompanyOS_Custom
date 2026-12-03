@@ -98,6 +98,8 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   'telegram',
   'discord',
   'feishu',
+  'dingtalk',
+  'wecom',
   // Activity-ordered session list (`session-list.ts` `orderByActivity`). The
   // server stamps conversation activity; a client value would let it fake a
   // sidebar position.

@@ -176,6 +176,9 @@ export const TELEGRAM_READS: ReadonlySet<string> = new Set(['get_chat', 'get_me'
  */
 export const FEISHU_READS: ReadonlySet<string> = new Set(['list_messages', 'get_chat']);
 
+/** The WeCom catalog actions that do not write into a chat. Inside a confined WeCom session, reads are also confined to own user. */
+export const WECOM_READS: ReadonlySet<string> = new Set(['get_user']);
+
 /** How many sessions up the lineage `sessionChannelChats` reads. */
 const LINEAGE_HOPS = 8;
 
@@ -187,6 +190,10 @@ const SESSION_CHATS = {
   discord: { chat: (m: Record<string, unknown>) => discordChannelId(m.thread_id), ofThread: (id: string) => id },
   // A thread is `chat_id` (p2p) or `<chat_id>:<root_id>` (group thread).
   feishu: { chat: (m: Record<string, unknown>) => feishuChatId(m.chat_id), ofThread: (id: string) => id.split(':')[0]! },
+  // A thread is `<conversationId>:<senderStaffId>` (1:1 DM) or `<conversationId>` (group chat).
+  dingtalk: { chat: (m: Record<string, unknown>) => dingtalkSessionTarget(m), ofThread: (id: string) => id },
+  // A thread is the WeCom member's `userid`.
+  wecom: { chat: (m: Record<string, unknown>) => wecomUserId(m.user_id), ofThread: (id: string) => id.split(':')[0]! },
 } as const;
 
 /**
@@ -255,6 +262,161 @@ export function sessionTelegramChats(projectId: string, sessionId: string | null
 /** The Feishu chats a session answers (`sessionChannelChats`). */
 export function sessionFeishuChats(projectId: string, sessionId: string | null): Promise<string[] | null> {
   return sessionChannelChats('feishu', projectId, sessionId);
+}
+
+/** The DingTalk conversations/users a session answers (`sessionChannelChats`). */
+export function sessionDingTalkChats(projectId: string, sessionId: string | null): Promise<string[] | null> {
+  return sessionChannelChats('dingtalk', projectId, sessionId);
+}
+
+/** The WeCom users a session answers (`sessionChannelChats`). */
+export function sessionWeComChats(projectId: string, sessionId: string | null): Promise<string[] | null> {
+  return sessionChannelChats('wecom', projectId, sessionId);
+}
+
+/** A DingTalk conversation id (base64-like `cid...`); null for anything else. */
+export function dingtalkConversationId(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9+/=_-]{4,256}$/.test(value) ? value : null;
+}
+
+/** A DingTalk staff id; null for anything else. */
+export function dingtalkStaffId(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9_.-]{2,64}$/.test(value) ? value : null;
+}
+
+function dingtalkSessionTarget(meta: Record<string, unknown>): string | null {
+  const convId = dingtalkConversationId(meta.conversation_id);
+  if (!convId) return null;
+  if (meta.conversation_type === '1') {
+    const staffId = dingtalkStaffId(meta.sender_staff_id);
+    return staffId ? `${convId}:${staffId}` : null;
+  }
+  return convId;
+}
+
+/** A WeCom member userid; null for anything else (rejects `@all`). */
+export function wecomUserId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if (value === '@all' || value.toLowerCase() === '@all') return null;
+  return /^[A-Za-z0-9_.@-]{1,64}$/.test(value) ? value : null;
+}
+
+/**
+ * Confinement check for a DingTalk-originated session answering `own`
+ * (`<conversationId>:<staffId>` for 1:1 DMs, `<conversationId>` for groups).
+ * `own` null: unconfined (web/trigger automation).
+ */
+export function dingtalkWriteRefusal(
+  actionPath: string,
+  args: Record<string, unknown>,
+  own: string[] | null,
+): string | null {
+  if (!own) return null;
+  const allowedGroups = new Set<string>();
+  const allowedUsers = new Set<string>();
+  for (const entry of own) {
+    const idx = entry.indexOf(':');
+    if (idx < 0) {
+      const gid = dingtalkConversationId(entry);
+      if (gid) allowedGroups.add(gid);
+    } else {
+      const uid = dingtalkStaffId(entry.slice(idx + 1));
+      if (uid) allowedUsers.add(uid);
+    }
+  }
+  const answers = own.length
+    ? `This session answers DingTalk conversation ${own.join(' or ')} only.`
+    : "This session's DingTalk conversation is not on record, so it accesses no chat.";
+
+  if (actionPath === 'send_group_message') {
+    const convId = dingtalkConversationId(args.openConversationId);
+    if (convId && allowedGroups.has(convId)) return null;
+    return `${answers} It does not send group messages to other conversations.`;
+  }
+  if (actionPath === 'send_oto_message') {
+    const rawIds = args.userIds;
+    if (
+      Array.isArray(rawIds) &&
+      rawIds.length > 0 &&
+      rawIds.every((u) => {
+        const id = dingtalkStaffId(u);
+        return id !== null && allowedUsers.has(id);
+      })
+    ) {
+      return null;
+    }
+    return `${answers} It may only send 1:1 messages to its own DingTalk user.`;
+  }
+  return `The DingTalk connector does not run action "${actionPath}" inside a confined DingTalk session.`;
+}
+
+/**
+ * Confinement check for a WeCom-originated session answering users `own`.
+ * `own` null: unconfined (web/trigger automation).
+ */
+export function wecomWriteRefusal(
+  actionPath: string,
+  args: Record<string, unknown>,
+  own: string[] | null,
+): string | null {
+  if (!own) return null;
+  const allowedUsers = new Set(own.map((u) => wecomUserId(u)).filter((u): u is string => u !== null));
+  const answers = own.length
+    ? `This session answers WeCom user ${own.join(' or ')} only.`
+    : "This session's WeCom user is not on record, so it accesses no chat.";
+
+  if (actionPath === 'send_message') {
+    const hasParty = typeof args.toparty === 'string' && args.toparty.trim().length > 0;
+    const hasTag = typeof args.totag === 'string' && args.totag.trim().length > 0;
+    const hasChatId = typeof args.chatid === 'string' && args.chatid.trim().length > 0;
+    if (hasParty || hasTag || hasChatId) {
+      return `${answers} It may not broadcast to departments, tags, or other chats.`;
+    }
+    if (typeof args.touser !== 'string' || !args.touser.trim()) {
+      return `${answers} \`touser\` must name this session's WeCom user.`;
+    }
+    const recipients = args.touser.split('|');
+    if (
+      recipients.length > 0 &&
+      recipients.every((r) => {
+        const id = wecomUserId(r);
+        return id !== null && allowedUsers.has(id);
+      })
+    ) {
+      return null;
+    }
+    return `${answers} It does not send messages to other WeCom users.`;
+  }
+
+  if (actionPath === 'update_template_card') {
+    if (
+      args.atall === 1 ||
+      (Array.isArray(args.partyids) && args.partyids.length > 0) ||
+      (Array.isArray(args.tagids) && args.tagids.length > 0)
+    ) {
+      return `${answers} It may not update template cards for departments, tags, or all users.`;
+    }
+    const rawIds = args.userids;
+    if (
+      Array.isArray(rawIds) &&
+      rawIds.length > 0 &&
+      rawIds.every((u) => {
+        const id = wecomUserId(u);
+        return id !== null && allowedUsers.has(id);
+      })
+    ) {
+      return null;
+    }
+    return `${answers} \`userids\` must contain only this session's WeCom user.`;
+  }
+
+  if (actionPath === 'get_user') {
+    const id = wecomUserId(args.userid);
+    if (id && allowedUsers.has(id)) return null;
+    return `${answers} It does not read profiles of other WeCom users.`;
+  }
+
+  return `The WeCom connector does not run action "${actionPath}" inside a confined WeCom session.`;
 }
 
 /** A Feishu chat id (`oc_...`); null for anything else. */
@@ -399,12 +561,19 @@ export function telegramReplyRefusal(reply: unknown, own: string[] | null): stri
   return Object.hasOwn(reply, 'chat_id') ? telegramWriteRefusal(reply.chat_id, own) : null;
 }
 
-/** Reads are gated in channel-read-scope.ts; this gates the writes (and Feishu/Discord session confinement). */
+/** Injectable dependencies for DingTalk/WeCom session confinement (used by tests). */
+export interface SimpleChannelScopeDeps {
+  sessionChats?: (projectId: string, sessionId: string | null) => Promise<string[] | null>;
+}
+
+/** Reads are gated in channel-read-scope.ts; this gates the writes (and Feishu/DingTalk/WeCom/Discord session confinement). */
 export async function gateChannelWrite(
   input: Omit<ChannelReadInput, 'risk'>,
   linkState: (projectId: string) => Promise<SlackLinkState> = slackLinkState,
   slackReads: SlackReadDeps = dbSlackReadDeps,
   feishuDeps?: FeishuScopeDeps,
+  dingtalkDeps?: SimpleChannelScopeDeps,
+  wecomDeps?: SimpleChannelScopeDeps,
 ): Promise<ChannelWriteGate> {
   // Every Discord action, read or write: one bot token serves every project (channel-discord-scope.ts).
   if (input.platform === 'discord') {
@@ -426,6 +595,16 @@ export async function gateChannelWrite(
       own,
       feishuDeps?.resolveMessageChatId,
     );
+    return refusal ? refuse(refusal) : PASS;
+  }
+  if (input.platform === 'dingtalk') {
+    const own = await (dingtalkDeps?.sessionChats ?? sessionDingTalkChats)(input.projectId, input.sessionId ?? null);
+    const refusal = dingtalkWriteRefusal(input.actionPath, input.args, own);
+    return refusal ? refuse(refusal) : PASS;
+  }
+  if (input.platform === 'wecom') {
+    const own = await (wecomDeps?.sessionChats ?? sessionWeComChats)(input.projectId, input.sessionId ?? null);
+    const refusal = wecomWriteRefusal(input.actionPath, input.args, own);
     return refusal ? refuse(refusal) : PASS;
   }
   if (input.platform !== 'slack' && input.platform !== 'teams') return PASS;

@@ -1101,6 +1101,8 @@ function SessionListSection({
     telegram: 'telegram',
     discord: 'discord',
     feishu: 'feishu',
+    dingtalk: 'dingtalk',
+    wecom: 'wecom',
     teams: 'teams',
     email: 'email',
     schedule: 'scheduled',

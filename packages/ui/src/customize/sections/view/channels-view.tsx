@@ -112,6 +112,8 @@ import { TeamsChannelMock, TeamsConnectCard } from '../component/teams-connect-c
 import { TelegramChannelRow } from '../component/telegram-channel-row';
 import { DiscordChannelRow } from '../component/discord-channel-row';
 import { FeishuChannelRow } from '../component/feishu-channel-row';
+import { DingTalkChannelRow } from '../component/dingtalk-channel-row';
+import { WeComChannelRow } from '../component/wecom-channel-row';
 import { SlackChannelMock, SlackConnectCard } from '../component/slack-connect-card';
 import { ChannelHeroLayoutProvider } from '../component/channel-hero-frame';
 import { EmailHero } from '../../connectors/detail/email-inboxes';
@@ -271,6 +273,26 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
             projectId={projectId}
             canWrite={canWrite}
             channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('feishu')} /> : null}
+          />
+        );
+      }
+      case 'dingtalk': {
+        const count = channelCounts.get('dingtalk') ?? 0;
+        return (
+          <DingTalkChannelRow
+            projectId={projectId}
+            canWrite={canWrite}
+            channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('dingtalk')} /> : null}
+          />
+        );
+      }
+      case 'wecom': {
+        const count = channelCounts.get('wecom') ?? 0;
+        return (
+          <WeComChannelRow
+            projectId={projectId}
+            canWrite={canWrite}
+            channelsAction={count > 0 ? <ChannelsButton count={count} onOpen={() => openChannels('wecom')} /> : null}
           />
         );
       }
@@ -651,6 +673,8 @@ function BindingBrandMark({ platform }: { platform: string }) {
   if (platform === 'teams') return <ChannelBrandMark platform="Teams" />;
   if (platform === 'slack') return <ChannelBrandMark platform="Slack" />;
   if (platform === 'feishu') return <ChannelBrandMark platform="Feishu" />;
+  if (platform === 'dingtalk') return <ChannelBrandMark platform="DingTalk" />;
+  if (platform === 'wecom') return <ChannelBrandMark platform="WeCom" />;
   return null;
 }
 
@@ -885,6 +909,20 @@ function bindingScope(binding: ChannelBinding, tI18nComplete: UiTranslator): str
   }
   if (binding.platform === 'feishu') {
     if (binding.channelType === 'p2p') return tI18nComplete.raw('textcd3e16057d09');
+    if (binding.channelType === 'group') return tI18nComplete.raw('text28c7d3f8b75d');
+  }
+  if (binding.platform === 'dingtalk') {
+    if (binding.channelType === 'dm' || binding.channelType === 'p2p' || binding.channelType === '1') {
+      return tI18nComplete.raw('textcd3e16057d09');
+    }
+    if (binding.channelType === 'group' || binding.channelType === '2') {
+      return tI18nComplete.raw('text28c7d3f8b75d');
+    }
+  }
+  if (binding.platform === 'wecom') {
+    if (binding.channelType === 'dm' || binding.channelType === 'single' || binding.channelType === 'p2p') {
+      return tI18nComplete.raw('textcd3e16057d09');
+    }
     if (binding.channelType === 'group') return tI18nComplete.raw('text28c7d3f8b75d');
   }
   return binding.workspaceId;

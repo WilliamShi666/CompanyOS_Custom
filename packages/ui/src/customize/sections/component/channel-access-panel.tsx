@@ -97,6 +97,38 @@ export const CHANNEL_ACCESS: Record<
       removeDescription: 'feishuRemoveDescription',
     },
   },
+  dingtalk: {
+    parseUserId: (raw) => {
+      const id = raw.trim();
+      return CHANNELS.dingtalk.access.userId.test(id) ? id : null;
+    },
+    idPlaceholder: CHANNELS.dingtalk.access.idPlaceholder,
+    idInputMode: CHANNELS.dingtalk.access.idInputMode,
+    copy: {
+      descriptionKey: 'dingtalkUsersDescription',
+      emptyDescription: 'dingtalkUsersEmptyDescription',
+      loadError: 'dingtalkUsersLoadError',
+      addByIdHint: 'dingtalkAddByIdHint',
+      addByIdInvalid: 'dingtalkAddByIdInvalid',
+      removeDescription: 'dingtalkRemoveDescription',
+    },
+  },
+  wecom: {
+    parseUserId: (raw) => {
+      const id = raw.trim();
+      return CHANNELS.wecom.access.userId.test(id) ? id : null;
+    },
+    idPlaceholder: CHANNELS.wecom.access.idPlaceholder,
+    idInputMode: CHANNELS.wecom.access.idInputMode,
+    copy: {
+      descriptionKey: 'wecomUsersDescription',
+      emptyDescription: 'wecomUsersEmptyDescription',
+      loadError: 'wecomUsersLoadError',
+      addByIdHint: 'wecomAddByIdHint',
+      addByIdInvalid: 'wecomAddByIdInvalid',
+      removeDescription: 'wecomRemoveDescription',
+    },
+  },
 };
 
 /** First and last name, else @username, else the id. */

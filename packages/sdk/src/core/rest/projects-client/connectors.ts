@@ -2125,11 +2125,11 @@ export async function listConnectSections(
 export type DiscoverConnectorKind = 'openapi' | 'mcp' | 'graphql' | 'composio' | 'kortix' | 'cli';
 
 /** What a `kortix` entry is: an integration Kortix built itself — a channel
- *  people message the agent in (`slack`, `teams`, `email`, `telegram`, `discord`, `feishu`) or the
+ *  people message the agent in (`slack`, `teams`, `email`, `telegram`, `discord`, `feishu`, `dingtalk`, `wecom`) or the
  *  computer it works on (`computer`). It is set up on its own page, never
  *  through `installDiscoverConnector`. */
 export interface DiscoverKortixApp {
-  app: 'slack' | 'teams' | 'email' | 'telegram' | 'discord' | 'feishu' | 'computer';
+  app: 'slack' | 'teams' | 'email' | 'telegram' | 'discord' | 'feishu' | 'dingtalk' | 'wecom' | 'computer';
 }
 
 export interface CnSetupField {

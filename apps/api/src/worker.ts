@@ -13,6 +13,8 @@ import './channels/core/session-notice';
 import './channels/telegram/session';
 import './channels/discord/session';
 import './channels/feishu/session';
+import './channels/dingtalk/session';
+import './channels/wecom/session';
 
 /**
  * The worker entry point: `bun run src/worker.ts`.

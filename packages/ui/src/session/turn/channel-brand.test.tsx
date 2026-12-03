@@ -40,4 +40,17 @@ describe('a badge with no brand of its own', () => {
     expect(svg).toContain('#3370FF');
     expect(CHANNEL_BRAND_COLOR.Feishu).toBe('#3370FF');
   });
+
+  test('DingTalk draws its own winged-lightning mark in brand blue', () => {
+    const svg = renderToStaticMarkup(<ChannelBrandMark platform="DingTalk" />);
+    expect(svg).toContain('#0089FF');
+    expect(CHANNEL_BRAND_COLOR.DingTalk).toBe('#0089FF');
+  });
+
+  test('WeCom draws its own work-chat mark in brand blue and green', () => {
+    const svg = renderToStaticMarkup(<ChannelBrandMark platform="WeCom" />);
+    expect(svg).toContain('#2782D7');
+    expect(svg).toContain('#07C160');
+    expect(CHANNEL_BRAND_COLOR.WeCom).toBe('#2782D7');
+  });
 });

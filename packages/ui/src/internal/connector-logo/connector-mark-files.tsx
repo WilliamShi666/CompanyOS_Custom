@@ -15,6 +15,8 @@ const LABEL: Record<NativeConnectorApp, string> = {
   telegram: 'Telegram',
   discord: 'Discord',
   feishu: 'Feishu',
+  dingtalk: 'DingTalk',
+  wecom: 'WeCom',
   email: 'Email',
   computer: 'Computer',
 };

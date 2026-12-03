@@ -307,7 +307,7 @@ Telegram: facade `project(id).channels.telegram.*`; hooks live in `@kortix/ui` (
 | `dismissAccessRequest` | `dismissTelegramAccessRequest` | `DELETE .../channels/telegram/access-requests/:userId` |
 | `userPhoto` (JPEG `Blob`, 404 → `null`) | `getTelegramUserPhoto` | `GET .../channels/telegram/users/:userId/photo?v=` |
 
-Channel access (any platform): the same five routes, keyed by `platform: ChannelAccessPlatform` (`'telegram' | 'discord' | 'feishu'`). No facade; a platform's facade keeps its own methods (`project(id).channels.{telegram,discord,feishu}.*`). The edits return `ChannelAccessList` (`allowed_user_ids?`, `access_request_count?`).
+Channel access (any platform): the same five routes, keyed by `platform: ChannelAccessPlatform` (`'telegram' | 'discord' | 'feishu' | 'dingtalk' | 'wecom'`). No facade; a platform's facade keeps its own methods (`project(id).channels.{telegram,discord,feishu,dingtalk,wecom}.*`). The edits return `ChannelAccessList` (`allowed_user_ids?`, `access_request_count?`).
 | function | REST |
 |---|---|
 | `listChannelUsers(projectId, platform)` (`{allowed, requests}`) | `GET /v1/workspaces/:id/channels/:platform/users` |
@@ -324,6 +324,24 @@ Feishu / Lark: facade `project(id).channels.feishu.*`; hooks live in `@kortix/ui
 | `setAllowedUsers` (replace list) | `setFeishuAllowedUsers` | `PUT .../channels/feishu/allowed-users` `{allowed_user_ids}` |
 | `disconnect` | `disconnectFeishu` | `DELETE .../channels/feishu` |
 | `users` / `allowUser` / `removeUser` / `dismissAccessRequest` / `userPhoto` | generic `ChannelAccessPlatform` (`'feishu'`) | `.../channels/feishu/{users,allowed-users,access-requests}` |
+
+DingTalk: facade `project(id).channels.dingtalk.*`; hooks live in `@kortix/ui` (`internal/hooks/channels/use-channels-installations.ts`).
+| op | function | REST |
+|---|---|---|
+| `installation` | `getDingTalkInstallation` | `GET /v1/workspaces/:id/channels/dingtalk/installation` |
+| `connect` | `connectDingTalk` | `POST .../channels/dingtalk/connect` |
+| `setAllowedUsers` (replace list) | `setDingTalkAllowedUsers` | `PUT .../channels/dingtalk/allowed-users` `{allowed_user_ids}` |
+| `disconnect` | `disconnectDingTalk` | `DELETE .../channels/dingtalk` |
+| `users` / `allowUser` / `removeUser` / `dismissAccessRequest` / `userPhoto` | generic `ChannelAccessPlatform` (`'dingtalk'`) | `.../channels/dingtalk/{users,allowed-users,access-requests}` |
+
+WeCom (Enterprise WeChat): facade `project(id).channels.wecom.*`; hooks live in `@kortix/ui` (`internal/hooks/channels/use-channels-installations.ts`).
+| op | function | REST |
+|---|---|---|
+| `installation` | `getWeComInstallation` | `GET /v1/workspaces/:id/channels/wecom/installation` |
+| `connect` | `connectWeCom` | `POST .../channels/wecom/connect` |
+| `setAllowedUsers` (replace list) | `setWeComAllowedUsers` | `PUT .../channels/wecom/allowed-users` `{allowed_user_ids}` |
+| `disconnect` | `disconnectWeCom` | `DELETE .../channels/wecom` |
+| `users` / `allowUser` / `removeUser` / `dismissAccessRequest` / `userPhoto` | generic `ChannelAccessPlatform` (`'wecom'`) | `.../channels/wecom/{users,allowed-users,access-requests}` |
 
 ### 18. Account audit log (Enterprise)  ✅ (client + facade) / 🟡 (hooks)
 Event list + CSV/JSONL export + outbound SIEM webhook CRUD, gated server-side on `audit.read`/`account.write` + the account's `auditAccess` entitlement. `projects-client/audit.ts` ✅; facade `kortix.accounts.audit.{log, export, webhooks: {list,create,update,remove}}` ✅ (accountId-first, like the rest of `kortix.accounts.*`); no hooks yet (this is an admin-console surface, low priority for the agent-product hooks):

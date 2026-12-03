@@ -6,6 +6,8 @@ import {
   loadTelegramInstall,
   loadDiscordInstall,
   loadFeishuInstall,
+  loadDingTalkInstall,
+  loadWeComInstall,
 } from '../channels/install-store';
 import { feishuApiBase } from '../channels/feishu/types';
 /**
@@ -132,6 +134,24 @@ export async function synthesizeChannelConnectors(
     if (feishuInstall) {
       specs.push(channelSpec('feishu', feishuSlug, channelLabel('feishu'), feishuApiBase(feishuInstall.region)));
     }
+  }
+
+  // DingTalk: the app install is the registration.
+  const dingtalkSlug = channelDefaultSlug('dingtalk');
+  if (
+    !channelAlreadyDeclared(declared, 'dingtalk', dingtalkSlug) &&
+    (await loadDingTalkInstall(projectId).catch(() => null))
+  ) {
+    specs.push(channelSpec('dingtalk', dingtalkSlug));
+  }
+
+  // WeCom: the app install is the registration.
+  const wecomSlug = channelDefaultSlug('wecom');
+  if (
+    !channelAlreadyDeclared(declared, 'wecom', wecomSlug) &&
+    (await loadWeComInstall(projectId).catch(() => null))
+  ) {
+    specs.push(channelSpec('wecom', wecomSlug));
   }
 
   // One `kortix_email` connector; every inbox is one of its accounts. Not

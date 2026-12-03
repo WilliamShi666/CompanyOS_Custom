@@ -278,11 +278,21 @@ describe('What Kortix built, in the catalogue', () => {
       toolkits: async () => [toolkit('telegram', 'Telegram')],
     });
     const kortix = items.filter((item) => item.kind === 'kortix').map((item) => item.id);
-    expect(kortix).toEqual(['native:slack', 'native:teams', 'native:email', 'native:telegram', 'native:discord', 'native:feishu', 'native:computer']);
+    expect(kortix).toEqual([
+      'native:slack',
+      'native:teams',
+      'native:email',
+      'native:telegram',
+      'native:discord',
+      'native:feishu',
+      'native:dingtalk',
+      'native:wecom',
+      'native:computer',
+    ]);
     const catalog = createConnectorCatalog({ source: { items: async () => items, surfaces: () => [] } });
     expect((await catalog.list({ q: 'slack' })).items[0]?.id).toBe('native:slack');
     expect((await catalog.list({ q: 'telegram' })).items.map((item) => item.id)).toEqual(['native:telegram']);
-    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(7);
+    expect((await catalog.list({ kinds: ['kortix'], limit: 10 })).items).toHaveLength(9);
     expect((await catalog.list({ q: 'computer' })).items[0]).toMatchObject({ id: 'native:computer', kind: 'kortix', kortix: { app: 'computer' } });
     // Links from before the rename (`channel:<platform>`) still open the app.
     expect((await catalog.detail('channel:email')).item.id).toBe('native:email');
@@ -308,6 +318,38 @@ describe('What Kortix built, in the catalogue', () => {
       'https://mcp.feishu.cn/mcp',
       'https://mcp.larksuite.com/mcp',
       'https://cn.mcp.kortix.com/feishu',
+    ]);
+  });
+
+  test('dingtalk.com and work.weixin.qq.com merge native channels and CN MCP into single Discover cards with no duplicate domains', async () => {
+    const catalog = v2Catalog();
+
+    const dingList = await catalog.list({ q: 'dingtalk' });
+    const dingCards = dingList.items.filter((item) => item.domain === 'dingtalk.com');
+    expect(dingCards).toHaveLength(1);
+    expect(dingCards[0]?.id).toBe('native:dingtalk');
+
+    const dingWays = await connectorsV2Surfaces('dingtalk.com', {
+      items: () => connectorsV2Items({ apps: () => availableMcpApps(new Map()), index: async () => [], toolkits: async () => [] }),
+      surfaces: async () => [],
+    });
+    expect(dingWays[0]).toMatchObject({ id: 'native:dingtalk', kind: 'kortix', recommended: true });
+    expect(dingWays.filter((w) => w.kind === 'mcp').map((w) => w.url)).toEqual([
+      'https://cn.mcp.kortix.com/dingtalk',
+    ]);
+
+    const wecomList = await catalog.list({ q: 'wecom' });
+    const wecomCards = wecomList.items.filter((item) => item.domain === 'work.weixin.qq.com');
+    expect(wecomCards).toHaveLength(1);
+    expect(wecomCards[0]?.id).toBe('native:wecom');
+
+    const wecomWays = await connectorsV2Surfaces('work.weixin.qq.com', {
+      items: () => connectorsV2Items({ apps: () => availableMcpApps(new Map()), index: async () => [], toolkits: async () => [] }),
+      surfaces: async () => [],
+    });
+    expect(wecomWays[0]).toMatchObject({ id: 'native:wecom', kind: 'kortix', recommended: true });
+    expect(wecomWays.filter((w) => w.kind === 'mcp').map((w) => w.url)).toEqual([
+      'https://cn.mcp.kortix.com/wecom',
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import type { SessionSourceKind } from '../../session/actions/session-label';
+import { DingTalk } from '../../internal/icons/dingtalk';
 import { Discord } from '../../internal/icons/discord';
 import { Email } from '../../internal/icons/email';
 import { Feishu } from '../../internal/icons/feishu';
@@ -6,6 +7,7 @@ import { MicrosoftTeams } from '../../internal/icons/microsoft-teams';
 import { Schedule } from '../../internal/icons/schedule';
 import { Slack } from '../../internal/icons/slack';
 import { Telegram } from '../../internal/icons/telegram';
+import { WeCom } from '../../internal/icons/wecom';
 import { CursorClickIcon, LightningIcon, WebhooksLogoIcon } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 
@@ -31,6 +33,8 @@ export const SOURCE_ICONS: Record<
   telegram: Telegram,
   discord: Discord,
   feishu: Feishu,
+  dingtalk: DingTalk,
+  wecom: WeCom,
   teams: MicrosoftTeams,
   email: Email,
   schedule: Schedule,

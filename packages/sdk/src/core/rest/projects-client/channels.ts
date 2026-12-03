@@ -1,4 +1,4 @@
-// Project channels — Slack, Teams, email, Telegram, Discord and Feishu connection installs.
+// Project channels — Slack, Teams, email, Telegram, Discord, Feishu, DingTalk and WeCom connection installs.
 
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
@@ -215,7 +215,7 @@ export interface TelegramUsers {
 }
 
 /** A chat platform whose bot keeps an allowed-user list and access requests. */
-export type ChannelAccessPlatform = 'telegram' | 'discord' | 'feishu';
+export type ChannelAccessPlatform = 'telegram' | 'discord' | 'feishu' | 'dingtalk' | 'wecom';
 
 /** A chat user, as the platform's bot knows them. */
 export interface ChannelUser {
@@ -1128,4 +1128,214 @@ export async function setFeishuAllowedUsers(
 export async function disconnectFeishu(projectId: string): Promise<void> {
   const res = await backendApi.delete(feishuPath(projectId), { showErrors: false });
   if (!res.success) throw new Error(res.error?.message ?? 'Failed to disconnect Feishu');
+}
+
+/** A project's DingTalk enterprise self-built bot. */
+export interface DingTalkInstallation {
+  app_key: string;
+  robot_code: string | null;
+  /** DingTalk staff IDs allowed to talk to the bot; anyone else gets a pairing reply. */
+  allowed_user_ids: string[];
+  /** How many people messaged the bot privately and are not allowed yet. */
+  access_request_count?: number;
+}
+
+export interface ConnectDingTalkInput {
+  /** DingTalk enterprise self-built app key / Client ID. */
+  app_key: string;
+  /** DingTalk enterprise self-built app secret / Client Secret. Sent once and stored server-side. */
+  app_secret: string;
+  /** Optional RobotCode (defaults to `app_key` when omitted). */
+  robot_code?: string;
+  allowed_user_ids?: string[];
+}
+
+type DingTalkInstallationWire =
+  | { installed: false }
+  | (DingTalkInstallation & {
+      installed?: true;
+      access_requests?: ReadonlyArray<unknown>;
+    });
+
+function normalizeDingTalkInstallation(
+  raw: DingTalkInstallationWire | null | undefined,
+): DingTalkInstallation | null {
+  if (!raw) return null;
+  if ('installed' in raw && raw.installed === false) return null;
+  if (!('app_key' in raw) || typeof raw.app_key !== 'string' || !raw.app_key) return null;
+  const accessRequestCount =
+    typeof raw.access_request_count === 'number'
+      ? raw.access_request_count
+      : Array.isArray(raw.access_requests)
+        ? raw.access_requests.length
+        : undefined;
+  return {
+    app_key: raw.app_key,
+    robot_code: raw.robot_code ?? null,
+    allowed_user_ids: Array.isArray(raw.allowed_user_ids) ? raw.allowed_user_ids : [],
+    ...(accessRequestCount !== undefined ? { access_request_count: accessRequestCount } : {}),
+  };
+}
+
+// A literal path, so route-contract.test.ts resolves the DingTalk routes to
+// `/channels/dingtalk/…` and fails when the API drops one.
+const dingtalkPath = (projectId: string) => `/workspaces/${encodeURIComponent(projectId)}/channels/dingtalk`;
+
+/** The project's DingTalk bot, or null when none is connected. */
+export async function getDingTalkInstallation(projectId: string): Promise<DingTalkInstallation | null> {
+  const res = await backendApi.get<DingTalkInstallationWire | null>(
+    `${dingtalkPath(projectId)}/installation`,
+    { showErrors: false },
+  );
+  if (!res.success) return null;
+  return normalizeDingTalkInstallation(res.data);
+}
+
+/** Connect a DingTalk enterprise self-built bot: Kortix verifies the credentials and opens a Stream connection. */
+export async function connectDingTalk(
+  projectId: string,
+  input: ConnectDingTalkInput,
+): Promise<DingTalkInstallation> {
+  const data = unwrap(
+    await backendApi.post<DingTalkInstallationWire>(
+      `${dingtalkPath(projectId)}/connect`,
+      input,
+      { showErrors: false },
+    ),
+    'Failed to connect DingTalk',
+  );
+  const normalized = normalizeDingTalkInstallation(data);
+  if (!normalized) throw new Error('Failed to connect DingTalk');
+  return normalized;
+}
+
+/** Replace the DingTalk staff IDs allowed to talk to the bot. */
+export async function setDingTalkAllowedUsers(
+  projectId: string,
+  userIds: string[],
+): Promise<ChannelAccessList & { allowed_user_ids: string[] }> {
+  return unwrap(
+    await backendApi.put<ChannelAccessList & { allowed_user_ids: string[] }>(
+      `${dingtalkPath(projectId)}/allowed-users`,
+      { allowed_user_ids: userIds },
+      { showErrors: false },
+    ),
+    'Failed to update allowed DingTalk users',
+  );
+}
+
+/** Disconnect the project's DingTalk bot and close its Stream gateway connection. */
+export async function disconnectDingTalk(projectId: string): Promise<void> {
+  const res = await backendApi.delete(dingtalkPath(projectId), { showErrors: false });
+  if (!res.success) throw new Error(res.error?.message ?? 'Failed to disconnect DingTalk');
+}
+
+/** A project's WeCom (Enterprise WeChat) self-built application. */
+export interface WeComInstallation {
+  corp_id: string;
+  agent_id: number;
+  /** Public callback URL to register in WeCom Admin Console Receive Message settings. */
+  webhook_url: string;
+  /** Whether callback token and EncodingAESKey are configured for inbound messages. */
+  has_callback_config: boolean;
+  /** WeCom member userids allowed to talk to the bot; anyone else gets a pairing reply. */
+  allowed_user_ids: string[];
+  /** How many people messaged the bot privately and are not allowed yet. */
+  access_request_count?: number;
+}
+
+export interface ConnectWeComInput {
+  /** WeCom Corp ID (`ww...`). */
+  corp_id: string;
+  /** WeCom self-built app secret. Sent once and stored server-side. */
+  corp_secret: string;
+  /** Numeric AgentId of the self-built application. */
+  agent_id: number;
+  /** Optional Receive Message callback token. */
+  callback_token?: string;
+  /** Optional 43-character Receive Message EncodingAESKey. */
+  encoding_aes_key?: string;
+  allowed_user_ids?: string[];
+}
+
+type WeComInstallationWire =
+  | { installed: false }
+  | (WeComInstallation & {
+      installed?: true;
+      access_requests?: ReadonlyArray<unknown>;
+    });
+
+function normalizeWeComInstallation(
+  raw: WeComInstallationWire | null | undefined,
+): WeComInstallation | null {
+  if (!raw) return null;
+  if ('installed' in raw && raw.installed === false) return null;
+  if (!('corp_id' in raw) || typeof raw.corp_id !== 'string' || !raw.corp_id) return null;
+  const accessRequestCount =
+    typeof raw.access_request_count === 'number'
+      ? raw.access_request_count
+      : Array.isArray(raw.access_requests)
+        ? raw.access_requests.length
+        : undefined;
+  return {
+    corp_id: raw.corp_id,
+    agent_id: Number(raw.agent_id),
+    webhook_url: typeof raw.webhook_url === 'string' ? raw.webhook_url : '',
+    has_callback_config: Boolean(raw.has_callback_config),
+    allowed_user_ids: Array.isArray(raw.allowed_user_ids) ? raw.allowed_user_ids : [],
+    ...(accessRequestCount !== undefined ? { access_request_count: accessRequestCount } : {}),
+  };
+}
+
+// A literal path, so route-contract.test.ts resolves the WeCom routes to
+// `/channels/wecom/…` and fails when the API drops one.
+const wecomPath = (projectId: string) => `/workspaces/${encodeURIComponent(projectId)}/channels/wecom`;
+
+/** The project's WeCom application, or null when none is connected. */
+export async function getWeComInstallation(projectId: string): Promise<WeComInstallation | null> {
+  const res = await backendApi.get<WeComInstallationWire | null>(
+    `${wecomPath(projectId)}/installation`,
+    { showErrors: false },
+  );
+  if (!res.success) return null;
+  return normalizeWeComInstallation(res.data);
+}
+
+/** Connect a WeCom self-built application: Kortix verifies credentials and stores secrets server-side. */
+export async function connectWeCom(
+  projectId: string,
+  input: ConnectWeComInput,
+): Promise<WeComInstallation> {
+  const data = unwrap(
+    await backendApi.post<WeComInstallationWire>(
+      `${wecomPath(projectId)}/connect`,
+      input,
+      { showErrors: false },
+    ),
+    'Failed to connect WeCom',
+  );
+  const normalized = normalizeWeComInstallation(data);
+  if (!normalized) throw new Error('Failed to connect WeCom');
+  return normalized;
+}
+
+/** Replace the WeCom member userids allowed to talk to the bot. */
+export async function setWeComAllowedUsers(
+  projectId: string,
+  userIds: string[],
+): Promise<ChannelAccessList & { allowed_user_ids: string[] }> {
+  return unwrap(
+    await backendApi.put<ChannelAccessList & { allowed_user_ids: string[] }>(
+      `${wecomPath(projectId)}/allowed-users`,
+      { allowed_user_ids: userIds },
+      { showErrors: false },
+    ),
+    'Failed to update allowed WeCom users',
+  );
+}
+
+/** Disconnect the project's WeCom application. */
+export async function disconnectWeCom(projectId: string): Promise<void> {
+  const res = await backendApi.delete(wecomPath(projectId), { showErrors: false });
+  if (!res.success) throw new Error(res.error?.message ?? 'Failed to disconnect WeCom');
 }

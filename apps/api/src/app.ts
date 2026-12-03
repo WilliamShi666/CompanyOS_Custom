@@ -37,6 +37,7 @@ import {
   teamsOauthApp,
   teamsWebhookApp,
   telegramInbound,
+  wecomWebhookApp,
 } from './channels';
 import { connectorApp } from './connectors';
 import { nativeOAuth2CallbackApp } from './connectors/oauth2-callback';
@@ -315,6 +316,7 @@ registerTeamsWebhookRoutes();
 app.route('/v1/webhooks/teams', teamsWebhookApp); // /v1/webhooks/teams/messages — Bot Framework activities
 app.route('/v1/channels/slack/identity', slackIdentityApp); // /v1/channels/slack/identity/bind — authed /login bind
 app.route('/v1/channels/teams/identity', teamsIdentityApp); // /v1/channels/teams/identity/bind — authed login bind
+app.route('/v1/channels/wecom/webhook', wecomWebhookApp); // GET|POST /v1/channels/wecom/webhook/:projectId — WeCom AES-CBC callback
 registerAgentMarkRoutes();
 app.route('/v1/agent-marks', agentMarkApp); // GET /v1/agent-marks/:slug.png — an agent's face, public (Slack icon_url)
 app.route('/v1/webhooks/telegram', channelWebhookRoutes(telegramInbound)); // /v1/webhooks/telegram/:projectId — Telegram updates

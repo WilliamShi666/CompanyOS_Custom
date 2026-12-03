@@ -8,10 +8,14 @@ import {
   connectSlack,
   connectTelegram,
   connectFeishu,
+  connectDingTalk,
+  connectWeCom,
   disconnectEmail,
   disconnectSlack,
   disconnectTelegram,
   disconnectFeishu,
+  disconnectDingTalk,
+  disconnectWeCom,
   getEmailInstallation,
   getEmailMode,
   getSlackInstallation,
@@ -22,6 +26,8 @@ import {
   getDiscordMode,
   disconnectDiscord,
   getFeishuInstallation,
+  getDingTalkInstallation,
+  getWeComInstallation,
   getChannelUserPhoto,
   listChannelUsers,
   allowChannelUser,
@@ -43,6 +49,10 @@ import {
   type ConnectFeishuInput,
   type FeishuInstallation,
   type FeishuRegion,
+  type ConnectDingTalkInput,
+  type DingTalkInstallation,
+  type ConnectWeComInput,
+  type WeComInstallation,
   type ChannelAccessList,
   type ChannelAccessPlatform,
   type ChannelUser,
@@ -64,6 +74,8 @@ export type {
   DiscordMode,
   FeishuInstallation,
   FeishuRegion,
+  DingTalkInstallation,
+  WeComInstallation,
   ChannelAccessPlatform,
   ChannelUser,
 };
@@ -408,6 +420,84 @@ export function useDisconnectFeishu() {
     onSuccess: (_data, projectId) => {
       qc.invalidateQueries({ queryKey: feishuKey(projectId) });
       qc.removeQueries({ queryKey: feishuUsersKey(projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+const dingtalkKey = (projectId: string | null) => installKey('dingtalk', projectId);
+const dingtalkUsersKey = (projectId: string) => usersKey('dingtalk', projectId);
+
+/** The project's DingTalk bot. Pass null to keep the query off. */
+export function useDingTalkInstall(projectId: string | null) {
+  return useQuery({
+    queryKey: dingtalkKey(projectId),
+    enabled: !!projectId,
+    staleTime: 30_000,
+    queryFn: () => (projectId ? getDingTalkInstallation(projectId) : null),
+  });
+}
+
+export function useConnectDingTalk() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...body }: { projectId: string } & ConnectDingTalkInput) =>
+      connectDingTalk(projectId, body),
+    onSuccess: (_data, { projectId }) => {
+      qc.invalidateQueries({ queryKey: dingtalkKey(projectId) });
+      // Another app sees other users: never show the old app's list.
+      qc.removeQueries({ queryKey: dingtalkUsersKey(projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+export function useDisconnectDingTalk() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => disconnectDingTalk(projectId),
+    onSuccess: (_data, projectId) => {
+      qc.invalidateQueries({ queryKey: dingtalkKey(projectId) });
+      qc.removeQueries({ queryKey: dingtalkUsersKey(projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+const wecomKey = (projectId: string | null) => installKey('wecom', projectId);
+const wecomUsersKey = (projectId: string) => usersKey('wecom', projectId);
+
+/** The project's WeCom application. Pass null to keep the query off. */
+export function useWeComInstall(projectId: string | null) {
+  return useQuery({
+    queryKey: wecomKey(projectId),
+    enabled: !!projectId,
+    staleTime: 30_000,
+    queryFn: () => (projectId ? getWeComInstallation(projectId) : null),
+  });
+}
+
+export function useConnectWeCom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...body }: { projectId: string } & ConnectWeComInput) =>
+      connectWeCom(projectId, body),
+    onSuccess: (_data, { projectId }) => {
+      qc.invalidateQueries({ queryKey: wecomKey(projectId) });
+      // Another app sees other users: never show the old app's list.
+      qc.removeQueries({ queryKey: wecomUsersKey(projectId) });
+      qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
+    },
+  });
+}
+
+export function useDisconnectWeCom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => disconnectWeCom(projectId),
+    onSuccess: (_data, projectId) => {
+      qc.invalidateQueries({ queryKey: wecomKey(projectId) });
+      qc.removeQueries({ queryKey: wecomUsersKey(projectId) });
       qc.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
     },
   });

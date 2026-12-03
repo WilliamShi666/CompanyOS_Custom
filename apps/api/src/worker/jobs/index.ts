@@ -32,6 +32,7 @@ import { startCaptureHealthWorker, stopCaptureHealthWorker } from './capture-hea
 import { startDiscordGateway, stopDiscordGateway } from './discord-gateway';
 import { startDriveWorkers, stopDriveWorkers } from './drive';
 import { startFeishuGateway, stopFeishuGateway } from './feishu-gateway';
+import { startDingTalkGateway, stopDingTalkGateway } from './dingtalk-gateway';
 import { startGatewaySpendBackfillWorker, stopGatewaySpendBackfillWorker } from './gateway-spend-backfill';
 import { startGrantExpirySweeper, stopGrantExpirySweeper } from './grant-expiry';
 import { startNotificationWorker, stopNotificationWorker } from './notification';
@@ -128,6 +129,8 @@ export const JOBS: readonly Job[] = [
   { ticks: { 'discord-gateway': 10 * MIN }, start: startDiscordGateway, stop: stopDiscordGateway },
   // The Feishu / Lark WebSocket Long Connection gateway: reconciles one WS client per active Feishu app.
   { ticks: { 'feishu-gateway': 10 * MIN }, start: startFeishuGateway, stop: stopFeishuGateway },
+  // The DingTalk Stream WebSocket Long Connection gateway: reconciles one Stream client per active DingTalk app.
+  { ticks: { 'dingtalk-gateway': 10 * MIN }, start: startDingTalkGateway, stop: stopDingTalkGateway },
   // Scheduled account deletions past their 14-day grace; the first tick drains the backlog.
   { ticks: { 'account-deletion': 2 * HOUR }, start: startAccountDeletionSchedule, stop: stopAccountDeletionSchedule },
   // The unread-row email digest and the 90-day retention sweep.

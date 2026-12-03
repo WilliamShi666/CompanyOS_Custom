@@ -15,6 +15,19 @@ export {
   handleFeishuInboundWsEvent,
 } from "./feishu/session";
 export * from "./feishu/installs";
+export {
+  dingtalkPort,
+  handleDingTalkInboundCardAction,
+  handleDingTalkInboundMessage,
+} from "./dingtalk/session";
+export * from "./dingtalk/installs";
+export {
+  wecomPort,
+  handleWeComInboundCardAction,
+  handleWeComInboundMessage,
+} from "./wecom/session";
+export * from "./wecom/installs";
+export { createWeComWebhookApp, wecomWebhookApp } from "./wecom/webhook";
 export { channelAppWebhookRoutes, channelWebhookRoutes } from "./inbound/webhook-routes";
 export { slackOauthApp } from "./slack-oauth";
 export { slackIdentityApp } from "./slack/identity-routes";

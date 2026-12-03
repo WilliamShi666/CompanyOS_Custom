@@ -25,6 +25,8 @@ import {
   loadTelegramInstall,
   loadDiscordInstall,
   loadFeishuInstall,
+  loadDingTalkInstall,
+  loadWeComInstall,
 } from '../../channels/install-store';
 import {
   credentialExists,
@@ -142,6 +144,12 @@ export async function connectorConnectionIsConnected(input: {
       }
       if (platform === 'feishu') {
         return (await loadFeishuInstall(connector.projectId).catch(() => null)) !== null;
+      }
+      if (platform === 'dingtalk') {
+        return (await loadDingTalkInstall(connector.projectId).catch(() => null)) !== null;
+      }
+      if (platform === 'wecom') {
+        return (await loadWeComInstall(connector.projectId).catch(() => null)) !== null;
       }
       if (platform === 'email') {
         // An email account is connected while it is its inbox's active account.

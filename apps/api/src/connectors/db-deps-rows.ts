@@ -17,6 +17,8 @@ import {
   loadTelegramInstall,
   loadDiscordInstall,
   loadFeishuInstall,
+  loadDingTalkInstall,
+  loadWeComInstall,
 } from '../channels/install-store';
 import { callPolicySetOf, principalMayUseConnector } from './principal-access';
 import { canonicalConnectorAlias, resolveSessionConnectorConnection } from '../projects/lib/session-connector-bindings';
@@ -122,6 +124,8 @@ async function channelInstalled(
   if (platform === 'telegram') return (await loadTelegramInstall(projectId).catch(() => null)) != null;
   if (platform === 'discord') return (await loadDiscordInstall(projectId).catch(() => null)) != null;
   if (platform === 'feishu') return (await loadFeishuInstall(projectId).catch(() => null)) != null;
+  if (platform === 'dingtalk') return (await loadDingTalkInstall(projectId).catch(() => null)) != null;
+  if (platform === 'wecom') return (await loadWeComInstall(projectId).catch(() => null)) != null;
   if (platform === 'email') return hasEmailInboxes(projectId).catch(() => false);
   return false;
 }

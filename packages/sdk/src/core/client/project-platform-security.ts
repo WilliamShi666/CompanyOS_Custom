@@ -70,6 +70,36 @@ export function bindProjectPlatformSecurity(projectId: string) {
         userPhoto: (userId: string, version?: string | null, signal?: AbortSignal) =>
           P.getChannelUserPhoto(projectId, 'feishu', userId, version, signal),
       },
+      dingtalk: {
+        installation: () => P.getDingTalkInstallation(projectId),
+        connect: (input: Parameters<typeof P.connectDingTalk>[1]) => P.connectDingTalk(projectId, input),
+        /** Replace the whole allowed list. Prefer `allowUser` / `removeUser` for one person. */
+        setAllowedUsers: (userIds: string[]) => P.setDingTalkAllowedUsers(projectId, userIds),
+        disconnect: () => P.disconnectDingTalk(projectId),
+        /** The allowed users and the people who asked for access, with their DingTalk names. */
+        users: () => P.listChannelUsers(projectId, 'dingtalk'),
+        allowUser: (userId: string) => P.allowChannelUser(projectId, 'dingtalk', userId),
+        removeUser: (userId: string) => P.removeChannelUser(projectId, 'dingtalk', userId),
+        dismissAccessRequest: (userId: string) => P.dismissChannelAccessRequest(projectId, 'dingtalk', userId),
+        /** A user's profile photo through the Kortix API (the app secret stays server-side); null when none. */
+        userPhoto: (userId: string, version?: string | null, signal?: AbortSignal) =>
+          P.getChannelUserPhoto(projectId, 'dingtalk', userId, version, signal),
+      },
+      wecom: {
+        installation: () => P.getWeComInstallation(projectId),
+        connect: (input: Parameters<typeof P.connectWeCom>[1]) => P.connectWeCom(projectId, input),
+        /** Replace the whole allowed list. Prefer `allowUser` / `removeUser` for one person. */
+        setAllowedUsers: (userIds: string[]) => P.setWeComAllowedUsers(projectId, userIds),
+        disconnect: () => P.disconnectWeCom(projectId),
+        /** The allowed users and the people who asked for access, with their WeCom names. */
+        users: () => P.listChannelUsers(projectId, 'wecom'),
+        allowUser: (userId: string) => P.allowChannelUser(projectId, 'wecom', userId),
+        removeUser: (userId: string) => P.removeChannelUser(projectId, 'wecom', userId),
+        dismissAccessRequest: (userId: string) => P.dismissChannelAccessRequest(projectId, 'wecom', userId),
+        /** A user's profile photo through the Kortix API (the corp secret stays server-side); null when none. */
+        userPhoto: (userId: string, version?: string | null, signal?: AbortSignal) =>
+          P.getChannelUserPhoto(projectId, 'wecom', userId, version, signal),
+      },
       email: {
         installation: (connectorSlug?: string | null) =>
           P.getEmailInstallation(projectId, connectorSlug),

@@ -10,7 +10,9 @@
  * mirrors the in-sandbox `slack` CLI 1:1 for full parity. See KORTIX-206.
  */
 import { CHANNELS, type ChannelPlatformId, channelConnectorSlug, isChannelPlatform } from '@kortix/shared/channel-descriptors';
+import { DINGTALK_API_ORIGIN } from '../channels/dingtalk/types';
 import { feishuApiBase } from '../channels/feishu/types';
+import { WECOM_API_ORIGIN } from '../channels/wecom/types';
 import { config } from '../config';
 import type { ConnectorAuth } from './call';
 import type { ActionBinding, NormalizedAction, Risk } from './types';
@@ -32,6 +34,8 @@ export const EMAIL_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('email');
 export const TELEGRAM_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('telegram');
 export const DISCORD_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('discord');
 export const FEISHU_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('feishu');
+export const DINGTALK_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('dingtalk');
+export const WECOM_CHANNEL_CONNECTOR_SLUG = channelConnectorSlug('wecom');
 
 export function channelDefaultSlug(platform: string): string {
   return isChannelPlatform(platform) ? channelConnectorSlug(platform) : platform;
@@ -45,6 +49,10 @@ export function channelAuth(platform: string): ConnectorAuth {
   if (platform === 'telegram') return { type: 'custom', in: 'path', name: null, prefix: 'bot' };
   // A Discord bot token goes as `Authorization: Bot <token>`.
   if (platform === 'discord') return { type: 'custom', in: 'header', name: 'Authorization', prefix: 'Bot ' };
+  // DingTalk Open API takes `x-acs-dingtalk-access-token: <accessToken>`.
+  if (platform === 'dingtalk') return { type: 'custom', in: 'header', name: 'x-acs-dingtalk-access-token', prefix: null };
+  // WeCom API takes `?access_token=<access_token>` in the query string.
+  if (platform === 'wecom') return { type: 'custom', in: 'query', name: 'access_token', prefix: null };
   return { type: 'bearer', in: 'header', name: null, prefix: null };
 }
 
@@ -60,6 +68,8 @@ const API_BASE: Record<ChannelPlatformId, () => string> = {
   telegram: () => config.TELEGRAM_API_URL,
   discord: () => config.DISCORD_API_URL,
   feishu: () => feishuApiBase('cn'),
+  dingtalk: () => DINGTALK_API_ORIGIN,
+  wecom: () => WECOM_API_ORIGIN,
 };
 
 /** Per-platform API base — the connector's baseUrl, where http bindings resolve. */
@@ -1018,6 +1028,127 @@ const FEISHU_ACTIONS: ChannelActionDef[] = [
   },
 ];
 
+/**
+ * The DingTalk Stream channel catalog: 1:1 batch OTO messages, group messages,
+ * and interactive card updates. `x-acs-dingtalk-access-token` is resolved
+ * server-side from the project's DingTalk install credentials.
+ */
+const DINGTALK_ACTIONS: ChannelActionDef[] = [
+  {
+    path: 'send_oto_message',
+    method: 'v1.0/robot/oToMessages/batchSend',
+    verb: 'POST',
+    name: 'Send 1:1 message',
+    description:
+      `Send a 1:1 bot message to DingTalk staff user(s), at most ${CHANNELS.dingtalk.messageChars} characters. ` +
+      'Provide `robotCode`, `userIds`, `msgKey` (e.g. `sampleText` or `sampleMarkdown`), and JSON-serialized `msgParam`.',
+    risk: 'write',
+    properties: {
+      robotCode: { type: 'string', description: 'DingTalk RobotCode (or app_key).' },
+      userIds: { type: 'array', description: 'Array of recipient DingTalk staff IDs.' },
+      msgKey: { type: 'string', description: 'DingTalk message template key, e.g. `sampleText` or `sampleMarkdown`.' },
+      msgParam: { type: 'string', description: 'JSON-serialized message payload, e.g. `{"content":"Hello"}`.' },
+    },
+    required: ['robotCode', 'userIds', 'msgKey', 'msgParam'],
+    defaults: { msgKey: 'sampleText' },
+  },
+  {
+    path: 'send_group_message',
+    method: 'v1.0/robot/groupMessages/send',
+    verb: 'POST',
+    name: 'Send group message',
+    description:
+      `Send a bot message to a DingTalk group conversation, at most ${CHANNELS.dingtalk.messageChars} characters. ` +
+      'Provide `robotCode`, `openConversationId`, `msgKey`, and JSON-serialized `msgParam`.',
+    risk: 'write',
+    properties: {
+      robotCode: { type: 'string', description: 'DingTalk RobotCode (or app_key).' },
+      openConversationId: { type: 'string', description: 'DingTalk group openConversationId.' },
+      msgKey: { type: 'string', description: 'DingTalk message template key, e.g. `sampleText` or `sampleMarkdown`.' },
+      msgParam: { type: 'string', description: 'JSON-serialized message payload, e.g. `{"content":"Hello"}`.' },
+    },
+    required: ['robotCode', 'openConversationId', 'msgKey', 'msgParam'],
+    defaults: { msgKey: 'sampleText' },
+  },
+  {
+    path: 'update_card',
+    method: 'v1.0/card/instances',
+    verb: 'PUT',
+    name: 'Update interactive card',
+    description: 'Update an existing DingTalk interactive card instance by `outTrackId`.',
+    risk: 'write',
+    properties: {
+      outTrackId: { type: 'string', description: 'External card tracking ID.' },
+      cardData: { type: 'object', description: 'Card data payload (`cardParamMap`).' },
+      cardUpdateOptions: { type: 'object', description: 'Optional card update options.' },
+      userIdType: { type: 'integer', description: 'Optional user ID type.' },
+    },
+    required: ['outTrackId', 'cardData'],
+  },
+];
+
+/**
+ * The WeCom (Enterprise WeChat) channel catalog: send application messages,
+ * update interactive template cards, and read member profiles. `access_token`
+ * is injected server-side as a query parameter.
+ */
+const WECOM_ACTIONS: ChannelActionDef[] = [
+  {
+    path: 'send_message',
+    method: 'cgi-bin/message/send',
+    verb: 'POST',
+    name: 'Send message',
+    description:
+      `Send a WeCom application message, at most ${CHANNELS.wecom.messageChars} characters. ` +
+      'Provide `agentid`, `touser` (or `toparty`/`totag`), `msgtype` (`text`, `markdown`, or `template_card`), and the matching content object.',
+    risk: 'write',
+    properties: {
+      agentid: { type: 'integer', description: 'Numeric WeCom application AgentId.' },
+      msgtype: { type: 'string', description: 'Message type: `text`, `markdown`, or `template_card`.' },
+      touser: { type: 'string', description: 'Recipient WeCom member userid(s) separated by `|`.' },
+      toparty: { type: 'string', description: 'Optional department ID(s) separated by `|`.' },
+      totag: { type: 'string', description: 'Optional tag ID(s) separated by `|`.' },
+      text: { type: 'object', description: 'Text payload `{"content":"..."}` when `msgtype` is `text`.' },
+      markdown: { type: 'object', description: 'Markdown payload `{"content":"..."}` when `msgtype` is `markdown`.' },
+      template_card: { type: 'object', description: 'Template card payload when `msgtype` is `template_card`.' },
+      safe: { type: 'integer', description: 'Optional confidential message flag (0 or 1).' },
+    },
+    required: ['agentid', 'msgtype'],
+    defaults: { msgtype: 'text' },
+  },
+  {
+    path: 'update_template_card',
+    method: 'cgi-bin/message/update_template_card',
+    verb: 'POST',
+    name: 'Update template card',
+    description: 'Update a previously sent WeCom interactive template card using its `response_code`.',
+    risk: 'write',
+    properties: {
+      agentid: { type: 'integer', description: 'Numeric WeCom application AgentId.' },
+      response_code: { type: 'string', description: 'Response code returned by the template card send or callback.' },
+      userids: { type: 'array', description: 'List of recipient WeCom userids to update.' },
+      partyids: { type: 'array', description: 'Optional list of department IDs.' },
+      tagids: { type: 'array', description: 'Optional list of tag IDs.' },
+      atall: { type: 'integer', description: 'Optional flag (0 or 1) to update for all recipients.' },
+      button: { type: 'object', description: 'Button replacement `{"replace_name":"..."}`.' },
+      template_card: { type: 'object', description: 'Optional replacement template card payload.' },
+    },
+    required: ['agentid', 'response_code'],
+  },
+  {
+    path: 'get_user',
+    method: 'cgi-bin/user/get',
+    verb: 'GET',
+    name: 'Get user',
+    description: 'Fetch a WeCom member profile by `userid`.',
+    risk: 'read',
+    properties: {
+      userid: { type: 'string', description: 'WeCom member userid.' },
+    },
+    required: ['userid'],
+  },
+];
+
 const CHANNEL_ACTIONS: Record<ChannelPlatformId, ChannelActionDef[]> = {
   slack: SLACK_ACTIONS,
   teams: TEAMS_ACTIONS,
@@ -1025,6 +1156,8 @@ const CHANNEL_ACTIONS: Record<ChannelPlatformId, ChannelActionDef[]> = {
   telegram: TELEGRAM_ACTIONS,
   discord: DISCORD_ACTIONS,
   feishu: FEISHU_ACTIONS,
+  dingtalk: DINGTALK_ACTIONS,
+  wecom: WECOM_ACTIONS,
 };
 
 /**

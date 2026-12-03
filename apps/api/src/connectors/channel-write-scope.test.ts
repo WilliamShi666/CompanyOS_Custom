@@ -10,14 +10,18 @@ import {
   FEISHU_READS,
   type FeishuScopeDeps,
   SLACK_WRITE_TARGETS,
+  type SimpleChannelScopeDeps,
   type SlackLinkState,
   TELEGRAM_READS,
+  WECOM_READS,
+  dingtalkWriteRefusal,
   feishuCallRefusal,
   feishuWriteRefusal,
   gateChannelWrite,
   slackWriteRefusal,
   telegramReplyRefusal,
   telegramWriteRefusal,
+  wecomWriteRefusal,
 } from './channel-write-scope';
 import { SLACK_NOT_LINKED, SLACK_PRIVATE_CONVERSATION, type SlackReadDeps } from './slack-visibility';
 import { channelCatalog } from './channels';
@@ -406,5 +410,128 @@ describe('Feishu writes', () => {
 
     // Direct helper check for unconfined null.
     expect(await feishuCallRefusal(MINE, 'get_chat', { chat_id: OTHER_CHAT }, null)).toBeNull();
+  });
+});
+
+describe('DingTalk writes', () => {
+  const OWN_GROUP = 'cidOwnGroup001==';
+  const OTHER_GROUP = 'cidOtherGroup999==';
+  const OWN_DM_CONV = 'cidOwnDm001==';
+  const OWN_STAFF = 'staff_own_001';
+  const OTHER_STAFF = 'staff_other_999';
+
+  test('unconfined session (null) may send to any DingTalk user or group', () => {
+    expect(dingtalkWriteRefusal('send_group_message', { openConversationId: OTHER_GROUP }, null)).toBeNull();
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [OTHER_STAFF] }, null)).toBeNull();
+    expect(dingtalkWriteRefusal('update_card', { outTrackId: 'ka_1' }, null)).toBeNull();
+  });
+
+  test('confined DingTalk group session may only send_group_message to its own openConversationId', () => {
+    expect(
+      dingtalkWriteRefusal('send_group_message', { openConversationId: OWN_GROUP }, [OWN_GROUP]),
+    ).toBeNull();
+    expect(
+      dingtalkWriteRefusal('send_group_message', { openConversationId: OTHER_GROUP }, [OWN_GROUP]),
+    ).toContain(OWN_GROUP);
+    // Group session cannot send arbitrary 1:1 OTO DMs or update arbitrary cards.
+    expect(
+      dingtalkWriteRefusal('send_oto_message', { userIds: [OWN_STAFF] }, [OWN_GROUP]),
+    ).toContain('1:1');
+    expect(
+      dingtalkWriteRefusal('update_card', { outTrackId: 'ka_1' }, [OWN_GROUP]),
+    ).toContain('does not run action');
+  });
+
+  test('confined DingTalk 1:1 DM session may only send_oto_message to its own staffId', () => {
+    const ownDm = [`${OWN_DM_CONV}:${OWN_STAFF}`];
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [OWN_STAFF] }, ownDm)).toBeNull();
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [OTHER_STAFF] }, ownDm)).not.toBeNull();
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [OWN_STAFF, OTHER_STAFF] }, ownDm)).not.toBeNull();
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [] }, ownDm)).not.toBeNull();
+    // DM session cannot message arbitrary group conversations.
+    expect(dingtalkWriteRefusal('send_group_message', { openConversationId: OWN_DM_CONV }, ownDm)).not.toBeNull();
+    // Empty own fails closed.
+    expect(dingtalkWriteRefusal('send_oto_message', { userIds: [OWN_STAFF] }, [])).toContain('not on record');
+  });
+
+  test('gateChannelWrite enforces DingTalk session confinement', async () => {
+    const deps: SimpleChannelScopeDeps = { sessionChats: async () => [`${OWN_DM_CONV}:${OWN_STAFF}`] };
+    const gate = (actionPath: string, args: Record<string, unknown>) =>
+      gateChannelWrite(
+        { projectId: MINE, sessionId: 'sess-dt-1', platform: 'dingtalk', actionPath, args },
+        linkOf('linked').linkState,
+        READS,
+        undefined,
+        deps,
+      );
+
+    expect((await gate('send_oto_message', { userIds: [OWN_STAFF] })).refusal).toBeNull();
+    expect((await gate('send_oto_message', { userIds: [OTHER_STAFF] })).refusal?.reason).toBe(
+      CONVERSATION_NOT_IN_PROJECT,
+    );
+    expect((await gate('send_group_message', { openConversationId: OTHER_GROUP })).refusal?.reason).toBe(
+      CONVERSATION_NOT_IN_PROJECT,
+    );
+  });
+});
+
+describe('WeCom writes', () => {
+  const OWN_USER = 'ZhangSan';
+  const OTHER_USER = 'LiSi';
+
+  test('WECOM_READS classifies get_user cleanly', () => {
+    expect([...WECOM_READS]).toEqual(['get_user']);
+    expect(channelCatalog('wecom').map((a) => a.path).sort()).toEqual([
+      'get_user',
+      'send_message',
+      'update_template_card',
+    ]);
+  });
+
+  test('unconfined session (null) may send to any WeCom recipient', () => {
+    expect(wecomWriteRefusal('send_message', { touser: '@all' }, null)).toBeNull();
+    expect(wecomWriteRefusal('send_message', { touser: OTHER_USER, toparty: '1' }, null)).toBeNull();
+    expect(wecomWriteRefusal('get_user', { userid: OTHER_USER }, null)).toBeNull();
+  });
+
+  test('confined WeCom session may only message its own touser (refusing @all, other users, toparty, totag, chatid)', () => {
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER }, [OWN_USER])).toBeNull();
+    expect(wecomWriteRefusal('send_message', { touser: OTHER_USER }, [OWN_USER])).toContain(OWN_USER);
+    expect(wecomWriteRefusal('send_message', { touser: `${OWN_USER}|${OTHER_USER}` }, [OWN_USER])).toContain(OWN_USER);
+    expect(wecomWriteRefusal('send_message', { touser: '@all' }, [OWN_USER])).toContain(OWN_USER);
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, toparty: '1' }, [OWN_USER])).toContain('departments');
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, totag: '2' }, [OWN_USER])).toContain('tags');
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER, chatid: 'chat_001' }, [OWN_USER])).toContain('other chats');
+    expect(wecomWriteRefusal('send_message', { touser: '' }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('send_message', { touser: OWN_USER }, [])).toContain('not on record');
+  });
+
+  test('confined WeCom session confines update_template_card and get_user', async () => {
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER] }, [OWN_USER])).toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OTHER_USER] }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', { userids: [OWN_USER], atall: 1 }, [OWN_USER])).not.toBeNull();
+    expect(wecomWriteRefusal('update_template_card', {}, [OWN_USER])).not.toBeNull();
+
+    expect(wecomWriteRefusal('get_user', { userid: OWN_USER }, [OWN_USER])).toBeNull();
+    expect(wecomWriteRefusal('get_user', { userid: OTHER_USER }, [OWN_USER])).not.toBeNull();
+
+    const deps: SimpleChannelScopeDeps = { sessionChats: async () => [OWN_USER] };
+    const gate = (actionPath: string, args: Record<string, unknown>) =>
+      gateChannelWrite(
+        { projectId: MINE, sessionId: 'sess-wc-1', platform: 'wecom', actionPath, args },
+        linkOf('linked').linkState,
+        READS,
+        undefined,
+        undefined,
+        deps,
+      );
+
+    expect((await gate('send_message', { touser: OWN_USER })).refusal).toBeNull();
+    expect((await gate('send_message', { touser: OTHER_USER })).refusal?.reason).toBe(
+      CONVERSATION_NOT_IN_PROJECT,
+    );
+    expect((await gate('get_user', { userid: OTHER_USER })).refusal?.reason).toBe(
+      CONVERSATION_NOT_IN_PROJECT,
+    );
   });
 });

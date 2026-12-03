@@ -34,6 +34,20 @@ const FEISHU_UI = {
   '--feishu-on-accent': '#ffffff',
 } as CSSProperties;
 
+/** DingTalk's own colours, so the mock reads as DingTalk at a glance: its brand blue and soft tint. */
+const DINGTALK_UI = {
+  '--dingtalk-accent': '#0089ff',
+  '--dingtalk-bubble': 'light-dark(#e5f3ff, #183554)',
+  '--dingtalk-on-accent': '#ffffff',
+} as CSSProperties;
+
+/** WeCom's own colours, so the mock reads as WeCom at a glance: its enterprise blue and soft green bubble. */
+const WECOM_UI = {
+  '--wecom-accent': '#2782d7',
+  '--wecom-bubble': 'light-dark(#e7f7ec, #1d3d2f)',
+  '--wecom-on-accent': '#ffffff',
+} as CSSProperties;
+
 /** An inbox thread: Maya writes to the project's address and the agent replies in the thread. */
 export function EmailThreadMock() {
   const t = useTranslations('connectorPages');
@@ -166,6 +180,66 @@ export function FeishuChatMock() {
       <div className="mx-5 mb-4 flex h-9 items-center justify-between rounded-full border px-3">
         <span className="bg-muted h-2 w-28 rounded-full" />
         <PaperPlaneTiltIcon className="size-4 shrink-0 text-(--feishu-accent)" />
+      </div>
+    </div>
+  );
+}
+
+/** A DingTalk chat thread: a teammate mentions the bot in a group or DM and the agent replies. */
+export function DingTalkChatMock() {
+  const t = useTranslations('connectorPages');
+  return (
+    <div className="flex min-w-0 flex-1 flex-col" style={DINGTALK_UI}>
+      <div className="flex items-center gap-2.5 border-b px-5 py-3">
+        <span className="flex size-7 items-center justify-center rounded-full bg-(--dingtalk-accent)">
+          <Kortix className="size-3.5 text-(--dingtalk-on-accent)" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-foreground text-sm font-semibold">Kortix</p>
+          <p className="text-muted-foreground text-xs">{t('mockDingtalkBot')}</p>
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col justify-end gap-2.5 px-5 py-4 text-sm">
+        <p className="text-foreground ms-auto max-w-[80%] rounded-lg rounded-br-xs bg-(--dingtalk-bubble) px-3 py-2 text-pretty">
+          {t('mockDingtalkAsk')}
+        </p>
+        <p className="text-foreground bg-muted max-w-[80%] rounded-lg rounded-bl-xs px-3 py-2 text-pretty">
+          {t('mockDingtalkReply')}
+        </p>
+      </div>
+      <div className="mx-5 mb-4 flex h-9 items-center justify-between rounded-full border px-3">
+        <span className="bg-muted h-2 w-28 rounded-full" />
+        <PaperPlaneTiltIcon className="size-4 shrink-0 text-(--dingtalk-accent)" />
+      </div>
+    </div>
+  );
+}
+
+/** A WeCom work chat: a colleague messages the self-built app and the agent replies with a card. */
+export function WeComChatMock() {
+  const t = useTranslations('connectorPages');
+  return (
+    <div className="flex min-w-0 flex-1 flex-col" style={WECOM_UI}>
+      <div className="flex items-center gap-2.5 border-b px-5 py-3">
+        <span className="flex size-7 items-center justify-center rounded-full bg-(--wecom-accent)">
+          <Kortix className="size-3.5 text-(--wecom-on-accent)" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-foreground text-sm font-semibold">Kortix</p>
+          <p className="text-muted-foreground text-xs">{t('mockWecomBot')}</p>
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col justify-end gap-2.5 px-5 py-4 text-sm">
+        <p className="text-foreground ms-auto max-w-[80%] rounded-lg rounded-br-xs bg-(--wecom-bubble) px-3 py-2 text-pretty">
+          {t('mockWecomAsk')}
+        </p>
+        <p className="text-foreground bg-muted max-w-[80%] rounded-lg rounded-bl-xs px-3 py-2 text-pretty">
+          {t('mockWecomReply')}
+        </p>
+      </div>
+      <div className="mx-5 mb-4 flex h-9 items-center justify-between rounded-full border px-3">
+        <span className="bg-muted h-2 w-28 rounded-full" />
+        <PaperPlaneTiltIcon className="size-4 shrink-0 text-(--wecom-accent)" />
       </div>
     </div>
   );

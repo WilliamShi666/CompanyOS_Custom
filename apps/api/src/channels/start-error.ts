@@ -81,6 +81,24 @@ export const FEISHU_START_ERROR_COMMANDS: StartErrorCommands = {
   commandVerb: 'Send',
 };
 
+/** DingTalk renders card markdown and plain text: `/status` shows chat settings; connection lives in Kortix. */
+export const DINGTALK_START_ERROR_COMMANDS: StartErrorCommands = {
+  surface: 'chat',
+  settings: '/status',
+  switchProject: 'Channels → DingTalk in the Kortix workspace',
+  login: 'Channels → DingTalk in the Kortix workspace',
+  commandVerb: 'Send',
+};
+
+/** WeCom renders plain text and template cards: `/status` shows chat settings; connection lives in Kortix. */
+export const WECOM_START_ERROR_COMMANDS: StartErrorCommands = {
+  surface: 'chat',
+  settings: '/status',
+  switchProject: 'Channels → WeCom in the Kortix workspace',
+  login: 'Channels → WeCom in the Kortix workspace',
+  commandVerb: 'Send',
+};
+
 /** Plain-text next step per `classifyTurnError` title (slack/errors.ts). Another title ('Run failed') gets the fallback.
  *  The verb before a slash command is the platform's own: Telegram says "Send /new", Discord "Use /new". */
 export function runErrorAdvice(title: string, commands: StartErrorCommands): string {

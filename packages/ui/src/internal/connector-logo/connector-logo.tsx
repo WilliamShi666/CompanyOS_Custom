@@ -3,11 +3,13 @@
 import { EnvelopeSimpleIcon, MonitorIcon, PlugIcon } from '@phosphor-icons/react';
 import { useState, type ComponentType } from 'react';
 
+import { DingTalk } from '../icons/dingtalk';
 import { Discord } from '../icons/discord';
 import { Feishu } from '../icons/feishu';
 import { MicrosoftTeams } from '../icons/microsoft-teams';
 import { Slack } from '../icons/slack';
 import { Telegram } from '../icons/telegram';
+import { WeCom } from '../icons/wecom';
 import { cn } from '../lib/utils';
 import {
   resolveConnectorLogo,
@@ -50,6 +52,8 @@ export const NATIVE_MARK: Record<NativeConnectorApp, { Mark: ComponentType<{ cla
   telegram: { Mark: Telegram, brand: true },
   discord: { Mark: Discord, brand: true },
   feishu: { Mark: Feishu, brand: true },
+  dingtalk: { Mark: DingTalk, brand: true },
+  wecom: { Mark: WeCom, brand: true },
   email: { Mark: EnvelopeSimpleIcon, brand: false },
   computer: { Mark: MonitorIcon, brand: false },
 };

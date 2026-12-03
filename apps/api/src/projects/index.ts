@@ -44,6 +44,8 @@ import { registerChannelSlackRoutes } from './routes/channel-slack';
 import { registerChannelTelegramRoutes } from './routes/channel-telegram';
 import { registerChannelDiscordRoutes } from './routes/channel-discord';
 import { registerChannelFeishuRoutes } from './routes/channel-feishu';
+import { registerChannelDingTalkRoutes } from './routes/channel-dingtalk';
+import { registerChannelWeComRoutes } from './routes/channel-wecom';
 import { registerChannelTeamsRoutes } from './routes/channel-teams';
 import { registerChannelEmailRoutes } from './routes/channel-email';
 import { registerTurnStreamRoutes } from './routes/turn-stream';
@@ -157,6 +159,8 @@ export function registerAllProjectRoutes(): void {
   registerChannelTelegramRoutes();
   registerChannelDiscordRoutes();
   registerChannelFeishuRoutes();
+  registerChannelDingTalkRoutes();
+  registerChannelWeComRoutes();
   registerChannelTeamsRoutes();
   registerChannelEmailRoutes();
   registerTurnStreamRoutes();
