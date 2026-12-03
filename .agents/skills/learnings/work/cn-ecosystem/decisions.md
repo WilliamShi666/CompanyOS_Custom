@@ -132,3 +132,21 @@
   2. Wave 1 率先交付 CN Channel 通用注册扩展与 **飞书 Channel**（WebSocket 长连接 + 单聊/群聊 `@Bot` + 线程回复 + Interactive Card 审批按钮），并用真实飞书凭据完成真机验收。
   3. Wave 2 接着交付 **钉钉 Channel**（Stream 长连接 + 互动卡片）与 **企业微信 Channel**（HTTP `GET`/`POST` + SHA1 + AES-256-CBC + 固定出口代理）。
 - **反转条件**：无（增量分波交付风险最低且完全兼容）。
+
+---
+
+## ADR-11：Phase 3 Wave 2 钉钉 Stream 与企业微信 HTTP AES-CBC 沿用零外部 SDK 模式
+
+- **状态**：已锁定（2026-12-04）
+- **背景**：钉钉 Stream 协议为标准 JSON-over-WebSocket（`/v1.0/gateway/connections/open` + JSON 帧），企业微信回调为标准 SHA1 + AES-256-CBC（32 字节 PKCS#7）XML 报文。引入厂商重型 SDK 会增加传递依赖并触发 `.npmrc` 冷却与审计约束。
+- **决策**：复用 Node/Bun 原生 `WebSocket` 与 `node:crypto` 实现零依赖钉钉 Stream 网关（`apps/api/src/channels/dingtalk/`）与企业微信 AES-256-CBC 回调加解密（`apps/api/src/channels/wecom/`），完全复用 `channels/core/*` 与飞书 Channel 验证通过的安全边界（事务锁、写范围约束、fail-closed 审批、仅返回 `access_request_count`）。
+- **反转条件**：无。
+
+---
+
+## ADR-12：中国企业核心业务系统（ERP/财务/CRM/合同/HR/电商）统一经 `cn.mcp.kortix.com` 内置套件 + 风险审批落地
+
+- **状态**：已锁定（2026-12-04）
+- **背景**：金蝶、用友、纷享销客、e签宝、Moka、聚水潭、有赞、云效、禅道、TAPD 均为中国企业高频核心系统，多数没有免审个人测试号但拥有成熟的开放 REST API 与特定签名/换票协议（如用友 HMAC-SHA256、聚水潭 MD5 签名、有赞 `silent` 令牌、禅道自部署实例）。
+- **决策**：不新增 `ActionBinding`，在 `apps/api/src/connectors/cn/` 新增 10 个薄进程内 MCP 适配器并统一上架 `cn-catalog.ts`；所有涉及财务审核/过账、合同发起/撤销、Offer 录用、订单发货/退款的工具强制标记 `destructiveHint: true`，天然接入飞书/钉钉/企微卡片审批门禁；自部署实例（禅道/金蝶）强制复用 `validateCnInstanceUrl` SSRF 校验。
+- **反转条件**：当对应厂商上线稳定公开远程 MCP 时，平滑切换至官方远程端点。

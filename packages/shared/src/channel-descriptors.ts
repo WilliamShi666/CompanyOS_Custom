@@ -8,7 +8,7 @@
  */
 
 /** The `platform` of a `channel` connector. The order is the manifest schema's enum order. */
-export const CHANNEL_PLATFORM_IDS = ['slack', 'teams', 'email', 'telegram', 'discord', 'feishu'] as const;
+export const CHANNEL_PLATFORM_IDS = ['slack', 'teams', 'email', 'telegram', 'discord', 'feishu', 'dingtalk', 'wecom'] as const;
 export type ChannelPlatformId = (typeof CHANNEL_PLATFORM_IDS)[number];
 
 interface ChannelDescriptor {
@@ -101,6 +101,38 @@ export const CHANNELS = {
       userId: /^ou_[A-Za-z0-9]{8,64}$/,
       idPlaceholder: 'ou_xxxxxxxxxxxxxxxx',
       idsPlaceholder: 'ou_xxxxxxxxxxxxxxxx, ou_yyyyyyyyyyyyyyyy',
+      idInputMode: 'text',
+    },
+  },
+  dingtalk: {
+    label: 'DingTalk',
+    envelope: 'DingTalk',
+    catalog: {
+      domain: 'dingtalk.com',
+      description: 'Message the agent in DingTalk: Stream long connection, mentions, DMs and interactive approval cards.',
+    },
+    messageChars: 4000,
+    buttons: { max: 6, dataBytes: 256 },
+    access: {
+      userId: /^[A-Za-z0-9_.-]{2,64}$/,
+      idPlaceholder: 'staff_id_12345',
+      idsPlaceholder: 'staff_id_1, staff_id_2',
+      idInputMode: 'text',
+    },
+  },
+  wecom: {
+    label: 'WeCom',
+    envelope: 'WeCom',
+    catalog: {
+      domain: 'work.weixin.qq.com',
+      description: 'Message the agent in WeCom (Enterprise WeChat): encrypted callback, DMs and template approval cards.',
+    },
+    messageChars: 2048,
+    buttons: { max: 6, dataBytes: 128 },
+    access: {
+      userId: /^[A-Za-z0-9_.@-]{1,64}$/,
+      idPlaceholder: 'ZhangSan',
+      idsPlaceholder: 'ZhangSan, LiSi',
       idInputMode: 'text',
     },
   },
