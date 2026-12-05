@@ -18,6 +18,7 @@ import {
   DEFAULT_MCP_TOKEN_ENV,
   resolvePromptModelId,
 } from '../shared/external-env'
+import { buildExternalSystemPrompt, prependTurnSystem } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -393,6 +394,11 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     const selected = modelOverride ?? this.dshCfg.dshModel
     const mergedExtras = [...this.knownModels, ...extraModels]
     if (this.dshCfg.dshModel) mergedExtras.push(this.dshCfg.dshModel)
+    const systemPrompt = buildExternalSystemPrompt({
+      cwd,
+      env: this.env,
+      subagentIsolation: opts.subagent_isolation ?? 'auto',
+    })
     const written = writeDshConfigYaml(this.dshCfg.dshStateDir, {
       mode: opts.mode,
       plugins: opts.plugins,
@@ -405,6 +411,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       mcpUrl: this.mcpBridge?.url,
       mcpTokenEnv: DEFAULT_MCP_TOKEN_ENV,
       billionContextCacheDir: this.dshCfg.dshBillionContextCacheDir,
+      systemPrompt,
     })
     this.lastProfileConfig = written.config
     this.activeConfiguredModel = normalizeDshModelId(selected)
@@ -750,7 +757,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
           const transport = this.transport
           if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
           const nativeSessionId = this.nativeSessionId ?? this.rootId
-          const promptText = input.system?.trim() ? `[System instructions]\n${input.system.trim()}\n\n${text}` : text
+          const promptText = prependTurnSystem(text, input.system)
           const promptPromise = transport
             .sendRequest('session/prompt', {
               sessionId: nativeSessionId,

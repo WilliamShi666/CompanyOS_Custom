@@ -171,7 +171,7 @@ export function ThreadBootRows({
               onRetry={(id) => void promptInbox.retry(id).catch((error) => errorToast(error.message))}
             />
           }
-          underbarPlacement="inline"
+          underbarPlacement="below"
           // The panel's rows run `px-5`, as `SessionChat`'s composer in the panel.
           parentClassName="max-w-none px-5 pb-4"
         />

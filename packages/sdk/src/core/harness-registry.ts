@@ -33,12 +33,12 @@ export interface HarnessMetadata {
 export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
   pi: {
     id: 'pi',
-    displayName: 'Roys Alpha',
+    displayName: 'PI',
     supportedApis: ['openai-chat', 'openai-responses'],
   },
   'pi-minimal': {
     id: 'pi-minimal',
-    displayName: 'Pi',
+    displayName: 'PI Minimal',
     supportedApis: ['openai-chat', 'openai-responses'],
   },
   'claude-code': {

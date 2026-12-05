@@ -20,8 +20,8 @@ describe('harness-registry', () => {
       'deepseek-harness',
       'hermes',
     ]);
-    expect(defaultHarnessDisplayName('pi')).toBe('Roys Alpha');
-    expect(defaultHarnessDisplayName('pi-minimal')).toBe('Pi');
+    expect(defaultHarnessDisplayName('pi')).toBe('PI');
+    expect(defaultHarnessDisplayName('pi-minimal')).toBe('PI Minimal');
     expect(defaultHarnessDisplayName('claude-code')).toBe('Claude Code');
     expect(defaultHarnessDisplayName('codex')).toBe('Codex');
     expect(defaultHarnessDisplayName('deepseek-harness')).toBe('DeepSeek Harness');

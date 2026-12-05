@@ -147,8 +147,8 @@ function makePiDefinition(id: 'pi' | 'pi-minimal', profile: PiRuntimeProfile): H
   }
 }
 
-/** Roys Alpha (`pi`): full Kortix Pi harness with all 13 custom extensions and project packages. */
+/** PI (`pi`): full Kortix Pi harness with all 13 custom extensions and project packages. */
 export const piDefinition: HarnessDefinition = makePiDefinition('pi', 'full')
 
-/** Pure Pi (`pi-minimal`): core Pi loop, native workspace tools, llm-proxy, SessionLogPort, and turn relay. */
+/** PI Minimal (`pi-minimal`): core Pi loop, native workspace tools, llm-proxy, SessionLogPort, and turn relay. */
 export const piMinimalDefinition: HarnessDefinition = makePiDefinition('pi-minimal', 'minimal')

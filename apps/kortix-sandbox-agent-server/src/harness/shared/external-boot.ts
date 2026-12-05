@@ -5,7 +5,6 @@ import type { CompiledAgentSet } from '@kortix/api-contract/runtime-relay'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { configureGitCredentialHelper, configureGlobalGitIdentity } from '@/lib/git/git'
 import { logger } from '@/lib/log/logger'
-import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
 import { startEgressShim } from '@/services/egress-shim'
 import { startLlmProxy, setLlmProxyHeaderProvider } from '@/services/llm-proxy/llm-proxy'
 import { configureRuntimeConvergence, scheduleRuntimeAssetsReconcile } from '@/services/runtime-assets/runtime-assets'
@@ -19,6 +18,7 @@ import { afterFirstTurn } from './after-first-turn'
 import { agentEnvDirIsTmpfs, writeAgentEnvFile } from './agent-env-file'
 import { createRuntimeAuditRelay, type AuditRelay } from './audit-relay'
 import { relayBootTimelineToApi } from './boot-timeline-relay'
+import { parseExternalCompiledConfig, resolveExternalAgentName } from './external-prompt'
 import { HarnessMcpBridge } from './mcp-bridge'
 import { runSandboxOnBoot } from './on-boot'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
@@ -57,7 +57,7 @@ export interface ExternalBootAdapterHooks<S extends HarnessService> {
 export interface ExternalBridgeBootConfig {
   subagentIsolation?: SubagentIsolation
   parentModel?: string
-  compiledConfig: Pick<CompiledAgentSet, 'project_tools' | 'kortix_tools'> | null
+  compiledConfig: CompiledAgentSet | null
 }
 
 /** Parse harness options, parent model, and compiled agent config from env for `HarnessMcpBridge`. */
@@ -81,19 +81,7 @@ export function resolveExternalBridgeBootConfig(
   }
 
   const parentModel = env.KORTIX_MODEL?.trim() || undefined
-
-  let compiledConfig: Pick<CompiledAgentSet, 'project_tools' | 'kortix_tools'> | null = null
-  const rawCompiled = compiledAgentConfigFromEnv(env)
-  if (rawCompiled?.trim()) {
-    try {
-      const parsed = JSON.parse(rawCompiled) as unknown
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        compiledConfig = parsed as Pick<CompiledAgentSet, 'project_tools' | 'kortix_tools'>
-      }
-    } catch {
-      logger.warn(`[boot:${harnessId}] invalid KORTIX_COMPILED_AGENT_CONFIG JSON; ignoring`)
-    }
-  }
+  const compiledConfig = parseExternalCompiledConfig(env)
 
   return {
     ...(subagentIsolation ? { subagentIsolation } : {}),
@@ -207,7 +195,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   const bridgeConfig = resolveExternalBridgeBootConfig(harnessId, process.env)
   const mcpBridge = new HarnessMcpBridge({
     sessionId,
-    agentName: (process.env.KORTIX_AGENT_NAME ?? '').trim() || 'default',
+    agentName: resolveExternalAgentName(bridgeConfig.compiledConfig, process.env),
     directory: cfg.projectTarget || cfg.workspace || '/workspace',
     stateDir,
     port: Number(process.env.KORTIX_MCP_BRIDGE_PORT) || 0,

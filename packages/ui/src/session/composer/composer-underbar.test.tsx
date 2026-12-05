@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -6,7 +7,7 @@ import { IntlTestProvider } from '../../test-utils/intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { TooltipProvider } from '../../primitives/tooltip';
-import type { Agent } from '@kortix/sdk/react';
+import type { Agent, FlatModel } from '@kortix/sdk/react';
 import { UiProvider } from '../../providers/ui-provider';
 import { COMPOSER_SHELL_CLASS, ComposerUnderbar } from './index';
 
@@ -381,5 +382,128 @@ describe('ComposerUnderbar — host config (white-label hosts)', () => {
     expect(html).not.toContain('Lumen counsel');
     expect(html).not.toContain('Kortix');
     expect(hosted({}, 'lumen-counsel')).toContain('Lumen counsel');
+  });
+});
+
+describe('ComposerUnderbar model, thinking effort, harness, and chatInput', () => {
+  const model: FlatModel = {
+    providerID: 'anthropic',
+    providerName: 'Anthropic',
+    modelID: 'claude-opus-test',
+    modelName: 'Opus Test',
+    variants: { low: {}, medium: {}, high: {} },
+  };
+  const kortixAgent = { name: 'kortix', mode: 'primary' } as unknown as Agent;
+
+  function renderUnderbar(
+    overrides?: Partial<ComponentProps<typeof ComposerUnderbar>>,
+  ): string {
+    return renderToStaticMarkup(
+      <IntlTestProvider locale="en" onError={noop}>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <TooltipProvider>
+            <ComposerUnderbar
+              onAttachClick={noop}
+              agents={[kortixAgent]}
+              selectedAgent="kortix"
+              messages={[]}
+              models={[model]}
+              selectedModel={{ providerID: model.providerID, modelID: model.modelID }}
+              onContextClick={noop}
+              {...overrides}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </IntlTestProvider>,
+    );
+  }
+
+  test('one pill names the model and its effort; no separate effort control', () => {
+    const html = renderUnderbar({
+      onModelChange: noop,
+      variants: ['low', 'medium', 'high'],
+      selectedVariant: 'medium',
+      onVariantChange: noop,
+    });
+    const pill = /<button[^>]*>(?:(?!<\/button>)[\s\S])*Opus Test(?:(?!<\/button>)[\s\S])*<\/button>/.exec(html)?.[0];
+    expect(pill).toBeDefined();
+    expect(pill).toContain('Medium');
+    expect(html).not.toContain('aria-label="Thinking effort"');
+  });
+
+  test('without a model pill, effort keeps its own dropdown', () => {
+    const html = renderUnderbar({
+      models: [],
+      onModelChange: undefined,
+      variants: ['low', 'medium', 'high'],
+      selectedVariant: 'medium',
+      onVariantChange: noop,
+    });
+    expect(html).toContain('aria-label="Thinking effort"');
+    expect(html).toContain('Medium');
+  });
+
+  test('renders Attach, AgentSelector, HarnessSelector, and ModelSelector in exact DOM order', () => {
+    const html = renderUnderbar({
+      harness: 'pi',
+      onHarnessChange: noop,
+      onModelChange: noop,
+      variants: ['low', 'medium', 'high'],
+      selectedVariant: 'medium',
+      onVariantChange: noop,
+    });
+    const attachIdx = html.indexOf('aria-label="Attach files"');
+    const agentIdx = html.indexOf('aria-label="Select agent"');
+    const harnessIdx = html.indexOf('data-testid="harness-selector-trigger"');
+    const modelIdx = html.indexOf('Opus Test');
+    expect(attachIdx).toBeGreaterThan(-1);
+    expect(agentIdx).toBeGreaterThan(attachIdx);
+    expect(harnessIdx).toBeGreaterThan(agentIdx);
+    expect(modelIdx).toBeGreaterThan(harnessIdx);
+  });
+
+  test('chatInput ON suppresses duplicate ModelSelector and ReasoningEffortSelector while keeping HarnessSelector', () => {
+    const html = renderUnderbar({
+      harness: 'pi',
+      onHarnessChange: noop,
+      onModelChange: noop,
+      variants: ['low', 'medium', 'high'],
+      selectedVariant: 'medium',
+      onVariantChange: noop,
+      chatInput: {
+        open: false,
+        onOpenChange: noop,
+        showModel: true,
+        models: [model],
+        selectedModel: { providerID: model.providerID, modelID: model.modelID },
+        onModelChange: noop,
+        variants: ['low', 'medium', 'high'],
+        selectedVariant: 'medium',
+        onVariantChange: noop,
+      },
+    });
+    expect(html).toContain('data-testid="harness-selector-trigger"');
+    expect(html).toContain('aria-label="Chat input: Kortix · Opus Test · Medium"');
+    expect(html.match(/Opus Test/g)?.length).toBe(1);
+    expect(html).not.toContain('aria-label="Thinking effort"');
+  });
+
+  test('noModel hides HarnessSelector, ModelSelector, and ReasoningEffortSelector', () => {
+    const html = renderUnderbar({
+      noModel: true,
+      harness: 'pi',
+      onHarnessChange: noop,
+      onModelChange: noop,
+      variants: ['low', 'medium', 'high'],
+      selectedVariant: 'medium',
+      onVariantChange: noop,
+    });
+    expect(html).toContain('aria-label="Attach files"');
+    expect(html).toContain('aria-label="Select agent"');
+    expect(html).not.toContain('data-testid="harness-selector-trigger"');
+    expect(html).not.toContain('Opus Test');
+    expect(html).not.toContain('aria-label="Thinking effort"');
   });
 });

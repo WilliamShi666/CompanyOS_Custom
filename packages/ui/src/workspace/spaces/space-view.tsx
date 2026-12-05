@@ -41,7 +41,6 @@ import { Close } from '../../icons/close';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { MemoryView } from '../memory/memory-view';
 import { UsedMemoryChip } from '../memory/used-memory-chip';
-import { useIsPhone } from '../../hooks/use-mobile';
 import { ProjectScope } from '../../internal/project-scope';
 import { useComposerPrefillStore } from '../../internal/stores/composer-prefill-store';
 import { cn } from '../../lib/utils';
@@ -858,7 +857,6 @@ function SpaceComposer({
   beforeSend?: () => Promise<void>;
 }) {
   const t = useTranslations('spaces.view');
-  const isPhone = useIsPhone();
   // Chat (`chat`): a new message stays in the chat, so several threads start side by side.
   const oneChat = useFeatureFlag(projectId, 'chat').enabled;
   // Chat (`chat`): the new thread opens on the right the moment it exists, and
@@ -949,10 +947,7 @@ function SpaceComposer({
             agent ? t('messageAgent', { agent: agentLabel(agent) }) : t('messageChannel', { name: space.slug ?? space.name })
           }
           prefill={prefill}
-          // Attach, agent and settings inside the bordered box, down to a 720px
-          // window. A phone's toolbar is too narrow beside the model selector, so
-          // it keeps the row beneath.
-          underbarPlacement={isPhone ? 'below' : 'inline'}
+          underbarPlacement="below"
           slashMenuPlacement="above"
           // The timeline's width and side margins, not the centred session column.
           parentClassName="max-w-none px-5"

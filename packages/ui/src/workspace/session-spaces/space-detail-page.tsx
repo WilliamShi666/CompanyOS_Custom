@@ -580,7 +580,7 @@ function SpaceComposer({ projectId, space }: { projectId: string; space: Project
       disabled={sending}
       clearOnSend={false}
       autoFocus
-      underbarPlacement="inline"
+      underbarPlacement="below"
       slashMenuPlacement="below"
       // The page column holds it: no centred max width, no inset of its own (as a channel's composer).
       parentClassName="max-w-none px-0"

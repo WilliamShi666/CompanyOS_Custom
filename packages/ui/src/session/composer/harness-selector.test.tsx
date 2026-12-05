@@ -233,7 +233,11 @@ describe('HarnessSelector and HarnessOptionsPopover', () => {
     );
 
     const trigger = body.querySelector('[data-testid="harness-selector-trigger"]') as HTMLButtonElement | null;
-    expect(trigger?.textContent).toContain('Roys Alpha');
+    expect(trigger?.textContent).toContain('PI');
+    const piMinimalHtml = renderToStaticMarkup(
+      wrap(createElement(HarnessSelector, { harness: 'pi-minimal' })),
+    );
+    expect(piMinimalHtml).toContain('PI Minimal');
     await act(async () => trigger?.click());
     await until(() => body.querySelectorAll('[role="option"]').length === HARNESS_IDS.length);
 

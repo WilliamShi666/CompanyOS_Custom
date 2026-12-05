@@ -5398,9 +5398,7 @@ export function SessionChat({
                 // the sandbox answers — so sending has to be gated separately from
                 // reading. See sessionComposerReadiness.
                 notice={hostNotice(composerReadiness.notice, rowsContext?.notices)}
-                // Inside the thread panel's bordered box, as the channel composer.
-                // A phone keeps the row under the card; a 720px desktop window does not.
-                underbarPlacement={transcriptRows && !isPhone ? 'inline' : undefined}
+                underbarPlacement="below"
                 // The panel's toolbar is narrow: the agent is its tile, the model keeps its name.
                 agentPickerCompact={transcriptRows && !isPhone}
                 // A thread panel's rows run `px-5`, and the channel composer

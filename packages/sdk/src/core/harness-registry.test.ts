@@ -8,8 +8,8 @@ test('SDK harness registry mirrors api-contract harnesses, display names, and su
   expect(sdk.HARNESS_IDS).toEqual(contract.HARNESS_IDS);
   expect(subpath.WIRE_DIALECTS).toEqual(['openai-chat', 'anthropic-messages', 'openai-responses']);
 
-  expect(subpath.defaultHarnessDisplayName('pi')).toBe('Roys Alpha');
-  expect(subpath.defaultHarnessDisplayName('pi-minimal')).toBe('Pi');
+  expect(subpath.defaultHarnessDisplayName('pi')).toBe('PI');
+  expect(subpath.defaultHarnessDisplayName('pi-minimal')).toBe('PI Minimal');
   expect(subpath.defaultHarnessDisplayName('claude-code')).toBe('Claude Code');
   expect(subpath.defaultHarnessDisplayName('codex')).toBe('Codex');
   expect(subpath.defaultHarnessDisplayName('deepseek-harness')).toBe('DeepSeek Harness');

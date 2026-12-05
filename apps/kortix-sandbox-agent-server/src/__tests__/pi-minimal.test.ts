@@ -41,7 +41,7 @@ function startFakeOpenAiGateway() {
   return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) }
 }
 
-describe('Roys Alpha (pi) vs Pure Pi (pi-minimal) profile split', () => {
+describe('PI (pi) vs PI Minimal (pi-minimal) profile split', () => {
   afterEach(async () => {
     for (const fn of cleanups.splice(0)) {
       await fn()
@@ -161,7 +161,7 @@ describe('Roys Alpha (pi) vs Pure Pi (pi-minimal) profile split', () => {
     expect(turnEnds).toEqual([admitted.messageId])
   })
 
-  test('pi (Roys Alpha) loads full custom extensions unlike pi-minimal', async () => {
+  test('pi (PI) loads full custom extensions unlike pi-minimal', async () => {
     const gateway = startFakeOpenAiGateway()
     cleanups.push(() => gateway.stop())
 

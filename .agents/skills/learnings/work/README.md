@@ -18,6 +18,7 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`harness-parity/`](harness-parity/README.md) | in progress (branch `harness-parity`, base `09b39d6ac0`): external harness parity (`claude-code`, `codex`, `deepseek-harness`, `hermes`, `pi-minimal`) with `PI` / `My Kortix`, composer underbar layout unification, and `PI` / `PI Minimal` canonical rename |
 | [`cn-ecosystem/`](cn-ecosystem/README.md) | Phase 0–2 implemented & verified on branch `cn-ecosystem` (2026-12-01); Phase 3 Channels scoped: four-layer China domestic ecosystem connectors (MCP Legacy SSE, declarative `token_exchange` & OAuth2 dialects, dual-mode plaza key sharing, 25 curated CN apps, `cn.mcp.kortix.com` Top 4 suites) |
 | [`continual-learning/`](continual-learning/README.md) | planned, not built: learning built into My Kortix and the default harness (observe, learner agent, self-written eval gate, skill and eval maintenance); 4 decisions open |
 | [`multi-harness/`](multi-harness/README.md) | planned, ADR-1–ADR-8 locked 2026-11-29: 6-harness platform (Roys Alpha, Pi, Claude Code, Codex, DeepSeek Harness, Hermes), AICodeWith gateway provider, PG cross-harness RBAC search, unified multi-agent/DAG UI, enterprise hardening |

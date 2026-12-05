@@ -203,7 +203,7 @@ test('a project without a first chat opens on the usual home and hero composer',
 
   expect(firstChat).toBeUndefined();
   expect(composer.placeholder).toBe('Message');
-  expect(composer.underbarPlacement).toBe('inline');
+  expect(composer.underbarPlacement).toBe('below');
   expect(composer.slashMenuPlacement).toBe('below');
 });
 

@@ -688,7 +688,7 @@ describe('Harness registration across all harnesses', () => {
     expect(existsSync(walPath) ? JSON.parse(readFileSync(walPath, 'utf8')).entries : []).toEqual([])
   })
 
-  test('exposes kortix_session_search and kortix_session_read on pi-minimal (Pi) and pi (Roys Alpha)', async () => {
+  test('exposes kortix_session_search and kortix_session_read on pi-minimal (PI Minimal) and pi (PI)', async () => {
     const gateway = startFakeOpenAiGateway()
     const api = startFakeApiServer(() => new Response('not found', { status: 404 }))
     const workspace = makeTempDir('pi-search-ws-')

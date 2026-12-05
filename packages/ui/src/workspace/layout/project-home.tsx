@@ -17,7 +17,6 @@ import type { DraftScope } from '../../session/composer/draft/composer-draft';
 import type { AttachedFile } from '../../session/composer/session-chat-input';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
-import { useIsMobile } from '../../internal/hooks';
 import { useProjectCan, useProjectCans } from '../../internal/lib/use-project-can';
 import { useComposerPrefillStore } from '../../internal/stores/composer-prefill-store';
 import {
@@ -361,7 +360,6 @@ function ProjectHomeView({
     };
   }, [homeCall, onSend, firstChat, metaSelected, selectedSlug]);
 
-  const isMobile = useIsMobile();
   const pendingPrefill = useComposerPrefillStore((s) => s.prefillByProject[projectId]);
   const consumePrefill = useComposerPrefillStore((s) => s.consume);
 
@@ -444,16 +442,7 @@ function ProjectHomeView({
       disabled={creating}
       clearOnSend={false}
       autoFocus
-      // Desktop: a hero composer floating mid-page has no column for a second
-      // rail to align to, so the attach/agent/context controls ride on the
-      // toolbar itself, ahead of the model selector, and the `/` menu opens
-      // BELOW the card, into the empty lower half, instead of shoving the
-      // heading up. Mobile: the toolbar is too narrow to hold them next to the
-      // model selector — the labels overlap — so it uses the session page's
-      // row beneath the card. The first chat docks the composer at the bottom
-      // like a session does, so it keeps a session's defaults: the row
-      // beneath, the menu above.
-      underbarPlacement={firstChat || isMobile ? 'below' : 'inline'}
+      underbarPlacement="below"
       slashMenuPlacement={firstChat ? 'above' : 'below'}
       placeholder={
         firstChat

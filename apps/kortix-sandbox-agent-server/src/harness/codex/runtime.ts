@@ -6,7 +6,6 @@ import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
 import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
-import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
 import {
   buildExternalHarnessEnv,
@@ -14,6 +13,7 @@ import {
   normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
+import { buildExternalSystemPrompt, prependTurnSystem } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -352,7 +352,11 @@ export class CodexRuntime implements ExternalRuntimeHandle {
       model: normalizedModel ?? undefined,
       approvalPolicy: this.codexCfg.codexHarnessOptions.approval_policy ?? 'on-request',
       sandbox: this.codexCfg.codexHarnessOptions.sandbox_mode ?? 'workspace-write',
-      developerInstructions: subagentIsolationInstruction(this.codexCfg.codexHarnessOptions.subagent_isolation ?? 'auto'),
+      developerInstructions: buildExternalSystemPrompt({
+        cwd,
+        env: this.env,
+        subagentIsolation: this.codexCfg.codexHarnessOptions.subagent_isolation ?? 'auto',
+      }),
     })) as { thread?: { id?: string }; id?: string } | undefined
 
     this.codexThreadId = startedThread?.thread?.id ?? startedThread?.id ?? this.mapper.nativeThreadId ?? this.rootId
@@ -512,9 +516,10 @@ export class CodexRuntime implements ExternalRuntimeHandle {
           const transport = this.transport
           if (!transport) throw new Error('Codex transport is unavailable')
           const turnModel = resolvePromptModelId(input.model)
+          const effectiveText = prependTurnSystem(text, input.system)
           await transport.sendRequest('turn/start', {
             threadId: this.codexThreadId ?? this.rootId,
-            input: [{ type: 'text', text }],
+            input: [{ type: 'text', text: effectiveText }],
             ...(turnModel ? { model: turnModel } : {}),
             ...(this.codexCfg.codexHarnessOptions.reasoning_effort
               ? { effort: this.codexCfg.codexHarnessOptions.reasoning_effort }
@@ -602,7 +607,7 @@ export class CodexRuntime implements ExternalRuntimeHandle {
     this.admittedMessageIds.add(messageId)
     await this.transport.sendRequest('turn/steer', {
       threadId: this.codexThreadId ?? this.rootId,
-      input: [{ type: 'text', text }],
+      input: [{ type: 'text', text: prependTurnSystem(text, input.system) }],
     })
     return 'steered'
   }

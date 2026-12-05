@@ -3,15 +3,19 @@
 import { useTranslations } from '../../i18n';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
-import type { SessionLogMessage } from '@kortix/sdk';
-import type { Agent, FlatModel } from '@kortix/sdk/react';
+import type { HarnessId, SessionLogMessage } from '@kortix/sdk';
+import type { Agent, FlatModel, ProviderListResponse } from '@kortix/sdk/react';
 import { PaperclipIcon as Paperclip } from '@phosphor-icons/react';
 
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
+import { ModelSelector, type ModelDefaultControls } from '../models/model-selector';
 import { AgentSelector } from './agent-selector';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
+import { HarnessSelector, type HarnessOptions } from './harness-selector';
+import { ReasoningEffortSelector } from './reasoning-effort-selector';
 import { TokenProgress } from './token-progress';
 
 /** `AgentSelector.onSelect` is required, but a picker with no host handler
@@ -21,17 +25,13 @@ const NO_AGENT_SELECT = () => {};
 
 /** Stable identity so the empty roster doesn't remount the picker per render. */
 const EMPTY_AGENTS: Agent[] = [];
+const EMPTY_VARIANTS: string[] = [];
 
 /**
  * The row directly BELOW the composer card.
  *
- * What you BRING to the message — files, agent — sits left; what it COSTS —
- * the context ring — sits hard right. Both moved out of `ComposerToolbar`
- * (which stays inside the card) on purpose: the card holds the message and
- * the controls that shape the reply (model, effort, send), and these
- * three are neither. They are also the two ends of one sentence, which is why
- * this is a single `justify-between` row and not two clusters.
- *
+ * What you BRING to the message — files, agent, harness, model, thinking
+ * effort — sits left; what it COSTS — the context ring — sits hard right.
  * Extracted rather than inlined into `composer.tsx` for one concrete reason:
  * `Composer` cannot mount without an `AuthProvider` (`useRuntimeSessions`), so
  * the matrix-row-18 regression test — the ring must never be hidden at a
@@ -59,30 +59,53 @@ export interface ComposerUnderbarProps {
   /** The agent is fixed (a DM): the picker names `selectedAgent` and offers no other. */
   agentLocked?: boolean;
 
+  /** The agent runs a program (`run`), not a model: draws neither harness, model nor effort. */
+  noModel?: boolean;
+  disabled?: boolean;
+
+  /** Selected execution harness for new sessions, or the active session's harness when locked. */
+  harness?: HarnessId | null;
+  onHarnessChange?: (harness: HarnessId) => void;
+  harnessOptions?: HarnessOptions;
+  onHarnessOptionsChange?: (options: HarnessOptions) => void;
+  harnessLocked?: boolean;
+  onStartNewWithHarness?: (harness: HarnessId) => void;
+
   messages: SessionLogMessage[] | undefined;
   models: FlatModel[];
+  modelsLoading?: boolean;
   selectedModel: { providerID: string; modelID: string } | null;
+  onModelChange?: (model: { providerID: string; modelID: string } | null) => void;
+  modelDefaultControls?: ModelDefaultControls;
+  providers?: ProviderListResponse;
+  modelRequired?: boolean;
+  modelMenuOpen?: boolean;
+  onModelMenuOpenChange?: (open: boolean) => void;
+  reasoningMenuOpen?: boolean;
+  onReasoningMenuOpenChange?: (open: boolean) => void;
+  variants?: string[];
+  selectedVariant?: string | null;
+  onVariantChange?: (variant: string | null) => void;
+  projectId?: string;
   onContextClick?: () => void;
   /**
-   * `'row'` (default) is the rail beneath the card: `justify-between`, so what
-   * you bring sits left and what it costs sits hard right.
+   * `'row'` (default) is the rail beneath the card: `justify-between`, so the
+   * left cluster holds attachments/pickers and the right cluster holds the
+   * context ring.
    *
-   * `'inline'` is the same controls folded onto the toolbar itself, ahead of
-   * the model selector. Project Home is a HERO composer floating mid-page, so
-   * a second rail hanging under it has no column to align to and reads as a
-   * detached strip; there the controls belong on the one bar. Nothing is
-   * duplicated for it — same component, different packing.
+   * `'inline'` is the same controls folded onto `ComposerToolbar`'s `leading`
+   * slot inside compact inline composers (e.g. subagent dialog).
    */
   variant?: 'row' | 'inline';
   /** See `SessionChatInputProps.agentPickerCompact`. */
   agentPickerCompact?: boolean;
   toolbarSlot?: React.ReactNode;
-  /** Right of the agent picker: the session's agents line. Same row, no added height. */
+  /** Right of the pickers: the session's agents line. Same row, no added height. */
   agentsSlot?: React.ReactNode;
   /**
    * The `chat_input` flag is on: one control for the agent, model, effort and
-   * session overrides takes the agent picker's place. The card then renders
-   * no model or effort picker and no overrides gear. Unset: the agent picker.
+   * session overrides takes the agent picker's place. The underbar then omits
+   * duplicate standalone model and effort pickers while keeping the harness selector.
    */
   chatInput?: Omit<ChatInputControlProps, 'agents' | 'selectedAgent' | 'onAgentChange' | 'unavailableHint' | 'agentLocked'>;
 }
@@ -97,9 +120,30 @@ export function ComposerUnderbar({
   onAgentChange,
   noAccessibleAgents = false,
   agentLocked = false,
+  noModel = false,
+  disabled = false,
+  harness,
+  onHarnessChange,
+  harnessOptions,
+  onHarnessOptionsChange,
+  harnessLocked = false,
+  onStartNewWithHarness,
   messages,
   models,
+  modelsLoading,
   selectedModel,
+  onModelChange,
+  modelDefaultControls,
+  providers,
+  modelRequired = false,
+  modelMenuOpen,
+  onModelMenuOpenChange,
+  reasoningMenuOpen,
+  onReasoningMenuOpenChange,
+  variants = EMPTY_VARIANTS,
+  selectedVariant = null,
+  onVariantChange,
+  projectId,
   onContextClick,
   variant = 'row',
   agentPickerCompact = false,
@@ -108,7 +152,20 @@ export function ComposerUnderbar({
   chatInput,
 }: ComposerUnderbarProps) {
   const t = useTranslations('threads');
-  const { contextMeterEnabled } = useUiHostConfig();
+  const { contextMeterEnabled, modelPickerEnabled } = useUiHostConfig();
+  const showHarness =
+    !noModel && (harness !== undefined || onHarnessChange !== undefined || harnessLocked);
+  const showModel =
+    !noModel && !chatInput && modelPickerEnabled && (models.length > 0 || modelRequired) && !!onModelChange;
+  // Either `/` palette row opens the one merged popover.
+  const pickerOpen =
+    modelMenuOpen === undefined && reasoningMenuOpen === undefined
+      ? undefined
+      : !!(modelMenuOpen || reasoningMenuOpen);
+  const onPickerOpenChange = (next: boolean) => {
+    onModelMenuOpenChange?.(next);
+    if (!next) onReasoningMenuOpenChange?.(false);
+  };
 
   /*
     The agent picker is UNCONDITIONAL. It used to earn its slot
@@ -152,7 +209,7 @@ export function ComposerUnderbar({
           : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2'
       }
     >
-      <div className="flex min-w-0 items-center gap-1">
+      <div className={cn('flex min-w-0 items-center gap-1', !inline && 'flex-1 flex-wrap')}>
         <Hint side="top" label={t('attachFiles')}>
           <Button
             type="button"
@@ -191,10 +248,49 @@ export function ComposerUnderbar({
           />
         )}
 
+        {showHarness && (
+          <HarnessSelector
+            harness={harness}
+            onSelect={onHarnessChange}
+            harnessOptions={harnessOptions}
+            onHarnessOptionsChange={onHarnessOptionsChange}
+            locked={harnessLocked}
+            onStartNewWithHarness={onStartNewWithHarness}
+            disabled={disabled}
+          />
+        )}
+
+        {showModel && (
+          <ModelSelector
+            models={models}
+            modelsLoading={modelsLoading}
+            selectedModel={selectedModel}
+            onSelect={onModelChange!}
+            providers={providers}
+            defaultControls={modelDefaultControls}
+            triggerLabelClassName="max-w-[7rem]"
+            projectId={projectId}
+            offerProviderAccounts
+            open={pickerOpen}
+            onOpenChange={onPickerOpenChange}
+            reasoning={{ variants, selectedVariant, onVariantChange }}
+          />
+        )}
+
+        {!showModel && !noModel && !chatInput && modelPickerEnabled && variants.length > 0 && (
+          <ReasoningEffortSelector
+            variants={variants}
+            selectedVariant={selectedVariant}
+            onVariantChange={onVariantChange}
+            open={reasoningMenuOpen}
+            onOpenChange={onReasoningMenuOpenChange}
+          />
+        )}
+
         {agentsSlot}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         {(inline && !messages) || !contextMeterEnabled ? null : (
           <TokenProgress
             messages={messages}

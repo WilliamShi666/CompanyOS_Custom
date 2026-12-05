@@ -3,7 +3,7 @@
 import { useTranslations } from '@/i18n/use-translations';
 import { defaultGoalAgent } from '@kortix/sdk';
 import { useProjectConfig } from '@kortix/sdk/react';
-import { cn, useIsMobile } from '@kortix/ui';
+import { cn } from '@kortix/ui';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription} from '@kortix/ui/alert';
 import { ComposerChatInput } from '@kortix/ui/session/composer/composer-chat-input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kortix/ui/tabs';
@@ -58,7 +58,6 @@ export function GoalStarter({
   className?: string;
 }) {
   const t = useTranslations('goals');
-  const isMobile = useIsMobile();
   // The picker opens on an agent that can work a goal: My Kortix has no Files.
   const projectConfig = useProjectConfig(projectId);
   const goalAgent = projectConfig ? defaultGoalAgent(projectConfig) : null;
@@ -126,7 +125,7 @@ export function GoalStarter({
           autoFocus={autoFocus}
           placeholder={t('composerPlaceholder')}
           prefill={prefill}
-          underbarPlacement={isMobile ? 'below' : 'inline'}
+          underbarPlacement="below"
           slashMenuPlacement="below"
           // The home's composer, at the gallery's width: it lines up with the tabs and the cards.
           parentClassName="max-w-none px-0"

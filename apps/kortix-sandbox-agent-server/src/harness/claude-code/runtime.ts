@@ -9,13 +9,13 @@ import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
 import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
-import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
 import {
   buildExternalHarnessEnv,
   normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
+import { buildExternalSystemPrompt } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -228,7 +228,13 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     const cwd = input.promptInput.directory?.trim() || this.cfg.projectTarget || this.cfg.workspace || '/workspace'
     const isolation = opts.subagent_isolation ?? 'auto'
     const systemAdditions = [
-      subagentIsolationInstruction(isolation),
+      buildExternalSystemPrompt({
+        cwd,
+        env: this.env,
+        agentName: input.promptInput.agent,
+        subagentIsolation: isolation,
+        skipProjectInstructions: true,
+      }),
       input.promptInput.system?.trim(),
     ]
       .filter(Boolean)

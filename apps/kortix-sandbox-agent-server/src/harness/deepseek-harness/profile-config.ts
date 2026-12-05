@@ -38,6 +38,7 @@ export interface BuildDshProfileConfigOptions {
   mcpUrl?: string
   mcpTokenEnv?: string
   billionContextCacheDir?: string
+  systemPrompt?: string
 }
 
 export interface DshProfileConfig {
@@ -231,10 +232,12 @@ export function buildDshCordisPatchEntries(opts: BuildDshProfileConfigOptions): 
   const config = buildDshProfileConfig(opts)
   const activeModel = normalizeDshModelId(config.llm.model)
   const modelEntries = collectModelEntries(config, opts.extraModels)
-  const personaLines = [
-    'You are a coding agent powered by the {{model}} model.',
-    subagentIsolationInstruction(config.agentTeams.subagentIsolation),
-  ]
+  const personaPrefix = opts.systemPrompt?.trim()
+    ? opts.systemPrompt.trim()
+    : [
+        'You are a coding agent powered by the {{model}} model.',
+        subagentIsolationInstruction(config.agentTeams.subagentIsolation),
+      ].join('\n\n')
 
   const entries: CordisPatchEntry[] = [
     // Route all LLM requests strictly through Kortix localhost llm-proxy (no direct DeepSeek upstream).
@@ -276,7 +279,7 @@ export function buildDshCordisPatchEntries(opts: BuildDshProfileConfigOptions): 
     {
       id: 'system-prompt',
       config: {
-        personaPrefix: personaLines.join('\n\n'),
+        personaPrefix,
       },
     },
   ]

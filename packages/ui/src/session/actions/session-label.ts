@@ -268,8 +268,8 @@ export function matchesSourceFilters(
 export type SessionHarnessFilter = HarnessId;
 
 const HARNESS_BADGE_LABELS: Record<HarnessId, string> = {
-  pi: 'Roys Alpha',
-  'pi-minimal': 'Pi',
+  pi: 'PI',
+  'pi-minimal': 'PI Minimal',
   'claude-code': 'Claude Code',
   codex: 'Codex',
   'deepseek-harness': 'DeepSeek',

@@ -522,7 +522,6 @@ export function ComposerCard({
           />
           <ComposerToolbar
             collapsed={collapsed}
-            noModel={programAgent}
             leading={
               inlineUnderbar ? (
                 <ComposerUnderbar
@@ -537,37 +536,36 @@ export function ComposerCard({
                   onAgentMenuOpenChange={setAgentMenuOpen}
                   noAccessibleAgents={noAccessibleAgents}
                   agentLocked={agentLocked}
+                  noModel={programAgent}
+                  disabled={disabled}
+                  harness={harness}
+                  onHarnessChange={onHarnessChange}
+                  harnessOptions={harnessOptions}
+                  onHarnessOptionsChange={onHarnessOptionsChange}
+                  harnessLocked={harnessLocked}
+                  onStartNewWithHarness={onStartNewWithHarness}
                   messages={messages}
+                  modelsLoading={modelsLoading}
                   models={models}
                   selectedModel={availableSelectedModel}
+                  onModelChange={onModelChange}
+                  modelDefaultControls={modelDefaultControls}
+                  providers={providers}
+                  modelRequired={modelRequired}
+                  modelMenuOpen={modelMenuOpen}
+                  onModelMenuOpenChange={setModelMenuOpen}
+                  reasoningMenuOpen={reasoningMenuOpen}
+                  onReasoningMenuOpenChange={setReasoningMenuOpen}
+                  variants={variants}
+                  selectedVariant={selectedVariant}
+                  onVariantChange={onVariantChange}
+                  projectId={projectId}
                   onContextClick={onContextClick}
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
               ) : null
             }
-            pickersInChatInput={chatInputEnabled}
-            harness={harness}
-            onHarnessChange={onHarnessChange}
-            harnessOptions={harnessOptions}
-            onHarnessOptionsChange={onHarnessOptionsChange}
-            harnessLocked={harnessLocked}
-            onStartNewWithHarness={onStartNewWithHarness}
-            modelsLoading={modelsLoading}
-            models={models}
-            selectedModel={availableSelectedModel}
-            onModelChange={onModelChange}
-            modelDefaultControls={modelDefaultControls}
-            providers={providers}
-            modelRequired={modelRequired}
-            modelMenuOpen={modelMenuOpen}
-            onModelMenuOpenChange={setModelMenuOpen}
-            reasoningMenuOpen={reasoningMenuOpen}
-            onReasoningMenuOpenChange={setReasoningMenuOpen}
-            variants={variants}
-            selectedVariant={selectedVariant}
-            onVariantChange={onVariantChange}
-            projectId={projectId}
             // Inline placement has no under-row, so the slot (the session
             // overrides gear, meta indicator) rides the toolbar itself. With
             // the 'below' placement the ComposerUnderbar further down renders
@@ -617,10 +615,8 @@ export function ComposerCard({
     <ImagesUnsupportedBar modelName={noModelsConnected ? null : modelRejectingImages} />
 
     {/*
-      Attach + agent + context ring, in a row UNDER the card — not in the
-      toolbar inside it. The card carries the message and the controls that
-      shape the reply; this row carries what you bring to the message and
-      what it costs. See `composer-underbar.tsx` for the layout rationale.
+      Attach + agent + harness + model + effort + context ring, in a row UNDER
+      the card — not in the toolbar inside it. See `composer-underbar.tsx`.
     */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
@@ -633,9 +629,30 @@ export function ComposerCard({
         onAgentMenuOpenChange={setAgentMenuOpen}
         noAccessibleAgents={noAccessibleAgents}
         agentLocked={agentLocked}
+        noModel={programAgent}
+        disabled={disabled}
+        harness={harness}
+        onHarnessChange={onHarnessChange}
+        harnessOptions={harnessOptions}
+        onHarnessOptionsChange={onHarnessOptionsChange}
+        harnessLocked={harnessLocked}
+        onStartNewWithHarness={onStartNewWithHarness}
         messages={messages}
+        modelsLoading={modelsLoading}
         models={models}
         selectedModel={availableSelectedModel}
+        onModelChange={onModelChange}
+        modelDefaultControls={modelDefaultControls}
+        providers={providers}
+        modelRequired={modelRequired}
+        modelMenuOpen={modelMenuOpen}
+        onModelMenuOpenChange={setModelMenuOpen}
+        reasoningMenuOpen={reasoningMenuOpen}
+        onReasoningMenuOpenChange={setReasoningMenuOpen}
+        variants={variants}
+        selectedVariant={selectedVariant}
+        onVariantChange={onVariantChange}
+        projectId={projectId}
         onContextClick={onContextClick}
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}

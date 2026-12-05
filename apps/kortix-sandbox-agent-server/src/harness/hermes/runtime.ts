@@ -8,7 +8,6 @@ import { logger } from '@/lib/log/logger'
 import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
-import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
 import {
   buildExternalHarnessEnv,
@@ -16,6 +15,7 @@ import {
   normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
+import { buildExternalSystemPrompt, prependTurnSystem } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -396,7 +396,11 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       ...(toolsets.enabledToolsets !== undefined ? { enabled_toolsets: toolsets.enabledToolsets } : {}),
       ...(toolsets.disabledToolsets.length > 0 ? { disabled_toolsets: toolsets.disabledToolsets } : {}),
       ...(normalizedModel ? { model: normalizedModel } : {}),
-      developerInstructions: subagentIsolationInstruction(opts.subagent_isolation ?? 'auto'),
+      developerInstructions: buildExternalSystemPrompt({
+        cwd,
+        env: this.env,
+        subagentIsolation: opts.subagent_isolation ?? 'auto',
+      }),
     })) as { sessionId?: string; session_id?: string } | undefined
 
     this.hermesSessionId =
@@ -557,10 +561,11 @@ export class HermesRuntime implements ExternalRuntimeHandle {
           const transport = this.transport
           if (!transport) throw new Error('Hermes ACP transport is unavailable')
           const turnModel = resolvePromptModelId(input.model)
+          const effectiveText = prependTurnSystem(text, input.system)
           const promptPromise = transport
             .sendRequest('session/prompt', {
               sessionId: this.hermesSessionId ?? this.rootId,
-              prompt: [{ type: 'text', text }],
+              prompt: [{ type: 'text', text: effectiveText }],
               ...(turnModel ? { model: turnModel } : {}),
             })
             .then((result) => {
