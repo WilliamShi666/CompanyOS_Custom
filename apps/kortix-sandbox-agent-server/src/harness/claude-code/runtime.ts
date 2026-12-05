@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { CanUseTool, Options as ClaudeSdkOptions, PermissionResult, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeAgentModelId, isClaudeAgentModelRef } from '@kortix/api-contract/claude-agent'
 import type { CompiledAgentSet, RuntimeCapability } from '@kortix/api-contract/runtime-relay'
@@ -16,6 +17,12 @@ import {
   resolvePromptModelId,
 } from '../shared/external-env'
 import { buildExternalSystemPrompt, parseExternalCompiledConfig, resolveExternalAgentName } from '../shared/external-prompt'
+import {
+  discoverExternalSkills,
+  formatExternalSkillsForPrompt,
+  projectExternalSkills,
+  type ProjectedExternalSkill,
+} from '../shared/external-skills'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import {
   extractPromptText,
@@ -24,6 +31,7 @@ import {
   parseExternalModelRef,
   resolveExternalAgentSwitch,
   type ExternalRuntimeHandle,
+  type ExternalTurnOutcome,
 } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
@@ -100,7 +108,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     queryStream?: { interrupt?: () => Promise<unknown>; close?: () => void }
     done: Promise<void>
   } | null = null
-  private turnQueue: Array<() => Promise<void>> = []
+  private turnQueue: Array<{ run: () => Promise<void>; cancel: () => void }> = []
   private queueRunning = false
   private lastEndedTurn: { message_id: string | null; status: 'idle' | 'error'; error?: { message: string } } | null = null
   private llmProxyPort: number
@@ -110,6 +118,9 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   private appliedBridgeAgent: string | null = null
   private pendingReconfigure = false
   private reconfigurePromise: Promise<void> | null = null
+  private projectedSkills: ProjectedExternalSkill[] = []
+  private skillsLoadedAgent: string | null = null
+  private toolGuardCheck: ((input: unknown) => string | null) | null = null
   readonly mcpBridge?: HarnessMcpBridge
   private readonly hooks: ClaudeCodeRuntimeHooks
   private readonly cfg: Config
@@ -154,6 +165,14 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     return this.mapper.nativeVersion ?? CLAUDE_CODE_ADAPTER_VERSION
   }
 
+  get workspace(): string {
+    return this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+  }
+
+  setToolGuardCheck(fn: ((input: unknown) => string | null) | null): void {
+    this.toolGuardCheck = fn
+  }
+
   get lastStartError(): string | null {
     return this.lastError
   }
@@ -186,6 +205,30 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
   }
 
+  projectedSkillsDir(): string {
+    return join(this.claudeCfg.claudeConfigDir, 'skills')
+  }
+
+  getProjectedSkills(): readonly ProjectedExternalSkill[] {
+    return this.projectedSkills
+  }
+
+  async reloadSkills(): Promise<void> {
+    const compiled = parseExternalCompiledConfig(this.env)
+    const workspace = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const discovered = await discoverExternalSkills({
+      compiled,
+      agentName: this.activeAgent,
+      workspace,
+      env: this.env,
+    })
+    this.projectedSkills = await projectExternalSkills({
+      skills: discovered,
+      targetDir: this.projectedSkillsDir(),
+    })
+    this.skillsLoadedAgent = this.activeAgent
+  }
+
   private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
     const changed = this.activeAgent !== targetAgent
     this.activeAgent = targetAgent
@@ -197,6 +240,9 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
         env: this.env,
       })
       this.appliedBridgeAgent = targetAgent
+    }
+    if (changed || this.skillsLoadedAgent !== targetAgent) {
+      await this.reloadSkills()
     }
     return changed
   }
@@ -215,6 +261,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
     this.activeAgentModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
     mkdirSync(this.claudeCfg.claudeConfigDir, { recursive: true, mode: 0o700 })
+    await this.reloadSkills()
     await this.mcpBridge?.start()
     if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
       await this.mcpBridge.reconfigure({
@@ -259,6 +306,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
       this.activeAgentModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
       this.switchedModelOverride = null
+      await this.reloadSkills()
       if (this.mcpBridge) {
         await this.mcpBridge.reconfigure({
           agentName: this.activeAgent,
@@ -321,6 +369,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
         agentName: effectiveAgent,
         subagentIsolation: isolation,
         skipProjectInstructions: true,
+        skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
       }),
       input.promptInput.system?.trim(),
     ]
@@ -328,6 +377,10 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       .join('\n\n')
 
     const canUseTool: CanUseTool = async (toolName, toolInput, ctx): Promise<PermissionResult> => {
+      const guardRefusal = this.toolGuardCheck?.(toolInput)
+      if (guardRefusal) {
+        return { behavior: 'deny', message: guardRefusal }
+      }
       if (toolName === 'AskUserQuestion') {
         const questions = toAskQuestions(toolInput)
         this.sessionLog.updateAgentActivity({
@@ -440,6 +493,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       abortController: input.abortController,
       tools: { type: 'preset', preset: 'claude_code' },
       ...(isolation === 'separate' ? { disallowedTools: ['Agent', 'Task'] } : {}),
+      ...(this.projectedSkills.length > 0 ? { additionalDirectories: [this.projectedSkillsDir()] } : {}),
       settingSources: ['project', 'local'],
       includePartialMessages: true,
       systemPrompt: {
@@ -459,7 +513,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     }
   }
 
-  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean; done?: Promise<ExternalTurnOutcome> }> {
     if (this.reconfigurePromise) {
       await this.reconfigurePromise
     }
@@ -506,133 +560,145 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       threadId: this.rootId,
       messageId,
       text,
-      origin: 'prompt',
+      origin: input.hiddenNoteType ? 'automation' : 'prompt',
       agent: targetAgent,
       model: modelRef,
+      ...(input.hiddenNoteType ? { hiddenNoteType: input.hiddenNoteType } : {}),
     })
 
     if (input.noReply) {
       return { messageId }
     }
 
+    let resolveTurnOutcome!: (outcome: ExternalTurnOutcome) => void
+    const turnDone = new Promise<ExternalTurnOutcome>((resolve) => {
+      resolveTurnOutcome = resolve
+    })
+
     const executeTurn = async () => {
-      const turnCompiled = parseExternalCompiledConfig(this.env)
-      await this.applyAgentSwitch(targetAgent, turnCompiled)
-      const turnAgentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
-      const parsedTurnAgentModel = parseExternalModelRef(turnAgentModel)
-      const effectiveModelRef = input.model
-        ? { provider: input.model.providerID, model: input.model.modelID, api: 'anthropic-messages' }
-        : parsedTurnAgentModel
-          ? { provider: parsedTurnAgentModel.providerID, model: parsedTurnAgentModel.modelID, api: 'anthropic-messages' }
-          : null
-      this.switchedModelOverride = null
+      let turnOutcome: ExternalTurnOutcome = 'error'
+      try {
+        const turnCompiled = parseExternalCompiledConfig(this.env)
+        await this.applyAgentSwitch(targetAgent, turnCompiled)
+        const turnAgentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
+        const parsedTurnAgentModel = parseExternalModelRef(turnAgentModel)
+        const effectiveModelRef = input.model
+          ? { provider: input.model.providerID, model: input.model.modelID, api: 'anthropic-messages' }
+          : parsedTurnAgentModel
+            ? { provider: parsedTurnAgentModel.providerID, model: parsedTurnAgentModel.modelID, api: 'anthropic-messages' }
+            : null
+        this.switchedModelOverride = null
 
-      const abortController = new AbortController()
-      const assistantMessageId = mintWireMessageId({ after: [messageId] })
-      const trace = createTurnTraceContext({
-        inboundTraceparent: input.traceparent,
-        harnessId: 'claude-code',
-        sessionId: this.sessionId,
-        messageId,
-      })
+        const abortController = new AbortController()
+        const assistantMessageId = mintWireMessageId({ after: [messageId] })
+        const trace = createTurnTraceContext({
+          inboundTraceparent: input.traceparent,
+          harnessId: 'claude-code',
+          sessionId: this.sessionId,
+          messageId,
+        })
 
-      this.mapper.beginTurn(assistantMessageId, messageId, effectiveModelRef)
-      const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
-      const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
-      this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
+        this.mapper.beginTurn(assistantMessageId, messageId, effectiveModelRef)
+        const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
+        const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
+        this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
 
-      let markDone!: () => void
-      const done = new Promise<void>((resolve) => {
-        markDone = resolve
-      })
-      this.activeTurn = {
-        messageId,
-        abortController,
-        done,
-      }
-      this.mcpBridge?.setActiveTurnMessageId(messageId)
+        let markDone!: () => void
+        const done = new Promise<void>((resolve) => {
+          markDone = resolve
+        })
+        this.activeTurn = {
+          messageId,
+          abortController,
+          done,
+        }
+        this.mcpBridge?.setActiveTurnMessageId(messageId)
 
-      await runWithTurnTrace(trace, async () => {
-        let finalText = ''
-        let turnStatus: 'idle' | 'error' = 'idle'
-        let turnError: { name?: string; message?: string } | undefined
+        await runWithTurnTrace(trace, async () => {
+          let finalText = ''
+          let turnStatus: 'idle' | 'error' = 'idle'
+          let turnError: { name?: string; message?: string } | undefined
 
-        try {
-          const sdkOptions = this.buildSdkOptions({
-            promptInput: input,
-            assistantMessageId,
-            abortController,
-            traceparent: trace.traceparent,
-          })
-          const stream = this.hooks.queryFn
-            ? this.hooks.queryFn({ prompt: text, options: sdkOptions })
-            : await defaultQueryFn({ prompt: text, options: sdkOptions })
-          if (this.activeTurn) this.activeTurn.queryStream = stream
+          try {
+            const sdkOptions = this.buildSdkOptions({
+              promptInput: input,
+              assistantMessageId,
+              abortController,
+              traceparent: trace.traceparent,
+            })
+            const stream = this.hooks.queryFn
+              ? this.hooks.queryFn({ prompt: text, options: sdkOptions })
+              : await defaultQueryFn({ prompt: text, options: sdkOptions })
+            if (this.activeTurn) this.activeTurn.queryStream = stream
 
-          for await (const message of stream) {
-            if (abortController.signal.aborted) break
-            const outcome = this.mapper.handleMessage(message)
-            if (outcome) {
-              finalText = outcome.finalText
-              if (outcome.isError) {
-                turnStatus = 'error'
-                turnError = { name: 'ClaudeCodeError', message: outcome.errorMessage ?? 'Claude Code failed' }
+            for await (const message of stream) {
+              if (abortController.signal.aborted) break
+              const outcome = this.mapper.handleMessage(message)
+              if (outcome) {
+                finalText = outcome.finalText
+                if (outcome.isError) {
+                  turnStatus = 'error'
+                  turnError = { name: 'ClaudeCodeError', message: outcome.errorMessage ?? 'Claude Code failed' }
+                }
               }
             }
-          }
-        } catch (err) {
-          if (abortController.signal.aborted) {
-            this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
-              status: 'aborted',
-              finish: 'aborted',
+          } catch (err) {
+            if (abortController.signal.aborted) {
+              this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
+                status: 'aborted',
+                finish: 'aborted',
+              })
+              turnStatus = 'idle'
+            } else {
+              const msg = err instanceof Error ? err.message : String(err)
+              this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
+                status: 'error',
+                finish: 'error',
+                error: { code: 'runtime_error', message: msg },
+              })
+              turnStatus = 'error'
+              turnError = { name: err instanceof Error ? err.name : 'Error', message: msg }
+            }
+          } finally {
+            this.mcpBridge?.setActiveTurnMessageId(null)
+            const maybeOpen = this.sessionLog.getMessage(assistantMessageId)
+            if (maybeOpen?.status === 'streaming') {
+              this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
+                status: abortController.signal.aborted ? 'aborted' : 'complete',
+                finish: abortController.signal.aborted ? 'aborted' : 'stop',
+              })
+            }
+            this.lastEndedTurn = {
+              message_id: messageId,
+              status: turnStatus,
+              ...(turnError?.message ? { error: { message: turnError.message } } : {}),
+            }
+            kortixEventBus().publishDaemon(
+              'kortix.turn',
+              { runtime_session_id: this.rootId, verdict: turnStatus, error: turnError ?? null },
+              this.rootId,
+            )
+            await this.turnOrder.end(messageId)
+            await endFn({
+              runtimeSessionId: this.rootId,
+              messageId,
+              status: turnStatus,
+              ...(turnError ? { error: turnError } : {}),
+              ...(finalText ? { finalText } : {}),
             })
-            turnStatus = 'idle'
-          } else {
-            const msg = err instanceof Error ? err.message : String(err)
-            this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
-              status: 'error',
-              finish: 'error',
-              error: { code: 'runtime_error', message: msg },
-            })
-            turnStatus = 'error'
-            turnError = { name: err instanceof Error ? err.name : 'Error', message: msg }
+            turnOutcome = abortController.signal.aborted ? 'aborted' : turnStatus === 'error' ? 'error' : 'completed'
+            this.activeTurn = null
+            markDone()
           }
-        } finally {
-          this.mcpBridge?.setActiveTurnMessageId(null)
-          const maybeOpen = this.sessionLog.getMessage(assistantMessageId)
-          if (maybeOpen?.status === 'streaming') {
-            this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
-              status: abortController.signal.aborted ? 'aborted' : 'complete',
-              finish: abortController.signal.aborted ? 'aborted' : 'stop',
-            })
-          }
-          this.lastEndedTurn = {
-            message_id: messageId,
-            status: turnStatus,
-            ...(turnError?.message ? { error: { message: turnError.message } } : {}),
-          }
-          kortixEventBus().publishDaemon(
-            'kortix.turn',
-            { runtime_session_id: this.rootId, verdict: turnStatus, error: turnError ?? null },
-            this.rootId,
-          )
-          await this.turnOrder.end(messageId)
-          await endFn({
-            runtimeSessionId: this.rootId,
-            messageId,
-            status: turnStatus,
-            ...(turnError ? { error: turnError } : {}),
-            ...(finalText ? { finalText } : {}),
-          })
-          this.activeTurn = null
-          markDone()
-        }
-      })
+        })
+      } finally {
+        resolveTurnOutcome(turnOutcome)
+      }
     }
 
-    this.turnQueue.push(executeTurn)
+    this.turnQueue.push({ run: executeTurn, cancel: () => resolveTurnOutcome('aborted') })
     void this.drainQueue()
-    return { messageId }
+    return { messageId, done: turnDone }
   }
 
   private async drainQueue(): Promise<void> {
@@ -642,7 +708,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
         if (this.turnQueue.length > 0) {
           const next = this.turnQueue.shift()!
-          await next()
+          await next.run()
         } else if (this.pendingReconfigure && !this.busy()) {
           this.pendingReconfigure = false
           await this.reconfigure()
@@ -670,7 +736,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   }
 
   async abort(): Promise<void> {
-    this.turnQueue = []
+    for (const queued of this.turnQueue.splice(0)) queued.cancel()
     this.asks.parkAll()
     const current = this.activeTurn
     if (!current) return

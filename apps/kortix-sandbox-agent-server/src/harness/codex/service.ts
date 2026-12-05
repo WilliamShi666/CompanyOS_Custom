@@ -4,6 +4,8 @@ import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
 import type { ExternalAskBroker } from '../shared/external-asks'
 import type { ExternalBootState } from '../shared/external-boot'
+import { parseExternalCompiledConfig } from '../shared/external-prompt'
+import { resolveExternalSkillDirectories } from '../shared/external-skills'
 import {
   createExternalAssetsService,
   createExternalBackgroundMonitor,
@@ -99,7 +101,11 @@ export const codexDefinition: HarnessDefinition = {
     isInternalVariable: (name) => name === 'CODEX_HOME' || name.startsWith('CODEX_') || name === 'KORTIX_CODEX_PATH',
     protectedPathSegments: ['/codex/'],
   },
-  resolveSkillDirectories: async () => [],
+  resolveSkillDirectories: async (cfg) =>
+    resolveExternalSkillDirectories(
+      parseExternalCompiledConfig(process.env),
+      cfg.projectTarget || cfg.workspace || '/workspace',
+    ),
   loadConfig: (env) => loadCodexEnvironment(env),
   createBootState: (): ExternalBootState => ({
     timeline: [],

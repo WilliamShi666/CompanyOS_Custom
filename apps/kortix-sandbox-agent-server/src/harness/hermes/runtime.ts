@@ -16,6 +16,12 @@ import {
   resolvePromptModelId,
 } from '../shared/external-env'
 import { buildExternalSystemPrompt, parseExternalCompiledConfig, prependTurnSystem, resolveExternalAgentName } from '../shared/external-prompt'
+import {
+  discoverExternalSkills,
+  formatExternalSkillsForPrompt,
+  projectExternalSkills,
+  type ProjectedExternalSkill,
+} from '../shared/external-skills'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import {
   buildAgentSwitchSystemDelta,
@@ -25,6 +31,7 @@ import {
   parseExternalModelRef,
   resolveExternalAgentSwitch,
   type ExternalRuntimeHandle,
+  type ExternalTurnOutcome,
 } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
@@ -209,7 +216,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     reject: (err: Error) => void
     done: Promise<void>
   } | null = null
-  private turnQueue: Array<() => Promise<void>> = []
+  private turnQueue: Array<{ run: () => Promise<void>; cancel: () => void }> = []
   private queueRunning = false
   private lastExitIsOom = false
   private readonly admittedMessageIds = new Set<string>()
@@ -223,6 +230,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   private appliedBridgeAgent: string | null = null
   private pendingReconfigure = false
   private reconfigurePromise: Promise<void> | null = null
+  private projectedSkills: ProjectedExternalSkill[] = []
+  private skillsLoadedAgent: string | null = null
   readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: HermesRuntimeHooks
@@ -271,6 +280,10 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     return this.lastError
   }
 
+  get workspace(): string {
+    return this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+  }
+
   getState(): HarnessState {
     return this.state
   }
@@ -299,6 +312,30 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
   }
 
+  projectedSkillsDir(): string {
+    return join(this.hermesCfg.hermesHome, 'skills')
+  }
+
+  getProjectedSkills(): readonly ProjectedExternalSkill[] {
+    return this.projectedSkills
+  }
+
+  async reloadSkills(): Promise<void> {
+    const compiled = parseExternalCompiledConfig(this.env)
+    const workspace = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const discovered = await discoverExternalSkills({
+      compiled,
+      agentName: this.activeAgent,
+      workspace,
+      env: this.env,
+    })
+    this.projectedSkills = await projectExternalSkills({
+      skills: discovered,
+      targetDir: this.projectedSkillsDir(),
+    })
+    this.skillsLoadedAgent = this.activeAgent
+  }
+
   private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
     const changed = this.activeAgent !== targetAgent
     this.activeAgent = targetAgent
@@ -309,6 +346,9 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         env: this.env,
       })
       this.appliedBridgeAgent = targetAgent
+    }
+    if (changed || this.skillsLoadedAgent !== targetAgent) {
+      await this.reloadSkills()
     }
     return changed
   }
@@ -386,6 +426,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
     const normalizedModel = this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? normalizeExternalModelId(this.hermesCfg.hermesModel)
     this.writeConfig(normalizedModel)
+    await this.reloadSkills()
     await this.mcpBridge?.start()
     if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
       await this.mcpBridge.reconfigure({
@@ -458,6 +499,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         compiled,
         agentName: this.activeAgent,
         subagentIsolation: opts.subagent_isolation ?? 'auto',
+        skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
       }),
     })) as { sessionId?: string; session_id?: string } | undefined
 
@@ -471,7 +513,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   }
 
   async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
-    this.turnQueue = []
+    for (const queued of this.turnQueue.splice(0)) queued.cancel()
     this.asks.parkAll()
     if (this.transport) {
       await this.transport.close().catch(() => {})
@@ -515,6 +557,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       if (this.state === 'ok') {
         await this.restart()
       } else {
+        await this.reloadSkills()
         this.writeConfig(effectiveModel)
       }
     })()
@@ -571,7 +614,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     await transport.sendResponse(req.id, {}).catch(() => {})
   }
 
-  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean; done?: Promise<ExternalTurnOutcome> }> {
     if (this.reconfigurePromise) {
       await this.reconfigurePromise
     }
@@ -617,16 +660,24 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       threadId: this.rootId,
       messageId,
       text,
-      origin: 'prompt',
+      origin: input.hiddenNoteType ? 'automation' : 'prompt',
       agent: resolvedAgentForTurn,
       model: modelRef,
+      ...(input.hiddenNoteType ? { hiddenNoteType: input.hiddenNoteType } : {}),
     })
 
     if (input.noReply) {
       return { messageId }
     }
 
+    let resolveTurnOutcome!: (outcome: ExternalTurnOutcome) => void
+    const turnDone = new Promise<ExternalTurnOutcome>((resolve) => {
+      resolveTurnOutcome = resolve
+    })
+
     const executeTurn = async () => {
+      let turnOutcome: ExternalTurnOutcome = 'error'
+      try {
       const turnCompiled = parseExternalCompiledConfig(this.env)
       const switchedInTurn = await this.applyAgentSwitch(resolvedAgentForTurn, turnCompiled)
       const agentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
@@ -700,7 +751,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
                 subagentIsolation: this.hermesCfg.hermesHarnessOptions.subagent_isolation ?? 'auto',
               })
             : null
-          const combinedSystem = [agentDelta, input.system?.trim()].filter(Boolean).join('\n\n')
+          const agentSkillsDelta = needsAgentDelta ? formatExternalSkillsForPrompt(this.projectedSkills) : ''
+          const combinedSystem = [agentDelta, agentSkillsDelta, input.system?.trim()].filter(Boolean).join('\n\n')
           const effectiveText = prependTurnSystem(text, combinedSystem || null)
           this.lastPromptedAgent = this.activeAgent
           const promptPromise = transport
@@ -772,17 +824,21 @@ export class HermesRuntime implements ExternalRuntimeHandle {
               ...(turnError ? { error: turnError } : {}),
               ...(finalText ? { finalText } : {}),
             })
-          } finally {
-            this.activeTurn = null
-            markDone()
+            } finally {
+              turnOutcome = interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'completed'
+              this.activeTurn = null
+              markDone()
+            }
           }
-        }
-      })
+        })
+      } finally {
+        resolveTurnOutcome(turnOutcome)
+      }
     }
 
-    this.turnQueue.push(executeTurn)
+    this.turnQueue.push({ run: executeTurn, cancel: () => resolveTurnOutcome('aborted') })
     void this.drainQueue()
-    return { messageId }
+    return { messageId, done: turnDone }
   }
 
   private async drainQueue(): Promise<void> {
@@ -792,7 +848,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
         if (this.turnQueue.length > 0) {
           const next = this.turnQueue.shift()!
-          await next()
+          await next.run()
         } else if (this.pendingReconfigure && !this.busy()) {
           this.pendingReconfigure = false
           await this.reconfigure()
@@ -819,7 +875,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   }
 
   async abort(): Promise<void> {
-    this.turnQueue = []
+    for (const queued of this.turnQueue.splice(0)) queued.cancel()
     this.asks.parkAll()
     const current = this.activeTurn
     if (!current) return

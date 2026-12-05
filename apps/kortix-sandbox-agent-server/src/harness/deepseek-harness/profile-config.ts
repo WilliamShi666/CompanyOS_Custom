@@ -39,6 +39,7 @@ export interface BuildDshProfileConfigOptions {
   mcpTokenEnv?: string
   billionContextCacheDir?: string
   systemPrompt?: string
+  skillsDir?: string
 }
 
 export interface DshProfileConfig {
@@ -64,6 +65,7 @@ export interface DshProfileConfig {
     apiKey: string
     model?: string
   }
+  skillsDir?: string
   mcpServers?: {
     kortix: {
       transport: 'http'
@@ -159,6 +161,7 @@ export function buildDshProfileConfig(opts: BuildDshProfileConfigOptions): DshPr
       apiKey: LLM_PROXY_PLACEHOLDER_KEY,
       ...(opts.model?.trim() ? { model: opts.model.trim() } : {}),
     },
+    ...(opts.skillsDir?.trim() ? { skillsDir: opts.skillsDir.trim() } : {}),
     ...(opts.mcpUrl?.trim()
       ? {
           mcpServers: {

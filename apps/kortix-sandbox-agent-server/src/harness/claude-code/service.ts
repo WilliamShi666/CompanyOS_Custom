@@ -4,6 +4,8 @@ import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
 import type { ExternalAskBroker } from '../shared/external-asks'
 import type { ExternalBootState } from '../shared/external-boot'
+import { parseExternalCompiledConfig } from '../shared/external-prompt'
+import { resolveExternalSkillDirectories } from '../shared/external-skills'
 import {
   createExternalAssetsService,
   createExternalBackgroundMonitor,
@@ -104,7 +106,11 @@ export const claudeCodeDefinition: HarnessDefinition = {
       name === 'KORTIX_CLAUDE_PATH',
     protectedPathSegments: ['/claude-code/'],
   },
-  resolveSkillDirectories: async () => [],
+  resolveSkillDirectories: async (cfg) =>
+    resolveExternalSkillDirectories(
+      parseExternalCompiledConfig(process.env),
+      cfg.projectTarget || cfg.workspace || '/workspace',
+    ),
   loadConfig: (env) => loadClaudeCodeEnvironment(env),
   createBootState: (): ExternalBootState => ({
     timeline: [],

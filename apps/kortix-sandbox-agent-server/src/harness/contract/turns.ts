@@ -11,6 +11,8 @@ import type { RuntimeCommandBody, RuntimePermissionReplyBody } from '@kortix/api
 export interface RuntimePromptInput {
   /** The client-minted message id, placed by the caller. */
   messageId?: string
+  /** Optional alias for `messageId` accepted by `HarnessTurnService.prompt`. */
+  messageID?: string
   /** `text` and `file` parts, in the transcript's part shape. */
   parts: Array<Record<string, unknown>>
   agent?: string
@@ -43,6 +45,8 @@ export interface RuntimePromptInput {
    * message (harness/pi/prompt-author.ts). Absent when no person wrote it.
    */
   author?: unknown
+  /** Internal guard-continuation tag; excluded from user-visible session logs. */
+  hiddenNoteType?: 'kortix-follow-through' | 'kortix-goal'
 }
 
 /** The HTTP answer a verb produced; the route sends it as it is. */

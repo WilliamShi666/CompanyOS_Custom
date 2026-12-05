@@ -26,11 +26,21 @@ import { writeAgentEnvFile } from './agent-env-file'
 import type { ExternalAskBroker } from './external-asks'
 import { createExternalBlobStore, type ExternalBlobStore } from './external-blob-store'
 import type { ExternalBootState } from './external-boot'
+import { listExternalCommands, resolveExternalCommandPrompt } from './external-commands'
 import { buildExternalSystemPrompt, parseExternalCompiledConfig } from './external-prompt'
 import type { ExternalSessionLogAdapter } from './external-session-log'
+import {
+  createExternalTurnGuardController,
+  type ChatGoal,
+  type ExternalTurnGuardController,
+  type TurnGuardPrepareResult,
+} from './external-turn-guards'
 import type { HarnessMcpBridge } from './mcp-bridge'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
 import { sessionLogView } from './session-log-journal'
+import type { ExternalWorkflowController } from './workflow'
+
+export type ExternalTurnOutcome = 'completed' | 'aborted' | 'error'
 
 export interface ExternalRuntimeHandle {
   readonly rootId: string
@@ -40,15 +50,20 @@ export interface ExternalRuntimeHandle {
   readonly asks: ExternalAskBroker
   readonly blobStore?: ExternalBlobStore
   readonly mcpBridge?: HarnessMcpBridge
+  readonly workflows?: ExternalWorkflowController | null
+  readonly workspace?: string
+  readonly cwd?: string
   readonly env?: NodeJS.ProcessEnv
   getState(): HarnessState
   busy(): boolean
   pid(): number | null
   selectedModel(): string | null
   activeAgentName?: () => string
+  reloadSkills?: () => Promise<void>
+  setToolGuardCheck?: (fn: ((input: unknown) => string | null) | null) => void
   onEnvironmentApplied?: () => Promise<void> | void
   deferReconfigure?: () => void
-  admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }>
+  admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean; done?: Promise<ExternalTurnOutcome> }>
   steer(input: RuntimePromptInput): Promise<'steered' | 'duplicate' | 'no_turn'>
   abort(): Promise<void>
   compact(): Promise<void>
@@ -314,6 +329,7 @@ export function createExternalControlService(runtime: () => ExternalRuntimeHandl
                 env: targetEnv,
               })
             }
+            await rt.reloadSkills?.()
             await rt.onEnvironmentApplied?.()
             if (rt.busy()) {
               rt.deferReconfigure?.()
@@ -533,21 +549,210 @@ export function createExternalQueryService(
   }
 }
 
+function isChildSessionFromEnv(env: NodeJS.ProcessEnv): boolean {
+  if (env.KORTIX_PARENT_SESSION_ID?.trim()) return true
+  const raw = env.KORTIX_SESSION_CONTEXT?.trim()
+  if (!raw) return false
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null
+    const depth = parsed && typeof parsed === 'object' ? parsed['kortix.subagent.depth'] : undefined
+    return typeof depth === 'number' && depth > 0
+  } catch {
+    return false
+  }
+}
+
+function runtimeWorkspace(rt: ExternalRuntimeHandle, env: NodeJS.ProcessEnv): string {
+  return rt.workspace ?? rt.cwd ?? env.KORTIX_PROJECT_TARGET?.trim() ?? env.KORTIX_WORKSPACE?.trim() ?? '/workspace'
+}
+
+function runtimeWorkflows(rt: ExternalRuntimeHandle): ExternalWorkflowController | null {
+  return rt.workflows ?? rt.mcpBridge?.currentWorkflows ?? null
+}
+
+function mergeSystemPrompts(baseSystem: string | undefined, extraSystem: string | null | undefined): string | undefined {
+  const merged = [baseSystem?.trim(), extraSystem?.trim()].filter(Boolean).join('\n\n')
+  return merged || undefined
+}
+
+interface RuntimeTurnCoordinator {
+  guards: ExternalTurnGuardController
+  visibleTurnGeneration: number
+  pendingUserTurns: number
+  tailDone: Promise<ExternalTurnOutcome> | null
+  admitQueue: Promise<void>
+}
+
 export function createExternalTurnService(
   runtime: () => ExternalRuntimeHandle | null,
-  options: { blobStore?: ExternalBlobStore } = {},
+  options: {
+    blobStore?: ExternalBlobStore
+    fetchGoals?: () => Promise<ChatGoal[] | null>
+    hasActiveReminder?: () => Promise<boolean>
+  } = {},
 ): HarnessTurnService {
   const notStarted = () => answer(503, { error: 'runtime is not started' })
+  const coordinators = new WeakMap<ExternalRuntimeHandle, RuntimeTurnCoordinator>()
+
+  const getCoordinator = (rt: ExternalRuntimeHandle): RuntimeTurnCoordinator => {
+    let coord = coordinators.get(rt)
+    if (!coord) {
+      const env = rt.env ?? process.env
+      const sessionId = env.KORTIX_SESSION_ID?.trim() || rt.rootId
+      const guards = createExternalTurnGuardController({
+        env,
+        sessionId,
+        isChildSession: isChildSessionFromEnv(env),
+        ...(options.fetchGoals ? { fetchGoals: options.fetchGoals } : {}),
+        ...(options.hasActiveReminder ? { hasActiveReminder: options.hasActiveReminder } : {}),
+      })
+      coord = {
+        guards,
+        visibleTurnGeneration: 0,
+        pendingUserTurns: 0,
+        tailDone: null,
+        admitQueue: Promise.resolve(),
+      }
+      coordinators.set(rt, coord)
+    }
+    rt.setToolGuardCheck?.((toolInput) => coord.guards.checkToolCall(toolInput))
+    return coord
+  }
+
+  const trackTailDone = (coord: RuntimeTurnCoordinator, done: Promise<ExternalTurnOutcome>): void => {
+    coord.tailDone = done
+    void done
+      .catch(() => {})
+      .finally(() => {
+        if (coord.tailDone === done) coord.tailDone = null
+      })
+  }
+
+  const runPostTurnGuardLoop = async (
+    coord: RuntimeTurnCoordinator,
+    rt: ExternalRuntimeHandle,
+    myGeneration: number,
+    originalInput: RuntimePromptInput,
+    prep: TurnGuardPrepareResult,
+    anchorId: string,
+    initialDone: Promise<ExternalTurnOutcome>,
+  ): Promise<void> => {
+    try {
+      const initialOutcome = await initialDone
+      if (initialOutcome !== 'completed') return
+      if (coord.visibleTurnGeneration !== myGeneration || coord.pendingUserTurns > 0 || rt.busy()) return
+
+      const runState = coord.guards.createRunState({
+        isPersonTurn: prep.isPersonTurn,
+        origin: prep.origin,
+        hasTriggerTag: prep.hasTriggerTag,
+      })
+      for (;;) {
+        if (coord.visibleTurnGeneration !== myGeneration || coord.pendingUserTurns > 0 || rt.busy()) break
+        const runMsgs = rt.sessionLog.getTurnMessagesSince(anchorId)
+        const next = await coord.guards.evaluateAfterTurn(runMsgs, runState)
+        if (!next) break
+        if (coord.visibleTurnGeneration !== myGeneration || coord.pendingUserTurns > 0 || rt.busy()) break
+
+        const extraSystem = coord.guards.currentGoalExtraSystem(prep.isPersonTurn) ?? prep.extraSystem
+        const effectiveSystem = mergeSystemPrompts(originalInput.system, extraSystem)
+        coord.guards.setActiveTurnIsPerson(prep.isPersonTurn)
+        const nudgeAdmitted = await rt.admit({
+          parts: [{ type: 'text', text: next.prompt }],
+          hiddenNoteType: next.hiddenNoteType,
+          ...(originalInput.agent ? { agent: originalInput.agent } : {}),
+          ...(originalInput.model ? { model: originalInput.model } : {}),
+          ...(originalInput.variant ? { variant: originalInput.variant } : {}),
+          ...(effectiveSystem ? { system: effectiveSystem } : {}),
+        })
+        if (!nudgeAdmitted.done) break
+        trackTailDone(coord, nudgeAdmitted.done)
+        const nudgeOutcome = await nudgeAdmitted.done
+        if (nudgeOutcome !== 'completed') break
+      }
+    } catch (err) {
+      logger.warn('[external-service] post-turn guard loop failed', {
+        sessionId: rt.rootId,
+        err: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  const admitWithGuards = async (rt: ExternalRuntimeHandle, input: RuntimePromptInput): Promise<HarnessTurnResponse> => {
+    const promptText = extractPromptText(input.parts)
+    if (!promptText) return answer(400, { error: 'prompt text is required' })
+
+    const normalizedMessageId = input.messageId?.trim() || input.messageID?.trim() || undefined
+    const normalizedInput: RuntimePromptInput = normalizedMessageId
+      ? { ...input, messageId: normalizedMessageId }
+      : input
+
+    const coord = getCoordinator(rt)
+    if (input.noReply || input.hiddenNoteType) {
+      const res = await rt.admit(normalizedInput)
+      if (res.done) trackTailDone(coord, res.done)
+      if (res.deduplicated) return answer(200, { deduplicated: true })
+      return answer(202, { message_id: res.messageId })
+    }
+
+    if (normalizedMessageId && rt.sessionLog.getMessage(normalizedMessageId)) {
+      const dup = await rt.admit(normalizedInput)
+      if (dup.deduplicated) return answer(200, { deduplicated: true })
+      if (dup.done) trackTailDone(coord, dup.done)
+      return answer(202, { message_id: dup.messageId })
+    }
+
+    coord.visibleTurnGeneration += 1
+    const myGeneration = coord.visibleTurnGeneration
+    coord.pendingUserTurns += 1
+
+    const runAdmission = async (): Promise<HarnessTurnResponse> => {
+      try {
+        const prevTail = coord.tailDone
+        const wasBusy = rt.busy() || prevTail !== null
+        runtimeWorkflows(rt)?.turnStarted(promptText)
+        const prep = await coord.guards.prepareTurn(promptText, { activate: !wasBusy })
+        const effectiveSystem = mergeSystemPrompts(normalizedInput.system, prep.extraSystem)
+        const admitted = await rt.admit({
+          ...normalizedInput,
+          ...(effectiveSystem !== undefined ? { system: effectiveSystem } : {}),
+        })
+        if (admitted.deduplicated) return answer(200, { deduplicated: true })
+        if (admitted.done) {
+          trackTailDone(coord, admitted.done)
+          if (wasBusy && prevTail) {
+            void prevTail.finally(() => {
+              coord.guards.setActiveTurnIsPerson(prep.isPersonTurn)
+            })
+          } else {
+            coord.guards.setActiveTurnIsPerson(prep.isPersonTurn)
+          }
+          if (coord.guards.goalModeEnabled || coord.guards.followThroughEnabled) {
+            void runPostTurnGuardLoop(coord, rt, myGeneration, normalizedInput, prep, admitted.messageId, admitted.done)
+          }
+        } else if (!wasBusy) {
+          coord.guards.setActiveTurnIsPerson(prep.isPersonTurn)
+        }
+        return answer(202, { message_id: admitted.messageId })
+      } finally {
+        coord.pendingUserTurns -= 1
+      }
+    }
+
+    const resultPromise = coord.admitQueue.then(runAdmission, runAdmission)
+    coord.admitQueue = resultPromise.then(
+      () => undefined,
+      () => undefined,
+    )
+    return resultPromise
+  }
 
   return {
     async prompt(runtimeSessionId, input) {
       const rt = runtime()
       if (!rt) return notStarted()
       if (runtimeSessionId !== rt.rootId) return answer(404, { error: 'unknown session' })
-      if (!extractPromptText(input.parts)) return answer(400, { error: 'prompt text is required' })
-      const res = await rt.admit(input)
-      if (res.deduplicated) return answer(200, { deduplicated: true })
-      return answer(202, { message_id: res.messageId })
+      return admitWithGuards(rt, input)
     },
     async steer(runtimeSessionId, input) {
       const rt = runtime()
@@ -607,14 +812,39 @@ export function createExternalTurnService(
       const rt = runtime()
       if (!rt) return notStarted()
       if (runtimeSessionId !== rt.rootId) return answer(404, { error: 'unknown session' })
-      const text = body.arguments ? `/${body.name} ${body.arguments}` : `/${body.name}`
-      const res = await rt.admit({
-        messageId: body.message_id,
-        parts: [{ type: 'text', text }],
+      const env = rt.env ?? process.env
+      const compiled = parseExternalCompiledConfig(env)
+      const agentName = resolveExternalAgentSwitch(compiled, rt.activeAgentName?.() ?? 'default', body.agent).agentName
+      const commandName = body.name.trim()
+      const compiledCmd = compiled?.commands?.[commandName]
+      if (compiledCmd && Array.isArray(compiledCmd.agents) && !compiledCmd.agents.includes(agentName)) {
+        return answer(403, { error: 'command_not_enabled', command: body.name, agent: agentName })
+      }
+      const workspace = runtimeWorkspace(rt, env)
+      const wf = runtimeWorkflows(rt)
+      const workflowCommands = wf ? await wf.savedCommands() : undefined
+      const expanded = await resolveExternalCommandPrompt({
+        name: body.name,
+        argumentsText: body.arguments ?? '',
+        compiled,
+        agentName,
+        workspace,
+        env,
+        workflowCommands,
+      })
+      const text = expanded ?? (body.arguments ? `/${body.name} ${body.arguments}` : `/${body.name}`)
+      const model = body.model ? parseExternalModelRef(body.model) : undefined
+      const extra = body as typeof body & { files?: Array<Record<string, unknown>>; system?: string }
+      const extraParts = Array.isArray(extra.files) ? extra.files : []
+      return admitWithGuards(rt, {
+        ...(body.message_id ? { messageId: body.message_id } : {}),
+        parts: [{ type: 'text', text }, ...extraParts],
         ...(body.agent ? { agent: body.agent } : {}),
+        ...(model ? { model } : {}),
+        ...(body.variant ? { variant: body.variant } : {}),
+        ...(typeof extra.system === 'string' ? { system: extra.system } : {}),
         ...(options?.traceparent ? { traceparent: options.traceparent } : {}),
       })
-      return res.deduplicated ? answer(200, { deduplicated: true }) : answer(202, { message_id: res.messageId })
     },
     async setGrants(runtimeSessionId, grants) {
       const rt = runtime()
@@ -623,7 +853,21 @@ export function createExternalTurnService(
       return answer(200, { grants: rt.asks.setGrants(grants) })
     },
     async commands() {
-      return answer(200, { commands: [] })
+      const rt = runtime()
+      if (!rt) return notStarted()
+      const env = rt.env ?? process.env
+      const compiled = parseExternalCompiledConfig(env)
+      const agentName = rt.activeAgentName?.() ?? 'default'
+      const workspace = runtimeWorkspace(rt, env)
+      const wf = runtimeWorkflows(rt)
+      const commands = await listExternalCommands({
+        compiled,
+        agentName,
+        workspace,
+        env,
+        workflowCommands: wf ? await wf.savedCommands() : undefined,
+      })
+      return answer(200, { commands })
     },
     async pending() {
       const rt = runtime()
@@ -645,6 +889,7 @@ export function createExternalTurnService(
     async readLogMessage(messageId) {
       const rt = runtime()
       if (!rt) return notStarted()
+      if (rt.sessionLog.isHiddenMessage(messageId)) return answer(404, { error: 'unknown message' })
       const msg = rt.sessionLog.getMessage(messageId)
       if (!msg) return answer(404, { error: 'unknown message' })
       return answer(200, sessionLogView().message(msg))
@@ -661,10 +906,23 @@ export function createExternalTurnService(
       return { bytes: blob.bytes, mime: blob.mime }
     },
     async workflows() {
-      return answer(200, { runs: [] })
+      const rt = runtime()
+      if (!rt) return notStarted()
+      const wf = runtimeWorkflows(rt)
+      if (!wf) return answer(200, { runs: [] })
+      await wf.refresh()
+      return answer(200, { runs: wf.listRuns() })
     },
-    async controlWorkflow() {
-      return answer(404, { error: 'unknown workflow run' })
+    async controlWorkflow(runId, body) {
+      const rt = runtime()
+      if (!rt) return notStarted()
+      const wf = runtimeWorkflows(rt)
+      if (!wf) return answer(404, { error: 'unknown workflow run' })
+      const res = await wf.controlRun(runId, body as unknown as Record<string, unknown>)
+      if (res.ok) {
+        return answer(200, { ok: true, run: res.run, paused: res.paused })
+      }
+      return answer(res.status, res.body ?? { error: res.error, ...(res.code ? { code: res.code } : {}) })
     },
   }
 }

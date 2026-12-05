@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { CompiledAgentSet, RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import type { Config } from '@/lib/config/config'
@@ -20,6 +21,12 @@ import {
   resolvePromptModelId,
 } from '../shared/external-env'
 import { buildExternalSystemPrompt, parseExternalCompiledConfig, prependTurnSystem, resolveExternalAgentName } from '../shared/external-prompt'
+import {
+  discoverExternalSkills,
+  formatExternalSkillsForPrompt,
+  projectExternalSkills,
+  type ProjectedExternalSkill,
+} from '../shared/external-skills'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import {
   buildAgentSwitchSystemDelta,
@@ -29,6 +36,7 @@ import {
   parseExternalModelRef,
   resolveExternalAgentSwitch,
   type ExternalRuntimeHandle,
+  type ExternalTurnOutcome,
 } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
@@ -247,7 +255,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     reject: (err: Error) => void
     done: Promise<void>
   } | null = null
-  private turnQueue: Array<() => Promise<void>> = []
+  private turnQueue: Array<{ run: () => Promise<void>; cancel: () => void }> = []
   private queueRunning = false
   private lastExitIsOom = false
   private activeConfiguredModel: string | null = null
@@ -269,6 +277,8 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   private appliedBridgeAgent: string | null = null
   private pendingReconfigure = false
   private reconfigurePromise: Promise<void> | null = null
+  private projectedSkills: ProjectedExternalSkill[] = []
+  private skillsLoadedAgent: string | null = null
   readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: DeepSeekRuntimeHooks
@@ -336,6 +346,10 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     return this.lastError
   }
 
+  get workspace(): string {
+    return this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+  }
+
   get profileConfig(): DshProfileConfig | null {
     return this.lastProfileConfig
   }
@@ -368,6 +382,30 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
   }
 
+  projectedSkillsDir(): string {
+    return join(this.dshCfg.dshStateDir, 'skills')
+  }
+
+  getProjectedSkills(): readonly ProjectedExternalSkill[] {
+    return this.projectedSkills
+  }
+
+  async reloadSkills(): Promise<void> {
+    const compiled = parseExternalCompiledConfig(this.env)
+    const workspace = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const discovered = await discoverExternalSkills({
+      compiled,
+      agentName: this.activeAgent,
+      workspace,
+      env: this.env,
+    })
+    this.projectedSkills = await projectExternalSkills({
+      skills: discovered,
+      targetDir: this.projectedSkillsDir(),
+    })
+    this.skillsLoadedAgent = this.activeAgent
+  }
+
   private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
     const changed = this.activeAgent !== targetAgent
     this.activeAgent = targetAgent
@@ -378,6 +416,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         env: this.env,
       })
       this.appliedBridgeAgent = targetAgent
+    }
+    if (changed || this.skillsLoadedAgent !== targetAgent) {
+      await this.reloadSkills()
     }
     return changed
   }
@@ -405,6 +446,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         DSH_HOME: this.dshCfg.dshStateDir,
         DSH_STATE_DIR: this.dshCfg.dshStateDir,
         DSH_CONFIG_PATH: this.dshCfg.dshConfigPath,
+        DSH_SKILLS_DIR: this.projectedSkillsDir(),
         DSH_TELEMETRY_DISABLED: '1',
         DSH_PERMISSION_MODE: 'workspace-write',
       },
@@ -450,6 +492,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       compiled,
       agentName: this.activeAgent,
       subagentIsolation: opts.subagent_isolation ?? 'auto',
+      skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
     })
     const written = writeDshConfigYaml(this.dshCfg.dshStateDir, {
       mode: opts.mode,
@@ -464,6 +507,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       mcpTokenEnv: DEFAULT_MCP_TOKEN_ENV,
       billionContextCacheDir: this.dshCfg.dshBillionContextCacheDir,
       systemPrompt,
+      skillsDir: this.projectedSkillsDir(),
     })
     this.lastProfileConfig = written.config
     this.lastConfigAgent = this.activeAgent
@@ -521,6 +565,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
     mkdirSync(this.dshCfg.dshStateDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
+    await this.reloadSkills()
     await this.mcpBridge?.start()
     if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
       await this.mcpBridge.reconfigure({
@@ -628,7 +673,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
 
   async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
     this.lifecycleEpoch += 1
-    this.turnQueue = []
+    for (const queued of this.turnQueue.splice(0)) queued.cancel()
     this.asks.parkAll()
     if (this.transport) {
       this.retiringTransports.add(this.transport)
@@ -673,6 +718,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       if (this.state === 'ok') {
         await this.restart()
       } else {
+        await this.reloadSkills()
         await this.mcpBridge?.start()
         this.writeConfig(effectiveModel)
       }
@@ -746,7 +792,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     await transport.sendResponse(req.id, {}).catch(() => {})
   }
 
-  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+  async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean; done?: Promise<ExternalTurnOutcome> }> {
     if (this.reconfigurePromise) {
       await this.reconfigurePromise
     }
@@ -798,193 +844,206 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       threadId: this.rootId,
       messageId,
       text,
-      origin: 'prompt',
+      origin: input.hiddenNoteType ? 'automation' : 'prompt',
       agent: resolvedAgentForTurn,
       model: modelRef,
+      ...(input.hiddenNoteType ? { hiddenNoteType: input.hiddenNoteType } : {}),
     })
 
     if (input.noReply) {
       return { messageId }
     }
 
+    let resolveTurnOutcome!: (outcome: ExternalTurnOutcome) => void
+    const turnDone = new Promise<ExternalTurnOutcome>((resolve) => {
+      resolveTurnOutcome = resolve
+    })
+
     const executeTurn = async () => {
-      const turnCompiled = parseExternalCompiledConfig(this.env)
-      const switchedInTurn = await this.applyAgentSwitch(resolvedAgentForTurn, turnCompiled)
-      const agentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
-      const needsAgentDelta = this.activeAgent !== this.sessionBaselineAgent || this.activeAgent !== this.lastPromptedAgent
-      const requestedModel =
-        explicitModel ??
-        agentModel ??
-        (needsAgentDelta || switchedInTurn ? normalizeExternalModelId(this.dshCfg.dshModel) : null)
-      const turnModelRef = input.model
-        ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
-        : requestedModel
-          ? (() => {
-              const parsed = parseExternalModelRef(requestedModel)
-              return parsed ? { provider: parsed.providerID, model: parsed.modelID, api: 'openai-chat' } : null
-            })()
-          : null
+      let turnOutcome: ExternalTurnOutcome = 'error'
+      try {
+        const turnCompiled = parseExternalCompiledConfig(this.env)
+        const switchedInTurn = await this.applyAgentSwitch(resolvedAgentForTurn, turnCompiled)
+        const agentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
+        const needsAgentDelta = this.activeAgent !== this.sessionBaselineAgent || this.activeAgent !== this.lastPromptedAgent
+        const requestedModel =
+          explicitModel ??
+          agentModel ??
+          (needsAgentDelta || switchedInTurn ? normalizeExternalModelId(this.dshCfg.dshModel) : null)
+        const turnModelRef = input.model
+          ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
+          : requestedModel
+            ? (() => {
+                const parsed = parseExternalModelRef(requestedModel)
+                return parsed ? { provider: parsed.providerID, model: parsed.modelID, api: 'openai-chat' } : null
+              })()
+            : null
 
-      const assistantMessageId = mintWireMessageId({ after: [messageId] })
-      const trace = createTurnTraceContext({
-        inboundTraceparent: input.traceparent,
-        harnessId: 'deepseek-harness',
-        sessionId: this.sessionId,
-        messageId,
-      })
+        const assistantMessageId = mintWireMessageId({ after: [messageId] })
+        const trace = createTurnTraceContext({
+          inboundTraceparent: input.traceparent,
+          harnessId: 'deepseek-harness',
+          sessionId: this.sessionId,
+          messageId,
+        })
 
-      this.mapper.beginTurn(assistantMessageId, messageId, turnModelRef)
-      const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
-      const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
-      this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
+        this.mapper.beginTurn(assistantMessageId, messageId, turnModelRef)
+        const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
+        const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
+        this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
 
-      let resolveOutcome!: (outcome: DeepSeekTurnCompletedOutcome) => void
-      let rejectOutcome!: (err: Error) => void
-      const outcomePromise = new Promise<DeepSeekTurnCompletedOutcome>((resolve, reject) => {
-        resolveOutcome = resolve
-        rejectOutcome = reject
-      })
-      let markDone!: () => void
-      const done = new Promise<void>((resolve) => {
-        markDone = resolve
-      })
-      this.activeTurn = {
-        messageId,
-        resolve: resolveOutcome,
-        reject: rejectOutcome,
-        done,
-      }
-      this.mcpBridge?.setActiveTurnMessageId(messageId)
+        let resolveOutcome!: (outcome: DeepSeekTurnCompletedOutcome) => void
+        let rejectOutcome!: (err: Error) => void
+        const outcomePromise = new Promise<DeepSeekTurnCompletedOutcome>((resolve, reject) => {
+          resolveOutcome = resolve
+          rejectOutcome = reject
+        })
+        let markDone!: () => void
+        const done = new Promise<void>((resolve) => {
+          markDone = resolve
+        })
+        this.activeTurn = {
+          messageId,
+          resolve: resolveOutcome,
+          reject: rejectOutcome,
+          done,
+        }
+        this.mcpBridge?.setActiveTurnMessageId(messageId)
 
-      await runWithTurnTrace(trace, async () => {
-        let finalText = ''
-        let turnStatus: 'idle' | 'error' = 'idle'
-        let turnError: { name?: string; message?: string } | undefined
-        let interrupted = false
+        await runWithTurnTrace(trace, async () => {
+          let finalText = ''
+          let turnStatus: 'idle' | 'error' = 'idle'
+          let turnError: { name?: string; message?: string } | undefined
+          let interrupted = false
 
-        try {
-          if (!this.transport) throw new Error('DeepSeek Harness transport is unavailable')
-          if (this.activeAgent !== this.lastConfigAgent) {
-            this.writeConfig(this.activeConfiguredModel)
-          }
-          if (requestedModel && requestedModel !== this.activeConfiguredModel) {
-            if (this.registeredModels.has(requestedModel)) {
-              try {
-                await this.transport.sendRequest('session/set_config_option', {
-                  sessionId: this.nativeSessionId ?? this.rootId,
-                  configId: 'model',
-                  value: JSON.stringify([DSH_LLM_PROVIDER_ID, requestedModel]),
-                })
-                this.activeConfiguredModel = requestedModel
-                this.mapper.setModel(requestedModel)
-              } catch (err) {
-                logger.warn('[deepseek-harness] session/set_config_option failed; reloading profile config', {
-                  model: requestedModel,
-                  err: err instanceof Error ? err.message : String(err),
-                })
+          try {
+            if (!this.transport) throw new Error('DeepSeek Harness transport is unavailable')
+            if (this.activeAgent !== this.lastConfigAgent) {
+              this.writeConfig(this.activeConfiguredModel)
+            }
+            if (requestedModel && requestedModel !== this.activeConfiguredModel) {
+              if (this.registeredModels.has(requestedModel)) {
+                try {
+                  await this.transport.sendRequest('session/set_config_option', {
+                    sessionId: this.nativeSessionId ?? this.rootId,
+                    configId: 'model',
+                    value: JSON.stringify([DSH_LLM_PROVIDER_ID, requestedModel]),
+                  })
+                  this.activeConfiguredModel = requestedModel
+                  this.mapper.setModel(requestedModel)
+                } catch (err) {
+                  logger.warn('[deepseek-harness] session/set_config_option failed; reloading profile config', {
+                    model: requestedModel,
+                    err: err instanceof Error ? err.message : String(err),
+                  })
+                  await this.reloadTransportForModel(requestedModel)
+                }
+              } else {
                 await this.reloadTransportForModel(requestedModel)
               }
-            } else {
-              await this.reloadTransportForModel(requestedModel)
             }
-          }
-          const transport = this.transport
-          if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
-          const nativeSessionId = this.nativeSessionId ?? this.rootId
-          const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
-          const agentDelta = needsAgentDelta
-            ? buildAgentSwitchSystemDelta({
-                agentName: this.activeAgent,
-                compiled: turnCompiled,
-                cwd,
-                env: this.env,
-                subagentIsolation: this.dshCfg.dshHarnessOptions.subagent_isolation ?? 'auto',
+            const transport = this.transport
+            if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
+            const nativeSessionId = this.nativeSessionId ?? this.rootId
+            const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+            const agentDelta = needsAgentDelta
+              ? buildAgentSwitchSystemDelta({
+                  agentName: this.activeAgent,
+                  compiled: turnCompiled,
+                  cwd,
+                  env: this.env,
+                  subagentIsolation: this.dshCfg.dshHarnessOptions.subagent_isolation ?? 'auto',
+                })
+              : null
+            const agentSkillsDelta = needsAgentDelta ? formatExternalSkillsForPrompt(this.projectedSkills) : ''
+            const combinedSystem = [agentDelta, agentSkillsDelta, input.system?.trim()].filter(Boolean).join('\n\n')
+            const promptText = prependTurnSystem(text, combinedSystem || null)
+            this.lastPromptedAgent = this.activeAgent
+            const promptPromise = transport
+              .sendRequest('session/prompt', {
+                sessionId: nativeSessionId,
+                prompt: [{ type: 'text', text: promptText }],
               })
-            : null
-          const combinedSystem = [agentDelta, input.system?.trim()].filter(Boolean).join('\n\n')
-          const promptText = prependTurnSystem(text, combinedSystem || null)
-          this.lastPromptedAgent = this.activeAgent
-          const promptPromise = transport
-            .sendRequest('session/prompt', {
-              sessionId: nativeSessionId,
-              prompt: [{ type: 'text', text: promptText }],
-            })
-            .then(async (result) => {
-              await this.mapper.flushPendingOffloads()
-              const completed = this.mapper.completeFromPromptResult(result)
-              if (this.activeTurn?.messageId === messageId) {
-                this.activeTurn.resolve(completed)
-              }
-            })
-            .catch((err: unknown) => {
-              const error = err instanceof Error ? err : new Error(String(err))
-              if (this.activeTurn?.messageId === messageId) {
-                this.activeTurn.reject(error)
-              }
-            })
-          void promptPromise
-          const outcome = await outcomePromise
-          await this.mapper.flushPendingOffloads()
-          finalText = outcome.finalText
-          if (outcome.status === 'interrupted') {
-            interrupted = true
-          } else if (outcome.status === 'failed') {
-            turnStatus = 'error'
-            turnError = { name: 'DeepSeekHarnessError', message: outcome.errorMessage ?? 'DeepSeek Harness turn failed' }
-          }
-        } catch (err) {
-          await this.mapper.flushPendingOffloads()
-          const msg = err instanceof Error ? err.message : String(err)
-          if (!this.lastExitIsOom && this.sessionLog.getMessage(assistantMessageId)?.status === 'streaming') {
-            this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
-              status: 'error',
-              finish: 'error',
-              error: { code: 'dsh_error', message: msg },
-            })
-          }
-          turnStatus = 'error'
-          turnError = { name: err instanceof Error ? err.name : 'Error', message: msg }
-        } finally {
-          try {
-            const maybeOpen = this.sessionLog.getMessage(assistantMessageId)
-            if (maybeOpen?.status === 'streaming') {
+              .then(async (result) => {
+                await this.mapper.flushPendingOffloads()
+                const completed = this.mapper.completeFromPromptResult(result)
+                if (this.activeTurn?.messageId === messageId) {
+                  this.activeTurn.resolve(completed)
+                }
+              })
+              .catch((err: unknown) => {
+                const error = err instanceof Error ? err : new Error(String(err))
+                if (this.activeTurn?.messageId === messageId) {
+                  this.activeTurn.reject(error)
+                }
+              })
+            void promptPromise
+            const outcome = await outcomePromise
+            await this.mapper.flushPendingOffloads()
+            finalText = outcome.finalText
+            if (outcome.status === 'interrupted') {
+              interrupted = true
+            } else if (outcome.status === 'failed') {
+              turnStatus = 'error'
+              turnError = { name: 'DeepSeekHarnessError', message: outcome.errorMessage ?? 'DeepSeek Harness turn failed' }
+            }
+          } catch (err) {
+            await this.mapper.flushPendingOffloads()
+            const msg = err instanceof Error ? err.message : String(err)
+            if (!this.lastExitIsOom && this.sessionLog.getMessage(assistantMessageId)?.status === 'streaming') {
               this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
-                status: interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'complete',
-                finish: interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'stop',
-                ...(this.lastExitIsOom ? { error: { code: 'oom_killed', message: 'DeepSeek Harness killed by OOM' } } : {}),
+                status: 'error',
+                finish: 'error',
+                error: { code: 'dsh_error', message: msg },
               })
             }
-            this.mapper.clearCurrentTurn()
-            this.mcpBridge?.setActiveTurnMessageId(null)
-            this.lastEndedTurn = {
-              message_id: messageId,
-              status: turnStatus,
-              ...(turnError?.message ? { error: { message: turnError.message } } : {}),
-            }
-            kortixEventBus().publishDaemon(
-              'kortix.turn',
-              { runtime_session_id: this.rootId, verdict: turnStatus, error: turnError ?? null },
-              this.rootId,
-            )
-            await this.turnOrder.end(messageId)
-            await endFn({
-              runtimeSessionId: this.rootId,
-              messageId,
-              status: turnStatus,
-              ...(turnError ? { error: turnError } : {}),
-              ...(finalText ? { finalText } : {}),
-            })
+            turnStatus = 'error'
+            turnError = { name: err instanceof Error ? err.name : 'Error', message: msg }
           } finally {
-            this.activeTurn = null
-            markDone()
+            try {
+              const maybeOpen = this.sessionLog.getMessage(assistantMessageId)
+              if (maybeOpen?.status === 'streaming') {
+                this.sessionLog.completeAssistantMessage(this.rootId, assistantMessageId, {
+                  status: interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'complete',
+                  finish: interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'stop',
+                  ...(this.lastExitIsOom ? { error: { code: 'oom_killed', message: 'DeepSeek Harness killed by OOM' } } : {}),
+                })
+              }
+              this.mapper.clearCurrentTurn()
+              this.mcpBridge?.setActiveTurnMessageId(null)
+              this.lastEndedTurn = {
+                message_id: messageId,
+                status: turnStatus,
+                ...(turnError?.message ? { error: { message: turnError.message } } : {}),
+              }
+              kortixEventBus().publishDaemon(
+                'kortix.turn',
+                { runtime_session_id: this.rootId, verdict: turnStatus, error: turnError ?? null },
+                this.rootId,
+              )
+              await this.turnOrder.end(messageId)
+              await endFn({
+                runtimeSessionId: this.rootId,
+                messageId,
+                status: turnStatus,
+                ...(turnError ? { error: turnError } : {}),
+                ...(finalText ? { finalText } : {}),
+              })
+            } finally {
+              turnOutcome = interrupted ? 'aborted' : turnStatus === 'error' ? 'error' : 'completed'
+              this.activeTurn = null
+              markDone()
+            }
           }
-        }
-      })
+        })
+      } finally {
+        resolveTurnOutcome(turnOutcome)
+      }
     }
 
-    this.turnQueue.push(executeTurn)
+    this.turnQueue.push({ run: executeTurn, cancel: () => resolveTurnOutcome('aborted') })
     void this.drainQueue()
-    return { messageId }
+    return { messageId, done: turnDone }
   }
 
   private async drainQueue(): Promise<void> {
@@ -994,7 +1053,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
         if (this.turnQueue.length > 0) {
           const next = this.turnQueue.shift()!
-          await next()
+          await next.run()
         } else if (this.pendingReconfigure && !this.busy()) {
           this.pendingReconfigure = false
           await this.reconfigure()
@@ -1021,7 +1080,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async abort(): Promise<void> {
-    this.turnQueue = []
+    for (const queued of this.turnQueue.splice(0)) queued.cancel()
     this.asks.parkAll()
     const current = this.activeTurn
     if (!current) return

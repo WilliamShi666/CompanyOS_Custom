@@ -10,8 +10,9 @@ import { createCloudTeamBridgeTools, SUBAGENT_DEPTH_KEY, SUBAGENT_TOOLS_KEY, typ
 import type { ExternalAskBroker } from './external-asks'
 import { getActiveTurnTrace, resolveTurnTraceHeaders } from './request-trace'
 import { isSideEffectingTool, ToolIdempotencyWal } from './tool-idempotency-wal'
-import { defaultToolTimeoutMs, formatToolTimeoutPayload, INTERACTIVE_TOOL_TIMEOUT_MS, ToolTimeoutError, withToolHardTimeout } from './tool-timeout'
+import { defaultToolTimeoutMs, formatToolTimeoutPayload, INTERACTIVE_TOOL_TIMEOUT_MS, ToolTimeoutError, withToolHardTimeout, WORKFLOW_TOOL_TIMEOUT_MS } from './tool-timeout'
 import type { RelayedAsk, relayQuestion } from './turn-relay'
+import { WORKFLOW_TOOL_PARAMETERS, type ExternalWorkflowController } from './workflow'
 
 export type BridgeCompiledConfig = Pick<CompiledAgentSet, 'project_tools' | 'kortix_tools'> & Partial<Pick<CompiledAgentSet, 'agent'>>
 
@@ -27,7 +28,7 @@ export interface ExternalToolFilterSpec {
 
 export type ExternalToolFilter = ReadonlySet<string> | readonly string[] | ExternalToolFilterSpec | null
 
-const WORKSPACE_CORE_TOOLS = [
+export const WORKSPACE_CORE_TOOLS = [
   'bash',
   'read',
   'write',
@@ -273,6 +274,7 @@ export interface HarnessMcpBridgeOptions {
   asks?: ExternalAskBroker | null
   relayQuestion?: BridgeRelayQuestionFn | null
   onAskStateChanged?: (() => void) | null
+  workflows?: ExternalWorkflowController | null
   sessionSearch?: boolean
   extraTools?: readonly BridgeToolDescriptor[]
   wal?: ToolIdempotencyWal
@@ -288,6 +290,7 @@ export interface HarnessMcpBridgeReconfigurePatch {
   asks?: ExternalAskBroker | null
   relayQuestion?: BridgeRelayQuestionFn | null
   onAskStateChanged?: (() => void) | null
+  workflows?: ExternalWorkflowController | null
   extraTools?: readonly BridgeToolDescriptor[]
   env?: Record<string, string | undefined>
 }
@@ -475,6 +478,27 @@ function createKortixQuestionTool(
   }
 }
 
+function createKortixWorkflowTool(workflows: ExternalWorkflowController): BridgeToolDescriptor {
+  return {
+    name: 'kortix_workflow',
+    description: workflows.toolDescription(),
+    inputSchema: normalizeInputSchema(WORKFLOW_TOOL_PARAMETERS),
+    sideEffecting: false,
+    timeoutMs: WORKFLOW_TOOL_TIMEOUT_MS,
+    execute: async (args, callCtx) => {
+      const result = await workflows.execute(args, callCtx.signal, {
+        toolCallId: callCtx.toolCallId,
+        turnMessageId: callCtx.turnMessageId,
+      })
+      return {
+        text: result.text,
+        isError: result.isError === true,
+        ...(result.details ? { structured: result.details } : {}),
+      }
+    },
+  }
+}
+
 /**
  * Localhost Streamable HTTP MCP bridge (`127.0.0.1:<port>/mcp`) protected by a
  * per-boot Bearer nonce. Exposes grant-filtered Kortix tools and ADR-9 cloud
@@ -494,6 +518,7 @@ export class HarnessMcpBridge {
   private _asks: ExternalAskBroker | null
   private _relayQuestion: BridgeRelayQuestionFn | null
   private _onAskStateChanged: (() => void) | null
+  private _workflows: ExternalWorkflowController | null
   private _sessionSearch?: boolean
   private _extraTools: readonly BridgeToolDescriptor[]
   private _env?: Record<string, string | undefined>
@@ -522,6 +547,10 @@ export class HarnessMcpBridge {
     this._asks = options.asks ?? null
     this._relayQuestion = options.relayQuestion ?? null
     this._onAskStateChanged = options.onAskStateChanged ?? null
+    this._workflows = options.workflows ?? null
+    if (this._workflows && this._asks) {
+      this._workflows.attachAskBroker(this._asks, this._relayQuestion, this._onAskStateChanged)
+    }
     this._sessionSearch = options.sessionSearch
     this._extraTools = options.extraTools ?? []
     this._env = options.env
@@ -537,6 +566,14 @@ export class HarnessMcpBridge {
 
   get hasAsks(): boolean {
     return this._asks !== null
+  }
+
+  get hasWorkflows(): boolean {
+    return this._workflows !== null
+  }
+
+  get currentWorkflows(): ExternalWorkflowController | null {
+    return this._workflows
   }
 
   get port(): number {
@@ -638,6 +675,10 @@ export class HarnessMcpBridge {
       }
     }
 
+    if (this._workflows && this.isToolPermitted('workflow', compiledFilter) && this.isToolPermitted('kortix_workflow', compiledFilter)) {
+      next.set('kortix_workflow', createKortixWorkflowTool(this._workflows))
+    }
+
     for (const extra of this._extraTools) {
       if (!this.isToolPermitted(extra.name, compiledFilter)) continue
       next.set(extra.name, extra)
@@ -675,6 +716,12 @@ export class HarnessMcpBridge {
     }
     if ('onAskStateChanged' in patch) {
       this._onAskStateChanged = patch.onAskStateChanged ?? null
+    }
+    if ('workflows' in patch) {
+      this._workflows = patch.workflows ?? null
+    }
+    if (this._workflows && this._asks && ('asks' in patch || 'relayQuestion' in patch || 'onAskStateChanged' in patch || 'workflows' in patch)) {
+      this._workflows.attachAskBroker(this._asks, this._relayQuestion, this._onAskStateChanged)
     }
     if (patch.extraTools !== undefined) {
       this._extraTools = patch.extraTools

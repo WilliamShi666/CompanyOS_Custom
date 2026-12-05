@@ -18,6 +18,14 @@ import { hermesDefinition } from './hermes/service'
 import { piDefinition, piMinimalDefinition } from './pi/service'
 
 import type { HarnessLifecycleService } from './contract/lifecycle-contract'
+import { registerDefaultWorkflowScriptSandbox } from './shared/workflow/engine'
+
+// Register the QuickJS WASI script sandbox for external harnesses without
+// eagerly loading Pi/QuickJS at boot.
+registerDefaultWorkflowScriptSandbox(async (options) => {
+  const { ownScriptSandbox } = await import('./pi/codemode')
+  return ownScriptSandbox(options)
+})
 
 // The lifecycle port lives in a leaf module so adapters can import it without
 // dragging this resolver (and the adapter definition) into their importers.

@@ -20,7 +20,13 @@ import { createRuntimeAuditRelay, type AuditRelay } from './audit-relay'
 import { relayBootTimelineToApi } from './boot-timeline-relay'
 import type { ExternalAskBroker } from './external-asks'
 import { parseExternalCompiledConfig, resolveExternalAgentName } from './external-prompt'
-import { HarnessMcpBridge, resolveExternalAllowedTools } from './mcp-bridge'
+import {
+  HarnessMcpBridge,
+  WORKSPACE_CORE_TOOLS,
+  isExternalToolAllowed,
+  resolveExternalAllowedTools,
+  resolveExternalToolFilter,
+} from './mcp-bridge'
 import { runSandboxOnBoot } from './on-boot'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
 import { KORTIX_TURN_ID_HEADER, resolveTurnTraceHeaders } from './request-trace'
@@ -28,6 +34,7 @@ import { reconcileSessionLog, type SessionLogBoot } from './session-log-boot'
 import { JOURNAL_MID_TURN_MS, startSessionLogJournal } from './session-log-journal'
 import { reapStaleSupervisorGroups } from './supervisor'
 import { claimInitialTurn, relayQuestion, relayRuntimeSession, relayTurnAccepted } from './turn-relay'
+import { createExternalWorkflowController } from './workflow'
 import { parseWorkspaceSetup, runWorkspaceSetup } from './workspace-setup'
 
 export interface ExternalBootState extends SandboxBootState {
@@ -91,6 +98,34 @@ export function resolveExternalBridgeBootConfig(
     ...(subagentIsolation ? { subagentIsolation } : {}),
     ...(parentModel ? { parentModel } : {}),
     compiledConfig,
+  }
+}
+
+/**
+ * Route an external harness's claimed initial boot turn through `service.turns.prompt`
+ * so `admitWithGuards`, `workflows.turnStarted`, and post-turn guard loops all run.
+ * Throws when `service.turns.prompt` returns an error status (`>= 400`).
+ */
+export async function admitExternalInitialTurn(
+  service: Pick<HarnessService, 'turns'> & { runtime: () => { rootId: string } | null },
+  claim: { messageId: string; prompt: string; context?: string },
+): Promise<void> {
+  const rt = service.runtime()
+  if (!rt) throw new Error('runtime is not started')
+  const res = await service.turns.prompt(rt.rootId, {
+    parts: [{ type: 'text', text: claim.prompt }],
+    messageId: claim.messageId,
+    ...(claim.context ? { system: claim.context } : {}),
+  })
+  if (res.status >= 400) {
+    const msg =
+      res.body &&
+      typeof res.body === 'object' &&
+      'error' in res.body &&
+      typeof (res.body as { error?: unknown }).error === 'string'
+        ? (res.body as { error: string }).error
+        : `initial turn admission failed (${res.status})`
+    throw new Error(msg)
   }
 }
 
@@ -196,6 +231,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   }
 
   const stateDir = join(resolveKortixRuntimeStateDirectory(), harnessId)
+  const directory = cfg.projectTarget || cfg.workspace || '/workspace'
   const bridgeConfig = resolveExternalBridgeBootConfig(harnessId, process.env)
   let service: S | null = null
   const isCoordinator = process.env.KORTIX_META_AGENT === '1'
@@ -215,18 +251,48 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
     }
     return process.env.KORTIX_MODEL?.trim() || bridgeConfig.parentModel
   }
+  const currentCompiledConfig = () =>
+    parseExternalCompiledConfig(process.env) ?? mcpBridge.currentCompiledConfig ?? bridgeConfig.compiledConfig
   const getAllowedTools = () => {
-    const currentCompiled = parseExternalCompiledConfig(process.env) ?? mcpBridge.currentCompiledConfig ?? bridgeConfig.compiledConfig
-    const resolved = resolveExternalAllowedTools(currentCompiled, getAgentName(), process.env)
+    const resolved = resolveExternalAllowedTools(currentCompiledConfig(), getAgentName(), process.env)
     return resolved ? [...resolved] : undefined
   }
+  const getToolNames = () => {
+    const filter = resolveExternalToolFilter(currentCompiledConfig(), getAgentName(), process.env)
+    const workspaceTools = WORKSPACE_CORE_TOOLS.filter((name) => isExternalToolAllowed(name, filter))
+    return [...new Set([...workspaceTools, ...mcpBridge.listTools().map((t) => t.name)])]
+  }
+  const workflows = hasControlPlaneSession
+    ? createExternalWorkflowController({
+        sessionId,
+        directory,
+        stateDir: join(stateDir, 'workflows'),
+        env: process.env,
+        getCompiledConfig: () => parseExternalCompiledConfig(process.env),
+        getAgentName,
+        getAllowedTools,
+        getToolNames,
+        cloudTeam: {
+          currentHarness: harnessId as HarnessId,
+          coordinator: isCoordinator,
+          anyProjectAgent: isCoordinator,
+          getAgentName,
+          getParentModel,
+          getAllowedTools,
+          ...(bridgeConfig.subagentIsolation ? { subagentIsolation: bridgeConfig.subagentIsolation } : {}),
+          ...(bridgeConfig.parentModel ? { parentModel: bridgeConfig.parentModel } : {}),
+        },
+        onUpdate: () => scheduleRuntimeProjectionPush('workflow-update'),
+      })
+    : null
   const mcpBridge = new HarnessMcpBridge({
     sessionId,
     agentName: initialAgentName,
-    directory: cfg.projectTarget || cfg.workspace || '/workspace',
+    directory,
     stateDir,
     port: Number(process.env.KORTIX_MCP_BRIDGE_PORT) || 0,
     compiledConfig: bridgeConfig.compiledConfig,
+    ...(workflows ? { workflows } : {}),
     cloudTeam: hasControlPlaneSession
       ? {
           currentHarness: harnessId as HarnessId,

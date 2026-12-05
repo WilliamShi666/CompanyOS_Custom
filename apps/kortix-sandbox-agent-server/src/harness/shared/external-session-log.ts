@@ -28,6 +28,7 @@ import type { ThreadStatus } from '@kortix/api-contract/wire-values'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import { kortixEventBus, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import type { SessionLogChanges, SessionLogPort, SessionLogRestoreResult } from '../contract/session-log'
+import { HIDDEN_NOTE_TYPES, type HiddenNoteType } from './external-turn-guards'
 import { logChanges, sessionLogView } from './session-log-journal'
 import type { BytesReader } from './session-log-restore'
 
@@ -193,7 +194,9 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
   private readonly teamTasks = new Map<string, RuntimeMultiAgentTask>()
   private readonly peerHandoffs = new Map<string, RuntimePeerHandoff>()
   private readonly threadStatus = new Map<string, ThreadStatus>()
+  private readonly hiddenNoteTypes = new Map<string, HiddenNoteType>()
   private readonly liveRevSeed = { value: Date.now() * 1000 }
+  private lastMessageTimeMs = 0
   private sessionTitle: string | null
   private createdAt: string
   private updatedAt: string
@@ -220,6 +223,24 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
 
   private nowIso(): string {
     return new Date(this.now()).toISOString()
+  }
+
+  /**
+   * Allocate a strictly increasing message timestamp when `explicit` is omitted
+   * so `toV1` sorting by `(created_at, message_id)` preserves insertion order
+   * even when multiple messages are recorded in the same millisecond.
+   */
+  private nextMessageCreatedAtIso(explicit?: string): string {
+    if (explicit !== undefined) {
+      const parsed = Date.parse(explicit)
+      if (Number.isFinite(parsed) && parsed > this.lastMessageTimeMs) {
+        this.lastMessageTimeMs = parsed
+      }
+      return explicit
+    }
+    const ms = Math.max(this.now(), this.lastMessageTimeMs + 1)
+    this.lastMessageTimeMs = ms
+    return new Date(ms).toISOString()
   }
 
   private nextLiveRev(): number {
@@ -342,6 +363,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     model?: ModelRef | null
     createdAt?: string
     synthetic?: boolean
+    hiddenNoteType?: HiddenNoteType
   }): SessionLogMessage {
     const threadId = input.threadId ?? this.rootThreadId
     const thread = this.ensureThread({ threadId, agent: input.agent ?? null })
@@ -355,7 +377,8 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     if (existingLoc) {
       return this.threads.get(existingLoc.threadId)!.messages[existingLoc.index]!
     }
-    const createdAt = input.createdAt ?? this.nowIso()
+    const isHidden = Boolean(input.hiddenNoteType && HIDDEN_NOTE_TYPES.has(input.hiddenNoteType))
+    const createdAt = this.nextMessageCreatedAtIso(input.createdAt)
     const message: SessionLogMessage = {
       schema: SESSION_LOG_SCHEMA,
       v: SESSION_LOG_MINOR,
@@ -366,7 +389,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
       kind: 'turn',
       status: 'complete',
       in_context: true,
-      origin: input.origin ?? 'prompt',
+      origin: input.origin ?? (isHidden ? 'automation' : 'prompt'),
       ...(input.agent !== undefined ? { agent: input.agent } : {}),
       model: input.model ?? null,
       usage: null,
@@ -384,9 +407,14 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
         },
       ],
     }
+    if (isHidden && input.hiddenNoteType) {
+      this.hiddenNoteTypes.set(messageId, input.hiddenNoteType)
+    }
     this.appendMessage(thread, message)
     this.touchAgent(threadId, { turnActive: true, currentAction: 'Thinking', currentTool: null })
-    this.publishLiveMessage(message)
+    if (!isHidden) {
+      this.publishLiveMessage(message)
+    }
     return message
   }
 
@@ -411,7 +439,17 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     const existing = this.getMessage(messageId)
     if (existing) return existing
 
-    const createdAt = input.createdAt ?? this.nowIso()
+    const createdAt = this.nextMessageCreatedAtIso(input.createdAt)
+    const resolvedReplyTo =
+      input.replyTo !== undefined
+        ? input.replyTo && this.isHiddenMessage(input.replyTo)
+          ? (this.getLastUserPromptMessage(threadId)?.message_id ?? null)
+          : input.replyTo
+        : undefined
+    const resolvedParentMessageId =
+      input.parentMessageId !== undefined && input.parentMessageId && this.isHiddenMessage(input.parentMessageId)
+        ? undefined
+        : input.parentMessageId
     const message: SessionLogMessage = {
       schema: SESSION_LOG_SCHEMA,
       v: SESSION_LOG_MINOR,
@@ -424,8 +462,8 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
       in_context: true,
       ...(input.agent !== undefined ? { agent: input.agent } : {}),
       ...(input.nativeAgentId ? { native_agent_id: input.nativeAgentId } : {}),
-      ...(input.replyTo !== undefined ? { reply_to: input.replyTo } : {}),
-      ...(input.parentMessageId !== undefined ? { parent_message_id: input.parentMessageId } : {}),
+      ...(resolvedReplyTo !== undefined ? { reply_to: resolvedReplyTo } : {}),
+      ...(resolvedParentMessageId !== undefined ? { parent_message_id: resolvedParentMessageId } : {}),
       model: input.model ?? null,
       usage: null,
       finish: null,
@@ -588,7 +626,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
   ): SessionLogMessage {
     const thread = this.ensureThread({ threadId })
     const messageId = mintWireMessageId({ after: thread.messages.map((m) => m.message_id), nowMs: this.now() })
-    const nowIso = compaction.createdAt ?? this.nowIso()
+    const nowIso = this.nextMessageCreatedAtIso(compaction.createdAt)
     const message: SessionLogMessage = {
       schema: SESSION_LOG_SCHEMA,
       v: SESSION_LOG_MINOR,
@@ -877,16 +915,56 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     }
   }
 
+  isHiddenMessage(messageId: string): boolean {
+    return this.hiddenNoteTypes.has(messageId)
+  }
+
+  getHiddenNoteType(messageId: string): HiddenNoteType | null {
+    return this.hiddenNoteTypes.get(messageId) ?? null
+  }
+
   getMessage(messageId: string): SessionLogMessage | null {
     const loc = this.messageIndex.get(messageId)
     if (!loc) return null
     return this.threads.get(loc.threadId)?.messages[loc.index] ?? null
   }
 
+  /** Return all user-visible messages for `threadId` (excluding hidden guard notes). */
+  getMessages(threadId: string = this.rootThreadId): SessionLogMessage[] {
+    return (this.threads.get(threadId)?.messages ?? []).filter((m) => !this.isHiddenMessage(m.message_id))
+  }
+
+  /** Return all non-hidden messages for `threadId` so turn guards can inspect the latest run cleanly. */
+  getAllMessages(threadId: string = this.rootThreadId): SessionLogMessage[] {
+    return this.getMessages(threadId)
+  }
+
+  /**
+   * Return messages of the current user-initiated run starting at `messageId`,
+   * excluding hidden guard prompt entries while preserving all assistant replies
+   * and tool calls produced during hidden continuation steps.
+   */
+  getTurnMessagesSince(messageId: string, threadId?: string): SessionLogMessage[] {
+    const resolvedThreadId = threadId ?? this.messageIndex.get(messageId)?.threadId ?? this.rootThreadId
+    const msgs = this.threads.get(resolvedThreadId)?.messages
+    if (!msgs) return []
+    const idx = msgs.findIndex((m) => m.message_id === messageId)
+    if (idx === -1) return []
+    const out: SessionLogMessage[] = []
+    for (let i = idx; i < msgs.length; i += 1) {
+      const m = msgs[i]!
+      if (this.isHiddenMessage(m.message_id)) continue
+      if (i > idx && m.role === 'user') break
+      out.push(m)
+    }
+    return out
+  }
+
   getLastUserPromptMessage(threadId: string = this.rootThreadId): SessionLogMessage | null {
     const msgs = this.threads.get(threadId)?.messages ?? []
     for (let i = msgs.length - 1; i >= 0; i -= 1) {
-      if (msgs[i]!.role === 'user') return msgs[i]!
+      const msg = msgs[i]!
+      if (msg.role === 'user' && !this.isHiddenMessage(msg.message_id)) return msg
     }
     return null
   }
@@ -910,7 +988,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
       ...(t.nickname !== undefined ? { nickname: t.nickname } : {}),
       title: t.title,
       created_at: t.created_at,
-      messages: t.messages,
+      messages: t.messages.filter((m) => !this.isHiddenMessage(m.message_id)),
     }))
     return {
       schema: SESSION_LOG_SCHEMA,
@@ -946,6 +1024,8 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     this.threads.clear()
     this.messageIndex.clear()
     this.threadStatus.clear()
+    this.hiddenNoteTypes.clear()
+    this.lastMessageTimeMs = 0
     this.sessionTitle = log.title ?? null
     this.createdAt = log.created_at
     this.updatedAt = this.nowIso()
@@ -1043,10 +1123,11 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
 
   async held(): Promise<ReadonlySet<string> | null> {
     if (!this.restored && this.messageIndex.size === 0) return null
-    return new Set(this.messageIndex.keys())
+    return new Set([...this.messageIndex.keys()].filter((id) => !this.isHiddenMessage(id)))
   }
 
   live(threadId: string, messageId: string): { seq: number; created_at?: string } | null {
+    if (this.isHiddenMessage(messageId)) return null
     const msg = this.getMessage(messageId)
     if (!msg || msg.thread_id !== threadId) return null
     return { seq: msg.seq, created_at: msg.created_at }
@@ -1059,7 +1140,8 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     const view = sessionLogView()
     const log = this.buildSnapshotLog()
     const { threads, ...session } = log
-    const shown = query.includeContext ? thread.messages : thread.messages.filter((m) => m.kind !== 'context')
+    const visible = thread.messages.filter((m) => !this.isHiddenMessage(m.message_id))
+    const shown = query.includeContext ? visible : visible.filter((m) => m.kind !== 'context')
     const ordered = shown.map((m) => view.message(m)).sort((a, b) => a.seq - b.seq)
     let messages: SessionLogMessage[]
     let hasMore: boolean

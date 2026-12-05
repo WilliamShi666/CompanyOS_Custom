@@ -6,6 +6,8 @@ import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '.
 import type { ExternalAskBroker } from '../shared/external-asks'
 import { createExternalBlobStore } from '../shared/external-blob-store'
 import type { ExternalBootState } from '../shared/external-boot'
+import { parseExternalCompiledConfig } from '../shared/external-prompt'
+import { resolveExternalSkillDirectories } from '../shared/external-skills'
 import {
   createExternalAssetsService,
   createExternalBackgroundMonitor,
@@ -121,7 +123,11 @@ export const deepseekHarnessDefinition: HarnessDefinition = {
       name === 'KORTIX_DSH_PATH',
     protectedPathSegments: ['/deepseek-harness/'],
   },
-  resolveSkillDirectories: async () => [],
+  resolveSkillDirectories: async (cfg) =>
+    resolveExternalSkillDirectories(
+      parseExternalCompiledConfig(process.env),
+      cfg.projectTarget || cfg.workspace || '/workspace',
+    ),
   loadConfig: (env) => loadDeepSeekHarnessEnvironment(env),
   createBootState: (): ExternalBootState => ({
     timeline: [],
