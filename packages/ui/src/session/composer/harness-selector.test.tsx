@@ -133,7 +133,7 @@ describe('model compatibility filtering for harnesses', () => {
     expect(codexModels).toEqual(['gpt-5', 'legacy-no-wire']);
 
     const deepseekModels = filterModelsForHarness(models, 'deepseek-harness').map((m) => m.modelID);
-    expect(deepseekModels).toEqual(['claude-sonnet', 'deepseek-reasoner', 'legacy-no-wire']);
+    expect(deepseekModels).toEqual(['gpt-5', 'deepseek-reasoner', 'legacy-no-wire']);
   });
 
   test('pickCompatibleModelForHarness keeps compatible model and switches incompatible model', () => {

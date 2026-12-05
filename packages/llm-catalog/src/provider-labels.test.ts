@@ -21,6 +21,10 @@ describe('PROVIDER_LABELS', () => {
     expect(PROVIDER_LABELS.bedrock).toBe('Amazon Bedrock');
   });
 
+  test('maps aicodewith to AICodeWith', () => {
+    expect(PROVIDER_LABELS.aicodewith).toBe('AICodeWith');
+  });
+
   // The map is deliberately CURATED, not exhaustive over models.dev's ~100+
   // providers — unknown long-tail ids fall back to the model's providerName by
   // design. But every id the picker itself promotes must resolve, or that

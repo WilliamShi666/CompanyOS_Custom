@@ -8,7 +8,12 @@ import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
-import { buildExternalHarnessEnv, DEFAULT_MCP_TOKEN_ENV } from '../shared/external-env'
+import {
+  buildExternalHarnessEnv,
+  DEFAULT_MCP_TOKEN_ENV,
+  normalizeExternalModelId,
+  resolvePromptModelId,
+} from '../shared/external-env'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -340,9 +345,11 @@ export class CodexRuntime implements ExternalRuntimeHandle {
     })
     await transport.sendNotification('initialized', {})
 
+    const normalizedModel = normalizeExternalModelId(this.codexCfg.codexModel)
+    if (normalizedModel) this.mapper.setModel(normalizedModel)
     const startedThread = (await transport.sendRequest('thread/start', {
       cwd,
-      model: this.codexCfg.codexModel ?? undefined,
+      model: normalizedModel ?? undefined,
       approvalPolicy: this.codexCfg.codexHarnessOptions.approval_policy ?? 'on-request',
       sandbox: this.codexCfg.codexHarnessOptions.sandbox_mode ?? 'workspace-write',
       developerInstructions: subagentIsolationInstruction(this.codexCfg.codexHarnessOptions.subagent_isolation ?? 'auto'),
@@ -504,10 +511,11 @@ export class CodexRuntime implements ExternalRuntimeHandle {
         try {
           const transport = this.transport
           if (!transport) throw new Error('Codex transport is unavailable')
+          const turnModel = resolvePromptModelId(input.model)
           await transport.sendRequest('turn/start', {
             threadId: this.codexThreadId ?? this.rootId,
             input: [{ type: 'text', text }],
-            ...(input.model ? { model: input.model.modelID } : {}),
+            ...(turnModel ? { model: turnModel } : {}),
             ...(this.codexCfg.codexHarnessOptions.reasoning_effort
               ? { effort: this.codexCfg.codexHarnessOptions.reasoning_effort }
               : {}),

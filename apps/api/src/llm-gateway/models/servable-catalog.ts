@@ -13,7 +13,8 @@ import { platformDefaultModelId } from './served-managed-models';
 import { customProviderCatalog } from '../custom-providers';
 import { PLATINUM_PROVIDER } from '@kortix/llm-catalog';
 import { platinumByokCatalog } from './platinum-byok-models';
-import { aicodewithCatalog, aicodewithProvider, resolveAicodewithApiKey } from '../providers/aicodewith';
+import { aicodewithProvider, resolveAicodewithApiKey } from '../providers/aicodewith';
+import { defaultEnabledAicodewithModelIds, loadAicodewithCatalogModels } from '../providers/aicodewith-models';
 import { wireApisForModel } from './wire-apis';
 
 type GatewayModel = ReturnType<typeof gatewayModelCatalog>[string];
@@ -98,25 +99,62 @@ export async function servableProjectCatalog(input: {
   // Platinum (BYOK): its models are whatever Platinum lists for the project's
   // own key, on by default like a custom endpoint (no release date to rank).
   const platinumKeyName = PLATINUM_PROVIDER.env![0]!;
-  const platinum = secretNames.has(platinumKeyName)
-    ? await platinumByokCatalog(await firstGatewayKeyValue({ ...keyScope, providerId: PLATINUM_PROVIDER.id, name: platinumKeyName }).catch(() => null))
-    : {};
-  const aicodewithConnected =
-    secretNames.has(aicodewithProvider.envVar) || Boolean(resolveAicodewithApiKey(null));
-  const aicodewith = aicodewithConnected ? aicodewithCatalog() : {};
+  const aicodewithHasSecret = secretNames.has(aicodewithProvider.envVar);
+  const aicodewithEnvKey = resolveAicodewithApiKey(null);
+  const aicodewithConnected = aicodewithHasSecret || Boolean(aicodewithEnvKey);
+
+  const [platinum, aicodewith] = await Promise.all([
+    (async () => {
+      if (!secretNames.has(platinumKeyName)) return {};
+      const key = await firstGatewayKeyValue({
+        ...keyScope,
+        providerId: PLATINUM_PROVIDER.id,
+        name: platinumKeyName,
+      }).catch(() => null);
+      return platinumByokCatalog(key);
+    })(),
+    (async () => {
+      if (!aicodewithConnected) return {};
+      const key =
+        (aicodewithHasSecret
+          ? await firstGatewayKeyValue({
+              ...keyScope,
+              providerId: aicodewithProvider.id,
+              name: aicodewithProvider.envVar,
+            }).catch(() => null)
+          : null) ?? aicodewithEnvKey;
+      return loadAicodewithCatalogModels({ apiKey: key });
+    })(),
+  ]);
+
+  const requiredSet = new Set(requiredModels.map(toWireModel));
+  const basePickerModels = projectPickerCatalog(
+    gatewayModelCatalog(projectId, { freeManagedOnly }),
+    secretNames,
+    requiredModels,
+  );
+  if (aicodewithConnected && Object.keys(aicodewith).length > 0) {
+    const aicodewithPrefix = `${aicodewithProvider.id}/`;
+    for (const id of Object.keys(basePickerModels)) {
+      if (id.startsWith(aicodewithPrefix) && !(id in aicodewith) && !requiredSet.has(id)) {
+        delete basePickerModels[id];
+      }
+    }
+  }
+
   const customProviderIds = new Set((resolution.customProviders ?? []).map((p) => p.id));
   const models: Record<string, GatewayModel & { wire_apis?: readonly WireDialect[] } & Partial<UnavailableModelMark>> = {
-    ...projectPickerCatalog(
-      gatewayModelCatalog(projectId, { freeManagedOnly }),
-      secretNames,
-      requiredModels,
-    ),
+    ...basePickerModels,
     ...platinum,
     ...aicodewith,
     ...custom,
   };
-  const enabled = resolveEnablement(models, routing?.modelOverrides ?? {},
-    [...requiredModels, ...Object.keys(platinum), ...Object.keys(aicodewith), ...Object.keys(custom)]);
+  const enabled = resolveEnablement(models, routing?.modelOverrides ?? {}, [
+    ...requiredModels,
+    ...Object.keys(platinum),
+    ...defaultEnabledAicodewithModelIds(aicodewith),
+    ...Object.keys(custom),
+  ]);
   return {
     models: Object.fromEntries(
       Object.entries(models).map(([id, model]) => [

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import type { CanUseTool, Options as ClaudeSdkOptions, PermissionResult, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { claudeAgentModelId, isClaudeAgentModelRef } from '@kortix/api-contract/claude-agent'
 import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import type { RuntimeQuestion } from '@kortix/api-contract/transcript'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
@@ -10,7 +11,11 @@ import { egressShimEnv } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
-import { buildExternalHarnessEnv } from '../shared/external-env'
+import {
+  buildExternalHarnessEnv,
+  normalizeExternalModelId,
+  resolvePromptModelId,
+} from '../shared/external-env'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -190,7 +195,12 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   }
 
   /** Build strict allowlisted subprocess environment for Claude Code CLI. */
-  buildSubprocessEnv(traceparent?: string): Record<string, string> {
+  buildSubprocessEnv(
+    traceparent?: string,
+    options?: { claudeOAuthPassthrough?: boolean },
+  ): Record<string, string> {
+    const claudeOAuthPassthrough =
+      options?.claudeOAuthPassthrough ?? isClaudeAgentModelRef(normalizeExternalModelId(this.claudeCfg.claudeModel))
     return buildExternalHarnessEnv({
       harnessId: 'claude-code',
       runtimeStateDir: this.env.KORTIX_RUNTIME_STATE_DIR,
@@ -199,6 +209,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       traceparent,
       mcpToken: this.mcpBridge?.token,
       baseEnv: this.env,
+      claudeOAuthPassthrough,
       extraAllowlistedEnv: {
         ...egressShimEnv(),
         CLAUDE_CONFIG_DIR: this.claudeCfg.claudeConfigDir,
@@ -302,8 +313,13 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       return { behavior: 'allow', updatedInput: toolInput }
     }
 
-    const rawModel = input.promptInput.model?.modelID?.trim() || this.claudeCfg.claudeModel?.trim() || undefined
-    const modelStr = rawModel?.split('/').pop() || undefined
+    const resolvedModel =
+      resolvePromptModelId(input.promptInput.model) ??
+      normalizeExternalModelId(this.claudeCfg.claudeModel) ??
+      undefined
+    const claudeSubModel = resolvedModel ? claudeAgentModelId(resolvedModel) : null
+    const isClaudeSubscription = claudeSubModel !== null
+    const modelStr = isClaudeSubscription ? claudeSubModel : resolvedModel
 
     const mcpServers: ClaudeSdkOptions['mcpServers'] = this.mcpBridge
       ? {
@@ -344,7 +360,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       ...(this.mapper.nativeSessionId ? { resume: this.mapper.nativeSessionId } : {}),
       ...(mcpServers ? { mcpServers } : {}),
       canUseTool,
-      env: this.buildSubprocessEnv(input.traceparent),
+      env: this.buildSubprocessEnv(input.traceparent, { claudeOAuthPassthrough: isClaudeSubscription }),
     }
   }
 

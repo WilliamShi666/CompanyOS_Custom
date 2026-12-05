@@ -145,12 +145,13 @@ mock.module('../routing', () => ({
 }));
 
 let runtimeManagedModel: { id: string; private?: true } | undefined;
+let runtimeManagedLineup: Array<{ id: string }> = [];
 let knownManagedModelId: string | null = null;
 let managedAudioModelId: string | null = null;
 const managedModels = await import('../models/managed-models');
 mock.module('../models/managed-models', () => ({
   ...managedModels,
-  managedLineup: () => [],
+  managedLineup: () => runtimeManagedLineup,
   getRuntimeManagedModel: (id: string) =>
     runtimeManagedModel?.id === id ? runtimeManagedModel : undefined,
   isRuntimeManagedModelId: (id: string) => runtimeManagedModel?.id === id,
@@ -194,6 +195,7 @@ beforeEach(() => {
   codexAccountRefreshFails = new Set();
   catalogUpstream = null;
   runtimeManagedModel = undefined;
+  runtimeManagedLineup = [];
   knownManagedModelId = null;
   managedAudioModelId = null;
   capabilities = { reasoning: false, temperature: true };
@@ -1340,20 +1342,84 @@ describe('unprefixed bare model fallback when managed provider is disabled', () 
   test('still throws model_disabled_on_deployment when no connected non-managed provider offers the bare model', async () => {
     config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
     secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
-    knownManagedModelId = 'glm-5.3-flash';
+    knownManagedModelId = 'unoffered-managed-model';
 
-    await expect(resolveCandidates(principal(), 'glm-5.3-flash')).rejects.toMatchObject({
+    await expect(resolveCandidates(principal(), 'unoffered-managed-model')).rejects.toMatchObject({
       code: 'model_disabled_on_deployment',
     });
   });
 
-  test('keeps managed-enabled behavior unchanged when KORTIX_MANAGED_PROVIDER_ENABLED is true', async () => {
+  test('falls back to connected aicodewith when KORTIX_MANAGED_PROVIDER_ENABLED is true but managedLineup is empty (Bug 1A-1)', async () => {
     config.KORTIX_MANAGED_PROVIDER_ENABLED = true;
+    runtimeManagedLineup = [];
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+
+    const candidates = await resolveCandidates(principal(), 'claude-sonnet-4-6');
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      provider: 'aicodewith',
+      resolvedModel: 'claude-sonnet-4-6',
+      apiKey: 'acw-test-key',
+      billingMode: 'none',
+    });
+  });
+
+  test('keeps managed-enabled behavior unchanged when KORTIX_MANAGED_PROVIDER_ENABLED is true and managedLineup is non-empty', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = true;
+    runtimeManagedLineup = [{ id: 'glm-5.3-flash' }];
     secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
     knownManagedModelId = 'claude-sonnet-4-6';
 
     await expect(resolveCandidates(principal(), 'claude-sonnet-4-6')).rejects.toMatchObject({
       code: 'model_disabled_on_deployment',
     });
+  });
+
+  test('resolves uncataloged bare family-prefixed models (e.g. claude-sonnet-5-5, gpt-6.2-sol) via connected aicodewith', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = true;
+    runtimeManagedLineup = [];
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+
+    for (const bare of ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-neon', 'kimi-k3.1-pro']) {
+      const candidates = await resolveCandidates(principal(), bare);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]).toMatchObject({
+        provider: 'aicodewith',
+        resolvedModel: bare,
+        apiKey: 'acw-test-key',
+      });
+    }
+  });
+
+  test('does not hijack bare family-prefixed models when aicodewith has no API key configured', async () => {
+    config.KORTIX_MANAGED_PROVIDER_ENABLED = false;
+    secretsByName = {};
+
+    await expect(resolveCandidates(principal(), 'claude-sonnet-5-5')).rejects.toMatchObject({
+      code: 'model_disabled_on_deployment',
+    });
+  });
+
+  test('decorates first-class provider candidates with canonical models.dev provider prefixes for all families', async () => {
+    secretsByName = { AICODEWITH_API_KEY: 'acw-test-key' };
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ['aicodewith/claude-sonnet-5-5', 'anthropic/claude-sonnet-5-5'],
+      ['aicodewith/gpt-6.2-sol', 'openai/gpt-6.2-sol'],
+      ['aicodewith/codex-mini-latest', 'openai/codex-mini-latest'],
+      ['aicodewith/o3-mini', 'openai/o3-mini'],
+      ['aicodewith/gemini-4-neon', 'google/gemini-4-neon'],
+      ['aicodewith/deepseek-v4-pro', 'deepseek/deepseek-v4-pro'],
+      ['aicodewith/grok-4.7', 'xai/grok-4.7'],
+      ['aicodewith/glm-5.3', 'zhipuai/glm-5.3'],
+      ['aicodewith/kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
+      ['aicodewith/minimax-m3.1-flash', 'minimax/minimax-m3.1-flash'],
+      ['aicodewith/qwen3-coder', 'alibaba/qwen3-coder'],
+    ];
+
+    for (const [modelRef, expectedPricingKey] of cases) {
+      livePricingCalls = [];
+      await resolveCandidates(principal(), modelRef);
+      expect(livePricingCalls).toEqual([expectedPricingKey]);
+    }
   });
 });

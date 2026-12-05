@@ -6,6 +6,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { GatewayResolutionError } from '@kortix/llm-gateway';
 import type { AuthedPrincipal, UpstreamDescriptor } from '@kortix/llm-gateway';
 import { verifyAccountKey, verifyAndRecordAccountKey, verifyProviderConnection, type ProviderVerifyDeps, type ProviderVerifyResult } from './provider-verify';
+import { clearAicodewithModelsCache, loadAicodewithCatalogModels } from './providers/aicodewith-models';
 
 const PRINCIPAL: AuthedPrincipal = { userId: 'user-1', accountId: 'acct-1', projectId: 'project-1' };
 
@@ -56,6 +57,7 @@ function deps(overrides: Partial<ProviderVerifyDeps> = {}): Partial<ProviderVeri
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  clearAicodewithModelsCache();
   mock.restore();
 });
 
@@ -103,8 +105,8 @@ describe('verifyProviderConnection before the upstream call', () => {
     expect(result).toEqual({ status: 'unknown', message: 'No upstream candidate was resolved for this provider.' });
   });
 
-  test('aicodewith picks a first-class catalog model by default and verifies the key', async () => {
-    stubFetch(() => Response.json({ id: 'resp_1', output: [] }));
+  test('aicodewith picks deepseek-flash by default and verifies via authenticated chat completion', async () => {
+    stubFetch(() => Response.json({ id: 'chatcmpl_1', choices: [] }));
     const resolvedModels: string[] = [];
     const result = await verifyProviderConnection(PRINCIPAL, 'aicodewith', {
       resolveCandidates: async (_p, model) => {
@@ -112,18 +114,74 @@ describe('verifyProviderConnection before the upstream call', () => {
         return [
           {
             provider: 'aicodewith',
-            kind: 'openai-responses',
-            baseUrl: 'https://api.aicodewith.com/chatgpt/v1',
+            kind: 'openai-compat',
+            baseUrl: 'https://api.aicodewith.com/v1',
             apiKey: 'acw-test',
             billingMode: 'none',
             markup: 0,
-            resolvedModel: 'codex-mini-latest',
+            resolvedModel: 'deepseek-flash',
           },
         ];
       },
     });
 
-    expect(resolvedModels).toEqual(['aicodewith/codex-mini-latest']);
+    expect(resolvedModels).toEqual(['aicodewith/deepseek-flash']);
+    expect(result).toEqual({ status: 'verified', message: 'The provider accepted the key.' });
+    expect(fetchCalls[0]?.url).toBe('https://api.aicodewith.com/v1/chat/completions');
+  });
+
+  test('aicodewith still classifies rejected keys (HTTP 401) as invalid', async () => {
+    stubFetch(() => new Response('{"error":{"message":"Invalid API key"}}', { status: 401 }));
+    const result = await verifyProviderConnection(PRINCIPAL, 'aicodewith', {
+      resolveCandidates: async () => [
+        {
+          provider: 'aicodewith',
+          kind: 'openai-compat',
+          baseUrl: 'https://api.aicodewith.com/v1',
+          apiKey: 'acw-bad',
+          billingMode: 'none',
+          markup: 0,
+          resolvedModel: 'deepseek-flash',
+        },
+      ],
+    });
+
+    expect(result).toEqual({ status: 'invalid', message: 'Invalid API key' });
+  });
+
+  test('aicodewith prefers cached live models when picking a verification model', async () => {
+    await loadAicodewithCatalogModels({
+      apiKey: 'acw-live',
+      fetchImpl: async () =>
+        Response.json({
+          object: 'list',
+          data: [
+            { id: 'claude-opus-5-5', object: 'model' },
+            { id: 'claude-haiku-5-5', object: 'model' },
+          ],
+        }),
+      now: 1_000,
+    });
+    stubFetch(() => Response.json({ id: 'msg_1', type: 'message', content: [], role: 'assistant' }));
+    const resolvedModels: string[] = [];
+    const result = await verifyProviderConnection(PRINCIPAL, 'aicodewith', {
+      resolveCandidates: async (_p, model) => {
+        resolvedModels.push(model);
+        return [
+          {
+            provider: 'aicodewith',
+            kind: 'openai-compat',
+            baseUrl: 'https://api.aicodewith.com/v1',
+            apiKey: 'acw-live',
+            billingMode: 'none',
+            markup: 0,
+            resolvedModel: model.replace(/^aicodewith\//, ''),
+          },
+        ];
+      },
+    });
+
+    expect(resolvedModels).toEqual(['aicodewith/claude-haiku-5-5']);
     expect(result).toEqual({ status: 'verified', message: 'The provider accepted the key.' });
   });
 });

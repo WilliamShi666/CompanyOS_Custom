@@ -263,10 +263,13 @@ export function createGateway(rawHooks: GatewayHooks, deps: GatewayDeps = {}) {
       handoff?: DirectFallbackHandoff,
     ): Promise<Response> => {
       const streaming = bodyForTranslation.stream === true;
+      const targetDescriptor = handoff?.candidates[0] ?? routed.descriptor;
       const chatBody =
         dialect === 'anthropic-messages'
           ? anthropicMessagesToChat(bodyForTranslation as unknown as AnthropicMessagesRequest)
-          : responsesToChat(bodyForTranslation as unknown as ResponsesRequest);
+          : responsesToChat(bodyForTranslation as unknown as ResponsesRequest, {
+              supportsReasoning: targetDescriptor.reasoning !== false,
+            });
 
       const imageWindow = runtime.imageWindow ?? DEFAULT_IMAGE_WINDOW;
       const window = applyImageWindow(chatBody, imageWindow);

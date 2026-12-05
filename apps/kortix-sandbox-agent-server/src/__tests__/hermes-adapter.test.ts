@@ -499,4 +499,82 @@ describe('hermes adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('normalizes kortix/ prefix consistently across config.yaml, session/new, and session/prompt', async () => {
+    const workspace = makeTempDir('hm-norm-ws-')
+    const stateRoot = makeTempDir('hm-norm-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'hermes',
+      KORTIX_HERMES_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'kortix/deepseek/deepseek-flash',
+    }
+    const cfg = loadHostConfig(env)
+
+    const sentRequests: Array<{ method: string; params?: Record<string, unknown> }> = []
+    let resolveTurnEnd!: () => void
+    let turnEndPromise = new Promise<void>((resolve) => {
+      resolveTurnEnd = resolve
+    })
+
+    const service = createHermesHarnessService(cfg, undefined, {
+      sessionId: 'sess-hm-norm',
+      llmProxyPort: 4414,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async () => {
+          resolveTurnEnd()
+          return true
+        },
+        createTransport: async () => ({
+          pid: 9400,
+          async sendRequest(method, params) {
+            sentRequests.push({ method, params })
+            if (method === 'session/new') return { sessionId: 'hm-norm-sess' }
+            if (method === 'session/prompt') return { stopReason: 'end_turn' }
+            return {}
+          },
+          async sendNotification() {},
+          async sendResponse() {},
+          onNotification() {},
+          onServerRequest() {},
+          onExit() {},
+          async close() {},
+        }),
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      const configYaml = readFileSync(join(stateRoot, 'hermes', 'config.yaml'), 'utf8')
+      expect(configYaml).toContain('default: "deepseek/deepseek-flash"')
+      expect(sentRequests.find((r) => r.method === 'session/new')?.params?.model).toBe('deepseek/deepseek-flash')
+
+      await service.turns.prompt('sess-hm-norm', {
+        messageId: 'msg-hm-norm-1',
+        parts: [{ type: 'text', text: 'Turn 1' }],
+        model: { providerID: 'aicodewith', modelID: 'gpt-6.2-sol' },
+      })
+      await turnEndPromise
+
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-hm-norm', {
+        messageId: 'msg-hm-norm-2',
+        parts: [{ type: 'text', text: 'Turn 2' }],
+        model: { providerID: 'kortix', modelID: 'openai/gpt-6.1-sol' },
+      })
+      await turnEndPromise
+
+      const promptModels = sentRequests.filter((r) => r.method === 'session/prompt').map((r) => r.params?.model)
+      expect(promptModels).toEqual(['aicodewith/gpt-6.2-sol', 'openai/gpt-6.1-sol'])
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

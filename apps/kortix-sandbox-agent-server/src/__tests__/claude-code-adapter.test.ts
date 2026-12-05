@@ -12,6 +12,7 @@ import {
   resolveHarness,
 } from '@/harness/harness'
 import { createClaudeCodeHarnessService } from '@/harness/claude-code/service'
+import { CLAUDE_GATEWAY_PLACEHOLDER_TOKEN } from '@/harness/shared/external-env'
 import { HarnessMcpBridge } from '@/harness/shared/mcp-bridge'
 import { resetTurnBeginRelaysForTests } from '@/harness/shared/turn-relay'
 
@@ -549,7 +550,7 @@ describe('claude-code adapter', () => {
     }
   })
 
-  test('strips provider prefix from promptInput.model.modelID before passing model to Claude SDK', async () => {
+  test('preserves provider-qualified models, strips only leading kortix/ prefix, and routes claude-agent/* to /claude-code', async () => {
     const workspace = makeTempDir('cc-model-ws-')
     const stateRoot = makeTempDir('cc-model-state-')
     const env: NodeJS.ProcessEnv = {
@@ -558,17 +559,18 @@ describe('claude-code adapter', () => {
       KORTIX_PROJECT_TARGET: workspace,
       KORTIX_RUNTIME_STATE_DIR: stateRoot,
       KORTIX_HARNESS: 'claude-code',
-      KORTIX_MODEL: 'anthropic/claude-sonnet-4-6',
+      KORTIX_MODEL: 'kortix/aicodewith/claude-sonnet-5-5',
     }
     const cfg = loadHostConfig(env)
-    let seenSdkModel: string | undefined
+    const seenTurns: Array<{ model: string | undefined; env: Record<string, string | undefined> | undefined }> = []
     let resolveTurnEnded!: () => void
-    const turnEnded = new Promise<void>((resolve) => {
+    let turnEnded = new Promise<void>((resolve) => {
       resolveTurnEnded = resolve
     })
 
     const service = createClaudeCodeHarnessService(cfg, undefined, {
       sessionId: 'sess-cc-model-strip',
+      llmProxyPort: 4415,
       env,
       hooks: {
         onTurnBegin: async () => {},
@@ -577,7 +579,7 @@ describe('claude-code adapter', () => {
           return true
         },
         queryFn: ({ options }) => {
-          seenSdkModel = options?.model
+          seenTurns.push({ model: options?.model, env: options?.env })
           async function* stream(): AsyncGenerator<SDKMessage> {
             yield {
               type: 'result',
@@ -604,15 +606,72 @@ describe('claude-code adapter', () => {
       },
     })
 
+    const nextTurnEnd = () => {
+      turnEnded = new Promise<void>((resolve) => {
+        resolveTurnEnded = resolve
+      })
+    }
+
     await service.lifecycle.start()
     try {
+      // 1) Default from KORTIX_MODEL strips leading kortix/ only.
       await service.turns.prompt('sess-cc-model-strip', {
         messageId: 'msg-cc-model-1',
-        parts: [{ type: 'text', text: 'Check model' }],
-        model: { providerID: 'aicodewith', modelID: 'aicodewith/claude-opus-4-6' },
+        parts: [{ type: 'text', text: 'Default model' }],
       })
       await turnEnded
-      expect(seenSdkModel).toBe('claude-opus-4-6')
+      expect(seenTurns[0]?.model).toBe('aicodewith/claude-sonnet-5-5')
+      expect(seenTurns[0]?.env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4415/anthropic')
+      expect(seenTurns[0]?.env?.ANTHROPIC_API_KEY).toBe(LLM_PROXY_PLACEHOLDER_KEY)
+      expect(seenTurns[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
+
+      // 2) Turn override with { providerID: 'aicodewith', modelID: 'claude-opus-4-6' } combines cleanly.
+      nextTurnEnd()
+      await service.turns.prompt('sess-cc-model-strip', {
+        messageId: 'msg-cc-model-2',
+        parts: [{ type: 'text', text: 'Combined provider/model' }],
+        model: { providerID: 'aicodewith', modelID: 'claude-opus-4-6' },
+      })
+      await turnEnded
+      expect(seenTurns[1]?.model).toBe('aicodewith/claude-opus-4-6')
+      expect(seenTurns[1]?.env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4415/anthropic')
+
+      // 3) Turn override with { providerID: 'kortix', modelID: 'deepseek/deepseek-flash' } preserves provider/model.
+      nextTurnEnd()
+      await service.turns.prompt('sess-cc-model-strip', {
+        messageId: 'msg-cc-model-3',
+        parts: [{ type: 'text', text: 'Kortix gateway cross-provider model' }],
+        model: { providerID: 'kortix', modelID: 'deepseek/deepseek-flash' },
+      })
+      await turnEnded
+      expect(seenTurns[2]?.model).toBe('deepseek/deepseek-flash')
+      expect(seenTurns[2]?.env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4415/anthropic')
+
+      // 4) Turn override with { providerID: 'claude-agent', modelID: 'sonnet' } routes to /claude-code with OAuth placeholder.
+      nextTurnEnd()
+      await service.turns.prompt('sess-cc-model-strip', {
+        messageId: 'msg-cc-model-4',
+        parts: [{ type: 'text', text: 'Claude subscription model' }],
+        model: { providerID: 'claude-agent', modelID: 'sonnet' },
+      })
+      await turnEnded
+      expect(seenTurns[3]?.model).toBe('sonnet')
+      expect(seenTurns[3]?.env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4415/claude-code')
+      expect(seenTurns[3]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(CLAUDE_GATEWAY_PLACEHOLDER_TOKEN)
+      expect(seenTurns[3]?.env?.ANTHROPIC_API_KEY).toBeUndefined()
+
+      // 5) Bare model without provider prefix stays intact.
+      nextTurnEnd()
+      await service.turns.prompt('sess-cc-model-strip', {
+        messageId: 'msg-cc-model-5',
+        parts: [{ type: 'text', text: 'Bare model' }],
+        model: { providerID: 'kortix', modelID: 'claude-sonnet-5-5' },
+      })
+      await turnEnded
+      expect(seenTurns[4]?.model).toBe('claude-sonnet-5-5')
+      expect(seenTurns[4]?.env?.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4415/anthropic')
+      expect(seenTurns[4]?.env?.ANTHROPIC_API_KEY).toBe(LLM_PROXY_PLACEHOLDER_KEY)
+      expect(seenTurns[4]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
     } finally {
       await service.lifecycle.stop()
     }

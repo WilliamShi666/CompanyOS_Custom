@@ -127,42 +127,48 @@ describe('session harness validation, compatibility & immutability', () => {
   });
 
   test('enforces model compatibility with harness wire APIs', () => {
+    // claude-code accepts both Claude models and universal non-Claude gateway models.
     expect(
       checkModelCompatibilityWithHarness({ harness: 'claude-code', model: 'aicodewith/claude-sonnet-4-6' }),
     ).toEqual({ ok: true });
-    const claudeDeepseek = checkModelCompatibilityWithHarness({
-      harness: 'claude-code',
-      model: 'aicodewith/deepseek-chat',
-    });
-    expect(claudeDeepseek).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
-    if (!claudeDeepseek.ok) {
-      const suggestions = claudeDeepseek.body.compatible_models as string[];
-      expect(Array.isArray(suggestions)).toBe(true);
-      expect(suggestions.length).toBeGreaterThan(0);
-      expect(suggestions.every((id) => checkModelCompatibilityWithHarness({ harness: 'claude-code', model: id }).ok)).toBe(true);
-    }
+    expect(
+      checkModelCompatibilityWithHarness({ harness: 'claude-code', model: 'claude-agent/opus' }),
+    ).toEqual({ ok: true });
+    expect(
+      checkModelCompatibilityWithHarness({ harness: 'claude-code', model: 'aicodewith/deepseek-chat' }),
+    ).toEqual({ ok: true });
     expect(
       checkModelCompatibilityWithHarness({ harness: 'claude-code', model: 'codex/gpt-5.3-codex' }),
-    ).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
-
-    expect(
-      checkModelCompatibilityWithHarness({ harness: 'codex', model: 'aicodewith/gpt-5.3-codex' }),
     ).toEqual({ ok: true });
-    const codexClaude = checkModelCompatibilityWithHarness({
-      harness: 'codex',
-      model: 'aicodewith/claude-opus-4-6',
-    });
-    expect(codexClaude).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
-    if (!codexClaude.ok) {
-      expect((codexClaude.body.compatible_models as string[]).length).toBeGreaterThan(0);
+
+    // Non-Claude harnesses accept non-Claude gateway models across the board.
+    for (const h of ['pi', 'pi-minimal', 'codex', 'deepseek-harness', 'hermes'] as const) {
+      expect(
+        checkModelCompatibilityWithHarness({ harness: h, model: 'aicodewith/gpt-5.3-codex' }),
+      ).toEqual({ ok: true });
+      expect(
+        checkModelCompatibilityWithHarness({ harness: h, model: 'aicodewith/deepseek-chat' }),
+      ).toEqual({ ok: true });
     }
 
-    expect(
-      checkModelCompatibilityWithHarness({ harness: 'pi-minimal', model: 'aicodewith/deepseek-chat' }),
-    ).toEqual({ ok: true });
-    expect(
-      checkModelCompatibilityWithHarness({ harness: 'pi-minimal', model: 'claude-agent/opus' }),
-    ).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
+    // Claude models are disallowed on all non-claude-code harnesses.
+    for (const h of ['pi', 'pi-minimal', 'codex', 'deepseek-harness', 'hermes'] as const) {
+      const rejected = checkModelCompatibilityWithHarness({
+        harness: h,
+        model: 'aicodewith/claude-opus-4-6',
+      });
+      expect(rejected).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
+      if (!rejected.ok) {
+        const suggestions = rejected.body.compatible_models as string[];
+        expect(Array.isArray(suggestions)).toBe(true);
+        expect(suggestions.length).toBeGreaterThan(0);
+        expect(suggestions.every((id) => checkModelCompatibilityWithHarness({ harness: h, model: id }).ok)).toBe(true);
+      }
+
+      expect(
+        checkModelCompatibilityWithHarness({ harness: h, model: 'claude-agent/opus' }),
+      ).toMatchObject({ ok: false, status: 400, body: { code: 'model_incompatible_with_harness' } });
+    }
 
     // Unknown model ids defer to normal model validation.
     expect(
@@ -206,15 +212,25 @@ describe('session harness validation, compatibility & immutability', () => {
 
   test('filterModelsForHarness filters catalog entries by wire_apis', () => {
     const catalog = aicodewithCatalog();
-    expect(Object.keys(filterModelsForHarness(catalog, 'claude-code'))).toEqual([
-      'aicodewith/claude-opus-4-6',
-      'aicodewith/claude-sonnet-4-6',
+    const allIds = Object.keys(catalog);
+    const nonClaudeIds = allIds.filter((id) => !id.startsWith('aicodewith/claude-'));
+    const claudeIds = allIds.filter((id) => id.startsWith('aicodewith/claude-'));
+    expect(claudeIds.length).toBeGreaterThan(0);
+    expect(nonClaudeIds.length).toBeGreaterThan(0);
+
+    // claude-code runs Claude + all universal non-Claude gateway models.
+    expect(Object.keys(filterModelsForHarness(catalog, 'claude-code'))).toEqual(allIds);
+
+    // Non-claude-code harnesses exclude Claude models and keep all non-Claude models.
+    for (const h of ['pi', 'pi-minimal', 'codex', 'deepseek-harness', 'hermes'] as const) {
+      expect(Object.keys(filterModelsForHarness(catalog, h))).toEqual(nonClaudeIds);
+    }
+
+    expect(wireApisForModel('aicodewith/claude-opus-4-6')).toEqual(['anthropic-messages']);
+    expect(wireApisForModel('aicodewith/deepseek-chat')).toEqual([
+      'openai-chat',
+      'openai-responses',
+      'anthropic-messages',
     ]);
-    expect(Object.keys(filterModelsForHarness(catalog, 'codex'))).toEqual([
-      'aicodewith/gpt-5.3-codex',
-      'aicodewith/codex-mini-latest',
-    ]);
-    expect(Object.keys(filterModelsForHarness(catalog, 'pi'))).toEqual(Object.keys(catalog));
-    expect(wireApisForModel('aicodewith/claude-opus-4-6')).toEqual(['anthropic-messages', 'openai-chat']);
   });
 });

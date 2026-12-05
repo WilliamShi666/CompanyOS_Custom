@@ -38,7 +38,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
   pi: {
     id: 'pi',
     displayName: 'Roys Alpha',
-    supportedApis: ['openai-chat', 'anthropic-messages', 'openai-responses'],
+    supportedApis: ['openai-chat', 'openai-responses'],
     optionsSchema: z
       .object({
         codemode: z.enum(['on', 'only', 'off']).optional(),
@@ -50,7 +50,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
   'pi-minimal': {
     id: 'pi-minimal',
     displayName: 'Pi',
-    supportedApis: ['openai-chat'],
+    supportedApis: ['openai-chat', 'openai-responses'],
     optionsSchema: z
       .object({
         context: z.enum(['record', 'summary']).optional(),
@@ -87,7 +87,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
   'deepseek-harness': {
     id: 'deepseek-harness',
     displayName: 'DeepSeek Harness',
-    supportedApis: ['openai-chat', 'anthropic-messages'],
+    supportedApis: ['openai-chat', 'openai-responses'],
     optionsSchema: z
       .object({
         mode: z.enum(['standard', 'code', 'minimal', 'creator']).optional(),
@@ -99,7 +99,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
   hermes: {
     id: 'hermes',
     displayName: 'Hermes',
-    supportedApis: ['openai-chat', 'anthropic-messages', 'openai-responses'],
+    supportedApis: ['openai-chat', 'openai-responses'],
     optionsSchema: z
       .object({
         profile: z.string().min(1).max(64).optional(),

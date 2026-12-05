@@ -10,9 +10,12 @@ import {
 import { resolveCatalogUpstream } from '../models/provider-registry';
 import { llmCredentialTargetOf } from '../../secrets/llm-credential-move';
 import {
+  AICODEWITH_CLAUDE_APIS,
   AICODEWITH_ENV_VAR,
+  AICODEWITH_NON_CLAUDE_APIS,
   DEFAULT_AICODEWITH_BASE_URL,
   aicodewithCatalog,
+  aicodewithProtocolForModel,
   aicodewithProvider,
   normalizeAicodewithBaseUrl,
   resolveAicodewithApiKey,
@@ -36,12 +39,18 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
     expect(customProviderIdError('aicodewith')).toBe('reserved_provider_id');
   });
 
-  test('maps claude-* models to anthropic /v1', () => {
-    expect(aicodewithProvider.supportedApis('claude-sonnet-4-6')).toEqual([
-      'anthropic-messages',
-      'openai-chat',
-    ]);
-    const descriptor = aicodewithProvider.resolveDescriptor('claude-sonnet-4-6', 'test-key-1');
+  test('maps claude-* models to anthropic /v1 with anthropic-messages ONLY', () => {
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'aicodewith/claude-sonnet-4-6']) {
+      expect(aicodewithProvider.supportedApis(model)).toEqual(['anthropic-messages']);
+      expect(aicodewithProtocolForModel(model, DEFAULT_AICODEWITH_BASE_URL)).toEqual({
+        kind: 'anthropic',
+        baseUrl: `${DEFAULT_AICODEWITH_BASE_URL}/v1`,
+        npm: '@ai-sdk/anthropic',
+        supportedApis: AICODEWITH_CLAUDE_APIS,
+      });
+    }
+
+    const descriptor = aicodewithProvider.resolveDescriptor('claude-sonnet-5-5', 'test-key-1');
     expect(descriptor).toMatchObject({
       provider: 'aicodewith',
       kind: 'anthropic',
@@ -49,10 +58,10 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
       apiKey: 'test-key-1',
       billingMode: 'none',
       markup: 0,
-      resolvedModel: 'claude-sonnet-4-6',
+      resolvedModel: 'claude-sonnet-5-5',
       npm: '@ai-sdk/anthropic',
     });
-    expect(resolveCatalogUpstream('aicodewith', 'claude-opus-4-6')).toEqual({
+    expect(resolveCatalogUpstream('aicodewith', 'claude-opus-5-5')).toEqual({
       kind: 'anthropic',
       envVar: AICODEWITH_ENV_VAR,
       baseUrl: `${DEFAULT_AICODEWITH_BASE_URL}/v1`,
@@ -60,11 +69,22 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
     });
   });
 
-  test('maps gpt-5* and codex-* models to openai-responses /chatgpt/v1', () => {
-    for (const model of ['gpt-5.3-codex', 'codex-mini-latest', 'aicodewith/gpt-5.2']) {
+  test('maps gpt-5*, gpt-6*, codex-*, o1*, o3*, o4* to openai-responses /chatgpt/v1 with all 3 wire APIs', () => {
+    for (const model of [
+      'gpt-6.2-sol',
+      'gpt-6.1-sol',
+      'gpt-6-astra',
+      'gpt-5.6-sol',
+      'codex-mini-latest',
+      'o1-pro',
+      'o3-mini',
+      'o4-mini',
+      'aicodewith/gpt-6.2-sol',
+    ]) {
       expect(aicodewithProvider.supportedApis(model)).toEqual([
-        'openai-responses',
         'openai-chat',
+        'openai-responses',
+        'anthropic-messages',
       ]);
       const descriptor = aicodewithProvider.resolveDescriptor(model, 'test-key-2');
       expect(descriptor).toMatchObject({
@@ -77,7 +97,7 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
         npm: '@ai-sdk/openai',
       });
     }
-    expect(resolveCatalogUpstream('aicodewith', 'gpt-5.3-codex')).toEqual({
+    expect(resolveCatalogUpstream('aicodewith', 'gpt-6.2-sol')).toEqual({
       kind: 'openai-responses',
       envVar: AICODEWITH_ENV_VAR,
       baseUrl: `${DEFAULT_AICODEWITH_BASE_URL}/chatgpt/v1`,
@@ -85,9 +105,19 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
     });
   });
 
-  test('maps deepseek-* and other compatible models to openai-compat /v1', () => {
-    for (const model of ['deepseek-chat', 'deepseek-reasoner', 'qwen3-coder']) {
-      expect(aicodewithProvider.supportedApis(model)).toEqual(['openai-chat']);
+  test('maps deepseek, gemini, grok, glm, kimi, minimax, qwen, gpt-4* to openai-compat /v1 with all 3 wire APIs', () => {
+    for (const model of [
+      'deepseek-v4-pro',
+      'deepseek-flash',
+      'gemini-4-neon',
+      'grok-4.7',
+      'glm-5.3',
+      'kimi-k3.1-pro',
+      'minimax-m3.1-flash',
+      'qwen3-coder',
+      'gpt-4o',
+    ]) {
+      expect(aicodewithProvider.supportedApis(model)).toEqual(AICODEWITH_NON_CLAUDE_APIS);
       const descriptor = aicodewithProvider.resolveDescriptor(model, 'test-key-3');
       expect(descriptor).toMatchObject({
         provider: 'aicodewith',
@@ -100,7 +130,7 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
         npm: '@ai-sdk/openai-compatible',
       });
     }
-    expect(resolveCatalogUpstream('aicodewith', 'deepseek-chat')).toEqual({
+    expect(resolveCatalogUpstream('aicodewith', 'deepseek-flash')).toEqual({
       kind: 'openai-compat',
       envVar: AICODEWITH_ENV_VAR,
       baseUrl: `${DEFAULT_AICODEWITH_BASE_URL}/v1`,
@@ -112,13 +142,13 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
     process.env.AICODEWITH_BASE_URL = 'https://proxy.aicodewith.test///';
     expect(normalizeAicodewithBaseUrl()).toBe('https://proxy.aicodewith.test');
     expect(
-      aicodewithProvider.resolveDescriptor('claude-sonnet-4-6', 'k').baseUrl,
+      aicodewithProvider.resolveDescriptor('claude-sonnet-5-5', 'k').baseUrl,
     ).toBe('https://proxy.aicodewith.test/v1');
     expect(
-      aicodewithProvider.resolveDescriptor('gpt-5.3-codex', 'k').baseUrl,
+      aicodewithProvider.resolveDescriptor('gpt-6.2-sol', 'k').baseUrl,
     ).toBe('https://proxy.aicodewith.test/chatgpt/v1');
     expect(
-      aicodewithProvider.resolveDescriptor('claude-sonnet-4-6', 'k', 'https://override.test/').baseUrl,
+      aicodewithProvider.resolveDescriptor('claude-sonnet-5-5', 'k', 'https://override.test/').baseUrl,
     ).toBe('https://override.test/v1');
   });
 
@@ -132,30 +162,48 @@ describe('First-Class Provider Registry & aicodewithProvider', () => {
     expect(resolveAicodewithApiKey('byok-pool-key')).toBe('byok-pool-key');
   });
 
-  test('catalog entries include wire_apis for each protocol family', () => {
+  test('static fallback catalog drops retired slugs and ships current models with accurate wire_apis', () => {
     const catalog = aicodewithCatalog();
-    expect(catalog['aicodewith/claude-opus-4-6']?.wire_apis).toEqual([
-      'anthropic-messages',
-      'openai-chat',
-    ]);
-    expect(catalog['aicodewith/gpt-5.3-codex']?.wire_apis).toEqual([
-      'openai-responses',
-      'openai-chat',
-    ]);
-    expect(catalog['aicodewith/deepseek-chat']?.wire_apis).toEqual(['openai-chat']);
+    expect(catalog['aicodewith/gpt-5.3-codex']).toBeUndefined();
+    expect(catalog['aicodewith/codex-mini-latest']).toBeUndefined();
+
+    expect(catalog['aicodewith/claude-opus-5-5']?.wire_apis).toEqual(['anthropic-messages']);
+    expect(catalog['aicodewith/claude-sonnet-5-5']?.wire_apis).toEqual(['anthropic-messages']);
+    expect(catalog['aicodewith/claude-haiku-5-5']?.wire_apis).toEqual(['anthropic-messages']);
+    expect(catalog['aicodewith/claude-opus-4-6']?.wire_apis).toEqual(['anthropic-messages']);
+    expect(catalog['aicodewith/claude-sonnet-4-6']?.wire_apis).toEqual(['anthropic-messages']);
+
+    for (const nonClaude of [
+      'aicodewith/gpt-6.2-sol',
+      'aicodewith/gpt-6.1-sol',
+      'aicodewith/deepseek-v4-pro',
+      'aicodewith/deepseek-flash',
+      'aicodewith/gemini-4-neon',
+      'aicodewith/glm-5.3',
+      'aicodewith/kimi-k3.1-pro',
+      'aicodewith/minimax-m3.1-flash',
+      'aicodewith/grok-4.7',
+    ]) {
+      expect(catalog[nonClaude]?.wire_apis).toEqual([
+        'openai-chat',
+        'openai-responses',
+        'anthropic-messages',
+      ]);
+      expect(catalog[nonClaude]?.limit?.context).toBeGreaterThanOrEqual(500_000);
+    }
   });
 
   test('aicodewith is discoverable in gatewayModelCatalog, picker-catalog, and credential move mappings', () => {
     const projectCatalog = gatewayModelCatalog('proj-1');
-    expect(projectCatalog['aicodewith/claude-opus-4-6']).toMatchObject({
+    expect(projectCatalog['aicodewith/claude-sonnet-5-5']).toMatchObject({
       provider: 'aicodewith',
       provider_name: 'AICodeWith',
     });
-    expect(gatewayModelCatalog(undefined)['aicodewith/claude-opus-4-6']).toBeUndefined();
+    expect(gatewayModelCatalog(undefined)['aicodewith/claude-sonnet-5-5']).toBeUndefined();
 
     expect(isProviderConnected('aicodewith', new Set(['AICODEWITH_API_KEY']))).toBe(true);
     expect(flagshipRefForEnvVar('AICODEWITH_API_KEY')).toMatch(/^aicodewith\//);
-    expect(labelForModelRef('aicodewith/claude-opus-4-6')).toBe('Claude Opus 4.6 (AICodeWith)');
+    expect(labelForModelRef('aicodewith/claude-sonnet-5-5')).toBe('Claude Sonnet 5.5');
     expect(
       connectedByokPickerModels(new Set(['AICODEWITH_API_KEY'])).some((m) => m.provider === 'aicodewith'),
     ).toBe(true);

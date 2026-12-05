@@ -516,6 +516,7 @@ export const MODEL_SELECTOR_PROVIDER_IDS = [
 
 export const PROVIDER_LABELS: Record<string, string> = {
   platinum: 'Platinum',
+  aicodewith: 'AICodeWith',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   codex: 'ChatGPT subscription',

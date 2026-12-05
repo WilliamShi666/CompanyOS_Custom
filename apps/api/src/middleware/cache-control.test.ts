@@ -63,4 +63,48 @@ describe('response cache protection', () => {
     expect(res.headers.get('cache-control')).toBe('public, max-age=3600, s-maxage=3600');
     expect(res.headers.get('vary')).toBe('Origin, Accept-Encoding');
   });
+
+  test('authenticated JSON response still gets private, no-store without no-transform', async () => {
+    const jsonApp = new Hono();
+    jsonApp.use('*', protectResponseCache);
+    jsonApp.get('/json', (c) => c.json({ ok: true }));
+
+    const res = await jsonApp.request('/json', {
+      headers: { Authorization: 'Bearer synthetic' },
+    });
+    for (const name of ['Cache-Control', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control', 'Surrogate-Control']) {
+      expect(res.headers.get(name)).toBe('private, no-store');
+    }
+  });
+
+  test('preserves no-transform when response sets Cache-Control with no-transform (case-insensitive)', async () => {
+    const streamApp = new Hono();
+    streamApp.use('*', protectResponseCache);
+    streamApp.get('/no-transform', (c) => {
+      c.header('Cache-Control', 'no-cache, No-Transform');
+      return c.text('streamed');
+    });
+
+    const res = await streamApp.request('/no-transform', {
+      headers: { Authorization: 'Bearer synthetic' },
+    });
+    for (const name of ['Cache-Control', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control', 'Surrogate-Control']) {
+      expect(res.headers.get(name)).toBe('private, no-store, no-transform');
+    }
+  });
+
+  test('emits private, no-store, no-transform for text/event-stream even without prior Cache-Control', async () => {
+    const sseApp = new Hono();
+    sseApp.use('*', protectResponseCache);
+    sseApp.get('/events', () => new Response('data: ok\n\n', {
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    }));
+
+    const res = await sseApp.request('/events', {
+      headers: { Authorization: 'Bearer synthetic' },
+    });
+    for (const name of ['Cache-Control', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control', 'Surrogate-Control']) {
+      expect(res.headers.get(name)).toBe('private, no-store, no-transform');
+    }
+  });
 });

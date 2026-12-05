@@ -323,7 +323,7 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
     expect(inserted?.harnessOptions).toEqual({ reasoning_effort: 'high' });
   });
 
-  test('P0 #4: omitted model auto-selects compatible servable model for claude-code and codex when platform/parent default is openai-chat', async () => {
+  test('P0 #4: non-Claude models work cross-harness while Claude parent models auto-select a compatible model for non-Claude harnesses', async () => {
     const claudeRes = await createProjectSession({
       project,
       userId: 'synthetic-user',
@@ -333,7 +333,7 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
     expect(claudeRes.error).toBeUndefined();
     expect(inserted?.harness).toBe('claude-code');
     expect(inserted?.metadata).toMatchObject({
-      model: 'kortix/anthropic/claude-sonnet-4-6',
+      model: 'kortix/deepseek-v4.1-flash',
       model_source: 'platform',
     });
 
@@ -352,7 +352,26 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
     expect(codexCrossHarnessRes.error).toBeUndefined();
     expect(inserted?.harness).toBe('codex');
     expect(inserted?.metadata).toMatchObject({
-      model: 'kortix/openai/gpt-5.3-codex',
+      model: 'kortix/deepseek-v4.1-flash',
+      model_source: 'explicit',
+    });
+
+    resetInserted();
+    selectedSessionId = PARENT_CLAUDE_ID;
+    const codexFromClaudeParentRes = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      callerSessionId: PARENT_CLAUDE_ID,
+      body: {
+        harness: 'codex',
+        runtime_context: { 'kortix.parent_model': 'kortix/anthropic/claude-sonnet-4-6' },
+      },
+    });
+    expect(codexFromClaudeParentRes.error).toBeUndefined();
+    expect(inserted?.harness).toBe('codex');
+    expect(inserted?.metadata).toMatchObject({
+      model: 'kortix/deepseek-v4.1-flash',
       model_source: 'platform',
     });
 
@@ -380,13 +399,13 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
     expect(defaultAgentRes.error).toBeUndefined();
     expect(inserted?.harness).toBe('codex');
     expect(inserted?.metadata).toMatchObject({
-      model: 'kortix/openai/gpt-5.3-codex',
+      model: 'kortix/deepseek-v4.1-flash',
       model_source: 'platform',
     });
   });
 
-  test('P0 #4: explicitly passing an incompatible body.model still fails with 400 model_incompatible_with_harness', async () => {
-    const claudeBad = await createProjectSession({
+  test('P0 #4: explicitly passing a Claude model to a non-Claude harness fails with 400 model_incompatible_with_harness while non-Claude works on claude-code', async () => {
+    const claudeWithNonClaude = await createProjectSession({
       project,
       userId: 'synthetic-user',
       requestingPrincipalType: 'human',
@@ -395,13 +414,10 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
         model: 'deepseek-v4.1-flash',
       },
     });
-    expect(claudeBad.error).toMatchObject({
-      status: 400,
-      body: { code: 'model_incompatible_with_harness', harness: 'claude-code' },
-    });
-    expect(Array.isArray(claudeBad.error?.body.compatible_models)).toBe(true);
-    expect(inserted).toBeUndefined();
+    expect(claudeWithNonClaude.error).toBeUndefined();
+    expect(inserted?.harness).toBe('claude-code');
 
+    resetInserted();
     const codexBad = await createProjectSession({
       project,
       userId: 'synthetic-user',
@@ -416,6 +432,22 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
       body: { code: 'model_incompatible_with_harness', harness: 'codex' },
     });
     expect(Array.isArray(codexBad.error?.body.compatible_models)).toBe(true);
+    expect(inserted).toBeUndefined();
+
+    const piBad = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: {
+        harness: 'pi',
+        model: 'anthropic/claude-sonnet-4-6',
+      },
+    });
+    expect(piBad.error).toMatchObject({
+      status: 400,
+      body: { code: 'model_incompatible_with_harness', harness: 'pi' },
+    });
+    expect(Array.isArray(piBad.error?.body.compatible_models)).toBe(true);
     expect(inserted).toBeUndefined();
   });
 });

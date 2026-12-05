@@ -113,6 +113,48 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
+/**
+ * Resolve a block ID for streaming delta blocks (`text` / `reasoning`) so two
+ * blocks of different types within the same message can never share a `block.id`.
+ * When `candidateId` is already occupied by a block of a different type, maps
+ * deterministically to `${candidateId}:${desiredType}` (reused on subsequent
+ * deltas for the same `(candidateId, desiredType)`).
+ */
+function resolveTypedBlockId(
+  blocks: readonly SessionLogBlock[],
+  candidateId: string,
+  desiredType: SessionLogBlock['type'],
+): string {
+  const exact = blocks.find((b) => b.id === candidateId)
+  if (!exact || exact.type === desiredType) return candidateId
+  const base = `${candidateId}:${desiredType}`
+  const suffixed = blocks.find((b) => b.id === base)
+  if (!suffixed || suffixed.type === desiredType) return base
+  let n = 2
+  for (;;) {
+    const next = `${base}:${n}`
+    const existing = blocks.find((b) => b.id === next)
+    if (!existing || existing.type === desiredType) return next
+    n += 1
+  }
+}
+
+/** Resolve a strictly unused block ID when inserting a new non-delta block (e.g. `tool_call`). */
+function resolveNewBlockId(
+  blocks: readonly SessionLogBlock[],
+  candidateId: string,
+  desiredType: SessionLogBlock['type'],
+): string {
+  if (!blocks.some((b) => b.id === candidateId)) return candidateId
+  const base = `${candidateId}:${desiredType}`
+  if (!blocks.some((b) => b.id === base)) return base
+  let n = 2
+  while (blocks.some((b) => b.id === `${base}:${n}`)) {
+    n += 1
+  }
+  return `${base}:${n}`
+}
+
 function closeOpenToolCall(block: ToolCallBlock, nowIso: string): { block: ToolCallBlock; changed: boolean } {
   const isOpen = block.status === 'pending' || block.status === 'running' || !block.result
   if (!isOpen) return { block, changed: false }
@@ -407,10 +449,13 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
   appendTextDelta(threadId: string, messageId: string, blockId: string, delta: string): void {
     const message = this.getMessage(messageId)
     if (!message) return
-    let block = message.blocks.find((b): b is Extract<SessionLogBlock, { type: 'text' }> => b.type === 'text' && b.id === blockId)
+    const resolvedId = resolveTypedBlockId(message.blocks, blockId, 'text')
+    let block = message.blocks.find(
+      (b): b is Extract<SessionLogBlock, { type: 'text' }> => b.type === 'text' && b.id === resolvedId,
+    )
     let created = false
     if (!block) {
-      block = { type: 'text', id: blockId, text: '' }
+      block = { type: 'text', id: resolvedId, text: '' }
       message.blocks.push(block)
       created = true
     }
@@ -418,18 +463,19 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     this.updatedAt = this.nowIso()
     this.touchAgent(threadId, { turnActive: true, currentAction: 'Writing response', currentTool: null })
     if (created) this.publishLiveMessage(message)
-    this.publishLiveDelta(threadId, messageId, blockId, delta)
+    this.publishLiveDelta(threadId, messageId, resolvedId, delta)
   }
 
   appendReasoningDelta(threadId: string, messageId: string, blockId: string, delta: string): void {
     const message = this.getMessage(messageId)
     if (!message) return
+    const resolvedId = resolveTypedBlockId(message.blocks, blockId, 'reasoning')
     let block = message.blocks.find(
-      (b): b is Extract<SessionLogBlock, { type: 'reasoning' }> => b.type === 'reasoning' && b.id === blockId,
+      (b): b is Extract<SessionLogBlock, { type: 'reasoning' }> => b.type === 'reasoning' && b.id === resolvedId,
     )
     let created = false
     if (!block) {
-      block = { type: 'reasoning', id: blockId, text: '' }
+      block = { type: 'reasoning', id: resolvedId, text: '' }
       message.blocks.push(block)
       created = true
     }
@@ -437,7 +483,7 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     this.updatedAt = this.nowIso()
     this.touchAgent(threadId, { turnActive: true, currentAction: 'Reasoning' })
     if (created) this.publishLiveMessage(message)
-    this.publishLiveDelta(threadId, messageId, blockId, delta)
+    this.publishLiveDelta(threadId, messageId, resolvedId, delta)
   }
 
   upsertToolCall(
@@ -462,9 +508,10 @@ export class ExternalSessionLogAdapter implements SessionLogPort {
     const nowIso = this.nowIso()
     let block = message.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === call.callId)
     if (!block) {
+      const blockId = resolveNewBlockId(message.blocks, call.blockId ?? `${messageId}-tc-${call.callId}`, 'tool_call')
       const created: ToolCallBlock = {
         type: 'tool_call',
-        id: call.blockId ?? `${messageId}-tc-${call.callId}`,
+        id: blockId,
         call_id: call.callId,
         name: call.name,
         kind: call.kind ?? inferToolKind(call.name),

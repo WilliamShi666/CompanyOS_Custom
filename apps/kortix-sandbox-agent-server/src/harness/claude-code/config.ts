@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { HARNESS_REGISTRY, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import type { Config } from '@/lib/config/config'
-import { resolveIsolatedHarnessStateDir } from '../shared/external-env'
+import { normalizeExternalModelId, resolveIsolatedHarnessStateDir } from '../shared/external-env'
 
 export const CLAUDE_CODE_ADAPTER_VERSION = '1.0.0'
 export const DEFAULT_CLAUDE_BINARY_PATH = '/opt/kortix/claude/bin/claude'
@@ -57,12 +57,12 @@ export function loadClaudeCodeEnvironment(env: NodeJS.ProcessEnv = process.env):
   const runtimeStateDir = resolveKortixRuntimeStateDirectory(env)
   const claudeConfigDir = resolveIsolatedHarnessStateDir('claude-code', runtimeStateDir)
   const claudeHarnessOptions = parseClaudeCodeHarnessOptions(env.KORTIX_HARNESS_OPTIONS)
-  const rawModel = env.KORTIX_MODEL?.trim() || ''
+  const claudeModel = normalizeExternalModelId(env.KORTIX_MODEL)
   return {
     claudeConfigDir,
     claudeExecutablePath: resolveClaudeCodeExecutable(env),
     claudeHarnessOptions,
-    claudeModel: rawModel || null,
+    claudeModel,
   }
 }
 

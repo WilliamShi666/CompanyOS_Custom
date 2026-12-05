@@ -10,17 +10,52 @@ import { getFirstClassProvider } from '../providers/registry';
 import { getRuntimeManagedModel, isKnownManagedModelId } from './managed-models';
 import { resolveCatalogUpstream } from './provider-registry';
 
-const OPENAI_RESPONSES_PREFIXES = ['gpt-5', 'codex-', 'o1', 'o3', 'o4'] as const;
+export const CLAUDE_WIRE_APIS: readonly WireDialect[] = ['anthropic-messages'];
+export const UNIVERSAL_NON_CLAUDE_WIRE_APIS: readonly WireDialect[] = [
+  'openai-chat',
+  'openai-responses',
+  'anthropic-messages',
+];
 
-export function wireApisForUpstreamKind(kind: string): readonly WireDialect[] {
-  if (kind === 'anthropic') return ['anthropic-messages', 'openai-chat'];
-  if (kind === 'openai-responses') return ['openai-responses', 'openai-chat'];
-  return ['openai-chat'];
+/**
+ * True when `modelId` identifies an Anthropic Claude model across any route
+ * (`claude-agent/*`, `anthropic/*`, bare/managed `claude-*`, `kortix/claude-*`,
+ * Bedrock `*anthropic.claude*`, OpenRouter `openrouter/anthropic/claude-*`,
+ * `aicodewith/claude-*`, `platinum/claude-*`, etc.).
+ */
+export function isClaudeModelId(modelId: string): boolean {
+  const normalized = modelId.trim().toLowerCase();
+  if (!normalized) return false;
+  if (isClaudeAgentModelRef(normalized)) return true;
+
+  const slash = normalized.indexOf('/');
+  if (slash === -1) {
+    return normalized.startsWith('claude-') || normalized.includes('anthropic.claude');
+  }
+
+  const provider = normalized.slice(0, slash);
+  const rest = normalized.slice(slash + 1);
+  if (!rest) return false;
+  if (provider === 'anthropic' || provider === 'claude-agent') return true;
+  if (rest.startsWith('claude-') || rest.includes('anthropic.claude')) return true;
+
+  const segments = rest.split('/');
+  const leaf = segments[segments.length - 1] ?? '';
+  return leaf.startsWith('claude-') || segments.includes('anthropic');
+}
+
+export function wireApisForUpstreamKind(_kind: string): readonly WireDialect[] {
+  return UNIVERSAL_NON_CLAUDE_WIRE_APIS;
 }
 
 /**
  * Determine the supported wire dialects for a model ref when known, or `null`
  * if the model cannot be mapped to a known provider or managed lineup entry.
+ *
+ * Cross-harness policy:
+ * - Claude models are Anthropic-Messages only (restricted to `claude-code`).
+ * - All non-Claude gateway models support all 3 wire dialects via the gateway's
+ *   bidirectional `/chat/completions`, `/responses`, and `/messages` translators.
  */
 export function wireApisForModel(
   modelRef: string,
@@ -29,17 +64,18 @@ export function wireApisForModel(
   const wire = toWireModel(modelRef);
   if (!wire || wire === 'auto' || wire === 'kortix/auto') return null;
 
-  if (isClaudeAgentModelRef(wire)) return ['anthropic-messages'];
+  if (isClaudeAgentModelRef(wire)) return CLAUDE_WIRE_APIS;
 
   const slash = wire.indexOf('/');
   if (slash === -1) {
+    if (isClaudeModelId(wire)) return CLAUDE_WIRE_APIS;
     if (
       getRuntimeManagedModel(wire) ||
       isKnownManagedModelId(wire) ||
       options?.explicitProvider === 'kortix' ||
       modelRef.trim().startsWith('kortix/')
     ) {
-      return ['openai-chat'];
+      return UNIVERSAL_NON_CLAUDE_WIRE_APIS;
     }
     return null;
   }
@@ -51,20 +87,23 @@ export function wireApisForModel(
   const firstClass = getFirstClassProvider(provider);
   if (firstClass) return firstClass.supportedApis(bare);
 
-  if (provider === 'codex') return ['openai-responses', 'openai-chat'];
-  if (provider === 'anthropic') return ['anthropic-messages', 'openai-chat'];
-  if (provider === 'platinum') return ['openai-chat'];
-  if (provider === 'openai') {
-    return OPENAI_RESPONSES_PREFIXES.some((prefix) => bare.startsWith(prefix))
-      ? ['openai-responses', 'openai-chat']
-      : ['openai-chat'];
+  if (isClaudeModelId(wire)) return CLAUDE_WIRE_APIS;
+
+  if (
+    provider === 'codex' ||
+    provider === 'openai' ||
+    provider === 'platinum' ||
+    provider === 'deepseek' ||
+    provider === 'google'
+  ) {
+    return UNIVERSAL_NON_CLAUDE_WIRE_APIS;
   }
 
   const upstream = resolveCatalogUpstream(provider, bare);
   if (upstream) return wireApisForUpstreamKind(upstream.kind);
 
   if (options?.customProviderIds?.has(provider) || options?.explicitProvider === provider) {
-    return ['openai-chat'];
+    return UNIVERSAL_NON_CLAUDE_WIRE_APIS;
   }
 
   return null;

@@ -97,14 +97,34 @@ describe('harness-registry', () => {
     }
   });
 
+  test('registers exact supportedApis for all 6 harnesses', () => {
+    expect(HARNESS_REGISTRY.pi.supportedApis).toEqual(['openai-chat', 'openai-responses']);
+    expect(HARNESS_REGISTRY['pi-minimal'].supportedApis).toEqual(['openai-chat', 'openai-responses']);
+    expect(HARNESS_REGISTRY.codex.supportedApis).toEqual(['openai-responses']);
+    expect(HARNESS_REGISTRY['deepseek-harness'].supportedApis).toEqual(['openai-chat', 'openai-responses']);
+    expect(HARNESS_REGISTRY.hermes.supportedApis).toEqual(['openai-chat', 'openai-responses']);
+    expect(HARNESS_REGISTRY['claude-code'].supportedApis).toEqual(['anthropic-messages']);
+  });
+
   test('checks model wire dialect compatibility per harness', () => {
+    // Claude-only models (['anthropic-messages']) run ONLY on claude-code.
     expect(isModelCompatibleWithHarness('claude-code', ['anthropic-messages'])).toBe(true);
+    for (const nonClaudeHarness of ['pi', 'pi-minimal', 'codex', 'deepseek-harness', 'hermes'] as const) {
+      expect(isModelCompatibleWithHarness(nonClaudeHarness, ['anthropic-messages'])).toBe(false);
+    }
+
+    // Universal non-Claude gateway models run across all 6 harnesses.
+    const universal = ['openai-chat', 'openai-responses', 'anthropic-messages'] as const;
+    for (const id of HARNESS_IDS) {
+      expect(isModelCompatibleWithHarness(id, universal)).toBe(true);
+    }
+
     expect(isModelCompatibleWithHarness('claude-code', ['openai-chat'])).toBe(false);
     expect(isModelCompatibleWithHarness('codex', ['openai-responses'])).toBe(true);
-    expect(isModelCompatibleWithHarness('codex', ['anthropic-messages'])).toBe(false);
+    expect(isModelCompatibleWithHarness('codex', ['openai-chat'])).toBe(false);
     expect(isModelCompatibleWithHarness('pi-minimal', ['openai-chat'])).toBe(true);
-    expect(isModelCompatibleWithHarness('pi-minimal', ['anthropic-messages'])).toBe(false);
-    expect(isModelCompatibleWithHarness('deepseek-harness', ['anthropic-messages'])).toBe(true);
+    expect(isModelCompatibleWithHarness('pi-minimal', ['openai-responses'])).toBe(true);
+    expect(isModelCompatibleWithHarness('deepseek-harness', ['openai-responses'])).toBe(true);
     expect(isModelCompatibleWithHarness('hermes', ['openai-responses'])).toBe(true);
     expect(isModelCompatibleWithHarness('pi', [])).toBe(false);
   });

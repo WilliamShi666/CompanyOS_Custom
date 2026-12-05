@@ -17,14 +17,24 @@
 export type ResponsesContentPart = Record<string, unknown> & { type: string };
 
 export interface ResponsesInputItem {
-  type?: string; // 'message' | 'function_call' | 'function_call_output' | 'reasoning' | undefined (bare message)
+  type?: string; // 'message' | 'function_call' | 'function_call_output' | 'custom_tool_call' | 'custom_tool_call_output' | 'reasoning' | undefined (bare message)
   role?: 'user' | 'assistant' | 'system' | 'developer';
   content?: string | ResponsesContentPart[];
   call_id?: string;
   name?: string;
   arguments?: string;
+  input?: string | Record<string, unknown>;
   output?: string | Record<string, unknown>;
   [key: string]: unknown;
+}
+
+export interface ResponsesToChatOptions {
+  /**
+   * When explicitly `false`, omit `reasoning` / `reasoning_effort` from the
+   * translated chat.completions body so non-reasoning upstreams do not 400 on
+   * Codex CLI's default `reasoning: { effort: 'medium' }`.
+   */
+  supportsReasoning?: boolean;
 }
 
 export interface ResponsesRequest {
@@ -100,11 +110,19 @@ function collapseTextIfSingle(parts: Record<string, unknown>[]): string | Record
 function pushResponsesInputItem(item: ResponsesInputItem, out: Record<string, unknown>[]): void {
   const type = item.type ?? 'message';
 
-  if (type === 'function_call') {
+  if (type === 'function_call' || type === 'custom_tool_call') {
+    const args =
+      type === 'custom_tool_call'
+        ? typeof item.input === 'string'
+          ? JSON.stringify({ input: item.input })
+          : typeof item.arguments === 'string'
+            ? item.arguments
+            : JSON.stringify(item.input ?? {})
+        : (item.arguments ?? '{}');
     const toolCall = {
       id: item.call_id,
       type: 'function',
-      function: { name: item.name, arguments: item.arguments ?? '{}' },
+      function: { name: item.name, arguments: args },
     };
     const last = out[out.length - 1];
     if (last && last.role === 'assistant' && Array.isArray(last.tool_calls)) {
@@ -115,7 +133,7 @@ function pushResponsesInputItem(item: ResponsesInputItem, out: Record<string, un
     return;
   }
 
-  if (type === 'function_call_output') {
+  if (type === 'function_call_output' || type === 'custom_tool_call_output') {
     const output = item.output;
     const text = typeof output === 'string' ? output : JSON.stringify(output ?? '');
     out.push({ role: 'tool', tool_call_id: item.call_id, content: text });
@@ -137,35 +155,72 @@ function pushResponsesInputItem(item: ResponsesInputItem, out: Record<string, un
 
 function translateResponsesTools(tools: unknown): Record<string, unknown>[] | undefined {
   if (!Array.isArray(tools) || tools.length === 0) return undefined;
-  return tools
-    .filter((tool): tool is Record<string, unknown> => Boolean(tool) && typeof tool === 'object')
-    .map((tool) => {
-      // Responses tools are already flat ({type:'function', name, ...});
-      // chat.completions nests the function fields under `function`.
-      if (tool.type && tool.type !== 'function') return tool;
-      return {
+  const translated: Record<string, unknown>[] = [];
+  for (const raw of tools) {
+    if (!raw || typeof raw !== 'object') continue;
+    const tool = raw as Record<string, unknown>;
+    const toolType = typeof tool.type === 'string' ? tool.type : 'function';
+
+    if (toolType === 'function') {
+      if (typeof tool.name !== 'string' || !tool.name) continue;
+      translated.push({
         type: 'function',
         function: {
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters ?? { type: 'object', properties: {} },
         },
-      };
-    });
+      });
+      continue;
+    }
+
+    if (toolType === 'custom') {
+      // Codex CLI sends custom grammar tools like `{ type: 'custom', name: 'apply_patch', ... }`.
+      // `/chat/completions` upstreams reject raw `type: 'custom'`, so wrap them as a
+      // standard function tool taking a single string `input`.
+      if (typeof tool.name !== 'string' || !tool.name) continue;
+      translated.push({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description:
+            typeof tool.description === 'string' && tool.description
+              ? tool.description
+              : tool.name,
+          parameters: {
+            type: 'object',
+            properties: { input: { type: 'string' } },
+            required: ['input'],
+          },
+        },
+      });
+      continue;
+    }
+
+    // Drop Responses-only built-in tool types (e.g. `web_search`, `file_search`,
+    // `code_interpreter`) that `/chat/completions` upstreams do not accept.
+  }
+  return translated.length > 0 ? translated : undefined;
 }
 
 function translateResponsesToolChoice(toolChoice: unknown): unknown {
   if (typeof toolChoice === 'string') return toolChoice; // 'auto' | 'none' | 'required' pass through verbatim
   if (toolChoice == null || typeof toolChoice !== 'object') return undefined;
   const type = (toolChoice as { type?: unknown }).type;
-  if (type === 'function' && typeof (toolChoice as { name?: unknown }).name === 'string') {
+  if (
+    (type === 'function' || type === 'custom') &&
+    typeof (toolChoice as { name?: unknown }).name === 'string'
+  ) {
     return { type: 'function', function: { name: (toolChoice as { name: string }).name } };
   }
   return undefined;
 }
 
 // Responses API request -> OpenAI chat.completions body.
-export function responsesToChat(body: ResponsesRequest): Record<string, unknown> {
+export function responsesToChat(
+  body: ResponsesRequest,
+  opts?: ResponsesToChatOptions,
+): Record<string, unknown> {
   const messages: Record<string, unknown>[] = [];
   if (body.instructions) messages.push({ role: 'system', content: body.instructions });
 
@@ -187,8 +242,16 @@ export function responsesToChat(body: ResponsesRequest): Record<string, unknown>
   if (typeof body.parallel_tool_calls === 'boolean') out.parallel_tool_calls = body.parallel_tool_calls;
 
   // Forward both the nested shape (`buildAiSdkArgs` reads `reasoning.effort`
-  // first) and the flat `reasoning_effort` fallback other transports read.
-  if (body.reasoning && typeof body.reasoning === 'object') {
+  // first) and the flat `reasoning_effort` fallback other transports read —
+  // unless the target model is explicitly non-reasoning (`supportsReasoning: false`),
+  // in which case omit them so Codex's default `reasoning: { effort: 'medium' }`
+  // does not cause 400 errors on non-reasoning upstreams.
+  if (
+    opts?.supportsReasoning !== false &&
+    body.reasoning &&
+    typeof body.reasoning === 'object' &&
+    Object.keys(body.reasoning).length > 0
+  ) {
     out.reasoning = body.reasoning;
     if (typeof body.reasoning.effort === 'string') out.reasoning_effort = body.reasoning.effort;
   }
@@ -243,9 +306,23 @@ export function chatJsonToResponsesObject(data: Record<string, unknown>): Record
   const message = (choice?.message as Record<string, unknown>) ?? {};
 
   const output: Record<string, unknown>[] = [];
+  const reasoningText =
+    typeof message.reasoning_content === 'string' && message.reasoning_content
+      ? message.reasoning_content
+      : typeof message.reasoning === 'string' && message.reasoning
+        ? message.reasoning
+        : '';
   const text = typeof message.content === 'string' ? message.content : '';
   const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
 
+  if (reasoningText) {
+    output.push({
+      type: 'reasoning',
+      id: responsesId('rs', undefined),
+      status: 'completed',
+      summary: [{ type: 'summary_text', text: reasoningText }],
+    });
+  }
   if (text) {
     output.push({
       type: 'message',
@@ -290,6 +367,7 @@ interface ResponsesSseState {
   createdSent: boolean;
   finished: boolean;
   nextOutputIndex: number;
+  reasoningItem: { outputIndex: number; itemId: string; text: string } | null;
   textItem: { outputIndex: number; itemId: string; text: string } | null;
   toolCalls: Map<number, { outputIndex: number; itemId: string; callId: string; name: string; arguments: string }>;
   finishReason: string | null;
@@ -317,6 +395,74 @@ function ensureCreated(
   };
   controller.enqueue(sseFrame(encoder, 'response.created', { type: 'response.created', response }));
   controller.enqueue(sseFrame(encoder, 'response.in_progress', { type: 'response.in_progress', response }));
+}
+
+function ensureReasoningItem(
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  encoder: TextEncoder,
+  state: ResponsesSseState,
+): { outputIndex: number; itemId: string } {
+  if (state.reasoningItem) return state.reasoningItem;
+  const outputIndex = state.nextOutputIndex++;
+  const itemId = responsesId('rs', undefined);
+  state.reasoningItem = { outputIndex, itemId, text: '' };
+  controller.enqueue(
+    sseFrame(encoder, 'response.output_item.added', {
+      type: 'response.output_item.added',
+      output_index: outputIndex,
+      item: { type: 'reasoning', id: itemId, status: 'in_progress', summary: [] },
+    }),
+  );
+  controller.enqueue(
+    sseFrame(encoder, 'response.reasoning_summary_part.added', {
+      type: 'response.reasoning_summary_part.added',
+      item_id: itemId,
+      output_index: outputIndex,
+      summary_index: 0,
+      part: { type: 'summary_text', text: '' },
+    }),
+  );
+  return state.reasoningItem;
+}
+
+function closeReasoningItem(
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  encoder: TextEncoder,
+  state: ResponsesSseState,
+): void {
+  if (!state.reasoningItem) return;
+  const { outputIndex, itemId, text } = state.reasoningItem;
+  controller.enqueue(
+    sseFrame(encoder, 'response.reasoning_summary_text.done', {
+      type: 'response.reasoning_summary_text.done',
+      item_id: itemId,
+      output_index: outputIndex,
+      summary_index: 0,
+      text,
+    }),
+  );
+  controller.enqueue(
+    sseFrame(encoder, 'response.reasoning_summary_part.done', {
+      type: 'response.reasoning_summary_part.done',
+      item_id: itemId,
+      output_index: outputIndex,
+      summary_index: 0,
+      part: { type: 'summary_text', text },
+    }),
+  );
+  controller.enqueue(
+    sseFrame(encoder, 'response.output_item.done', {
+      type: 'response.output_item.done',
+      output_index: outputIndex,
+      item: {
+        type: 'reasoning',
+        id: itemId,
+        status: 'completed',
+        summary: [{ type: 'summary_text', text }],
+      },
+    }),
+  );
+  state.reasoningItem = null;
 }
 
 function ensureTextItem(
@@ -406,7 +552,28 @@ function handleOpenAiChunk(
   if (!choice) return;
   const delta = (choice.delta as Record<string, unknown>) ?? {};
 
+  const reasoningDelta =
+    typeof delta.reasoning_content === 'string' && delta.reasoning_content
+      ? delta.reasoning_content
+      : typeof delta.reasoning === 'string' && delta.reasoning
+        ? delta.reasoning
+        : null;
+  if (reasoningDelta) {
+    const item = ensureReasoningItem(controller, encoder, state);
+    state.reasoningItem!.text += reasoningDelta;
+    controller.enqueue(
+      sseFrame(encoder, 'response.reasoning_summary_text.delta', {
+        type: 'response.reasoning_summary_text.delta',
+        item_id: item.itemId,
+        output_index: item.outputIndex,
+        summary_index: 0,
+        delta: reasoningDelta,
+      }),
+    );
+  }
+
   if (typeof delta.content === 'string' && delta.content) {
+    closeReasoningItem(controller, encoder, state);
     const item = ensureTextItem(controller, encoder, state);
     state.textItem!.text += delta.content;
     controller.enqueue(
@@ -427,9 +594,11 @@ function handleOpenAiChunk(
     const fn = (toolCall.function as Record<string, unknown>) ?? {};
     let pending = state.toolCalls.get(openAiIndex);
     if (!pending) {
-      // A tool call starting mid-stream closes any open text block first, so
-      // Codex CLI (which renders items strictly by output_index order) never
-      // sees a text delta interleaved after a function call has started.
+      // A tool call starting mid-stream closes any open reasoning/text block
+      // first, so Codex CLI (which renders items strictly by output_index
+      // order) never sees reasoning/text deltas interleaved after a function
+      // call has started.
+      closeReasoningItem(controller, encoder, state);
       closeTextItem(controller, encoder, state);
       const outputIndex = state.nextOutputIndex++;
       const itemId = responsesId('fc', undefined);
@@ -472,6 +641,7 @@ function finishResponsesStream(
   if (state.finished) return;
   state.finished = true;
   ensureCreated(controller, encoder, state);
+  closeReasoningItem(controller, encoder, state);
   closeTextItem(controller, encoder, state);
 
   const outputItems: Record<string, unknown>[] = [];
@@ -530,6 +700,7 @@ function failResponsesStream(
   if (state.finished) return;
   state.finished = true;
   ensureCreated(controller, encoder, state);
+  closeReasoningItem(controller, encoder, state);
   closeTextItem(controller, encoder, state);
   const message = typeof error.message === 'string' ? error.message : 'upstream error';
   const code = typeof error.code === 'string' || typeof error.code === 'number' ? String(error.code) : 'server_error';
@@ -566,6 +737,7 @@ export function chatSseToResponsesSse(
     createdSent: false,
     finished: false,
     nextOutputIndex: 0,
+    reasoningItem: null,
     textItem: null,
     toolCalls: new Map(),
     finishReason: null,

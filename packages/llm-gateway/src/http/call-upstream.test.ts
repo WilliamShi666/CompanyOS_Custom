@@ -45,6 +45,27 @@ describe('callUpstream OpenAI-compatible passthrough', () => {
     expect(JSON.parse(String(received?.init.body))).toMatchObject({ model: 'provider-model' });
   });
 
+  test('strips reasoning and reasoning_effort for explicitly non-reasoning openai-compat models', async () => {
+    let sentBody: Record<string, unknown> | undefined;
+    await callUpstream(
+      {
+        model: 'requested',
+        messages: [{ role: 'user', content: 'hello' }],
+        reasoning: { effort: 'medium', summary: 'auto' },
+        reasoning_effort: 'medium',
+      },
+      { ...descriptor, reasoning: false },
+      {
+        fetchImpl: async (_input, init) => {
+          sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+          return new Response(JSON.stringify({ id: '1', choices: [] }), { status: 200 });
+        },
+      },
+    );
+    expect(sentBody?.reasoning).toBeUndefined();
+    expect(sentBody?.reasoning_effort).toBeUndefined();
+  });
+
   test('does not dispatch when the client already aborted', async () => {
     const controller = new AbortController();
     controller.abort();

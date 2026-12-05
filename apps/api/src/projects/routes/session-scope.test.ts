@@ -528,15 +528,15 @@ describe('PUT model — harness compatibility gate', () => {
       body: JSON.stringify(body),
     });
 
-  test('rejects an incompatible model switch for the session harness with 400 and suggestions', async () => {
-    sessionRow.harness = 'claude-code';
-    const response = await putModel({ model: 'aicodewith/deepseek-chat' });
+  test('rejects an incompatible Claude model switch on a non-Claude harness with 400 and suggestions', async () => {
+    sessionRow.harness = 'codex';
+    const response = await putModel({ model: 'aicodewith/claude-sonnet-5-5' });
     expect(response.status).toBe(400);
     const body = await response.json();
     expect(body).toMatchObject({
       code: 'model_incompatible_with_harness',
-      harness: 'claude-code',
-      supported_apis: ['anthropic-messages'],
+      harness: 'codex',
+      supported_apis: ['openai-responses'],
     });
     expect(Array.isArray(body.compatible_models)).toBe(true);
     expect(body.compatible_models.length).toBeGreaterThan(0);

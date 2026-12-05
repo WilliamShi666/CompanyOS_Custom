@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { HARNESS_REGISTRY, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
-import { resolveIsolatedHarnessStateDir } from '../shared/external-env'
+import { normalizeExternalModelId, resolveIsolatedHarnessStateDir } from '../shared/external-env'
 
 export const HERMES_ADAPTER_VERSION = '1.0.0'
 export const DEFAULT_HERMES_BINARY_PATH = '/opt/kortix/hermes/venv/bin/hermes'
@@ -85,7 +85,7 @@ export function loadHermesEnvironment(env: NodeJS.ProcessEnv = process.env): Her
   const runtimeStateDir = resolveKortixRuntimeStateDirectory(env)
   const hermesHome = resolveIsolatedHarnessStateDir('hermes', runtimeStateDir)
   const hermesHarnessOptions = parseHermesHarnessOptions(env.KORTIX_HARNESS_OPTIONS)
-  const hermesModel = env.KORTIX_MODEL?.trim() || null
+  const hermesModel = normalizeExternalModelId(env.KORTIX_MODEL)
   return {
     hermesHome,
     hermesExecutablePath: resolveHermesExecutable(env),

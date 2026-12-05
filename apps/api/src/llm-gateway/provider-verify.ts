@@ -31,6 +31,7 @@ import { runtimeModelCatalog } from './models/runtime-catalog';
 import { fetchPlatinumModels, PlatinumModelsError } from './models/managed-models';
 import { resolveCatalogUpstream } from './models/provider-registry';
 import { getFirstClassProvider } from './providers/registry';
+import { getCachedAicodewithModelIds } from './providers/aicodewith-models';
 import { assertGatewayBudget, GatewayBudgetExceededError } from './hooks';
 import { recordAccountKeyVerification } from '../secrets/account-resource';
 
@@ -55,8 +56,31 @@ export interface ProviderVerifyDeps {
 // tripping any model-specific quirks (long cold-start, stricter capacity
 // limits) a flagship reasoning model might have.
 const CHEAP_MODEL_HINTS = ['nano', 'mini', 'flash', 'haiku', 'lite', 'small'];
+// Preferred cheap, fast, authenticated completion targets for AICodeWith
+// (`/v1/models` can succeed without credentials, so key verification must hit
+// an authenticated completion endpoint to catch 401/403 keys).
+const AICODEWITH_VERIFY_PREFERRED_MODELS = [
+  'deepseek-flash',
+  'minimax-m3.1-flash',
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
+] as const;
 
 function defaultPickVerificationModel(providerId: string): string | null {
+  if (providerId === 'aicodewith') {
+    const cachedIds = getCachedAicodewithModelIds();
+    const ids = cachedIds?.length
+      ? cachedIds
+      : (getFirstClassProvider(providerId)?.catalogModels?.().map((m) => m.id) ?? []);
+    if (ids.length === 0) return null;
+    const preferred = AICODEWITH_VERIFY_PREFERRED_MODELS.find((id) => ids.includes(id));
+    if (preferred) return `${providerId}/${preferred}`;
+    const cheap = ids.find((id) =>
+      CHEAP_MODEL_HINTS.some((hint) => id.toLowerCase().includes(hint)),
+    );
+    return `${providerId}/${cheap ?? ids[0]!}`;
+  }
+
   const provider = runtimeModelCatalog.snapshot().providers.find((p) => p.id === providerId);
   const models: ReadonlyArray<{ id: string }> = provider?.models.length
     ? provider.models

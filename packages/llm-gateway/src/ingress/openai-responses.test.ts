@@ -73,6 +73,19 @@ describe('responsesToChat', () => {
     expect(out.reasoning_effort).toBe('high');
   });
 
+  test('omits reasoning and reasoning_effort when supportsReasoning is false or reasoning object is empty', () => {
+    const nonReasoning = responsesToChat(
+      { model: 'deepseek/deepseek-chat', input: 'hi', reasoning: { effort: 'medium', summary: 'auto' } },
+      { supportsReasoning: false },
+    );
+    expect(nonReasoning.reasoning).toBeUndefined();
+    expect(nonReasoning.reasoning_effort).toBeUndefined();
+
+    const emptyReasoning = responsesToChat({ model: 'x', input: 'hi', reasoning: {} });
+    expect(emptyReasoning.reasoning).toBeUndefined();
+    expect(emptyReasoning.reasoning_effort).toBeUndefined();
+  });
+
   test('flattens Responses tools ({type,name,parameters}) to chat.completions {type,function:{name,parameters}}', () => {
     const out = responsesToChat({
       model: 'codex/gpt-6-sol',
@@ -81,6 +94,103 @@ describe('responsesToChat', () => {
     });
     expect(out.tools).toEqual([
       { type: 'function', function: { name: 'shell', description: 'run a command', parameters: { type: 'object' } } },
+    ]);
+  });
+
+  test('converts Codex custom tools to standard function tools and drops unsupported built-in tool types', () => {
+    const out = responsesToChat({
+      model: 'deepseek/deepseek-chat',
+      input: 'edit file',
+      tools: [
+        {
+          type: 'custom',
+          name: 'apply_patch',
+          description: 'Apply a unified diff patch',
+          format: { type: 'grammar', syntax: 'lark', definition: '...' },
+        },
+        { type: 'custom', name: 'custom_no_desc' },
+        { type: 'web_search' },
+        { type: 'file_search', vector_store_ids: ['vs_1'] },
+        { type: 'code_interpreter' },
+        { type: 'function', name: 'shell', description: 'run a command', parameters: { type: 'object' } },
+      ],
+      tool_choice: { type: 'custom', name: 'apply_patch' },
+    });
+    expect(out.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'apply_patch',
+          description: 'Apply a unified diff patch',
+          parameters: {
+            type: 'object',
+            properties: { input: { type: 'string' } },
+            required: ['input'],
+          },
+        },
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'custom_no_desc',
+          description: 'custom_no_desc',
+          parameters: {
+            type: 'object',
+            properties: { input: { type: 'string' } },
+            required: ['input'],
+          },
+        },
+      },
+      {
+        type: 'function',
+        function: { name: 'shell', description: 'run a command', parameters: { type: 'object' } },
+      },
+    ]);
+    expect(out.tool_choice).toEqual({ type: 'function', function: { name: 'apply_patch' } });
+
+    const onlyBuiltins = responsesToChat({
+      model: 'deepseek/deepseek-chat',
+      input: 'search web',
+      tools: [{ type: 'web_search' }, { type: 'code_interpreter' }],
+    });
+    expect(onlyBuiltins.tools).toBeUndefined();
+  });
+
+  test('round-trips custom_tool_call and custom_tool_call_output items into chat.completions messages', () => {
+    const out = responsesToChat({
+      model: 'deepseek/deepseek-chat',
+      input: [
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'patch foo.ts' }] },
+        {
+          type: 'custom_tool_call',
+          call_id: 'call_patch_1',
+          name: 'apply_patch',
+          input: '*** Begin Patch\n*** End Patch',
+        },
+        {
+          type: 'custom_tool_call_output',
+          call_id: 'call_patch_1',
+          output: 'Success. Updated foo.ts',
+        },
+      ],
+    });
+    expect(out.messages).toEqual([
+      { role: 'user', content: 'patch foo.ts' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_patch_1',
+            type: 'function',
+            function: {
+              name: 'apply_patch',
+              arguments: JSON.stringify({ input: '*** Begin Patch\n*** End Patch' }),
+            },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_patch_1', content: 'Success. Updated foo.ts' },
     ]);
   });
 
@@ -165,6 +275,35 @@ describe('chatJsonToResponsesObject', () => {
       choices: [{ index: 0, message: { role: 'assistant', content: 'cut off' }, finish_reason: 'length' }],
     });
     expect(out.status).toBe('incomplete');
+  });
+
+  test('maps message.reasoning_content to a reasoning output item ahead of message', () => {
+    const out = chatJsonToResponsesObject({
+      id: 'chatcmpl-4',
+      model: 'deepseek/deepseek-reasoner',
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', reasoning_content: 'step 1 -> step 2', content: 'answer' },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+    expect(out.output).toEqual([
+      {
+        type: 'reasoning',
+        id: expect.stringMatching(/^rs_/),
+        status: 'completed',
+        summary: [{ type: 'summary_text', text: 'step 1 -> step 2' }],
+      },
+      {
+        type: 'message',
+        id: expect.stringMatching(/^msg_/),
+        status: 'completed',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'answer', annotations: [] }],
+      },
+    ]);
   });
 });
 
@@ -297,5 +436,41 @@ describe('chatSseToResponsesSse', () => {
     });
     const events = await collectSseEvents(chatSseToResponsesSse(upstream));
     expect(events.map((e) => e.event).at(-1)).toBe('response.failed');
+  });
+
+  test('streams delta.reasoning_content and delta.reasoning as Responses reasoning SSE events before output text', async () => {
+    const upstream = sseStreamFromChunks([
+      { id: 'chatcmpl-r1', model: 'deepseek/deepseek-reasoner', choices: [{ index: 0, delta: { reasoning_content: 'Think ' }, finish_reason: null }] },
+      { id: 'chatcmpl-r1', model: 'deepseek/deepseek-reasoner', choices: [{ index: 0, delta: { reasoning: 'carefully.' }, finish_reason: null }] },
+      { id: 'chatcmpl-r1', model: 'deepseek/deepseek-reasoner', choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 } },
+    ]);
+    const events = await collectSseEvents(chatSseToResponsesSse(upstream, { model: 'deepseek/deepseek-reasoner' }));
+    const types = events.map((e) => e.event);
+
+    expect(types).toContain('response.reasoning_summary_part.added');
+    expect(types).toContain('response.reasoning_summary_text.delta');
+    expect(types).toContain('response.reasoning_summary_text.done');
+    expect(types).toContain('response.reasoning_summary_part.done');
+
+    const reasoningDeltas = events
+      .filter((e) => e.event === 'response.reasoning_summary_text.delta')
+      .map((e) => (e.data as { delta: string }).delta);
+    expect(reasoningDeltas.join('')).toBe('Think carefully.');
+
+    const reasoningDone = events.find((e) => e.event === 'response.reasoning_summary_text.done')!.data as {
+      output_index: number;
+      text: string;
+    };
+    expect(reasoningDone.output_index).toBe(0);
+    expect(reasoningDone.text).toBe('Think carefully.');
+
+    // Reasoning item closes before the assistant text message opens on output_index 1.
+    const reasoningItemDoneIdx = events.findIndex(
+      (e) => e.event === 'response.output_item.done' && (e.data as { item: { type: string } }).item.type === 'reasoning',
+    );
+    const textDeltaIdx = events.findIndex((e) => e.event === 'response.output_text.delta');
+    expect(reasoningItemDoneIdx).toBeGreaterThan(-1);
+    expect(textDeltaIdx).toBeGreaterThan(reasoningItemDoneIdx);
+    expect((events[textDeltaIdx]!.data as { output_index: number }).output_index).toBe(1);
   });
 });

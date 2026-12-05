@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { HARNESS_REGISTRY, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
-import { resolveIsolatedHarnessStateDir } from '../shared/external-env'
+import { normalizeExternalModelId, resolveIsolatedHarnessStateDir } from '../shared/external-env'
 
 export const DEEPSEEK_HARNESS_ADAPTER_VERSION = '1.0.0'
 export const DEFAULT_DSH_BINARY_PATH = '/opt/kortix/dsh/bin/dsh'
@@ -65,7 +65,7 @@ export function loadDeepSeekHarnessEnvironment(env: NodeJS.ProcessEnv = process.
   const dshConfigPath = join(dshStateDir, 'kortix.patch.yml')
   const dshBillionContextCacheDir = join(dshStateDir, 'billion-context')
   const dshHarnessOptions = parseDeepSeekHarnessOptions(env.KORTIX_HARNESS_OPTIONS)
-  const dshModel = env.KORTIX_MODEL?.trim() || null
+  const dshModel = normalizeExternalModelId(env.KORTIX_MODEL)
   return {
     dshStateDir,
     dshConfigPath,

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import type { SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
 import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
-import { DEFAULT_MCP_TOKEN_ENV } from '../shared/external-env'
+import { DEFAULT_MCP_TOKEN_ENV, normalizeExternalModelId } from '../shared/external-env'
 import { DSH_MODES, type DeepSeekMode, type DeepSeekPluginName } from './config'
 
 export const DSH_CHECKPOINT_OFFLOAD_THRESHOLD_BYTES = 256 * 1024
@@ -77,10 +77,21 @@ export interface DshProfileConfig {
 
 /** Strip only an internal `kortix/` route prefix; keep `<provider>/<model>` intact for the gateway. */
 export function normalizeDshModelId(model?: string | null): string {
-  const raw = model?.trim() ?? ''
-  if (!raw) return DEFAULT_DSH_MODEL_ID
-  const stripped = raw.startsWith(`${DSH_LLM_PROVIDER_ID}/`) ? raw.slice(DSH_LLM_PROVIDER_ID.length + 1) : raw
-  return stripped || DEFAULT_DSH_MODEL_ID
+  return normalizeExternalModelId(model) ?? DEFAULT_DSH_MODEL_ID
+}
+
+/** Collect deduplicated normalized model IDs registered under `llm-pi-ai.providers.kortix.models`. */
+export function collectDshRegisteredModels(model?: string | null, extraModels: readonly string[] = []): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const candidates = [model, ...extraModels, DEFAULT_DSH_MODEL_ID]
+  for (const candidate of candidates) {
+    const id = normalizeDshModelId(candidate)
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
 /** Validate requested plugin names strictly against prebaked image paths. */
@@ -212,16 +223,7 @@ function renderYamlLines(value: unknown, indent = 0): string[] {
 type CordisPatchEntry = Record<string, unknown>
 
 function collectModelEntries(config: DshProfileConfig, extraModels: readonly string[] = []): Array<{ id: string }> {
-  const seen = new Set<string>()
-  const out: Array<{ id: string }> = []
-  const candidates = [config.llm.model, ...extraModels, DEFAULT_DSH_MODEL_ID]
-  for (const candidate of candidates) {
-    const id = normalizeDshModelId(candidate)
-    if (seen.has(id)) continue
-    seen.add(id)
-    out.push({ id })
-  }
-  return out
+  return collectDshRegisteredModels(config.llm.model, extraModels).map((id) => ({ id }))
 }
 
 /** Build the ordered Cordis patch list (`--patch`) consumed by `dsh --profile acp`. */
@@ -383,10 +385,11 @@ function ensurePluginSymlink(linkPath: string, targetDir: string): void {
 export function writeDshConfigYaml(
   dshStateDir: string,
   opts: BuildDshProfileConfigOptions,
-): { path: string; config: DshProfileConfig; yaml: string } {
+): { path: string; config: DshProfileConfig; yaml: string; registeredModels: string[] } {
   mkdirSync(dshStateDir, { recursive: true, mode: 0o700 })
   const config = buildDshProfileConfig(opts)
   const yaml = renderDshConfigYaml(opts)
+  const registeredModels = collectDshRegisteredModels(config.llm.model, opts.extraModels)
 
   const profileDir = join(dshStateDir, 'profiles', DSH_ACP_PROFILE_NAME)
   const profileModulesDir = join(profileDir, 'node_modules')
@@ -426,7 +429,7 @@ export function writeDshConfigYaml(
 
   const targetPath = join(dshStateDir, 'kortix.patch.yml')
   writeFileAtomic(targetPath, yaml)
-  return { path: targetPath, config, yaml }
+  return { path: targetPath, config, yaml, registeredModels }
 }
 
 /** Build real `dsh@0.2.2-rc.5` CLI flags for the automation ACP profile. */

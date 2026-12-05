@@ -462,6 +462,50 @@ async function resolveCustomCandidates(context: Context, provider: CustomLlmProv
   return [customProviderDescriptor(provider, modelId, key ? { value: key.value, secretId: key.secretId } : null)];
 }
 
+function canonicalPricingProviderForBareModel(bare: string): string | undefined {
+  const lower = bare.toLowerCase();
+  if (lower.startsWith('claude-')) return 'anthropic';
+  if (
+    lower.startsWith('gpt-') ||
+    lower.startsWith('codex-') ||
+    lower.startsWith('o1') ||
+    lower.startsWith('o3') ||
+    lower.startsWith('o4')
+  ) {
+    return 'openai';
+  }
+  if (lower.startsWith('gemini-')) return 'google';
+  if (lower.startsWith('deepseek-')) return 'deepseek';
+  if (lower.startsWith('grok-')) return 'xai';
+  if (lower.startsWith('glm-')) return 'zhipuai';
+  if (lower.startsWith('kimi-')) return 'moonshotai';
+  if (lower.startsWith('minimax-')) return 'minimax';
+  if (lower.startsWith('qwen')) return 'alibaba';
+  return undefined;
+}
+
+const AICODEWITH_BARE_MODEL_PREFIXES = [
+  'claude-',
+  'gpt-5',
+  'gpt-6',
+  'codex-',
+  'deepseek-',
+  'gemini-',
+  'grok-',
+  'glm-',
+  'kimi-',
+  'minimax-',
+  'qwen',
+] as const;
+
+function matchesFirstClassBareModel(adapter: FirstClassProviderAdapter, bareModel: string): boolean {
+  const catalog = adapter.catalogModels?.();
+  if (catalog?.some((m) => m.id === bareModel)) return true;
+  if (adapter.id !== 'aicodewith') return false;
+  const lower = bareModel.toLowerCase();
+  return AICODEWITH_BARE_MODEL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
 /** First-class multi-protocol provider (e.g. aicodewith): BYOK pool keys with deployment env fallback. */
 async function resolveFirstClassCandidates(
   context: Context,
@@ -478,13 +522,7 @@ async function resolveFirstClassCandidates(
   }
   const decorate = (descriptor: UpstreamDescriptor): UpstreamDescriptor => {
     const bare = descriptor.resolvedModel ?? modelId;
-    const pricingProvider = bare.startsWith('claude-')
-      ? 'anthropic'
-      : bare.startsWith('gpt-5') || bare.startsWith('codex-')
-        ? 'openai'
-        : bare.startsWith('deepseek-')
-          ? 'deepseek'
-          : undefined;
+    const pricingProvider = canonicalPricingProviderForBareModel(bare);
     if (!pricingProvider) return descriptor;
     const pricing = livePricing(pricingProvider, bare);
     const caps = capabilitiesForModel(pricingProvider, bare);
@@ -631,8 +669,7 @@ async function resolveUnprefixedNonManagedCandidates(
   }
 
   for (const adapter of listFirstClassProviders()) {
-    const catalog = adapter.catalogModels?.();
-    if (!catalog?.some((m) => m.id === bareModel)) continue;
+    if (!matchesFirstClassBareModel(adapter, bareModel)) continue;
     const qualified = `${adapter.id}/${bareModel}`;
     if (!modelAccessAllows(access, qualified)) continue;
     try {
@@ -731,9 +768,14 @@ export async function resolveCandidates(
   if (candidates.length) return candidates;
 
   // External runtimes such as Claude Code CLI send bare model IDs (e.g.
-  // `claude-sonnet-4-6`). When Kortix's managed provider is off, fall back to
-  // any connected non-managed provider that serves that exact bare model ID.
-  if (!provider && !config.KORTIX_MANAGED_PROVIDER_ENABLED && !isRetiredManagedModelId(effectiveModel)) {
+  // `claude-sonnet-4-6`). When Kortix's managed provider is off or its managed
+  // lineup is empty, fall back to any connected non-managed provider that
+  // serves that bare model ID.
+  if (
+    !provider &&
+    (!config.KORTIX_MANAGED_PROVIDER_ENABLED || managedLineup().length === 0) &&
+    !isRetiredManagedModelId(effectiveModel)
+  ) {
     const fallbackCandidates = await resolveUnprefixedNonManagedCandidates(
       context,
       access,

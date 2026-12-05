@@ -301,7 +301,12 @@ export class DeepSeekEventMapper {
       const assistantId = this.currentAssistantMsgId
       if (!assistantId) return null
       const delta = asString(params.delta) ?? asString(params.text) ?? ''
-      const blockId = asString(params.block_id) ?? asString(params.itemId) ?? `${assistantId}-txt-${this.textBlockSeq}`
+      const rawId =
+        asString(params.block_id) ??
+        asString(params.blockId) ??
+        asString(params.itemId) ??
+        asString(params.messageId)
+      const blockId = rawId ? `${rawId}:txt` : `${assistantId}-txt-${this.textBlockSeq}`
       if (delta) {
         this.finalTextBuffer += delta
         this.sessionLog.appendTextDelta(rootId, assistantId, blockId, delta)
@@ -318,7 +323,12 @@ export class DeepSeekEventMapper {
       const assistantId = this.currentAssistantMsgId
       if (!assistantId) return null
       const delta = asString(params.delta) ?? asString(params.text) ?? asString(params.thinking) ?? ''
-      const blockId = asString(params.block_id) ?? asString(params.itemId) ?? `${assistantId}-rsn-${this.reasoningBlockSeq}`
+      const rawId =
+        asString(params.block_id) ??
+        asString(params.blockId) ??
+        asString(params.itemId) ??
+        asString(params.messageId)
+      const blockId = rawId ? `${rawId}:rsn` : `${assistantId}-rsn-${this.reasoningBlockSeq}`
       if (delta) {
         this.sessionLog.appendReasoningDelta(rootId, assistantId, blockId, delta)
       }
@@ -424,7 +434,8 @@ export class DeepSeekEventMapper {
     ) {
       if (!assistantId) return null
       const delta = extractChunkText(update)
-      const blockId = asString(update.messageId) ?? asString(update.blockId) ?? `${assistantId}-txt-${this.textBlockSeq}`
+      const rawId = asString(update.blockId) ?? asString(update.messageId)
+      const blockId = rawId ? `${rawId}:txt` : `${assistantId}-txt-${this.textBlockSeq}`
       if (delta) {
         this.finalTextBuffer += delta
         this.sessionLog.appendTextDelta(rootId, assistantId, blockId, delta)
@@ -435,7 +446,8 @@ export class DeepSeekEventMapper {
     if (updateType === 'agent_thought_chunk' || updateType === 'thought_chunk' || updateType === 'reasoning_chunk') {
       if (!assistantId) return null
       const delta = extractChunkText(update)
-      const blockId = asString(update.messageId) ?? asString(update.blockId) ?? `${assistantId}-rsn-${this.reasoningBlockSeq}`
+      const rawId = asString(update.blockId) ?? asString(update.messageId)
+      const blockId = rawId ? `${rawId}:rsn` : `${assistantId}-rsn-${this.reasoningBlockSeq}`
       if (delta) {
         this.sessionLog.appendReasoningDelta(rootId, assistantId, blockId, delta)
       }

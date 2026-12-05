@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { HARNESS_REGISTRY, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
-import { resolveIsolatedHarnessStateDir } from '../shared/external-env'
+import { normalizeExternalModelId, resolveIsolatedHarnessStateDir } from '../shared/external-env'
 
 export const CODEX_ADAPTER_VERSION = '1.0.0'
 export const DEFAULT_CODEX_BINARY_PATH = '/opt/kortix/codex/bin/codex'
@@ -56,7 +56,7 @@ export function loadCodexEnvironment(env: NodeJS.ProcessEnv = process.env): Code
   const runtimeStateDir = resolveKortixRuntimeStateDirectory(env)
   const codexHome = resolveIsolatedHarnessStateDir('codex', runtimeStateDir)
   const codexHarnessOptions = parseCodexHarnessOptions(env.KORTIX_HARNESS_OPTIONS)
-  const codexModel = env.KORTIX_MODEL?.trim() || null
+  const codexModel = normalizeExternalModelId(env.KORTIX_MODEL)
   return {
     codexHome,
     codexExecutablePath: resolveCodexExecutable(env),

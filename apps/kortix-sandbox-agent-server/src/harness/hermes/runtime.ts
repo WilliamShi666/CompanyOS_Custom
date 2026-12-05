@@ -10,7 +10,12 @@ import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
 import { subagentIsolationInstruction } from '../shared/cloud-team-bridge'
 import { ExternalAskBroker } from '../shared/external-asks'
-import { buildExternalHarnessEnv, DEFAULT_MCP_TOKEN_ENV } from '../shared/external-env'
+import {
+  buildExternalHarnessEnv,
+  DEFAULT_MCP_TOKEN_ENV,
+  normalizeExternalModelId,
+  resolvePromptModelId,
+} from '../shared/external-env'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -321,8 +326,9 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       `  api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`,
       '  api_mode: chat_completions',
     ]
-    if (this.hermesCfg.hermesModel) {
-      lines.push(`  default: ${JSON.stringify(this.hermesCfg.hermesModel)}`)
+    const normalizedModel = normalizeExternalModelId(this.hermesCfg.hermesModel)
+    if (normalizedModel) {
+      lines.push(`  default: ${JSON.stringify(normalizedModel)}`)
     }
     writeFileSync(configYamlPath, `${lines.join('\n')}\n`, { mode: 0o600 })
     return configYamlPath
@@ -381,13 +387,15 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     })
 
     const mcpServers = this.buildMcpServersParam()
+    const normalizedModel = normalizeExternalModelId(this.hermesCfg.hermesModel)
+    if (normalizedModel) this.mapper.setModel(normalizedModel)
     const startedSession = (await transport.sendRequest('session/new', {
       cwd,
       mcpServers,
       ...(opts.profile ? { profile: opts.profile } : {}),
       ...(toolsets.enabledToolsets !== undefined ? { enabled_toolsets: toolsets.enabledToolsets } : {}),
       ...(toolsets.disabledToolsets.length > 0 ? { disabled_toolsets: toolsets.disabledToolsets } : {}),
-      ...(this.hermesCfg.hermesModel ? { model: this.hermesCfg.hermesModel } : {}),
+      ...(normalizedModel ? { model: normalizedModel } : {}),
       developerInstructions: subagentIsolationInstruction(opts.subagent_isolation ?? 'auto'),
     })) as { sessionId?: string; session_id?: string } | undefined
 
@@ -548,11 +556,12 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         try {
           const transport = this.transport
           if (!transport) throw new Error('Hermes ACP transport is unavailable')
+          const turnModel = resolvePromptModelId(input.model)
           const promptPromise = transport
             .sendRequest('session/prompt', {
               sessionId: this.hermesSessionId ?? this.rootId,
               prompt: [{ type: 'text', text }],
-              ...(input.model ? { model: input.model.modelID } : {}),
+              ...(turnModel ? { model: turnModel } : {}),
             })
             .then((result) => {
               const completed = this.mapper.completeFromPromptResult(result)

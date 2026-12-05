@@ -783,6 +783,190 @@ describe('deepseek-harness adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('reloads profile config to register cross-harness model overrides without failing session/set_config_option', async () => {
+    const workspace = makeTempDir('dsh-model-ws-')
+    const stateRoot = makeTempDir('dsh-model-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'deepseek-harness',
+      KORTIX_DSH_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'kortix/deepseek/deepseek-flash',
+    }
+    const cfg = loadHostConfig(env)
+
+    let spawnCount = 0
+    const sentRequests: Array<{ spawn: number; method: string; params?: Record<string, unknown> }> = []
+    let resolveTurnEnd!: () => void
+    let turnEndPromise = new Promise<void>((resolve) => {
+      resolveTurnEnd = resolve
+    })
+    const turnStatuses: string[] = []
+
+    const service = createDeepSeekHarnessService(cfg, undefined, {
+      sessionId: 'sess-dsh-model',
+      llmProxyPort: 4419,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async (info) => {
+          turnStatuses.push(info.status)
+          resolveTurnEnd()
+          return true
+        },
+        createTransport: async () => {
+          spawnCount += 1
+          const mySpawn = spawnCount
+          let myEventHandler: ((e: DshNdjsonEvent) => void) | null = null
+          let myExitHandler: ((info: { exitCode: number | null; signal: string | null }) => void) | null = null
+          return {
+            pid: 5500 + mySpawn,
+            async sendRequest(method, params) {
+              sentRequests.push({ spawn: mySpawn, method, params })
+              if (method === 'initialize') return { protocolVersion: 1 }
+              if (method === 'session/new') return { sessionId: `dsh-m-${mySpawn}` }
+              if (method === 'session/set_config_option') return { ok: true }
+              if (method === 'session/prompt') {
+                const sharedUuid = `uuid-turn-${mySpawn}`
+                myEventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: `dsh-m-${mySpawn}`,
+                    update: {
+                      sessionUpdate: 'agent_thought_chunk',
+                      messageId: sharedUuid,
+                      content: { type: 'text', text: 'Reasoning...' },
+                    },
+                  },
+                })
+                myEventHandler?.({
+                  method: 'session/update',
+                  params: {
+                    sessionId: `dsh-m-${mySpawn}`,
+                    update: {
+                      sessionUpdate: 'agent_message_chunk',
+                      messageId: sharedUuid,
+                      content: { type: 'text', text: `Reply from spawn ${mySpawn}` },
+                    },
+                  },
+                })
+                return { stopReason: 'end_turn' }
+              }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse() {},
+            onEvent(h) {
+              myEventHandler = h
+            },
+            onServerRequest() {},
+            onExit(h) {
+              myExitHandler = h
+            },
+            async close() {
+              // Simulate real subprocess exit notification on close; must NOT fail active turn or mark crashed.
+              myExitHandler?.({ exitCode: 0, signal: 'SIGTERM' })
+            },
+          }
+        },
+      },
+    })
+
+    const readPatchModels = () => {
+      const yaml = readFileSync(join(stateRoot, 'deepseek-harness', 'kortix.patch.yml'), 'utf8')
+      const patches = Bun.YAML.parse(yaml) as Array<{ id: string; config?: Record<string, unknown> }>
+      const piAi = patches.find((p) => p.id === 'llm-pi-ai')?.config as {
+        providers: { kortix: { models: Array<{ id: string }> } }
+      }
+      const acp = patches.find((p) => p.id === 'acp')?.config as { model: string }
+      return {
+        activeModel: acp.model,
+        models: piAi.providers.kortix.models.map((m) => m.id),
+      }
+    }
+
+    await service.lifecycle.start()
+    try {
+      expect(spawnCount).toBe(1)
+      expect(readPatchModels()).toEqual({
+        activeModel: 'deepseek/deepseek-flash',
+        models: ['deepseek/deepseek-flash'],
+      })
+
+      // 1) Turn 1 requests unregistered cross-harness model `aicodewith/gpt-6.2-sol` -> reloads config & registers both.
+      await service.turns.prompt('sess-dsh-model', {
+        messageId: 'msg-dsh-m-1',
+        parts: [{ type: 'text', text: 'Use aicodewith' }],
+        model: { providerID: 'aicodewith', modelID: 'gpt-6.2-sol' },
+      })
+      await turnEndPromise
+      await Bun.sleep(0)
+
+      expect(spawnCount).toBe(2)
+      expect(turnStatuses).toEqual(['idle'])
+      expect(readPatchModels()).toEqual({
+        activeModel: 'aicodewith/gpt-6.2-sol',
+        models: ['aicodewith/gpt-6.2-sol', 'deepseek/deepseek-flash'],
+      })
+      expect(sentRequests.filter((r) => r.method === 'session/set_config_option')).toHaveLength(0)
+
+      // 2) Turn 2 switches back to already-registered `deepseek/deepseek-flash` -> uses session/set_config_option without restarting.
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-dsh-model', {
+        messageId: 'msg-dsh-m-2',
+        parts: [{ type: 'text', text: 'Back to deepseek' }],
+        model: { providerID: 'deepseek', modelID: 'deepseek-flash' },
+      })
+      await turnEndPromise
+      await Bun.sleep(0)
+
+      expect(spawnCount).toBe(2)
+      expect(turnStatuses).toEqual(['idle', 'idle'])
+      const setConfigCalls = sentRequests.filter((r) => r.method === 'session/set_config_option')
+      expect(setConfigCalls).toHaveLength(1)
+      expect(setConfigCalls[0]?.params?.value).toBe(JSON.stringify(['kortix', 'deepseek/deepseek-flash']))
+
+      // 3) Turn 3 switches to another unregistered model `openai/gpt-6.1-sol` -> preserves all 3 in profile config.
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-dsh-model', {
+        messageId: 'msg-dsh-m-3',
+        parts: [{ type: 'text', text: 'Use openai' }],
+        model: { providerID: 'openai', modelID: 'gpt-6.1-sol' },
+      })
+      await turnEndPromise
+      await Bun.sleep(0)
+
+      expect(spawnCount).toBe(3)
+      expect(turnStatuses).toEqual(['idle', 'idle', 'idle'])
+      expect(readPatchModels().activeModel).toBe('openai/gpt-6.1-sol')
+      expect(readPatchModels().models).toEqual([
+        'openai/gpt-6.1-sol',
+        'deepseek/deepseek-flash',
+        'aicodewith/gpt-6.2-sol',
+      ])
+
+      // Verify assistant messages preserved both reasoning and text blocks with strictly unique block IDs.
+      const logRes = await service.turns.readLog({ threadId: null, afterSeq: null, beforeSeq: null, limit: 20 })
+      const msgs = (logRes.body as { messages: Array<{ role: string; blocks: Array<{ id: string; type: string }> }> }).messages
+      const assistantMsgs = msgs.filter((m) => m.role === 'assistant')
+      expect(assistantMsgs).toHaveLength(3)
+      for (const m of assistantMsgs) {
+        const ids = m.blocks.map((b) => b.id)
+        expect(new Set(ids).size).toBe(ids.length)
+        expect(m.blocks.some((b) => b.type === 'reasoning')).toBe(true)
+        expect(m.blocks.some((b) => b.type === 'text')).toBe(true)
+      }
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })
 
 const REAL_DSH_BIN = existsSync('/opt/kortix/dsh/bin/dsh')

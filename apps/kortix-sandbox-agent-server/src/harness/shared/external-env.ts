@@ -6,6 +6,47 @@ import { KORTIX_SUPERVISOR_TOKEN_ENV } from './supervisor'
 export const DEFAULT_MCP_TOKEN_ENV = 'KORTIX_MCP_TOKEN'
 
 /**
+ * Non-secret placeholder in the shape of a Claude subscription OAuth token.
+ * The localhost `llm-proxy` strips incoming auth headers and injects the live
+ * session `KORTIX_TOKEN` upstream to `<gateway>/claude-code`.
+ */
+export const CLAUDE_GATEWAY_PLACEHOLDER_TOKEN = 'sk-ant-oat01-kortix-gateway-placeholder'
+
+const KORTIX_MODEL_PREFIX = 'kortix/'
+
+/**
+ * Strip only an internal leading `kortix/` route prefix while preserving
+ * provider-qualified model IDs (e.g. `aicodewith/claude-sonnet-5-5`,
+ * `deepseek/deepseek-flash`, `claude-agent/sonnet`).
+ */
+export function normalizeExternalModelId(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return null
+  const normalized = trimmed.startsWith(KORTIX_MODEL_PREFIX)
+    ? trimmed.slice(KORTIX_MODEL_PREFIX.length)
+    : trimmed
+  return normalized || null
+}
+
+/**
+ * Resolve a `{ providerID, modelID }` turn model override to a clean wire model ID.
+ * Combines `${providerID}/${modelID}` when `providerID !== 'kortix'` and `modelID`
+ * is not already provider-qualified; otherwise strips only a leading `kortix/` prefix.
+ */
+export function resolvePromptModelId(
+  model: { providerID: string; modelID: string } | null | undefined,
+): string | null {
+  if (!model) return null
+  const providerID = model.providerID?.trim() ?? ''
+  const modelID = model.modelID?.trim() ?? ''
+  if (!modelID) return null
+  if (providerID && providerID !== 'kortix' && !modelID.includes('/')) {
+    return `${providerID}/${modelID}`
+  }
+  return normalizeExternalModelId(modelID)
+}
+
+/**
  * Secrets and auth credentials stripped from every external harness subprocess.
  * Real provider keys and control-plane credentials never enter child processes.
  */
@@ -76,6 +117,12 @@ export interface BuildExternalHarnessEnvInput {
   mcpToken?: string
   baseEnv?: NodeJS.ProcessEnv | Record<string, string | undefined>
   extraAllowlistedEnv?: Record<string, string | undefined>
+  /**
+   * Route Anthropic SDK traffic to `${proxyOrigin}/claude-code` with the
+   * non-secret OAuth placeholder token (omitting `ANTHROPIC_API_KEY`) so
+   * `claude-agent/*` subscription models use the gateway's Claude Code passthrough.
+   */
+  claudeOAuthPassthrough?: boolean
 }
 
 /**
@@ -103,8 +150,13 @@ export function buildExternalHarnessEnv(input: BuildExternalHarnessEnvInput): Re
   const proxyOrigin = `http://127.0.0.1:${input.llmProxyPort}`
 
   env.KORTIX_RUNTIME_STATE_DIR = isolatedStateDir
-  env.ANTHROPIC_BASE_URL = `${proxyOrigin}/anthropic`
-  env.ANTHROPIC_API_KEY = LLM_PROXY_PLACEHOLDER_KEY
+  if (input.claudeOAuthPassthrough) {
+    env.ANTHROPIC_BASE_URL = `${proxyOrigin}/claude-code`
+    env.CLAUDE_CODE_OAUTH_TOKEN = CLAUDE_GATEWAY_PLACEHOLDER_TOKEN
+  } else {
+    env.ANTHROPIC_BASE_URL = `${proxyOrigin}/anthropic`
+    env.ANTHROPIC_API_KEY = LLM_PROXY_PLACEHOLDER_KEY
+  }
   env.OPENAI_BASE_URL = `${proxyOrigin}/v1`
   env.OPENAI_API_KEY = LLM_PROXY_PLACEHOLDER_KEY
 
@@ -129,7 +181,9 @@ export function buildExternalHarnessEnv(input: BuildExternalHarnessEnvInput): Re
 
   // Final defense in depth: ensure no secret key leaked via any input path.
   for (const forbidden of FORBIDDEN_EXTERNAL_ENV_KEYS) {
-    if (forbidden === 'ANTHROPIC_API_KEY' || forbidden === 'OPENAI_API_KEY') continue
+    if (forbidden === 'OPENAI_API_KEY') continue
+    if (forbidden === 'ANTHROPIC_API_KEY' && !input.claudeOAuthPassthrough) continue
+    if (forbidden === 'CLAUDE_CODE_OAUTH_TOKEN' && input.claudeOAuthPassthrough) continue
     delete env[forbidden]
   }
 

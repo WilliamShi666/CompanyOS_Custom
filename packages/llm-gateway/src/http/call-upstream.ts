@@ -100,7 +100,14 @@ async function directOpenAiRequest(
 ): Promise<Response> {
   const headers = upstreamHeaders(descriptor, opts.requestId, opts.traceparent);
 
-  const payload = descriptor.resolvedModel ? { ...body, model: descriptor.resolvedModel } : body;
+  let payload = descriptor.resolvedModel ? { ...body, model: descriptor.resolvedModel } : body;
+  if (
+    descriptor.reasoning === false &&
+    ('reasoning' in payload || 'reasoning_effort' in payload)
+  ) {
+    const { reasoning: _r, reasoning_effort: _re, ...withoutReasoning } = payload;
+    payload = withoutReasoning;
+  }
 
   const fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init));
   const url = `${trimTrailingSlash(descriptor.baseUrl)}/chat/completions`;

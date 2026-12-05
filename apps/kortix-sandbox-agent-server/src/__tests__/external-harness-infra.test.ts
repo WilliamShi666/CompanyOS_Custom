@@ -7,7 +7,12 @@ import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
 import { resetKortixEventBusForTests, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import { writeAgentEnvFile } from '@/harness/shared/agent-env-file'
 import { resolveExternalBridgeBootConfig } from '@/harness/shared/external-boot'
-import { buildExternalHarnessEnv } from '@/harness/shared/external-env'
+import {
+  buildExternalHarnessEnv,
+  CLAUDE_GATEWAY_PLACEHOLDER_TOKEN,
+  normalizeExternalModelId,
+  resolvePromptModelId,
+} from '@/harness/shared/external-env'
 import { ExternalSessionLogAdapter, INTERRUPTED_TOOL_MESSAGE } from '@/harness/shared/external-session-log'
 import { HarnessMcpBridge } from '@/harness/shared/mcp-bridge'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
@@ -82,6 +87,46 @@ describe('buildExternalHarnessEnv', () => {
     expect(env.TRACEPARENT).toBe('00-0123456789abcdef0123456789abcdef-0123456789abcdef-01')
     expect(env.KORTIX_MCP_TOKEN).toBe('mcp-nonce-xyz')
     expect(env.CLAUDE_CONFIG_DIR).toBe(join(stateRoot, 'claude-code'))
+  })
+
+  test('routes claudeOAuthPassthrough to /claude-code with non-secret placeholder and strips real tokens', () => {
+    const stateRoot = makeTempDir('ext-env-oauth-')
+    const env = buildExternalHarnessEnv({
+      harnessId: 'claude-code',
+      runtimeStateDir: stateRoot,
+      llmProxyPort: 4399,
+      claudeOAuthPassthrough: true,
+      baseEnv: {
+        PATH: '/usr/local/bin:/usr/bin',
+        HOME: '/home/kortix',
+        ANTHROPIC_API_KEY: 'sk-ant-real-key',
+        CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-real-secret',
+        KORTIX_TOKEN: 'kortix_sbx_secret_token',
+      },
+      extraAllowlistedEnv: {
+        CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-extra-secret',
+        ANTHROPIC_API_KEY: 'sk-ant-extra-secret',
+      },
+    })
+
+    expect(env.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:4399/claude-code')
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe(CLAUDE_GATEWAY_PLACEHOLDER_TOKEN)
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(env.KORTIX_TOKEN).toBeUndefined()
+
+    expect(normalizeExternalModelId('kortix/aicodewith/claude-sonnet-5-5')).toBe('aicodewith/claude-sonnet-5-5')
+    expect(normalizeExternalModelId('kortix/deepseek/deepseek-flash')).toBe('deepseek/deepseek-flash')
+    expect(normalizeExternalModelId('claude-sonnet-5-5')).toBe('claude-sonnet-5-5')
+    expect(resolvePromptModelId({ providerID: 'kortix', modelID: 'aicodewith/claude-sonnet-5-5' })).toBe(
+      'aicodewith/claude-sonnet-5-5',
+    )
+    expect(resolvePromptModelId({ providerID: 'aicodewith', modelID: 'claude-sonnet-5-5' })).toBe(
+      'aicodewith/claude-sonnet-5-5',
+    )
+    expect(resolvePromptModelId({ providerID: 'aicodewith', modelID: 'aicodewith/claude-opus-4-6' })).toBe(
+      'aicodewith/claude-opus-4-6',
+    )
+    expect(resolvePromptModelId({ providerID: 'claude-agent', modelID: 'sonnet' })).toBe('claude-agent/sonnet')
   })
 
   test('external boot omits KORTIX_TOKEN from agent-env.sh and parses MCP bridge boot config', () => {

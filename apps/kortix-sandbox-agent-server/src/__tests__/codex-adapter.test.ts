@@ -442,4 +442,110 @@ describe('codex adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('normalizes kortix/ prefix consistently across config.toml, thread/start, and turn/start', async () => {
+    const workspace = makeTempDir('cx-norm-ws-')
+    const stateRoot = makeTempDir('cx-norm-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'codex',
+      KORTIX_CODEX_PATH: '/usr/bin/env',
+      KORTIX_MODEL: 'kortix/openai/gpt-6.2-sol',
+    }
+    const cfg = loadHostConfig(env)
+
+    let notifHandler: ((n: JsonRpcNotification) => void) | null = null
+    const sentRequests: Array<{ method: string; params?: Record<string, unknown> }> = []
+    let resolveTurnEnd!: () => void
+    let turnEndPromise = new Promise<void>((resolve) => {
+      resolveTurnEnd = resolve
+    })
+
+    const service = createCodexHarnessService(cfg, undefined, {
+      sessionId: 'sess-cx-norm',
+      llmProxyPort: 4412,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async () => {
+          resolveTurnEnd()
+          return true
+        },
+        createTransport: async () => ({
+          pid: 9300,
+          async sendRequest(method, params) {
+            sentRequests.push({ method, params })
+            if (method === 'thread/start') return { thread: { id: 'thr-norm-1' } }
+            if (method === 'turn/start') {
+              queueMicrotask(() => {
+                notifHandler?.({
+                  method: 'turn/completed',
+                  params: { turn: { id: 'turn-norm', status: 'completed' } },
+                })
+              })
+              return { turn: { id: 'turn-norm' } }
+            }
+            return {}
+          },
+          async sendNotification() {},
+          async sendResponse() {},
+          onNotification(h) {
+            notifHandler = h
+          },
+          onServerRequest() {},
+          onExit() {},
+          async close() {},
+        }),
+      },
+    })
+
+    expect(
+      renderCodexConfigToml({
+        llmProxyPort: 4412,
+        model: 'kortix/aicodewith/gpt-6.2-sol',
+      }),
+    ).toContain('model = "aicodewith/gpt-6.2-sol"')
+
+    await service.lifecycle.start()
+    try {
+      const toml = readFileSync(join(stateRoot, 'codex', 'config.toml'), 'utf8')
+      expect(toml).toContain('model = "openai/gpt-6.2-sol"')
+      expect(sentRequests.find((r) => r.method === 'thread/start')?.params?.model).toBe('openai/gpt-6.2-sol')
+
+      await service.turns.prompt('sess-cx-norm', {
+        messageId: 'msg-cx-norm-1',
+        parts: [{ type: 'text', text: 'Turn 1' }],
+        model: { providerID: 'deepseek', modelID: 'deepseek-flash' },
+      })
+      await turnEndPromise
+
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-cx-norm', {
+        messageId: 'msg-cx-norm-2',
+        parts: [{ type: 'text', text: 'Turn 2' }],
+        model: { providerID: 'kortix', modelID: 'aicodewith/gpt-6.2-sol' },
+      })
+      await turnEndPromise
+
+      turnEndPromise = new Promise<void>((resolve) => {
+        resolveTurnEnd = resolve
+      })
+      await service.turns.prompt('sess-cx-norm', {
+        messageId: 'msg-cx-norm-3',
+        parts: [{ type: 'text', text: 'Turn 3' }],
+        model: { providerID: 'aicodewith', modelID: 'gpt-6.2-sol' },
+      })
+      await turnEndPromise
+
+      const turnModels = sentRequests.filter((r) => r.method === 'turn/start').map((r) => r.params?.model)
+      expect(turnModels).toEqual(['deepseek/deepseek-flash', 'aicodewith/gpt-6.2-sol', 'aicodewith/gpt-6.2-sol'])
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

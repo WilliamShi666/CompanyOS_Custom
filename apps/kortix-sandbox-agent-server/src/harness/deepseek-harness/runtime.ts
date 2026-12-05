@@ -13,7 +13,11 @@ import {
   type ExternalBlobRemoteUploadHook,
   type ExternalBlobStore,
 } from '../shared/external-blob-store'
-import { buildExternalHarnessEnv, DEFAULT_MCP_TOKEN_ENV } from '../shared/external-env'
+import {
+  buildExternalHarnessEnv,
+  DEFAULT_MCP_TOKEN_ENV,
+  resolvePromptModelId,
+} from '../shared/external-env'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
 import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
@@ -237,6 +241,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   private queueRunning = false
   private lastExitIsOom = false
   private activeConfiguredModel: string | null = null
+  private registeredModels = new Set<string>()
+  private readonly knownModels = new Set<string>()
+  private readonly retiringTransports = new WeakSet<DshTransport>()
   private readonly admittedMessageIds = new Set<string>()
   private readonly mapper: DeepSeekEventMapper
   private readonly turnOrder = turnEndAfterBegin()
@@ -376,17 +383,20 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     path: string
     config: DshProfileConfig
     yaml: string
+    registeredModels: string[]
   } {
     const opts = this.dshCfg.dshHarnessOptions
     const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
     const selected = modelOverride ?? this.dshCfg.dshModel
+    const mergedExtras = [...this.knownModels, ...extraModels]
+    if (this.dshCfg.dshModel) mergedExtras.push(this.dshCfg.dshModel)
     const written = writeDshConfigYaml(this.dshCfg.dshStateDir, {
       mode: opts.mode,
       plugins: opts.plugins,
       subagentIsolation: opts.subagent_isolation,
       llmProxyPort: this.llmProxyPort,
       model: selected,
-      extraModels,
+      extraModels: mergedExtras,
       workspaceRoot: cwd,
       dshExecutablePath: this.dshCfg.dshExecutablePath,
       mcpUrl: this.mcpBridge?.url,
@@ -395,7 +405,22 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     })
     this.lastProfileConfig = written.config
     this.activeConfiguredModel = normalizeDshModelId(selected)
+    this.registeredModels = new Set(written.registeredModels)
+    for (const modelId of written.registeredModels) {
+      this.knownModels.add(modelId)
+    }
     return written
+  }
+
+  private async reloadTransportForModel(model: string): Promise<void> {
+    this.knownModels.add(model)
+    const previous = this.transport
+    if (previous) {
+      this.retiringTransports.add(previous)
+      this.transport = null
+      await previous.close().catch(() => {})
+    }
+    await this.start(model)
   }
 
   async start(initialModelOverride?: string | null): Promise<void> {
@@ -404,6 +429,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
     await this.mcpBridge?.start()
     const written = this.writeConfig(initialModelOverride)
+    if (this.activeConfiguredModel) this.mapper.setModel(this.activeConfiguredModel)
 
     const binaryPath = this.dshCfg.dshExecutablePath
     if (!binaryPath) {
@@ -450,6 +476,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       void this.handleServerRequest(req)
     })
     transport.onExit(({ exitCode, signal }) => {
+      if (this.retiringTransports.has(transport)) return
       const isOom = exitCode === 137 || signal === 'SIGKILL'
       this.lastExitIsOom = isOom
       this.mapper.noteProcessExited(exitCode, signal)
@@ -574,7 +601,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
-    const requestedModel = input.model ? normalizeDshModelId(`${input.model.providerID}/${input.model.modelID}`) : null
+    const requestedModel = resolvePromptModelId(input.model)
     if (this.state !== 'ok' || !this.transport) {
       await this.start(requestedModel)
     }
@@ -649,26 +676,31 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         let interrupted = false
 
         try {
-          const transport = this.transport
-          if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
-          const nativeSessionId = this.nativeSessionId ?? this.rootId
+          if (!this.transport) throw new Error('DeepSeek Harness transport is unavailable')
           if (requestedModel && requestedModel !== this.activeConfiguredModel) {
-            await transport
-              .sendRequest('session/set_config_option', {
-                sessionId: nativeSessionId,
-                configId: 'model',
-                value: JSON.stringify([DSH_LLM_PROVIDER_ID, requestedModel]),
-              })
-              .then(() => {
+            if (this.registeredModels.has(requestedModel)) {
+              try {
+                await this.transport.sendRequest('session/set_config_option', {
+                  sessionId: this.nativeSessionId ?? this.rootId,
+                  configId: 'model',
+                  value: JSON.stringify([DSH_LLM_PROVIDER_ID, requestedModel]),
+                })
                 this.activeConfiguredModel = requestedModel
-              })
-              .catch((err) => {
-                logger.warn('[deepseek-harness] session/set_config_option skipped', {
+                this.mapper.setModel(requestedModel)
+              } catch (err) {
+                logger.warn('[deepseek-harness] session/set_config_option failed; reloading profile config', {
                   model: requestedModel,
                   err: err instanceof Error ? err.message : String(err),
                 })
-              })
+                await this.reloadTransportForModel(requestedModel)
+              }
+            } else {
+              await this.reloadTransportForModel(requestedModel)
+            }
           }
+          const transport = this.transport
+          if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
+          const nativeSessionId = this.nativeSessionId ?? this.rootId
           const promptText = input.system?.trim() ? `[System instructions]\n${input.system.trim()}\n\n${text}` : text
           const promptPromise = transport
             .sendRequest('session/prompt', {
