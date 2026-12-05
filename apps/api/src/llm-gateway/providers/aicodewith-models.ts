@@ -79,9 +79,26 @@ interface CacheEntry {
   ids: readonly string[];
 }
 
-// Replica-local cache keyed by `(baseUrl, sha256(apiKey))`; each replica
-// refreshes at most once per TTL per credential.
+const MAX_CACHE_ENTRIES = 128;
+
+// Replica-local bounded cache keyed by `(baseUrl, sha256(apiKey))`; each
+// replica refreshes at most once per TTL per credential.
 const cache = new Map<string, CacheEntry>();
+
+function setCacheEntry(key: string, entry: CacheEntry, now: number): void {
+  cache.delete(key);
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    for (const [k, existing] of cache) {
+      if (now - existing.at >= TTL_MS) cache.delete(k);
+    }
+    while (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, entry);
+}
 
 class AicodewithModelsError extends Error {
   constructor(
@@ -523,6 +540,7 @@ async function fetchAicodewithModelIds(
   const res = await fetchImpl(`${baseUrl}/v1/models`, {
     method: 'GET',
     headers,
+    redirect: 'manual',
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
@@ -590,7 +608,7 @@ export async function loadAicodewithCatalogModels(options?: {
         ? enrichAicodewithCatalogFromIds(hit.ids, { baseUrl, catalog: options?.catalog })
         : fallbackCatalog(baseUrl, options?.catalog);
     }
-    cache.set(cacheKey, { baseUrl, at: now, ids });
+    setCacheEntry(cacheKey, { baseUrl, at: now, ids }, now);
     return enrichAicodewithCatalogFromIds(ids, { baseUrl, catalog: options?.catalog });
   } catch (err) {
     const status = err instanceof AicodewithModelsError ? err.status : null;

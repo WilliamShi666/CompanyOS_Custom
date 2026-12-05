@@ -16,7 +16,17 @@ export function normalizeAicodewithBaseUrl(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const raw = baseUrl?.trim() || env.AICODEWITH_BASE_URL?.trim() || DEFAULT_AICODEWITH_BASE_URL;
-  return raw.replace(/\/+$/, '');
+  let cleaned = raw;
+  while (cleaned.endsWith('/')) cleaned = cleaned.slice(0, -1);
+  try {
+    const parsed = new URL(cleaned);
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+      return DEFAULT_AICODEWITH_BASE_URL;
+    }
+  } catch {
+    return DEFAULT_AICODEWITH_BASE_URL;
+  }
+  return cleaned;
 }
 
 export function resolveAicodewithApiKey(

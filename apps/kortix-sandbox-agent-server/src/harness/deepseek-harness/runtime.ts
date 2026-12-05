@@ -244,6 +244,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   private registeredModels = new Set<string>()
   private readonly knownModels = new Set<string>()
   private readonly retiringTransports = new WeakSet<DshTransport>()
+  private startPromise: Promise<void> | null = null
+  private reloadPromise: Promise<void> | null = null
+  private lifecycleEpoch = 0
   private readonly admittedMessageIds = new Set<string>()
   private readonly mapper: DeepSeekEventMapper
   private readonly turnOrder = turnEndAfterBegin()
@@ -413,17 +416,46 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   private async reloadTransportForModel(model: string): Promise<void> {
-    this.knownModels.add(model)
-    const previous = this.transport
-    if (previous) {
-      this.retiringTransports.add(previous)
-      this.transport = null
-      await previous.close().catch(() => {})
+    if (this.reloadPromise) {
+      await this.reloadPromise
+      if (this.activeConfiguredModel === model && this.transport && this.state === 'ok') return
     }
-    await this.start(model)
+    const task = (async () => {
+      const epoch = this.lifecycleEpoch
+      this.knownModels.add(model)
+      const previous = this.transport
+      if (previous) {
+        this.retiringTransports.add(previous)
+        this.transport = null
+        await previous.close().catch(() => {})
+      }
+      if (this.lifecycleEpoch !== epoch) return
+      await this.start(model)
+    })()
+    this.reloadPromise = task
+    try {
+      await task
+    } finally {
+      if (this.reloadPromise === task) this.reloadPromise = null
+    }
   }
 
   async start(initialModelOverride?: string | null): Promise<void> {
+    if (this.startPromise) {
+      await this.startPromise
+      return
+    }
+    const epoch = this.lifecycleEpoch
+    const task = this.startInternal(initialModelOverride, epoch)
+    this.startPromise = task
+    try {
+      await task
+    } finally {
+      if (this.startPromise === task) this.startPromise = null
+    }
+  }
+
+  private async startInternal(initialModelOverride: string | null | undefined, epoch: number): Promise<void> {
     this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
     mkdirSync(this.dshCfg.dshStateDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
@@ -458,6 +490,12 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
           env: subprocessEnv,
           supervisor: this.supervisor,
         })
+
+    if (this.lifecycleEpoch !== epoch) {
+      this.retiringTransports.add(transport)
+      await transport.close().catch(() => {})
+      return
+    }
 
     this.transport = transport
     this.lastExitIsOom = false
@@ -498,6 +536,12 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       mcpServers: this.buildMcpServersParam(),
     })) as { session_id?: string; sessionId?: string } | undefined
 
+    if (this.lifecycleEpoch !== epoch) {
+      this.retiringTransports.add(transport)
+      if (this.transport === transport) this.transport = null
+      await transport.close().catch(() => {})
+      return
+    }
     this.nativeSessionId =
       startedSession?.sessionId ??
       startedSession?.session_id ??
@@ -511,9 +555,11 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async stop(options?: { keepMcpBridge?: boolean }): Promise<void> {
+    this.lifecycleEpoch += 1
     this.turnQueue = []
     this.asks.parkAll()
     if (this.transport) {
+      this.retiringTransports.add(this.transport)
       await this.transport.close().catch(() => {})
       this.transport = null
     }
@@ -602,6 +648,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
     const requestedModel = resolvePromptModelId(input.model)
+    if (this.reloadPromise) {
+      await this.reloadPromise
+    }
     if (this.state !== 'ok' || !this.transport) {
       await this.start(requestedModel)
     }

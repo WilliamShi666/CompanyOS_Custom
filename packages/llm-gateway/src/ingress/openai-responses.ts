@@ -338,7 +338,7 @@ export function chatJsonToResponsesObject(data: Record<string, unknown>): Record
     output.push({
       type: 'function_call',
       id: responsesId('fc', tc.id),
-      call_id: typeof tc.id === 'string' ? tc.id : responsesId('call', undefined),
+      call_id: typeof tc.id === 'string' && tc.id.length > 0 ? tc.id : responsesId('call', undefined),
       name: fn.name,
       arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
       status: 'completed',
@@ -559,6 +559,7 @@ function handleOpenAiChunk(
         ? delta.reasoning
         : null;
   if (reasoningDelta) {
+    closeTextItem(controller, encoder, state);
     const item = ensureReasoningItem(controller, encoder, state);
     state.reasoningItem!.text += reasoningDelta;
     controller.enqueue(
@@ -785,18 +786,20 @@ export function chatSseToResponsesSse(
             finishResponsesStream(controller, encoder, state);
             return;
           }
-          let chunk: Record<string, unknown>;
+          let chunk: unknown;
           try {
-            chunk = JSON.parse(dataStr) as Record<string, unknown>;
+            chunk = JSON.parse(dataStr);
           } catch {
             continue;
           }
-          if (chunk.error) {
-            failResponsesStream(controller, encoder, state, chunk.error as Record<string, unknown>);
+          if (!chunk || typeof chunk !== 'object') continue;
+          const chunkObj = chunk as Record<string, unknown>;
+          if (chunkObj.error) {
+            failResponsesStream(controller, encoder, state, chunkObj.error as Record<string, unknown>);
             await reader.cancel().catch(() => undefined);
             return;
           }
-          handleOpenAiChunk(controller, encoder, state, chunk);
+          handleOpenAiChunk(controller, encoder, state, chunkObj);
         }
       }
     } catch {
