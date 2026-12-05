@@ -47,6 +47,7 @@ import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetc
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
+import { createCloudTeamBridgeTools, type CloudBridgeToolDefinition } from '../shared/cloud-team-bridge'
 import { callApi, sessionPath, type ControlPlane } from './extensions/control-plane'
 import { messaging, MESSAGING_TOOLS } from './extensions/messaging'
 import { TEAM_TASK_TOOLS, teamTasks } from './extensions/team-tasks'
@@ -354,6 +355,39 @@ export function parsePromptBody(raw: unknown): PromptInput {
   }
 }
 
+/** Adapt a harness-agnostic cloud team bridge tool into a lightweight Pi `AgentTool` for `pi-minimal`. */
+function adaptCloudBridgeTool(tool: CloudBridgeToolDefinition): AgentTool<any, unknown> {
+  return {
+    name: tool.name,
+    label: tool.name,
+    description: tool.description,
+    parameters: tool.parameters as never,
+    executionMode: 'parallel',
+    async execute(toolCallId, params, signal) {
+      const result = await tool.execute((params ?? {}) as Record<string, unknown>, {
+        signal,
+        idempotencyKey: toolCallId,
+      })
+      const dataObj =
+        result.data && typeof result.data === 'object' && !Array.isArray(result.data)
+          ? (result.data as Record<string, unknown>)
+          : null
+      const sessionId =
+        typeof dataObj?.session_id === 'string'
+          ? dataObj.session_id
+          : typeof dataObj?.task_id === 'string'
+            ? dataObj.task_id
+            : undefined
+      const details = dataObj ? { ...dataObj, ...(sessionId ? { sessionId } : {}) } : (result.data ?? result)
+      return {
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        details,
+        ...(result.ok ? {} : { isError: true }),
+      }
+    },
+  }
+}
+
 export type TurnOutcome = 'completed' | 'error' | 'aborted'
 
 /**
@@ -367,8 +401,18 @@ const NATIVE_PART_TOOLS: readonly string[] = ['show', 'image_gen', ...KORTIX_PLA
  * the child from it). Published from the session event like a direct call (`onSessionEvent`).
  */
 const SCRIPT_CARD_TOOLS: readonly string[] = [...NATIVE_PART_TOOLS, 'agent', 'task']
+/** Cloud bridge tools mounted on pi-minimal when KORTIX_META_AGENT=1; grant follows `agent`/`task` like Pi's delegation tools. */
+const CLOUD_DELEGATION_TOOLS: readonly string[] = [
+  'kortix_task_stop',
+  'kortix_send_message',
+  'kortix_list_agents',
+  'kortix_task_create',
+  'kortix_task_list',
+  'kortix_task_get',
+  'kortix_task_update',
+]
 /** The multi-agent tools: their grant follows the `agent` tool's unless the agent's `tools` names them (`rootToolAllowed`). */
-const DELEGATION_TOOLS: readonly string[] = ['workflow', ...MESSAGING_TOOLS, ...TEAM_TASK_TOOLS, TASK_STOP_TOOL]
+const DELEGATION_TOOLS: readonly string[] = ['workflow', ...MESSAGING_TOOLS, ...TEAM_TASK_TOOLS, TASK_STOP_TOOL, ...CLOUD_DELEGATION_TOOLS]
 /** The feature flag of agent teams (teammates and the shared task list). */
 export const AGENT_TEAMS_FLAG = 'agent_teams'
 /**
@@ -888,17 +932,20 @@ export class PiRuntime {
         retryPlan: (message) => retryStatus(this.turnRetry?.plan(message)),
         recovers: (message) => this.recovers(message),
       })
-      const hasControlPlane = this.controlPlane() !== null
+      const plane = this.controlPlane()
+      const hasControlPlane = plane !== null
+      const isMinimalPlatform =
+        this.profile === 'minimal' && (this.env.KORTIX_META_AGENT === '1' || Array.isArray(this.compiled?.kortix_tools))
       const searchTools = hasControlPlane
         ? this.compiled?.kortix_tools
           ? sessionSearchTools().filter((t) => this.compiled!.kortix_tools!.includes(t.name))
           : sessionSearchTools()
         : []
       const hosted =
-        this.profile === 'minimal'
+        this.profile === 'minimal' && !isMinimalPlatform
           ? { tools: searchTools, failed: [] }
-          : await loadTools(this.projectRoot(), this.compiled)
-      if (this.profile === 'full' && !this.compiled?.kortix_tools && hasControlPlane) {
+          : await loadTools(this.projectRoot(), this.compiled ?? null)
+      if ((this.profile === 'full' || isMinimalPlatform) && hasControlPlane) {
         for (const tool of searchTools) {
           if (!hosted.tools.some((t) => t.name === tool.name)) hosted.tools.push(tool)
         }
@@ -910,13 +957,39 @@ export class PiRuntime {
         turnId: this.active?.messageId,
         ...(this.env !== process.env ? { env: this.env } : {}),
       }))
+      const cloudBridgeTools =
+        this.profile === 'minimal' && plane && this.env.KORTIX_META_AGENT === '1'
+          ? createCloudTeamBridgeTools({
+              apiUrl: plane.apiUrl,
+              projectId: plane.projectId,
+              token: plane.token,
+              sessionId: plane.sessionId,
+              parentAgent: this.agentName,
+              ...(this.selected ? { parentModel: `${this.selected.providerID}/${this.selected.modelID}` } : {}),
+              currentHarness: 'pi-minimal',
+              coordinator: true,
+              anyProjectAgent: true,
+              maxLive: this.cfg.piCloudSubagentsMax,
+              maxDepth: this.cfg.piCloudSubagentsMaxDepth,
+              getParentModel: () => {
+                const selected = this.selectedModel()
+                return selected ? `${selected.providerID}/${selected.modelID}` : undefined
+              },
+              getAgentName: () => this.agentName,
+              env: this.env,
+            }).map(adaptCloudBridgeTool)
+          : []
       // The root agent runs parallel-capable; every built-in tool except PARALLEL_TOOLS pins its batch
       // to sequential, so only a batch made entirely of parallel tools (agent, image_gen calls) runs
       // concurrently. pi applies the same mode to a script's nested calls.
       // Every built-in tool is registered; the agent's `tools` switches pick the active ones (rebuildSystemPrompt).
-      this.baseTools = [...this.workspaceTools, createQuestionTool(this.questions, (toolCallId) => this.adapter?.toolRef(toolCallId))].map(
-        (tool) => ({ ...tool, executionMode: PARALLEL_TOOLS.includes(tool.name) ? ('parallel' as const) : ('sequential' as const) }),
-      )
+      this.baseTools = [
+        ...[...this.workspaceTools, createQuestionTool(this.questions, (toolCallId) => this.adapter?.toolRef(toolCallId))].map((tool) => ({
+          ...tool,
+          executionMode: PARALLEL_TOOLS.includes(tool.name) ? ('parallel' as const) : ('sequential' as const),
+        })),
+        ...cloudBridgeTools,
+      ]
       this.skills = await this.loadSkills()
       this.instructions = this.loadInstructions()
       this.policy = compilePermissionPolicy(this.compiledAgent()?.permission)
@@ -2442,6 +2515,10 @@ export class PiRuntime {
       // A teammate keeps messaging and the task list, as Claude Code adds them to every teammate.
       if (name !== 'workflow' && this.subagentContext.teamLead) return true
       if (name !== 'workflow' && this.subagentContext.tools?.includes(name)) return true
+      return this.rootToolAllowed('agent') || this.rootToolAllowed('task')
+    }
+    if (name === 'kortix_agent' && !Object.hasOwn(this.compiledAgent()?.tools ?? {}, name)) {
+      if (this.subagentContext.tools?.includes(name)) return toolAllowed(this.compiledAgent()?.tools, 'agent') || toolAllowed(this.compiledAgent()?.tools, 'task')
       return this.rootToolAllowed('agent') || this.rootToolAllowed('task')
     }
     const narrowed = this.subagentContext.tools

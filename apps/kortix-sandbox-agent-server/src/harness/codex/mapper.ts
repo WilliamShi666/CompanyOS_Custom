@@ -1,5 +1,5 @@
-import type { ModelRef, Usage } from '@kortix/api-contract/session-log'
-import { ExternalSessionLogAdapter, inferToolKind } from '../shared/external-session-log'
+import type { ModelRef, ToolCallBlock, Usage } from '@kortix/api-contract/session-log'
+import { ExternalSessionLogAdapter, inferToolKind, recordKortixAgentToolResult } from '../shared/external-session-log'
 
 export interface JsonRpcNotification {
   method: string
@@ -277,7 +277,12 @@ export class CodexEventMapper {
     }
 
     if (itemType === 'mcpToolCall' && assistantId) {
-      const toolName = typeof item.tool === 'string' ? item.tool : 'mcp_tool'
+      const toolName =
+        typeof item.tool === 'string'
+          ? item.tool
+          : (this.sessionLog
+              .getMessage(assistantId)
+              ?.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === itemId)?.name ?? 'mcp_tool')
       if (!completed) {
         this.sessionLog.upsertToolCall(rootId, assistantId, {
           callId: itemId,
@@ -293,7 +298,14 @@ export class CodexEventMapper {
           : typeof item.result === 'string'
             ? item.result
             : JSON.stringify(item.result ?? '')
-        this.sessionLog.completeToolResult(rootId, assistantId, itemId, { text, isError: failed })
+        const details = !item.error
+          ? recordKortixAgentToolResult(this.sessionLog, toolName, item.result ?? text)
+          : undefined
+        this.sessionLog.completeToolResult(rootId, assistantId, itemId, {
+          text,
+          isError: failed,
+          ...(details ? { details } : {}),
+        })
       }
       return
     }

@@ -18,15 +18,16 @@ import { afterFirstTurn } from './after-first-turn'
 import { agentEnvDirIsTmpfs, writeAgentEnvFile } from './agent-env-file'
 import { createRuntimeAuditRelay, type AuditRelay } from './audit-relay'
 import { relayBootTimelineToApi } from './boot-timeline-relay'
+import type { ExternalAskBroker } from './external-asks'
 import { parseExternalCompiledConfig, resolveExternalAgentName } from './external-prompt'
-import { HarnessMcpBridge } from './mcp-bridge'
+import { HarnessMcpBridge, resolveExternalAllowedTools } from './mcp-bridge'
 import { runSandboxOnBoot } from './on-boot'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
 import { KORTIX_TURN_ID_HEADER, resolveTurnTraceHeaders } from './request-trace'
 import { reconcileSessionLog, type SessionLogBoot } from './session-log-boot'
 import { JOURNAL_MID_TURN_MS, startSessionLogJournal } from './session-log-journal'
 import { reapStaleSupervisorGroups } from './supervisor'
-import { claimInitialTurn, relayRuntimeSession, relayTurnAccepted } from './turn-relay'
+import { claimInitialTurn, relayQuestion, relayRuntimeSession, relayTurnAccepted } from './turn-relay'
 import { parseWorkspaceSetup, runWorkspaceSetup } from './workspace-setup'
 
 export interface ExternalBootState extends SandboxBootState {
@@ -52,12 +53,15 @@ export interface ExternalBootAdapterHooks<S extends HarnessService> {
   admitInitialTurn: (service: S, claim: { messageId: string; prompt: string; context?: string }) => Promise<void> | void
   isBusy: (service: S) => boolean
   auditRelay?: (relay: AuditRelay | null) => void
+  asks?: (service: S) => ExternalAskBroker | null
+  selectedModel?: (service: S) => string | undefined
+  activeAgentName?: (service: S) => string | undefined
 }
 
 export interface ExternalBridgeBootConfig {
   subagentIsolation?: SubagentIsolation
   parentModel?: string
-  compiledConfig: CompiledAgentSet | null
+  compiledConfig: Partial<CompiledAgentSet> | null
 }
 
 /** Parse harness options, parent model, and compiled agent config from env for `HarnessMcpBridge`. */
@@ -193,9 +197,32 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
 
   const stateDir = join(resolveKortixRuntimeStateDirectory(), harnessId)
   const bridgeConfig = resolveExternalBridgeBootConfig(harnessId, process.env)
+  let service: S | null = null
+  const isCoordinator = process.env.KORTIX_META_AGENT === '1'
+  const initialAgentName = resolveExternalAgentName(bridgeConfig.compiledConfig, process.env)
+  const liveRuntimeOf = (svc: S | null) =>
+    (svc as { runtime?: () => { asks?: ExternalAskBroker; selectedModel?: () => string | null } | null } | null)?.runtime?.() ?? null
+  const getAgentName = () => {
+    const active = service ? hooks.activeAgentName?.(service)?.trim() : undefined
+    return active || mcpBridge.agentName
+  }
+  const getParentModel = () => {
+    if (service) {
+      const fromHook = hooks.selectedModel?.(service)?.trim()
+      if (fromHook) return fromHook
+      const fromRt = liveRuntimeOf(service)?.selectedModel?.()?.trim()
+      if (fromRt) return fromRt
+    }
+    return process.env.KORTIX_MODEL?.trim() || bridgeConfig.parentModel
+  }
+  const getAllowedTools = () => {
+    const currentCompiled = parseExternalCompiledConfig(process.env) ?? mcpBridge.currentCompiledConfig ?? bridgeConfig.compiledConfig
+    const resolved = resolveExternalAllowedTools(currentCompiled, getAgentName(), process.env)
+    return resolved ? [...resolved] : undefined
+  }
   const mcpBridge = new HarnessMcpBridge({
     sessionId,
-    agentName: resolveExternalAgentName(bridgeConfig.compiledConfig, process.env),
+    agentName: initialAgentName,
     directory: cfg.projectTarget || cfg.workspace || '/workspace',
     stateDir,
     port: Number(process.env.KORTIX_MCP_BRIDGE_PORT) || 0,
@@ -203,6 +230,11 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
     cloudTeam: hasControlPlaneSession
       ? {
           currentHarness: harnessId as HarnessId,
+          coordinator: isCoordinator,
+          anyProjectAgent: isCoordinator,
+          getAgentName,
+          getParentModel,
+          getAllowedTools,
           ...(bridgeConfig.subagentIsolation ? { subagentIsolation: bridgeConfig.subagentIsolation } : {}),
           ...(bridgeConfig.parentModel ? { parentModel: bridgeConfig.parentModel } : {}),
         }
@@ -211,7 +243,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   await mcpBridge.start()
   bootMark('mcp-bridge-started')
 
-  const service = hooks.createService({
+  const createdService = hooks.createService({
     cfg,
     projectEnv,
     mcpBridge,
@@ -219,11 +251,28 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
     bootMark,
     onFirstTurnEnded: () => assetsGate.turnEnded(),
   })
+  service = createdService
 
-  const { shutdown } = serve(service, projectEnv)
+  const attachAsks = async () => {
+    if (mcpBridge.hasAsks) return
+    const resolvedAsks =
+      hooks.asks?.(createdService) ??
+      (createdService as { asks?: ExternalAskBroker | null }).asks ??
+      liveRuntimeOf(createdService)?.asks ??
+      null
+    if (!resolvedAsks) return
+    await mcpBridge.reconfigure({
+      asks: resolvedAsks,
+      relayQuestion,
+      onAskStateChanged: () => scheduleRuntimeProjectionPush('ask-question'),
+    })
+  }
+  await attachAsks()
+
+  const { shutdown } = serve(createdService, projectEnv)
   configureRuntimeConvergence({
-    assets: service.assets,
-    turnInFlight: async () => hooks.isBusy(service),
+    assets: createdService.assets,
+    turnInFlight: async () => hooks.isBusy(createdService),
     exit: (code) => shutdown({ reason: 'agent-swap', exitCode: code }),
   })
   bootMark('proxy-up')
@@ -242,21 +291,22 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
       : Promise.resolve(null)
 
   await gitReady
-  if (!(await startWithRetries(service, bootState, harnessId))) {
+  if (!(await startWithRetries(createdService, bootState, harnessId))) {
     await mcpBridge.stop().catch(() => {})
     return
   }
+  await attachAsks()
 
   // Run after `startWithRetries`: external services gate `service.runtime()` on `started = true`.
   const logBoot: SessionLogBoot | null | Error = hasControlPlaneSession
-    ? await reconcileSessionLog(hooks.sessionLogPort(service)).catch((err: unknown) =>
+    ? await reconcileSessionLog(hooks.sessionLogPort(createdService)).catch((err: unknown) =>
         err instanceof Error ? err : new Error(String(err)),
       )
     : null
   if (logBoot instanceof Error) {
     bootState.initialRuntimeSessionError = `session log restore failed: ${logBoot.message}`
     logger.error(`[boot:${harnessId}] session log restore failed`, { err: bootState.initialRuntimeSessionError })
-    await service.lifecycle.stop().catch(() => {})
+    await createdService.lifecycle.stop().catch(() => {})
     await mcpBridge.stop().catch(() => {})
     return
   }
@@ -288,13 +338,13 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
     })
   }
 
-  const rootId = hooks.rootSessionId(service)
+  const rootId = hooks.rootSessionId(createdService)
   if (!hasControlPlaneSession) {
     logger.info(`[boot:${harnessId}] idle without control plane`, { timeline: bootState.timeline })
     return
   }
 
-  if (logBoot && startSessionLogJournal(hooks.sessionLogPort(service), { ...logBoot, midTurnMs: JOURNAL_MID_TURN_MS })) {
+  if (logBoot && startSessionLogJournal(hooks.sessionLogPort(createdService), { ...logBoot, midTurnMs: JOURNAL_MID_TURN_MS })) {
     logger.info('[session-log] journal started', { harness: harnessId, generation: logBoot.generation })
   }
 
@@ -302,7 +352,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   const claim = await claimPromise
   if (claim?.prompt) {
     try {
-      await hooks.admitInitialTurn(service, {
+      await hooks.admitInitialTurn(createdService, {
         messageId: claim.messageId,
         prompt: claim.prompt,
         ...(claim.context ? { context: claim.context } : {}),

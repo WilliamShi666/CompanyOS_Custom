@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
+import type { CompiledAgentSet, RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
@@ -16,11 +16,20 @@ import {
 import {
   buildExternalHarnessEnv,
   DEFAULT_MCP_TOKEN_ENV,
+  normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
-import { buildExternalSystemPrompt, prependTurnSystem } from '../shared/external-prompt'
+import { buildExternalSystemPrompt, parseExternalCompiledConfig, prependTurnSystem, resolveExternalAgentName } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
-import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
+import {
+  buildAgentSwitchSystemDelta,
+  extractPromptText,
+  hashStateDoc,
+  listExternalAgents,
+  parseExternalModelRef,
+  resolveExternalAgentSwitch,
+  type ExternalRuntimeHandle,
+} from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { createTurnTraceContext, runWithTurnTrace } from '../shared/request-trace'
@@ -253,11 +262,18 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   private readonly turnOrder = turnEndAfterBegin()
   private lastEndedTurn: { message_id: string | null; status: 'idle' | 'error'; error?: { message: string } } | null = null
   private llmProxyPort: number
-  private readonly mcpBridge?: HarnessMcpBridge
+  private activeAgent: string
+  private sessionBaselineAgent: string | null = null
+  private lastPromptedAgent: string | null = null
+  private lastConfigAgent: string | null = null
+  private appliedBridgeAgent: string | null = null
+  private pendingReconfigure = false
+  private reconfigurePromise: Promise<void> | null = null
+  readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: DeepSeekRuntimeHooks
   private readonly cfg: Config
-  private readonly env: NodeJS.ProcessEnv
+  readonly env: NodeJS.ProcessEnv
 
   constructor(options: {
     cfg: Config
@@ -278,6 +294,8 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     this.supervisor = options.supervisor ?? getDaemonSupervisor()
     this.hooks = options.hooks ?? {}
     this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
+    const initialCompiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(initialCompiled, this.env)
     this.blobStore =
       options.blobStore ??
       createExternalBlobStore({
@@ -310,7 +328,8 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       onProjectionUpdate: notifyProjection,
       offloadBlob: this.hooks.offloadBlob ?? defaultOffloadBlob,
     })
-    if (this.dshCfg.dshModel) this.mapper.setModel(this.dshCfg.dshModel)
+    const initialModel = this.resolveAgentDefaultModel(initialCompiled, this.activeAgent) ?? this.dshCfg.dshModel
+    if (initialModel) this.mapper.setModel(initialModel)
   }
 
   get lastStartError(): string | null {
@@ -335,6 +354,32 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
 
   selectedModel(): string | null {
     return this.mapper.selectedModelName ?? this.dshCfg.dshModel
+  }
+
+  activeAgentName(): string {
+    return this.activeAgent
+  }
+
+  deferReconfigure(): void {
+    this.pendingReconfigure = true
+  }
+
+  private resolveAgentDefaultModel(compiled: CompiledAgentSet | null, agentName: string): string | null {
+    return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
+  }
+
+  private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
+    const changed = this.activeAgent !== targetAgent
+    this.activeAgent = targetAgent
+    if (this.mcpBridge && (changed || this.appliedBridgeAgent !== targetAgent || this.mcpBridge.agentName !== targetAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: targetAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = targetAgent
+    }
+    return changed
   }
 
   extraCapabilities(): RuntimeCapability[] {
@@ -391,12 +436,19 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   } {
     const opts = this.dshCfg.dshHarnessOptions
     const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
-    const selected = modelOverride ?? this.dshCfg.dshModel
-    const mergedExtras = [...this.knownModels, ...extraModels]
+    const compiled = parseExternalCompiledConfig(this.env)
+    const agentDefaultModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
+    const selected = modelOverride ?? agentDefaultModel ?? this.dshCfg.dshModel
+    const compiledAgentModels = Object.values(compiled?.agent ?? {})
+      .map((spec) => normalizeExternalModelId(spec?.model))
+      .filter((m): m is string => Boolean(m))
+    const mergedExtras = [...this.knownModels, ...extraModels, ...compiledAgentModels]
     if (this.dshCfg.dshModel) mergedExtras.push(this.dshCfg.dshModel)
     const systemPrompt = buildExternalSystemPrompt({
       cwd,
       env: this.env,
+      compiled,
+      agentName: this.activeAgent,
       subagentIsolation: opts.subagent_isolation ?? 'auto',
     })
     const written = writeDshConfigYaml(this.dshCfg.dshStateDir, {
@@ -414,6 +466,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       systemPrompt,
     })
     this.lastProfileConfig = written.config
+    this.lastConfigAgent = this.activeAgent
     this.activeConfiguredModel = normalizeDshModelId(selected)
     this.registeredModels = new Set(written.registeredModels)
     for (const modelId of written.registeredModels) {
@@ -464,11 +517,23 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
 
   private async startInternal(initialModelOverride: string | null | undefined, epoch: number): Promise<void> {
     this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
+    const compiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
     mkdirSync(this.dshCfg.dshStateDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.dshCfg.dshBillionContextCacheDir, { recursive: true, mode: 0o700 })
     await this.mcpBridge?.start()
+    if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: this.activeAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = this.activeAgent
+    }
     const written = this.writeConfig(initialModelOverride)
     if (this.activeConfiguredModel) this.mapper.setModel(this.activeConfiguredModel)
+    this.sessionBaselineAgent = this.activeAgent
+    this.lastPromptedAgent = this.activeAgent
 
     const binaryPath = this.dshCfg.dshExecutablePath
     if (!binaryPath) {
@@ -582,13 +647,41 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async reconfigure(): Promise<void> {
-    this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
-    this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
-    if (this.state === 'ok') {
-      await this.restart()
-    } else {
-      await this.mcpBridge?.start()
-      this.writeConfig()
+    if (this.busy()) {
+      this.pendingReconfigure = true
+      return
+    }
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+      return
+    }
+    const task = (async () => {
+      this.dshCfg = loadDeepSeekHarnessEnvironment(this.env)
+      this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
+      const compiled = parseExternalCompiledConfig(this.env)
+      this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
+      const effectiveModel = this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? this.dshCfg.dshModel
+      this.mapper.setModel(effectiveModel)
+      if (this.mcpBridge) {
+        await this.mcpBridge.reconfigure({
+          agentName: this.activeAgent,
+          compiledConfig: compiled,
+          env: this.env,
+        })
+        this.appliedBridgeAgent = this.activeAgent
+      }
+      if (this.state === 'ok') {
+        await this.restart()
+      } else {
+        await this.mcpBridge?.start()
+        this.writeConfig(effectiveModel)
+      }
+    })()
+    this.reconfigurePromise = task
+    try {
+      await task
+    } finally {
+      if (this.reconfigurePromise === task) this.reconfigurePromise = null
     }
   }
 
@@ -654,12 +747,29 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
   }
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
-    const requestedModel = resolvePromptModelId(input.model)
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+    }
     if (this.reloadPromise) {
       await this.reloadPromise
     }
+    const initialCompiled = parseExternalCompiledConfig(this.env)
+    const switchOutcome = resolveExternalAgentSwitch(initialCompiled, this.activeAgent, input.agent)
+    const targetAgent = switchOutcome.agentName
+    if (!this.busy()) {
+      const switched = await this.applyAgentSwitch(targetAgent, initialCompiled)
+      if (input.model) {
+        this.mapper.setModel(resolvePromptModelId(input.model))
+      } else if (switched) {
+        const agentModel = this.resolveAgentDefaultModel(initialCompiled, targetAgent)
+        this.mapper.setModel(agentModel ?? this.dshCfg.dshModel)
+      }
+    }
+    const explicitModel = resolvePromptModelId(input.model)
+    const initialAgentModel = this.resolveAgentDefaultModel(initialCompiled, this.busy() ? targetAgent : this.activeAgent)
+    const startModel = explicitModel ?? initialAgentModel
     if (this.state !== 'ok' || !this.transport) {
-      await this.start(requestedModel)
+      await this.start(startModel)
     }
     const text = extractPromptText(input.parts)
     if (!text) throw new Error('prompt text is required')
@@ -677,15 +787,19 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     }
     this.admittedMessageIds.add(messageId)
 
+    const resolvedAgentForTurn = this.busy() ? targetAgent : this.activeAgent
+    const parsedAgentModel = parseExternalModelRef(this.resolveAgentDefaultModel(initialCompiled, resolvedAgentForTurn))
     const modelRef = input.model
       ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
-      : null
+      : parsedAgentModel
+        ? { provider: parsedAgentModel.providerID, model: parsedAgentModel.modelID, api: 'openai-chat' }
+        : null
     this.sessionLog.recordUserPrompt({
       threadId: this.rootId,
       messageId,
       text,
       origin: 'prompt',
-      agent: input.agent ?? null,
+      agent: resolvedAgentForTurn,
       model: modelRef,
     })
 
@@ -694,6 +808,23 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     }
 
     const executeTurn = async () => {
+      const turnCompiled = parseExternalCompiledConfig(this.env)
+      const switchedInTurn = await this.applyAgentSwitch(resolvedAgentForTurn, turnCompiled)
+      const agentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
+      const needsAgentDelta = this.activeAgent !== this.sessionBaselineAgent || this.activeAgent !== this.lastPromptedAgent
+      const requestedModel =
+        explicitModel ??
+        agentModel ??
+        (needsAgentDelta || switchedInTurn ? normalizeExternalModelId(this.dshCfg.dshModel) : null)
+      const turnModelRef = input.model
+        ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
+        : requestedModel
+          ? (() => {
+              const parsed = parseExternalModelRef(requestedModel)
+              return parsed ? { provider: parsed.providerID, model: parsed.modelID, api: 'openai-chat' } : null
+            })()
+          : null
+
       const assistantMessageId = mintWireMessageId({ after: [messageId] })
       const trace = createTurnTraceContext({
         inboundTraceparent: input.traceparent,
@@ -702,7 +833,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
         messageId,
       })
 
-      this.mapper.beginTurn(assistantMessageId, messageId, modelRef)
+      this.mapper.beginTurn(assistantMessageId, messageId, turnModelRef)
       const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
       const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
       this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
@@ -733,6 +864,9 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
 
         try {
           if (!this.transport) throw new Error('DeepSeek Harness transport is unavailable')
+          if (this.activeAgent !== this.lastConfigAgent) {
+            this.writeConfig(this.activeConfiguredModel)
+          }
           if (requestedModel && requestedModel !== this.activeConfiguredModel) {
             if (this.registeredModels.has(requestedModel)) {
               try {
@@ -757,7 +891,19 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
           const transport = this.transport
           if (!transport) throw new Error('DeepSeek Harness transport is unavailable')
           const nativeSessionId = this.nativeSessionId ?? this.rootId
-          const promptText = prependTurnSystem(text, input.system)
+          const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+          const agentDelta = needsAgentDelta
+            ? buildAgentSwitchSystemDelta({
+                agentName: this.activeAgent,
+                compiled: turnCompiled,
+                cwd,
+                env: this.env,
+                subagentIsolation: this.dshCfg.dshHarnessOptions.subagent_isolation ?? 'auto',
+              })
+            : null
+          const combinedSystem = [agentDelta, input.system?.trim()].filter(Boolean).join('\n\n')
+          const promptText = prependTurnSystem(text, combinedSystem || null)
+          this.lastPromptedAgent = this.activeAgent
           const promptPromise = transport
             .sendRequest('session/prompt', {
               sessionId: nativeSessionId,
@@ -845,14 +991,22 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     if (this.queueRunning) return
     this.queueRunning = true
     try {
-      while (this.turnQueue.length > 0) {
-        const next = this.turnQueue.shift()!
-        await next()
+      while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        if (this.turnQueue.length > 0) {
+          const next = this.turnQueue.shift()!
+          await next()
+        } else if (this.pendingReconfigure && !this.busy()) {
+          this.pendingReconfigure = false
+          await this.reconfigure()
+        }
       }
     } catch (err) {
       logger.warn('[deepseek-harness] queued turn failed', { err: err instanceof Error ? err.message : String(err) })
     } finally {
       this.queueRunning = false
+      if (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        void this.drainQueue()
+      }
     }
   }
 
@@ -919,7 +1073,8 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
       },
       agents: {
         known: true,
-        value: [{ name: 'default', description: 'DeepSeek Harness native agent', mode: 'primary' }],
+        current: this.activeAgent,
+        value: listExternalAgents(this.harnessId, this.env),
       },
       config: {
         known: true,

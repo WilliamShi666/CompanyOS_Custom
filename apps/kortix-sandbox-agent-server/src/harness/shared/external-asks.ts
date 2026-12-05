@@ -177,6 +177,7 @@ export class ExternalAskBroker {
       onStateChanged?: () => void
     },
     relayFn: typeof relayQuestion = relayQuestion,
+    options?: { parkable?: boolean },
   ): Promise<string[][] | null> {
     const request: RuntimeQuestionRequest = {
       id: input.id,
@@ -190,7 +191,11 @@ export class ExternalAskBroker {
     input.onStateChanged?.()
 
     try {
-      const relay = await relayFn(request, { parkable: true })
+      const relay = await relayFn(request, { parkable: options?.parkable ?? true })
+      if (relay?.answers) {
+        this.replyQuestion(request.id, relay.answers)
+        return relay.answers
+      }
       if (relay?.liveWaitMs === 0) {
         this.rejectQuestion(request.id)
         return null

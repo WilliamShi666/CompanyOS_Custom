@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
+import type { CompiledAgentSet, RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
@@ -15,9 +15,17 @@ import {
   normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
-import { buildExternalSystemPrompt, prependTurnSystem } from '../shared/external-prompt'
+import { buildExternalSystemPrompt, parseExternalCompiledConfig, prependTurnSystem, resolveExternalAgentName } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
-import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
+import {
+  buildAgentSwitchSystemDelta,
+  extractPromptText,
+  hashStateDoc,
+  listExternalAgents,
+  parseExternalModelRef,
+  resolveExternalAgentSwitch,
+  type ExternalRuntimeHandle,
+} from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { createTurnTraceContext, runWithTurnTrace } from '../shared/request-trace'
@@ -209,11 +217,17 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   private readonly turnOrder = turnEndAfterBegin()
   private lastEndedTurn: { message_id: string | null; status: 'idle' | 'error'; error?: { message: string } } | null = null
   private llmProxyPort: number
-  private readonly mcpBridge?: HarnessMcpBridge
+  private activeAgent: string
+  private sessionBaselineAgent: string | null = null
+  private lastPromptedAgent: string | null = null
+  private appliedBridgeAgent: string | null = null
+  private pendingReconfigure = false
+  private reconfigurePromise: Promise<void> | null = null
+  readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: HermesRuntimeHooks
   private readonly cfg: Config
-  private readonly env: NodeJS.ProcessEnv
+  readonly env: NodeJS.ProcessEnv
 
   constructor(options: {
     cfg: Config
@@ -233,6 +247,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     this.supervisor = options.supervisor ?? getDaemonSupervisor()
     this.hooks = options.hooks ?? {}
     this.hermesCfg = loadHermesEnvironment(this.env)
+    const initialCompiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(initialCompiled, this.env)
 
     const notifyProjection = (reason: string) => {
       ;(this.hooks.onProjectionChanged ?? scheduleRuntimeProjectionPush)(reason)
@@ -247,7 +263,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       onProjectionChanged: notifyProjection,
     })
     this.mapper = new HermesEventMapper(this.sessionLog, notifyProjection)
-    if (this.hermesCfg.hermesModel) this.mapper.setModel(this.hermesCfg.hermesModel)
+    const initialModel = this.resolveAgentDefaultModel(initialCompiled, this.activeAgent) ?? this.hermesCfg.hermesModel
+    if (initialModel) this.mapper.setModel(initialModel)
   }
 
   get lastStartError(): string | null {
@@ -268,6 +285,32 @@ export class HermesRuntime implements ExternalRuntimeHandle {
 
   selectedModel(): string | null {
     return this.mapper.selectedModelName ?? this.hermesCfg.hermesModel
+  }
+
+  activeAgentName(): string {
+    return this.activeAgent
+  }
+
+  deferReconfigure(): void {
+    this.pendingReconfigure = true
+  }
+
+  private resolveAgentDefaultModel(compiled: CompiledAgentSet | null, agentName: string): string | null {
+    return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
+  }
+
+  private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
+    const changed = this.activeAgent !== targetAgent
+    this.activeAgent = targetAgent
+    if (this.mcpBridge && (changed || this.appliedBridgeAgent !== targetAgent || this.mcpBridge.agentName !== targetAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: targetAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = targetAgent
+    }
+    return changed
   }
 
   extraCapabilities(): RuntimeCapability[] {
@@ -315,7 +358,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     ]
   }
 
-  writeConfig(): string {
+  writeConfig(modelOverride?: string | null): string {
     mkdirSync(this.hermesCfg.hermesHome, { recursive: true, mode: 0o700 })
     const configYamlPath = join(this.hermesCfg.hermesHome, 'config.yaml')
     // Hermes 0.19+ ignores OPENAI_BASE_URL and reads endpoint/default model from config.yaml.
@@ -326,7 +369,10 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       `  api_key: ${LLM_PROXY_PLACEHOLDER_KEY}`,
       '  api_mode: chat_completions',
     ]
-    const normalizedModel = normalizeExternalModelId(this.hermesCfg.hermesModel)
+    const compiled = parseExternalCompiledConfig(this.env)
+    const normalizedModel = normalizeExternalModelId(
+      modelOverride ?? this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? this.hermesCfg.hermesModel,
+    )
     if (normalizedModel) {
       lines.push(`  default: ${JSON.stringify(normalizedModel)}`)
     }
@@ -336,8 +382,19 @@ export class HermesRuntime implements ExternalRuntimeHandle {
 
   async start(): Promise<void> {
     this.hermesCfg = loadHermesEnvironment(this.env)
-    this.writeConfig()
+    const compiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
+    const normalizedModel = this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? normalizeExternalModelId(this.hermesCfg.hermesModel)
+    this.writeConfig(normalizedModel)
     await this.mcpBridge?.start()
+    if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: this.activeAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = this.activeAgent
+    }
 
     const binaryPath = this.hermesCfg.hermesExecutablePath
     if (!binaryPath) {
@@ -387,7 +444,6 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     })
 
     const mcpServers = this.buildMcpServersParam()
-    const normalizedModel = normalizeExternalModelId(this.hermesCfg.hermesModel)
     if (normalizedModel) this.mapper.setModel(normalizedModel)
     const startedSession = (await transport.sendRequest('session/new', {
       cwd,
@@ -399,10 +455,14 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       developerInstructions: buildExternalSystemPrompt({
         cwd,
         env: this.env,
+        compiled,
+        agentName: this.activeAgent,
         subagentIsolation: opts.subagent_isolation ?? 'auto',
       }),
     })) as { sessionId?: string; session_id?: string } | undefined
 
+    this.sessionBaselineAgent = this.activeAgent
+    this.lastPromptedAgent = this.activeAgent
     this.hermesSessionId =
       startedSession?.sessionId ?? startedSession?.session_id ?? this.mapper.nativeSessionId ?? this.rootId
     this.mapper.setNativeSessionId(this.hermesSessionId)
@@ -429,12 +489,40 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   }
 
   async reconfigure(): Promise<void> {
-    this.hermesCfg = loadHermesEnvironment(this.env)
-    this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
-    if (this.state === 'ok') {
-      await this.restart()
-    } else {
-      this.writeConfig()
+    if (this.busy()) {
+      this.pendingReconfigure = true
+      return
+    }
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+      return
+    }
+    const task = (async () => {
+      this.hermesCfg = loadHermesEnvironment(this.env)
+      this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
+      const compiled = parseExternalCompiledConfig(this.env)
+      this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
+      const effectiveModel = this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? this.hermesCfg.hermesModel
+      this.mapper.setModel(effectiveModel)
+      if (this.mcpBridge) {
+        await this.mcpBridge.reconfigure({
+          agentName: this.activeAgent,
+          compiledConfig: compiled,
+          env: this.env,
+        })
+        this.appliedBridgeAgent = this.activeAgent
+      }
+      if (this.state === 'ok') {
+        await this.restart()
+      } else {
+        this.writeConfig(effectiveModel)
+      }
+    })()
+    this.reconfigurePromise = task
+    try {
+      await task
+    } finally {
+      if (this.reconfigurePromise === task) this.reconfigurePromise = null
     }
   }
 
@@ -484,6 +572,21 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   }
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+    }
+    const initialCompiled = parseExternalCompiledConfig(this.env)
+    const switchOutcome = resolveExternalAgentSwitch(initialCompiled, this.activeAgent, input.agent)
+    const targetAgent = switchOutcome.agentName
+    if (!this.busy()) {
+      const switched = await this.applyAgentSwitch(targetAgent, initialCompiled)
+      if (input.model) {
+        this.mapper.setModel(resolvePromptModelId(input.model))
+      } else if (switched) {
+        const agentModel = this.resolveAgentDefaultModel(initialCompiled, targetAgent)
+        this.mapper.setModel(agentModel ?? this.hermesCfg.hermesModel)
+      }
+    }
     if (this.state !== 'ok' || !this.transport) {
       await this.start()
     }
@@ -503,15 +606,19 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     }
     this.admittedMessageIds.add(messageId)
 
+    const resolvedAgentForTurn = this.busy() ? targetAgent : this.activeAgent
+    const parsedAgentModel = parseExternalModelRef(this.resolveAgentDefaultModel(initialCompiled, resolvedAgentForTurn))
     const modelRef = input.model
       ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
-      : null
+      : parsedAgentModel
+        ? { provider: parsedAgentModel.providerID, model: parsedAgentModel.modelID, api: 'openai-chat' }
+        : null
     this.sessionLog.recordUserPrompt({
       threadId: this.rootId,
       messageId,
       text,
       origin: 'prompt',
-      agent: input.agent ?? null,
+      agent: resolvedAgentForTurn,
       model: modelRef,
     })
 
@@ -520,6 +627,24 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     }
 
     const executeTurn = async () => {
+      const turnCompiled = parseExternalCompiledConfig(this.env)
+      const switchedInTurn = await this.applyAgentSwitch(resolvedAgentForTurn, turnCompiled)
+      const agentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
+      const explicitModel = resolvePromptModelId(input.model)
+      const needsAgentDelta = this.activeAgent !== this.sessionBaselineAgent || this.activeAgent !== this.lastPromptedAgent
+      const turnModel =
+        explicitModel ??
+        agentModel ??
+        (needsAgentDelta || switchedInTurn ? normalizeExternalModelId(this.hermesCfg.hermesModel) : null)
+      const turnModelRef = input.model
+        ? { provider: input.model.providerID, model: input.model.modelID, api: 'openai-chat' }
+        : turnModel
+          ? (() => {
+              const parsed = parseExternalModelRef(turnModel)
+              return parsed ? { provider: parsed.providerID, model: parsed.modelID, api: 'openai-chat' } : null
+            })()
+          : null
+
       const assistantMessageId = mintWireMessageId({ after: [messageId] })
       const trace = createTurnTraceContext({
         inboundTraceparent: input.traceparent,
@@ -528,7 +653,12 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         messageId,
       })
 
-      this.mapper.beginTurn(assistantMessageId, messageId, modelRef)
+      this.mapper.beginTurn(assistantMessageId, messageId, turnModelRef)
+      if (turnModel) {
+        this.mapper.setModel(turnModel)
+      } else if (switchedInTurn) {
+        this.mapper.setModel(this.hermesCfg.hermesModel)
+      }
       const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
       const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
       this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
@@ -560,8 +690,19 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         try {
           const transport = this.transport
           if (!transport) throw new Error('Hermes ACP transport is unavailable')
-          const turnModel = resolvePromptModelId(input.model)
-          const effectiveText = prependTurnSystem(text, input.system)
+          const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+          const agentDelta = needsAgentDelta
+            ? buildAgentSwitchSystemDelta({
+                agentName: this.activeAgent,
+                compiled: turnCompiled,
+                cwd,
+                env: this.env,
+                subagentIsolation: this.hermesCfg.hermesHarnessOptions.subagent_isolation ?? 'auto',
+              })
+            : null
+          const combinedSystem = [agentDelta, input.system?.trim()].filter(Boolean).join('\n\n')
+          const effectiveText = prependTurnSystem(text, combinedSystem || null)
+          this.lastPromptedAgent = this.activeAgent
           const promptPromise = transport
             .sendRequest('session/prompt', {
               sessionId: this.hermesSessionId ?? this.rootId,
@@ -648,14 +789,22 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     if (this.queueRunning) return
     this.queueRunning = true
     try {
-      while (this.turnQueue.length > 0) {
-        const next = this.turnQueue.shift()!
-        await next()
+      while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        if (this.turnQueue.length > 0) {
+          const next = this.turnQueue.shift()!
+          await next()
+        } else if (this.pendingReconfigure && !this.busy()) {
+          this.pendingReconfigure = false
+          await this.reconfigure()
+        }
       }
     } catch (err) {
       logger.warn('[hermes] queued turn failed', { err: err instanceof Error ? err.message : String(err) })
     } finally {
       this.queueRunning = false
+      if (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        void this.drainQueue()
+      }
     }
   }
 
@@ -724,7 +873,8 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       },
       agents: {
         known: true,
-        value: [{ name: 'default', description: 'Hermes ACP native agent', mode: 'primary' }],
+        current: this.activeAgent,
+        value: listExternalAgents(this.harnessId, this.env),
       },
       config: {
         known: true,

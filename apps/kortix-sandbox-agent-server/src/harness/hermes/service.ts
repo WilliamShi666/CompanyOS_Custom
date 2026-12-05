@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import type { Config } from '@/lib/config/config'
 import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
+import type { ExternalAskBroker } from '../shared/external-asks'
 import type { ExternalBootState } from '../shared/external-boot'
 import {
   createExternalAssetsService,
@@ -22,6 +23,7 @@ import { HermesRuntime, type HermesRuntimeHooks } from './runtime'
 export interface HermesHarnessService extends HarnessService {
   readonly id: 'hermes'
   readonly runtime: () => HermesRuntime | null
+  readonly asks: ExternalAskBroker
 }
 
 export function createHermesHarnessService(
@@ -60,6 +62,7 @@ export function createHermesHarnessService(
   return {
     id: 'hermes',
     runtime: live,
+    asks: runtime.asks,
     environment: { home: homedir() },
     lifecycle: {
       async start() {

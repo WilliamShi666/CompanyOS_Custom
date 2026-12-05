@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import type { Config } from '@/lib/config/config'
 import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
+import type { ExternalAskBroker } from '../shared/external-asks'
 import type { ExternalBootState } from '../shared/external-boot'
 import {
   createExternalAssetsService,
@@ -26,6 +27,7 @@ import { ClaudeCodeRuntime, type ClaudeCodeRuntimeHooks } from './runtime'
 export interface ClaudeCodeHarnessService extends HarnessService {
   readonly id: 'claude-code'
   readonly runtime: () => ClaudeCodeRuntime | null
+  readonly asks: ExternalAskBroker
 }
 
 export function createClaudeCodeHarnessService(
@@ -62,6 +64,7 @@ export function createClaudeCodeHarnessService(
   return {
     id: 'claude-code',
     runtime: live,
+    asks: runtime.asks,
     environment: { home: homedir() },
     lifecycle: {
       async start() {

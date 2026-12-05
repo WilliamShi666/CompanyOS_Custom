@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { TaskNodeStatus } from '@kortix/api-contract/multi-agent-projection'
-import type { ModelRef, Usage } from '@kortix/api-contract/session-log'
-import { ExternalSessionLogAdapter, inferToolKind, type RuntimePeerHandoff } from '../shared/external-session-log'
+import type { ModelRef, ToolCallBlock, Usage } from '@kortix/api-contract/session-log'
+import { ExternalSessionLogAdapter, inferToolKind, recordKortixAgentToolResult, type RuntimePeerHandoff } from '../shared/external-session-log'
 import { DEEPSEEK_HARNESS_ADAPTER_VERSION } from './config'
 import { DSH_CHECKPOINT_OFFLOAD_THRESHOLD_BYTES, DSH_CHECKPOINT_PREVIEW_MAX_BYTES } from './profile-config'
 
@@ -154,6 +154,7 @@ export class DeepSeekEventMapper {
   private reasoningBlockSeq = 0
   private taskSeqCounter = 0
   private readonly taskStatuses = new Map<number, TaskNodeStatus>()
+  private readonly toolNamesByCallId = new Map<string, string>()
   private readonly pendingOffloads = new Set<Promise<void>>()
   private readonly offloadBlob: DshOffloadBlobFn
 
@@ -206,6 +207,7 @@ export class DeepSeekEventMapper {
     this.lastUsage = null
     this.textBlockSeq = 0
     this.reasoningBlockSeq = 0
+    this.toolNamesByCallId.clear()
     this.sessionLog.startAssistantMessage({
       threadId: this.sessionLog.rootThreadId,
       messageId: assistantMessageId,
@@ -340,6 +342,7 @@ export class DeepSeekEventMapper {
       if (!assistantId) return null
       const callId = asString(params.call_id) ?? asString(params.id) ?? asString(params.tool_call_id) ?? `dsh-tc-${Date.now()}`
       const name = asString(params.name) ?? asString(params.tool) ?? 'tool'
+      this.toolNamesByCallId.set(callId, name)
       this.sessionLog.upsertToolCall(rootId, assistantId, {
         callId,
         name,
@@ -358,10 +361,21 @@ export class DeepSeekEventMapper {
       const isError = params.is_error === true || params.isError === true || params.status === 'error'
       const rawOutput = params.output ?? params.result ?? params.content ?? params.text ?? ''
       const text = typeof rawOutput === 'string' ? rawOutput : JSON.stringify(rawOutput)
+      const toolName =
+        asString(params.name) ??
+        asString(params.tool) ??
+        asString(params.toolName) ??
+        this.toolNamesByCallId.get(callId) ??
+        this.sessionLog
+          .getMessage(assistantId)
+          ?.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === callId)?.name ??
+        ''
+      const details = toolName ? recordKortixAgentToolResult(this.sessionLog, toolName, rawOutput) : undefined
       this.sessionLog.completeToolResult(rootId, assistantId, callId, {
         text,
         isError,
         ...(isError && asString(params.error) ? { error: { message: asString(params.error)! } } : {}),
+        ...(details ? { details } : {}),
       })
       return null
     }
@@ -461,6 +475,7 @@ export class DeepSeekEventMapper {
       const title = asString(update.title)
       const rawName = asString(update.toolName) ?? asString(update.name) ?? title ?? 'tool'
       const rawInput = update.rawInput ?? update.input ?? update.arguments ?? {}
+      this.toolNamesByCallId.set(callId, rawName)
       this.sessionLog.upsertToolCall(rootId, assistantId, {
         callId,
         name: rawName,
@@ -480,15 +495,33 @@ export class DeepSeekEventMapper {
       const isFailed = statusRaw === 'failed' || statusRaw === 'error'
       const outputText = extractAcpToolOutputText(update)
       if (isCompleted || isFailed) {
+        const meta = asRecord(update._meta) ?? asRecord(update.meta)
+        const toolName =
+          asString(update.toolName) ??
+          asString(update.name) ??
+          asString(meta?.toolName) ??
+          this.toolNamesByCallId.get(callId) ??
+          this.sessionLog
+            .getMessage(assistantId)
+            ?.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === callId)?.name ??
+          asString(update.title) ??
+          ''
+        const rawResult = update.rawOutput ?? update.output ?? update.content ?? update.text ?? outputText
+        const details = toolName ? recordKortixAgentToolResult(this.sessionLog, toolName, rawResult) : undefined
         this.sessionLog.completeToolResult(rootId, assistantId, callId, {
           text: outputText,
           isError: isFailed,
           ...(isFailed && asString(update.error) ? { error: { message: asString(update.error)! } } : {}),
+          ...(details ? { details } : {}),
         })
       } else {
+        const runningName = asString(update.toolName) ?? asString(update.name) ?? asString(update.title) ?? 'tool'
+        if (asString(update.toolName) ?? asString(update.name)) {
+          this.toolNamesByCallId.set(callId, runningName)
+        }
         this.sessionLog.upsertToolCall(rootId, assistantId, {
           callId,
-          name: asString(update.toolName) ?? asString(update.name) ?? asString(update.title) ?? 'tool',
+          name: runningName,
           status: 'running',
           ...(asString(update.title) ? { title: asString(update.title) } : {}),
         })

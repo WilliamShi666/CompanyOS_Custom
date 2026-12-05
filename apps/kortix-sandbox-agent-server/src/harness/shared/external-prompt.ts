@@ -58,7 +58,7 @@ export const EXTERNAL_PROMPT_AUTHOR_SECTION = [
 export interface ExternalPromptOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
-  compiled?: CompiledAgentSet | null
+  compiled?: Partial<CompiledAgentSet> | null
   agentName?: string | null
   subagentIsolation?: SubagentIsolation
   skipProjectInstructions?: boolean
@@ -82,7 +82,7 @@ export function parseExternalCompiledConfig(env: NodeJS.ProcessEnv = process.env
   }
 }
 
-function isUsableAgentCandidate(compiled: CompiledAgentSet | null, name: string | null | undefined): name is string {
+function isUsableAgentCandidate(compiled: Partial<CompiledAgentSet> | null, name: string | null | undefined): name is string {
   const candidate = name?.trim()
   if (!candidate) return false
   const agents = compiled?.agent
@@ -98,7 +98,7 @@ function isUsableAgentCandidate(compiled: CompiledAgentSet | null, name: string 
  * → `compiled.default_agent` (non-subagent) → first non-disabled non-subagent compiled agent → `'default'`.
  */
 export function resolveExternalAgentName(
-  compiled: CompiledAgentSet | null,
+  compiled: Partial<CompiledAgentSet> | null,
   env: NodeJS.ProcessEnv = process.env,
   override?: string | null,
 ): string {

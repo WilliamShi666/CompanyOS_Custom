@@ -1,6 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { ModelRef } from '@kortix/api-contract/session-log'
-import { ExternalSessionLogAdapter } from '../shared/external-session-log'
+import type { ModelRef, ToolCallBlock } from '@kortix/api-contract/session-log'
+import { ExternalSessionLogAdapter, recordKortixAgentToolResult } from '../shared/external-session-log'
 
 interface BlockTrackingState {
   blockId: string
@@ -32,6 +32,7 @@ export class ClaudeCodeEventMapper {
   private readonly activeAssistantByThread = new Map<string, string>()
   private readonly textBlockCounter = new Map<string, number>()
   private readonly thinkingBlockCounter = new Map<string, number>()
+  private readonly toolNamesByCallId = new Map<string, string>()
   private claudeSessionId: string | null = null
   private claudeVersion: string | null = null
   private lastResultText = ''
@@ -61,6 +62,7 @@ export class ClaudeCodeEventMapper {
     this.activeAssistantByThread.clear()
     this.textBlockCounter.clear()
     this.thinkingBlockCounter.clear()
+    this.toolNamesByCallId.clear()
     this.activeAssistantByThread.set(this.sessionLog.rootThreadId, assistantMessageId)
     this.lastResultText = ''
     this.lastStopReason = null
@@ -312,6 +314,7 @@ export class ClaudeCodeEventMapper {
         const callId = event.content_block.id
         const name = event.content_block.name
         const blockId = `${assistantId}-tc-${callId}`
+        this.toolNamesByCallId.set(callId, name)
         this.streamBlocks.set(streamKey, { blockId, blockType: 'tool_use', toolCallId: callId, toolName: name, inputBuffer: '' })
         this.sessionLog.upsertToolCall(threadId, assistantId, {
           callId,
@@ -382,6 +385,7 @@ export class ClaudeCodeEventMapper {
           this.lastResultText = block.text
         }
       } else if (block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
+        this.toolNamesByCallId.set(block.id, block.name)
         this.sessionLog.upsertToolCall(threadId, assistantId, {
           callId: block.id,
           blockId: `${assistantId}-tc-${block.id}`,
@@ -411,9 +415,18 @@ export class ClaudeCodeEventMapper {
                 .map((c) => (typeof (c as { text?: unknown }).text === 'string' ? String((c as { text: string }).text) : JSON.stringify(c)))
                 .join('\n')
             : JSON.stringify(item.content ?? '')
+      const toolName =
+        this.toolNamesByCallId.get(item.tool_use_id) ??
+        this.sessionLog
+          .getMessage(assistantId)
+          ?.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === item.tool_use_id)?.name ??
+        ''
+      const rawResult = item.content !== undefined ? item.content : text
+      const details = toolName ? recordKortixAgentToolResult(this.sessionLog, toolName, rawResult) : undefined
       this.sessionLog.completeToolResult(threadId, assistantId, item.tool_use_id, {
         text,
         isError: item.is_error === true,
+        ...(details ? { details } : {}),
       })
     }
   }

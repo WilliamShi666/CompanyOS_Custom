@@ -28,7 +28,15 @@ export const SUBAGENT_TOOLS_KEY = 'kortix.subagent.tools'
 export const AGENT_HANDLE_CONTEXT_KEY = 'kortix.agent.handle'
 export const TEAM_LEAD_CONTEXT_KEY = 'kortix.team.lead'
 export const PARENT_MODEL_CONTEXT_KEY = 'kortix.parent_model'
+export const AGENT_INSTRUCTIONS_CONTEXT_KEY = 'kortix.agent.instructions'
+export const MAX_INLINE_INSTRUCTIONS_CHARS = 4096
+export const MAX_INITIAL_CONTEXT_CHARS = 8192
 export const AGENT_HANDLE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/
+
+const SUBAGENT_DEFAULT_PROMPT =
+  'You are a subagent working inside a Kortix sandbox. Another agent delegated one task to you. Complete the task end to end with the tools you have.'
+const FORK_DEFAULT_PROMPT =
+  'You are a fork of this conversation continuing on your own. Complete the task end to end and return your final result as your report.'
 
 export const DEFAULT_MAX_LIVE_CLOUD_AGENTS = 4
 export const DEFAULT_MAX_CLOUD_AGENT_DEPTH = 2
@@ -66,6 +74,15 @@ export function subagentIsolationInstruction(mode: SubagentIsolation = 'auto'): 
   }
 }
 
+export interface InlineAgentSpec {
+  instructions: string
+  description?: string
+  model?: string
+  tools?: string[]
+  connectors?: string[]
+  secrets?: string[]
+}
+
 export interface CloudTeamContext {
   apiUrl: string
   projectId: string
@@ -75,6 +92,11 @@ export interface CloudTeamContext {
   parentModel?: string
   currentHarness?: HarnessId
   subagentIsolation?: SubagentIsolation
+  coordinator?: boolean
+  anyProjectAgent?: boolean
+  getAgentName?: () => string | undefined
+  getParentModel?: () => string | undefined
+  getAllowedTools?: () => readonly string[] | undefined
   depth: number
   maxDepth: number
   maxLive: number
@@ -104,6 +126,11 @@ export interface CloudTeamBridgeOptions {
   parentModel?: string
   currentHarness?: HarnessId
   subagentIsolation?: SubagentIsolation
+  coordinator?: boolean
+  anyProjectAgent?: boolean
+  getAgentName?: () => string | undefined
+  getParentModel?: () => string | undefined
+  getAllowedTools?: () => readonly string[] | undefined
   depth?: number
   maxDepth?: number
   maxLive?: number
@@ -160,6 +187,9 @@ export function resolveCloudTeamContext(opts: CloudTeamBridgeOptions = {}): Clou
           .filter(Boolean)
       : undefined)
 
+  const coordinator = opts.coordinator ?? env.KORTIX_META_AGENT === '1'
+  const anyProjectAgent = opts.anyProjectAgent ?? coordinator
+
   return {
     apiUrl,
     projectId,
@@ -169,6 +199,11 @@ export function resolveCloudTeamContext(opts: CloudTeamBridgeOptions = {}): Clou
     ...(opts.parentModel ? { parentModel: opts.parentModel } : {}),
     ...(opts.currentHarness ? { currentHarness: opts.currentHarness } : {}),
     ...(opts.subagentIsolation ? { subagentIsolation: opts.subagentIsolation } : {}),
+    coordinator,
+    anyProjectAgent,
+    ...(opts.getAgentName ? { getAgentName: opts.getAgentName } : {}),
+    ...(opts.getParentModel ? { getParentModel: opts.getParentModel } : {}),
+    ...(opts.getAllowedTools ? { getAllowedTools: opts.getAllowedTools } : {}),
     depth,
     maxDepth: opts.maxDepth ?? DEFAULT_MAX_CLOUD_AGENT_DEPTH,
     maxLive: opts.maxLive ?? DEFAULT_MAX_LIVE_CLOUD_AGENTS,
@@ -389,6 +424,64 @@ function taskRow(task: SessionTask): KortixCardRow {
   }
 }
 
+interface ParsedInlineAgent {
+  instructions: string
+  description?: string
+  model?: string
+  tools?: string[]
+  connectors: string[]
+  secrets: string[]
+}
+
+function parseStringArrayField(value: unknown, field: string): { ok: true; values: string[] } | { ok: false; message: string } {
+  if (value === undefined || value === null) return { ok: true, values: [] }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
+    return { ok: false, message: `${field} must be a list of non-empty strings.` }
+  }
+  return { ok: true, values: [...new Set((value as string[]).map((item) => item.trim()))] }
+}
+
+function parseInlineAgentSpec(raw: unknown): { ok: true; spec: ParsedInlineAgent } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: 'agent must be an object with non-empty instructions.' }
+  }
+  const record = raw as Record<string, unknown>
+  const instructions = typeof record.instructions === 'string' ? record.instructions.trim() : ''
+  if (!instructions) {
+    return { ok: false, message: 'agent.instructions is required and must be a non-empty string.' }
+  }
+  if (instructions.length > MAX_INLINE_INSTRUCTIONS_CHARS) {
+    return {
+      ok: false,
+      message: `agent.instructions is ${instructions.length} characters; max is ${MAX_INLINE_INSTRUCTIONS_CHARS}.`,
+    }
+  }
+  const description = typeof record.description === 'string' && record.description.trim() ? record.description.trim() : undefined
+  const model = typeof record.model === 'string' && record.model.trim() ? record.model.trim() : undefined
+  let tools: string[] | undefined
+  if (record.tools !== undefined) {
+    const parsedTools = parseStringArrayField(record.tools, 'agent.tools')
+    if (!parsedTools.ok) return parsedTools
+    tools = parsedTools.values
+  }
+  const parsedConnectors = parseStringArrayField(record.connectors, 'agent.connectors')
+  if (!parsedConnectors.ok) return parsedConnectors
+  const parsedSecrets = parseStringArrayField(record.secrets, 'agent.secrets')
+  if (!parsedSecrets.ok) return parsedSecrets
+
+  return {
+    ok: true,
+    spec: {
+      instructions,
+      ...(description ? { description } : {}),
+      ...(model ? { model } : {}),
+      ...(tools !== undefined ? { tools } : {}),
+      connectors: parsedConnectors.values,
+      secrets: parsedSecrets.values,
+    },
+  }
+}
+
 /** Execute `kortix_agent` to spawn or resume a cloud session (or return a `same` session hint). */
 export async function executeCloudAgent(
   ctx: CloudTeamContext | null,
@@ -399,7 +492,6 @@ export async function executeCloudAgent(
     onSameSessionDelegate?: (input: SameSessionDelegateInput) => Promise<CloudBridgeToolResult>
   } = {},
 ): Promise<CloudBridgeToolResult> {
-  const description = typeof params.description === 'string' ? params.description.trim() : ''
   const prompt = typeof params.prompt === 'string' ? params.prompt.trim() : ''
   const name = typeof params.name === 'string' ? params.name.trim().replace(/^@/, '') : undefined
   const team = params.team === true
@@ -409,6 +501,31 @@ export async function executeCloudAgent(
   const model = typeof params.model === 'string' && params.model.trim() ? params.model.trim() : undefined
   const subagentType = typeof params.subagent_type === 'string' && params.subagent_type.trim() ? params.subagent_type.trim() : undefined
   const requestedHarnessRaw = typeof params.harness === 'string' && params.harness.trim() ? params.harness.trim() : undefined
+  const hasInlineAgentParam = params.agent !== undefined && params.agent !== null
+
+  if (!taskId && subagentType && hasInlineAgentParam) {
+    return fail('kortix_agent', 'spawn', 'Pass either subagent_type or inline agent, not both', {
+      kind: 'invalid',
+      message: 'Pass either subagent_type or inline agent, not both.',
+    })
+  }
+
+  let inlineSpec: ParsedInlineAgent | undefined
+  if (!taskId && hasInlineAgentParam) {
+    const parsedAgent = parseInlineAgentSpec(params.agent)
+    if (!parsedAgent.ok) {
+      return fail('kortix_agent', 'spawn', 'Invalid inline agent', {
+        kind: 'invalid',
+        message: parsedAgent.message,
+      })
+    }
+    inlineSpec = parsedAgent.spec
+  }
+
+  const description =
+    (typeof params.description === 'string' && params.description.trim() ? params.description.trim() : '') ||
+    inlineSpec?.description ||
+    ''
 
   if (!description && !taskId) {
     return fail('kortix_agent', 'spawn', 'Subagent not started', { kind: 'invalid', message: 'description is required.' })
@@ -449,8 +566,14 @@ export async function executeCloudAgent(
   }
 
   if (requestedSession === 'same' && !team && !taskId) {
+    if (inlineSpec && (inlineSpec.connectors.length > 0 || inlineSpec.secrets.length > 0)) {
+      return fail('kortix_agent', 'spawn', 'Colleague access requires separate session', {
+        kind: 'invalid',
+        message: 'An inline agent with its own connectors or secrets runs in its own session: omit session "same".',
+      })
+    }
     if (opts.onSameSessionDelegate) {
-      return opts.onSameSessionDelegate({ description, prompt, name, model, fork })
+      return opts.onSameSessionDelegate({ description, prompt, name, model: model ?? inlineSpec?.model, fork })
     }
     return {
       ok: true,
@@ -548,6 +671,43 @@ export async function executeCloudAgent(
     })
   }
 
+  const coordinator = ctx.coordinator ?? false
+  const anyProjectAgent = ctx.anyProjectAgent ?? coordinator
+  const liveParentAgentRaw = ctx.getAgentName?.() ?? ctx.parentAgent
+  const liveParentAgent =
+    liveParentAgentRaw && liveParentAgentRaw.trim() && liveParentAgentRaw.trim() !== 'default'
+      ? liveParentAgentRaw.trim()
+      : undefined
+  const liveParentModel = ctx.getParentModel?.()?.trim() || ctx.parentModel?.trim() || undefined
+  const liveParentAllowedTools = ctx.getAllowedTools?.() ?? ctx.toolAllowlist
+
+  if (anyProjectAgent && !subagentType && !inlineSpec && !fork) {
+    return fail('kortix_agent', 'spawn', 'Agent or inline instructions required', {
+      kind: 'invalid',
+      message:
+        'Name who works: set `subagent_type` to a project agent (from `kortix_agents`), or pass an inline `agent: { instructions, ... }` spec. Nothing was started.',
+    })
+  }
+
+  if (inlineSpec) {
+    if ((inlineSpec.connectors.length > 0 || inlineSpec.secrets.length > 0) && !anyProjectAgent) {
+      return fail('kortix_agent', 'spawn', 'Colleague access not permitted', {
+        kind: 'denied',
+        message: 'Only the workspace coordinator (My Kortix) can grant connectors or secrets to an inline colleague.',
+      })
+    }
+    if (inlineSpec.tools !== undefined && liveParentAllowedTools !== undefined) {
+      const parentSet = new Set(liveParentAllowedTools)
+      const missing = inlineSpec.tools.filter((t) => !parentSet.has(t))
+      if (missing.length > 0) {
+        return fail('kortix_agent', 'spawn', 'Subagent tools not allowed', {
+          kind: 'denied',
+          message: `agent.tools: this session has no tool ${missing.map((n) => `"${n}"`).join(', ')}, so a subagent cannot get it.`,
+        })
+      }
+    }
+  }
+
   // Reuse finished child holding the same handle when possible.
   if (name) {
     const children = await listChildSessions(ctx, opts.signal)
@@ -594,37 +754,67 @@ export async function executeCloudAgent(
     }
 
     const background = team || params.run_in_background === true || (params.run_in_background !== false && ctx.depth === 0)
-    const effectiveHarness = targetHarness ?? ctx.currentHarness
+    const effectiveTools = inlineSpec?.tools !== undefined ? inlineSpec.tools : liveParentAllowedTools ? [...liveParentAllowedTools] : undefined
+    const effectiveModel = model ?? inlineSpec?.model
+
+    let inlineInstructions = inlineSpec?.instructions
+    let agentName: string | undefined
+    if (inlineSpec) {
+      agentName = coordinator ? 'mykortix' : liveParentAgent
+    } else if (subagentType && subagentType !== 'general' && subagentType !== 'explore') {
+      agentName = subagentType === 'default' ? undefined : subagentType
+    } else if (coordinator) {
+      inlineInstructions = fork ? FORK_DEFAULT_PROMPT : SUBAGENT_DEFAULT_PROMPT
+      agentName = 'mykortix'
+    } else {
+      agentName = liveParentAgent && liveParentAgent !== 'mykortix' ? liveParentAgent : undefined
+    }
+
+    const teamInitialContext = team
+      ? [
+          `You are teammate "${name}" on team lead session ${ctx.sessionId}.`,
+          'Claim free work with `kortix_task_update` (`claim: true`), mark tasks `completed` when done, and coordinate via `kortix_send_message`.',
+        ].join(' ')
+      : ''
+    if (teamInitialContext.length > MAX_INITIAL_CONTEXT_CHARS) {
+      return fail('kortix_agent', 'spawn', 'Initial context too long', {
+        kind: 'invalid',
+        message: `initial_context is ${teamInitialContext.length} characters; max is ${MAX_INITIAL_CONTEXT_CHARS}.`,
+      })
+    }
+
     const runtimeContext: Record<string, string | number | boolean> = {
       [SUBAGENT_DEPTH_KEY]: ctx.depth + 1,
       ...(name ? { [AGENT_HANDLE_CONTEXT_KEY]: name } : {}),
       ...(team && ctx.sessionId ? { [TEAM_LEAD_CONTEXT_KEY]: ctx.sessionId } : {}),
-      ...(ctx.toolAllowlist ? { [SUBAGENT_TOOLS_KEY]: ctx.toolAllowlist.join(',') } : {}),
-      ...(!model && ctx.parentModel ? { [PARENT_MODEL_CONTEXT_KEY]: ctx.parentModel } : {}),
+      ...(effectiveTools !== undefined ? { [SUBAGENT_TOOLS_KEY]: effectiveTools.join(',') } : {}),
+      ...(inlineInstructions ? { [AGENT_INSTRUCTIONS_CONTEXT_KEY]: inlineInstructions } : {}),
+      ...(!effectiveModel && liveParentModel ? { [PARENT_MODEL_CONTEXT_KEY]: liveParentModel } : {}),
     }
     const metadata: Record<string, unknown> = {
       ...(background ? { [SUBAGENT_NOTIFY_PARENT_KEY]: true } : {}),
       ...(name ? { [AGENT_HANDLE_KEY]: name } : {}),
       ...(team && ctx.sessionId ? { [TEAM_LEAD_KEY]: ctx.sessionId } : {}),
     }
-    const agentName = subagentType && subagentType !== 'general' && subagentType !== 'explore' ? subagentType : ctx.parentAgent
+    const colleagueAccess =
+      inlineSpec && (inlineSpec.connectors.length > 0 || inlineSpec.secrets.length > 0)
+        ? {
+            ...(inlineSpec.connectors.length > 0 ? { connectors: inlineSpec.connectors } : {}),
+            ...(inlineSpec.secrets.length > 0 ? { secrets: inlineSpec.secrets } : {}),
+          }
+        : undefined
+
     const createBody: Record<string, unknown> = {
       initial_prompt: prompt,
       name: description || name || 'Subagent',
       ...(agentName ? { agent_name: agentName } : {}),
-      ...(effectiveHarness ? { harness: effectiveHarness } : {}),
-      ...(model ? { model } : {}),
+      ...(targetHarness ? { harness: targetHarness } : {}),
+      ...(effectiveModel ? { model: effectiveModel } : {}),
       ...(fork && ctx.sessionId ? { fork_from_session_id: ctx.sessionId } : {}),
       ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+      ...(colleagueAccess ? { colleague_access: colleagueAccess } : {}),
       runtime_context: runtimeContext,
-      ...(team
-        ? {
-            initial_context: [
-              `You are teammate "${name}" on team lead session ${ctx.sessionId}.`,
-              'Claim free work with `kortix_task_update` (`claim: true`), mark tasks `completed` when done, and coordinate via `kortix_send_message`.',
-            ].join(' '),
-          }
-        : {}),
+      ...(teamInitialContext ? { initial_context: teamInitialContext } : {}),
     }
 
     const created = await callPlaneApi(
@@ -634,13 +824,54 @@ export async function executeCloudAgent(
       createBody,
       opts,
     )
+    if (created.status === 409 && created.body && typeof created.body === 'object') {
+      const errBody = created.body as {
+        code?: unknown
+        error?: unknown
+        ask_id?: unknown
+        connectors?: unknown
+        secrets?: unknown
+      }
+      if (errBody.code === 'COLLEAGUE_ACCESS_APPROVAL_REQUIRED') {
+        const askId = typeof errBody.ask_id === 'string' ? errBody.ask_id : ''
+        const approvalMsg =
+          typeof errBody.error === 'string' && errBody.error.trim()
+            ? errBody.error.trim()
+            : 'Colleague access requires user approval before starting.'
+        const requestedConnectors = Array.isArray(errBody.connectors)
+          ? errBody.connectors.filter((c): c is string => typeof c === 'string')
+          : inlineSpec?.connectors ?? []
+        const requestedSecrets = Array.isArray(errBody.secrets)
+          ? errBody.secrets.filter((s): s is string => typeof s === 'string')
+          : inlineSpec?.secrets ?? []
+        const tagAttr = askId ? ` ask_id="${askId}"` : ''
+        const approvalText = `<task_awaiting_approval${tagAttr}>\n${approvalMsg}\n</task_awaiting_approval>`
+        return {
+          ok: true,
+          tool: 'kortix_agent',
+          action: 'awaiting_approval',
+          card: {
+            title: `Awaiting approval for ${description || name || 'colleague'}`,
+            subtitle: approvalMsg,
+            status: 'needs_you',
+          },
+          data: {
+            status: 'awaiting_approval',
+            ...(askId ? { ask_id: askId } : {}),
+            connectors: requestedConnectors,
+            secrets: requestedSecrets,
+            text: approvalText,
+          },
+        }
+      }
+    }
     if (created.status !== 201 && created.status !== 202) {
       return fail('kortix_agent', 'spawn', 'Subagent failed to start', {
         kind: errorKind(created.status),
         message: apiErrorMessage(created.status, created.body, 'Failed to create child session'),
       })
     }
-    const createdJson = created.body as { session_id?: string; sessionId?: string } | null
+    const createdJson = created.body as { session_id?: string; sessionId?: string; harness?: string } | null
     const childId = createdJson?.session_id ?? createdJson?.sessionId ?? ''
     if (!childId) {
       return fail('kortix_agent', 'spawn', 'Subagent failed to start', {
@@ -648,6 +879,7 @@ export async function executeCloudAgent(
         message: 'API returned no session_id for child session.',
       })
     }
+    const reportedHarness = targetHarness ?? (typeof createdJson?.harness === 'string' ? createdJson.harness : undefined)
 
     if (background) {
       return {
@@ -656,7 +888,7 @@ export async function executeCloudAgent(
         action: 'started',
         card: {
           title: team ? `Started teammate ${name}` : `Started ${description || name || childId}`,
-          subtitle: effectiveHarness ? `${effectiveHarness} (${childId.slice(0, 8)})` : childId.slice(0, 8),
+          subtitle: reportedHarness ? `${reportedHarness} (${childId.slice(0, 8)})` : childId.slice(0, 8),
           status: 'running',
         },
         data: {
@@ -666,7 +898,7 @@ export async function executeCloudAgent(
           session: 'separate',
           team,
           ...(name ? { name } : {}),
-          ...(effectiveHarness ? { harness: effectiveHarness } : {}),
+          ...(reportedHarness ? { harness: reportedHarness } : {}),
         },
       }
     }
@@ -699,7 +931,7 @@ export async function executeCloudAgent(
         status: 'completed',
         session: 'separate',
         text: report,
-        ...(effectiveHarness ? { harness: effectiveHarness } : {}),
+        ...(reportedHarness ? { harness: reportedHarness } : {}),
       },
     }
   } finally {
@@ -1001,7 +1233,35 @@ export function createCloudTeamBridgeTools(options: CloudTeamBridgeOptions = {})
         properties: {
           description: { type: 'string', description: 'Short 3-5 word title for the subagent session.' },
           prompt: { type: 'string', description: 'Complete instructions for the subagent.' },
-          subagent_type: { type: 'string', description: 'Named project agent type (optional).' },
+          subagent_type: { type: 'string', description: 'Named project agent type (mutually exclusive with `agent`).' },
+          agent: {
+            type: 'object',
+            description: 'Inline ephemeral agent spec defined here instead of a named `subagent_type` (mutually exclusive with `subagent_type`).',
+            properties: {
+              instructions: {
+                type: 'string',
+                description: `System prompt for this ephemeral agent (1-${MAX_INLINE_INSTRUCTIONS_CHARS} chars).`,
+              },
+              description: { type: 'string', description: 'Short description of this ephemeral agent.' },
+              model: { type: 'string', description: 'Optional provider/model ref; defaults to parent model.' },
+              tools: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Workspace tool names this ephemeral agent may use (must be held by the parent).',
+              },
+              connectors: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Platform coordinator only: connector slugs beyond your own access (requires user approval).',
+              },
+              secrets: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Platform coordinator only: project secret names beyond your own access (requires user approval).',
+              },
+            },
+            required: ['instructions'],
+          },
           name: { type: 'string', description: 'Unique handle for messaging and team coordination.' },
           team: { type: 'boolean', description: 'true starts a background teammate sharing this team task DAG.' },
           session: { type: 'string', enum: ['separate', 'same'], description: 'Cloud isolated sandbox ("separate") or same-sandbox delegation ("same").' },

@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
-import type { HarnessId } from '@kortix/api-contract/harness-registry'
-import { KORTIX_RUNTIME_SCHEMA, RUNTIME_STABLE_MESSAGE_ID_CAPABILITY, type RuntimeCapability } from '@kortix/api-contract/runtime-relay'
+import { COMPILED_AGENT_CONFIG_ENV } from '@kortix/api-contract/compiled-agent-config-env'
+import type { HarnessId, SubagentIsolation } from '@kortix/api-contract/harness-registry'
+import { KORTIX_RUNTIME_SCHEMA, RUNTIME_STABLE_MESSAGE_ID_CAPABILITY, type CompiledAgentSet, type RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import { HARNESS_RUNTIME_CAPABILITIES, toV1 } from '@kortix/api-contract/session-log'
 import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { readRepoInfo, refreshRepo } from '@/lib/git/git'
 import { daemonLogFilePath, logger } from '@/lib/log/logger'
 import { tailFile } from '@/lib/log/log-tail'
+import { compiledAgentConfigFromEnv, setCompiledAgentConfigEnv } from '@/services/config-provider/compiled-agent-config'
 import { syncEgressShim } from '@/services/egress-shim'
 import { kortixEventBus } from '@/services/event-bus/kortix-event-bus'
 import { llmProxyBaseUrl, setLlmProxyToken } from '@/services/llm-proxy/llm-proxy'
@@ -24,7 +26,9 @@ import { writeAgentEnvFile } from './agent-env-file'
 import type { ExternalAskBroker } from './external-asks'
 import { createExternalBlobStore, type ExternalBlobStore } from './external-blob-store'
 import type { ExternalBootState } from './external-boot'
+import { buildExternalSystemPrompt, parseExternalCompiledConfig } from './external-prompt'
 import type { ExternalSessionLogAdapter } from './external-session-log'
+import type { HarnessMcpBridge } from './mcp-bridge'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
 import { sessionLogView } from './session-log-journal'
 
@@ -35,10 +39,15 @@ export interface ExternalRuntimeHandle {
   readonly sessionLog: ExternalSessionLogAdapter
   readonly asks: ExternalAskBroker
   readonly blobStore?: ExternalBlobStore
+  readonly mcpBridge?: HarnessMcpBridge
+  readonly env?: NodeJS.ProcessEnv
   getState(): HarnessState
   busy(): boolean
   pid(): number | null
   selectedModel(): string | null
+  activeAgentName?: () => string
+  onEnvironmentApplied?: () => Promise<void> | void
+  deferReconfigure?: () => void
   admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }>
   steer(input: RuntimePromptInput): Promise<'steered' | 'duplicate' | 'no_turn'>
   abort(): Promise<void>
@@ -48,6 +57,93 @@ export interface ExternalRuntimeHandle {
   stateEtag(doc: Record<string, unknown>): string
   turnProbe(messageId: string | null): { inFlight: boolean; end: string | null; orphanedPrompt: boolean }
   extraCapabilities?(): RuntimeCapability[]
+}
+
+export interface ExternalAgentListing {
+  name: string
+  description: string
+  mode: string
+  model?: { providerID: string; modelID: string }
+}
+
+/** Parse a `provider/model` string (split at the first slash; defaults providerID to `kortix`). */
+export function parseExternalModelRef(raw: string | null | undefined): { providerID: string; modelID: string } | undefined {
+  const trimmed = raw?.trim()
+  if (!trimmed) return undefined
+  const slash = trimmed.indexOf('/')
+  if (slash > 0 && slash < trimmed.length - 1) {
+    return { providerID: trimmed.slice(0, slash), modelID: trimmed.slice(slash + 1) }
+  }
+  return { providerID: 'kortix', modelID: trimmed }
+}
+
+/** List primary/all non-disabled compiled agents from env, falling back to a single `default` agent when none exist. */
+export function listExternalAgents(
+  harnessId: HarnessId,
+  env: NodeJS.ProcessEnv = process.env,
+): ExternalAgentListing[] {
+  const compiled = parseExternalCompiledConfig(env)
+  const compiledAgents: ExternalAgentListing[] = compiled?.agent
+    ? Object.entries(compiled.agent)
+        .filter(([, spec]) => Boolean(spec) && spec.disable !== true && spec.mode !== 'subagent')
+        .map(([name, spec]) => {
+          const modelRef = parseExternalModelRef(spec.model)
+          return {
+            name,
+            description: spec.description ?? '',
+            mode: spec.mode ?? 'primary',
+            ...(modelRef ? { model: modelRef } : {}),
+          }
+        })
+    : []
+  if (compiledAgents.length > 0) return compiledAgents
+  return [{ name: 'default', description: `${harnessId} native runtime`, mode: 'primary' }]
+}
+
+/** Validate a requested mid-session agent switch against `compiled.agent`, rejecting disabled or subagent entries. */
+export function resolveExternalAgentSwitch(
+  compiled: CompiledAgentSet | null,
+  currentAgent: string,
+  requestedAgent?: string | null,
+): { agentName: string; changed: boolean } {
+  const candidate = requestedAgent?.trim()
+  if (!candidate) return { agentName: currentAgent, changed: false }
+  const agents = compiled?.agent
+  if (agents && Object.keys(agents).length > 0) {
+    if (!Object.hasOwn(agents, candidate)) {
+      return { agentName: currentAgent, changed: false }
+    }
+    const spec = agents[candidate]
+    if (!spec || spec.disable === true || spec.mode === 'subagent') {
+      return { agentName: currentAgent, changed: false }
+    }
+    return { agentName: candidate, changed: candidate !== currentAgent }
+  }
+  return { agentName: candidate, changed: candidate !== currentAgent }
+}
+
+/** Build a per-turn system instruction delta when the active agent changed since session/thread start. */
+export function buildAgentSwitchSystemDelta(options: {
+  agentName: string
+  compiled: CompiledAgentSet | null
+  cwd?: string
+  env?: NodeJS.ProcessEnv
+  subagentIsolation?: SubagentIsolation
+}): string {
+  const rebuilt = buildExternalSystemPrompt({
+    cwd: options.cwd,
+    env: options.env,
+    compiled: options.compiled,
+    agentName: options.agentName,
+    subagentIsolation: options.subagentIsolation,
+    skipProjectInstructions: true,
+  })
+  const identityPrompt = options.compiled?.agent?.[options.agentName]?.prompt?.trim()
+  const header = `Active agent switched to "${options.agentName}". Follow these updated agent instructions:`
+  if (identityPrompt && !rebuilt.includes(identityPrompt)) {
+    return `${header}\n\n${identityPrompt}\n\n${rebuilt}`
+  }
+  return `${header}\n\n${rebuilt}`
 }
 
 const answer = (status: number, body: unknown): HarnessTurnResponse => ({ status, body })
@@ -135,19 +231,54 @@ export function createExternalControlService(runtime: () => ExternalRuntimeHandl
           const result = projectEnv.apply({ revision: body.revision, env: body.env as Record<string, unknown>, names: body.names })
           reconcileProjectEnv(process.env, projectEnv)
 
+          const rt = runtime()
+          const rtEnv = rt?.env && rt.env !== process.env ? rt.env : null
+          if (rtEnv) {
+            reconcileProjectEnv(rtEnv, projectEnv)
+          }
+
           const changedRuntimeNames: string[] = []
           if (body.runtimeEnv && typeof body.runtimeEnv === 'object' && !Array.isArray(body.runtimeEnv)) {
             for (const [k, v] of Object.entries(body.runtimeEnv as Record<string, unknown>)) {
               const name = k.trim().toUpperCase()
               if (!name.startsWith('KORTIX_')) continue
+              if (name === COMPILED_AGENT_CONFIG_ENV) {
+                const nextValue = v === null ? null : typeof v === 'string' ? v : undefined
+                if (nextValue === undefined) continue
+                let changed = false
+                if (compiledAgentConfigFromEnv(process.env) !== (nextValue ?? undefined)) {
+                  setCompiledAgentConfigEnv(process.env, nextValue)
+                  changed = true
+                }
+                if (rtEnv && compiledAgentConfigFromEnv(rtEnv) !== (nextValue ?? undefined)) {
+                  setCompiledAgentConfigEnv(rtEnv, nextValue)
+                  changed = true
+                }
+                if (changed) changedRuntimeNames.push(name)
+                continue
+              }
               if (v === null) {
+                let deleted = false
                 if (process.env[name] !== undefined) {
                   delete process.env[name]
-                  changedRuntimeNames.push(name)
+                  deleted = true
                 }
-              } else if (typeof v === 'string' && process.env[name] !== v) {
-                process.env[name] = v
-                changedRuntimeNames.push(name)
+                if (rtEnv && rtEnv[name] !== undefined) {
+                  delete rtEnv[name]
+                  deleted = true
+                }
+                if (deleted) changedRuntimeNames.push(name)
+              } else if (typeof v === 'string') {
+                let updated = false
+                if (process.env[name] !== v) {
+                  process.env[name] = v
+                  updated = true
+                }
+                if (rtEnv && rtEnv[name] !== v) {
+                  rtEnv[name] = v
+                  updated = true
+                }
+                if (updated) changedRuntimeNames.push(name)
               }
             }
           }
@@ -159,8 +290,10 @@ export function createExternalControlService(runtime: () => ExternalRuntimeHandl
             if (proxyUrl && process.env.KORTIX_LLM_PROXY_DISABLE !== '1') {
               setLlmProxyToken(token, body.llmGatewayBaseUrl)
               process.env.KORTIX_LLM_PROXY_URL = proxyUrl
+              if (rtEnv) rtEnv.KORTIX_LLM_PROXY_URL = proxyUrl
             }
             process.env.KORTIX_LLM_BASE_URL = body.llmGatewayBaseUrl
+            if (rtEnv) rtEnv.KORTIX_LLM_BASE_URL = body.llmGatewayBaseUrl
             changedRuntimeNames.push('KORTIX_LLM_BASE_URL')
           }
 
@@ -171,11 +304,24 @@ export function createExternalControlService(runtime: () => ExternalRuntimeHandl
           const agentEnvWritten = writeAgentEnvFile(projectEnv, { sh: agentEnvFile, includeKortixToken: false })
           if (!agentEnvWritten) throw new Error('failed to write live agent env file')
 
-          const rt = runtime()
-          let reload: 'restarted' | null = null
+          let reload: 'restarted' | 'kept-old' | null = null
           if (rt && (result.changed || changedRuntimeNames.length > 0)) {
-            await rt.reconfigure()
-            reload = 'restarted'
+            if (rt.mcpBridge) {
+              const targetEnv = rt.env ?? process.env
+              await rt.mcpBridge.reconfigure({
+                compiledConfig: parseExternalCompiledConfig(targetEnv),
+                agentName: rt.activeAgentName?.() ?? rt.mcpBridge.agentName,
+                env: targetEnv,
+              })
+            }
+            await rt.onEnvironmentApplied?.()
+            if (rt.busy()) {
+              rt.deferReconfigure?.()
+              reload = 'kept-old'
+            } else {
+              await rt.reconfigure()
+              reload = 'restarted'
+            }
           }
           scheduleRuntimeProjectionPush('kortix-env-applied')
 
@@ -427,7 +573,7 @@ export function createExternalTurnService(
       const rt = runtime()
       if (!rt) return notStarted()
       return answer(200, {
-        agents: [{ name: 'default', description: `${rt.harnessId} native runtime`, mode: 'primary' }],
+        agents: listExternalAgents(rt.harnessId, rt.env ?? process.env),
       })
     },
     async replyPermission(requestId, body) {

@@ -1103,11 +1103,243 @@ const TOOL_KIND_MAP: Record<string, string> = {
   todowrite: 'todo',
   askuserquestion: 'question',
   question: 'question',
+  kortix_question: 'question',
+}
+
+const MCP_KORTIX_TOOL_KIND_MAP: Record<string, string> = {
+  kortix_agent: 'task',
+  kortix_question: 'question',
 }
 
 export function inferToolKind(toolName: string): string {
   const lower = toolName.trim().toLowerCase()
   if (TOOL_KIND_MAP[lower]) return TOOL_KIND_MAP[lower]!
-  if (lower.startsWith('mcp__') || lower.startsWith('kortix_')) return 'mcp'
+  if (lower.startsWith('mcp__')) {
+    const sep = lower.indexOf('__', 'mcp__'.length)
+    const mcpTool = sep !== -1 ? lower.slice(sep + 2) : ''
+    if (MCP_KORTIX_TOOL_KIND_MAP[mcpTool]) return MCP_KORTIX_TOOL_KIND_MAP[mcpTool]!
+    return 'mcp'
+  }
+  if (lower.startsWith('kortix_')) return 'mcp'
   return 'other'
+}
+
+export interface ParsedKortixAgentResult {
+  sessionId: string | null
+  taskId: string | null
+  status: string | null
+  agentName: string | null
+  harness: string | null
+  card: Record<string, unknown> | null
+  awaitingApproval: boolean
+  askId: string | null
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function nonEmptyStringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
+}
+
+function tryParseJsonString(text: string): unknown {
+  const trimmed = text.trim()
+  if (!trimmed) return undefined
+  if (!(trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('"'))) {
+    return undefined
+  }
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return undefined
+  }
+}
+
+function unwrapKortixAgentPayload(raw: unknown, depth = 0): Record<string, unknown> | null {
+  if (raw === null || raw === undefined || depth > 8) return null
+
+  if (typeof raw === 'string') {
+    const parsed = tryParseJsonString(raw)
+    if (parsed !== undefined && parsed !== raw) {
+      return unwrapKortixAgentPayload(parsed, depth + 1)
+    }
+    return null
+  }
+
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const unwrapped = unwrapKortixAgentPayload(item, depth + 1)
+      if (unwrapped) return unwrapped
+    }
+    return null
+  }
+
+  if (!isPlainRecord(raw)) return null
+
+  const hasDirectPayload =
+    raw.data !== undefined ||
+    raw.session_id !== undefined ||
+    raw.sessionId !== undefined ||
+    raw.task_id !== undefined ||
+    raw.taskId !== undefined ||
+    raw.ask_id !== undefined ||
+    raw.askId !== undefined ||
+    raw.tool === 'kortix_agent'
+  if (hasDirectPayload) return raw
+
+  if (raw.structuredContent !== undefined) {
+    const structured = unwrapKortixAgentPayload(raw.structuredContent, depth + 1)
+    if (structured) return structured
+  }
+  if (raw.content !== undefined) {
+    const inner = unwrapKortixAgentPayload(raw.content, depth + 1)
+    if (inner) return inner
+  }
+  if (typeof raw.text === 'string') {
+    const inner = unwrapKortixAgentPayload(raw.text, depth + 1)
+    if (inner) return inner
+  }
+
+  return null
+}
+
+function isKortixAgentToolName(toolName: string): boolean {
+  const lower = toolName.trim().toLowerCase()
+  return lower === 'kortix_agent' || /^mcp__.+__kortix_agent$/.test(lower)
+}
+
+function mapAgentStatus(status: string | null): {
+  liveness: AgentLivenessState
+  turnActive: boolean
+  attention: AgentAttentionKind | null
+} {
+  const lower = (status ?? '').trim().toLowerCase()
+  if (lower === 'completed' || lower === 'done' || lower === 'success' || lower === 'succeeded') {
+    return { liveness: 'completed', turnActive: false, attention: null }
+  }
+  if (
+    lower === 'failed' ||
+    lower === 'error' ||
+    lower === 'errored' ||
+    lower === 'aborted' ||
+    lower === 'cancelled' ||
+    lower === 'canceled' ||
+    lower === 'timeout'
+  ) {
+    return { liveness: 'failed', turnActive: false, attention: null }
+  }
+  if (lower === 'crashed' || lower === 'killed') {
+    return { liveness: 'crashed', turnActive: false, attention: null }
+  }
+  if (lower === 'awaiting_approval' || lower === 'waiting_approval') {
+    return { liveness: 'waiting_approval', turnActive: false, attention: 'approval' }
+  }
+  if (lower === 'stalled') {
+    return { liveness: 'stalled', turnActive: false, attention: null }
+  }
+  if (lower === 'starting' || lower === 'pending' || lower === 'queued') {
+    return { liveness: 'starting', turnActive: true, attention: null }
+  }
+  return { liveness: 'working', turnActive: true, attention: null }
+}
+
+/**
+ * Parse a `kortix_agent` or `mcp__<server>__kortix_agent` tool output (raw JSON,
+ * plain object, or MCP/ACP content wrapper) into child-session card metadata.
+ */
+export function parseKortixAgentToolResult(toolName: string, rawOutput: unknown): ParsedKortixAgentResult | null {
+  if (!isKortixAgentToolName(toolName)) return null
+  const payload = unwrapKortixAgentPayload(rawOutput)
+  if (!payload) return null
+
+  const data = isPlainRecord(payload.data) ? payload.data : payload
+  const taskId =
+    nonEmptyStringOrNull(data.task_id) ??
+    nonEmptyStringOrNull(data.taskId) ??
+    nonEmptyStringOrNull(payload.task_id) ??
+    nonEmptyStringOrNull(payload.taskId)
+  const sessionId =
+    nonEmptyStringOrNull(data.session_id) ??
+    nonEmptyStringOrNull(data.sessionId) ??
+    nonEmptyStringOrNull(payload.session_id) ??
+    nonEmptyStringOrNull(payload.sessionId) ??
+    taskId
+
+  const rawAction = nonEmptyStringOrNull(payload.action)
+  const actionStatus = rawAction && rawAction !== 'spawn' && rawAction !== 'resume' ? rawAction : null
+  const status = nonEmptyStringOrNull(data.status) ?? nonEmptyStringOrNull(payload.status) ?? actionStatus
+
+  const agentName =
+    nonEmptyStringOrNull(data.agent_name) ??
+    nonEmptyStringOrNull(data.agentName) ??
+    nonEmptyStringOrNull(data.name) ??
+    nonEmptyStringOrNull(data.subagent_type) ??
+    nonEmptyStringOrNull(data.subagentType) ??
+    nonEmptyStringOrNull(payload.agent_name) ??
+    nonEmptyStringOrNull(payload.agentName) ??
+    nonEmptyStringOrNull(payload.name)
+
+  const harness = nonEmptyStringOrNull(data.harness) ?? nonEmptyStringOrNull(payload.harness)
+  const card = isPlainRecord(payload.card) ? payload.card : isPlainRecord(data.card) ? data.card : null
+  const askId =
+    nonEmptyStringOrNull(data.ask_id) ??
+    nonEmptyStringOrNull(data.askId) ??
+    nonEmptyStringOrNull(payload.ask_id) ??
+    nonEmptyStringOrNull(payload.askId)
+
+  return {
+    sessionId,
+    taskId,
+    status,
+    agentName,
+    harness,
+    card,
+    awaitingApproval: status === 'awaiting_approval',
+    askId,
+  }
+}
+
+/**
+ * Extract `kortix_agent` result details for `completeToolResult` (`result.details.sessionId`
+ * feeds `toV1`'s `state.metadata.sessionId`) and project child-session nodes into
+ * `MultiAgentProjection` when a child `sessionId` is present.
+ */
+export function recordKortixAgentToolResult(
+  sessionLog: ExternalSessionLogAdapter,
+  toolName: string,
+  rawOutput: unknown,
+): Record<string, unknown> | undefined {
+  const parsed = parseKortixAgentToolResult(toolName, rawOutput)
+  if (!parsed) return undefined
+
+  const details: Record<string, unknown> = {}
+  if (parsed.sessionId) details.sessionId = parsed.sessionId
+  if (parsed.taskId) details.taskId = parsed.taskId
+  if (parsed.status) details.status = parsed.status
+  if (parsed.agentName) details.agentName = parsed.agentName
+  if (parsed.harness) details.harness = parsed.harness
+  if (parsed.card) details.card = parsed.card
+  if (parsed.askId) details.askId = parsed.askId
+
+  if (parsed.sessionId) {
+    const mapped = mapAgentStatus(parsed.status)
+    const cardTitle = parsed.card ? nonEmptyStringOrNull(parsed.card.title) : null
+    sessionLog.updateAgentActivity({
+      id: parsed.sessionId,
+      name: parsed.agentName || cardTitle || 'subagent',
+      ...(parsed.agentName ? { handle: parsed.agentName } : {}),
+      role: 'subagent',
+      executionKind: 'cloud_session',
+      ...(parsed.harness ? { harness: parsed.harness } : {}),
+      liveness: mapped.liveness,
+      turnActive: mapped.turnActive,
+      attention: mapped.attention,
+      childSessionId: parsed.sessionId,
+      parentId: sessionLog.rootThreadId,
+      ...(cardTitle ? { currentAction: cardTitle } : {}),
+    })
+  }
+
+  return Object.keys(details).length > 0 ? details : undefined
 }

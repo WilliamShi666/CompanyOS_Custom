@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import type { CanUseTool, Options as ClaudeSdkOptions, PermissionResult, SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeAgentModelId, isClaudeAgentModelRef } from '@kortix/api-contract/claude-agent'
-import type { RuntimeCapability } from '@kortix/api-contract/runtime-relay'
+import type { CompiledAgentSet, RuntimeCapability } from '@kortix/api-contract/runtime-relay'
 import type { RuntimeQuestion } from '@kortix/api-contract/transcript'
 import { mintWireMessageId } from '@kortix/sdk/wire-message-id'
 import type { Config } from '@/lib/config/config'
@@ -15,9 +15,16 @@ import {
   normalizeExternalModelId,
   resolvePromptModelId,
 } from '../shared/external-env'
-import { buildExternalSystemPrompt } from '../shared/external-prompt'
+import { buildExternalSystemPrompt, parseExternalCompiledConfig, resolveExternalAgentName } from '../shared/external-prompt'
 import { ExternalSessionLogAdapter } from '../shared/external-session-log'
-import { extractPromptText, hashStateDoc, type ExternalRuntimeHandle } from '../shared/external-service'
+import {
+  extractPromptText,
+  hashStateDoc,
+  listExternalAgents,
+  parseExternalModelRef,
+  resolveExternalAgentSwitch,
+  type ExternalRuntimeHandle,
+} from '../shared/external-service'
 import type { HarnessMcpBridge } from '../shared/mcp-bridge'
 import { scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { createTurnTraceContext, runWithTurnTrace } from '../shared/request-trace'
@@ -97,10 +104,16 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   private queueRunning = false
   private lastEndedTurn: { message_id: string | null; status: 'idle' | 'error'; error?: { message: string } } | null = null
   private llmProxyPort: number
-  private readonly mcpBridge?: HarnessMcpBridge
+  private activeAgent: string
+  private activeAgentModel: string | null = null
+  private switchedModelOverride: string | null = null
+  private appliedBridgeAgent: string | null = null
+  private pendingReconfigure = false
+  private reconfigurePromise: Promise<void> | null = null
+  readonly mcpBridge?: HarnessMcpBridge
   private readonly hooks: ClaudeCodeRuntimeHooks
   private readonly cfg: Config
-  private readonly env: NodeJS.ProcessEnv
+  readonly env: NodeJS.ProcessEnv
 
   constructor(options: {
     cfg: Config
@@ -118,6 +131,9 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     this.mcpBridge = options.mcpBridge
     this.hooks = options.hooks ?? {}
     this.claudeCfg = loadClaudeCodeEnvironment(this.env)
+    const compiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(compiled, this.env)
+    this.activeAgentModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
 
     const notifyProjection = (reason: string) => {
       ;(this.hooks.onProjectionChanged ?? scheduleRuntimeProjectionPush)(reason)
@@ -155,7 +171,34 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   }
 
   selectedModel(): string | null {
-    return this.mapper.selectedModelName ?? this.claudeCfg.claudeModel
+    return this.switchedModelOverride ?? this.mapper.selectedModelName ?? this.activeAgentModel ?? this.claudeCfg.claudeModel
+  }
+
+  activeAgentName(): string {
+    return this.activeAgent
+  }
+
+  deferReconfigure(): void {
+    this.pendingReconfigure = true
+  }
+
+  private resolveAgentDefaultModel(compiled: CompiledAgentSet | null, agentName: string): string | null {
+    return normalizeExternalModelId(compiled?.agent?.[agentName]?.model)
+  }
+
+  private async applyAgentSwitch(targetAgent: string, compiled: CompiledAgentSet | null): Promise<boolean> {
+    const changed = this.activeAgent !== targetAgent
+    this.activeAgent = targetAgent
+    this.activeAgentModel = this.resolveAgentDefaultModel(compiled, targetAgent)
+    if (this.mcpBridge && (changed || this.appliedBridgeAgent !== targetAgent || this.mcpBridge.agentName !== targetAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: targetAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = targetAgent
+    }
+    return changed
   }
 
   extraCapabilities(): RuntimeCapability[] {
@@ -168,8 +211,19 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
 
   async start(): Promise<void> {
     this.claudeCfg = loadClaudeCodeEnvironment(this.env)
+    const compiled = parseExternalCompiledConfig(this.env)
+    this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
+    this.activeAgentModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
     mkdirSync(this.claudeCfg.claudeConfigDir, { recursive: true, mode: 0o700 })
     await this.mcpBridge?.start()
+    if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
+      await this.mcpBridge.reconfigure({
+        agentName: this.activeAgent,
+        compiledConfig: compiled,
+        env: this.env,
+      })
+      this.appliedBridgeAgent = this.activeAgent
+    }
     this.state = 'ok'
     this.lastError = null
   }
@@ -189,9 +243,37 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   }
 
   async reconfigure(): Promise<void> {
-    this.claudeCfg = loadClaudeCodeEnvironment(this.env)
-    this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
-    mkdirSync(this.claudeCfg.claudeConfigDir, { recursive: true, mode: 0o700 })
+    if (this.busy()) {
+      this.pendingReconfigure = true
+      return
+    }
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+      return
+    }
+    const task = (async () => {
+      this.claudeCfg = loadClaudeCodeEnvironment(this.env)
+      this.llmProxyPort = Number(this.env.KORTIX_LLM_PROXY_PORT) || this.llmProxyPort
+      mkdirSync(this.claudeCfg.claudeConfigDir, { recursive: true, mode: 0o700 })
+      const compiled = parseExternalCompiledConfig(this.env)
+      this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
+      this.activeAgentModel = this.resolveAgentDefaultModel(compiled, this.activeAgent)
+      this.switchedModelOverride = null
+      if (this.mcpBridge) {
+        await this.mcpBridge.reconfigure({
+          agentName: this.activeAgent,
+          compiledConfig: compiled,
+          env: this.env,
+        })
+        this.appliedBridgeAgent = this.activeAgent
+      }
+    })()
+    this.reconfigurePromise = task
+    try {
+      await task
+    } finally {
+      if (this.reconfigurePromise === task) this.reconfigurePromise = null
+    }
   }
 
   /** Build strict allowlisted subprocess environment for Claude Code CLI. */
@@ -227,11 +309,16 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     const opts = this.claudeCfg.claudeHarnessOptions
     const cwd = input.promptInput.directory?.trim() || this.cfg.projectTarget || this.cfg.workspace || '/workspace'
     const isolation = opts.subagent_isolation ?? 'auto'
+    const compiled = parseExternalCompiledConfig(this.env)
+    const effectiveAgent = input.promptInput.agent
+      ? resolveExternalAgentSwitch(compiled, this.activeAgent, input.promptInput.agent).agentName
+      : this.activeAgent
     const systemAdditions = [
       buildExternalSystemPrompt({
         cwd,
         env: this.env,
-        agentName: input.promptInput.agent,
+        compiled,
+        agentName: effectiveAgent,
         subagentIsolation: isolation,
         skipProjectInstructions: true,
       }),
@@ -319,8 +406,10 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       return { behavior: 'allow', updatedInput: toolInput }
     }
 
+    const agentDefaultModel = this.resolveAgentDefaultModel(compiled, effectiveAgent)
     const resolvedModel =
       resolvePromptModelId(input.promptInput.model) ??
+      agentDefaultModel ??
       normalizeExternalModelId(this.claudeCfg.claudeModel) ??
       undefined
     const claudeSubModel = resolvedModel ? claudeAgentModelId(resolvedModel) : null
@@ -371,6 +460,9 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
   }
 
   async admit(input: RuntimePromptInput): Promise<{ messageId: string; deduplicated?: boolean }> {
+    if (this.reconfigurePromise) {
+      await this.reconfigurePromise
+    }
     if (this.state !== 'ok') {
       await this.start()
     }
@@ -390,15 +482,32 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     }
     this.admittedMessageIds.add(messageId)
 
+    const compiled = parseExternalCompiledConfig(this.env)
+    const switchOutcome = resolveExternalAgentSwitch(compiled, this.activeAgent, input.agent)
+    const targetAgent = switchOutcome.agentName
+    if (!this.busy()) {
+      const switched = await this.applyAgentSwitch(targetAgent, compiled)
+      if (input.model) {
+        this.switchedModelOverride = resolvePromptModelId(input.model)
+      } else if (switched && this.activeAgentModel) {
+        this.switchedModelOverride = this.activeAgentModel
+      } else if (switched) {
+        this.switchedModelOverride = this.claudeCfg.claudeModel
+      }
+    }
+
+    const parsedAgentModel = parseExternalModelRef(this.resolveAgentDefaultModel(compiled, targetAgent))
     const modelRef = input.model
       ? { provider: input.model.providerID, model: input.model.modelID, api: 'anthropic-messages' }
-      : null
+      : parsedAgentModel
+        ? { provider: parsedAgentModel.providerID, model: parsedAgentModel.modelID, api: 'anthropic-messages' }
+        : null
     this.sessionLog.recordUserPrompt({
       threadId: this.rootId,
       messageId,
       text,
       origin: 'prompt',
-      agent: input.agent ?? null,
+      agent: targetAgent,
       model: modelRef,
     })
 
@@ -407,6 +516,17 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     }
 
     const executeTurn = async () => {
+      const turnCompiled = parseExternalCompiledConfig(this.env)
+      await this.applyAgentSwitch(targetAgent, turnCompiled)
+      const turnAgentModel = this.resolveAgentDefaultModel(turnCompiled, this.activeAgent)
+      const parsedTurnAgentModel = parseExternalModelRef(turnAgentModel)
+      const effectiveModelRef = input.model
+        ? { provider: input.model.providerID, model: input.model.modelID, api: 'anthropic-messages' }
+        : parsedTurnAgentModel
+          ? { provider: parsedTurnAgentModel.providerID, model: parsedTurnAgentModel.modelID, api: 'anthropic-messages' }
+          : null
+      this.switchedModelOverride = null
+
       const abortController = new AbortController()
       const assistantMessageId = mintWireMessageId({ after: [messageId] })
       const trace = createTurnTraceContext({
@@ -416,7 +536,7 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
         messageId,
       })
 
-      this.mapper.beginTurn(assistantMessageId, messageId, modelRef)
+      this.mapper.beginTurn(assistantMessageId, messageId, effectiveModelRef)
       const beginFn = this.hooks.onTurnBegin ?? relayTurnBegin
       const endFn = this.hooks.onTurnEnd ?? relayTurnEnd
       this.turnOrder.begin(messageId, beginFn(this.rootId, messageId))
@@ -519,14 +639,22 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
     if (this.queueRunning) return
     this.queueRunning = true
     try {
-      while (this.turnQueue.length > 0) {
-        const next = this.turnQueue.shift()!
-        await next()
+      while (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        if (this.turnQueue.length > 0) {
+          const next = this.turnQueue.shift()!
+          await next()
+        } else if (this.pendingReconfigure && !this.busy()) {
+          this.pendingReconfigure = false
+          await this.reconfigure()
+        }
       }
     } catch (err) {
       logger.warn('[claude-code] queued turn failed', { err: err instanceof Error ? err.message : String(err) })
     } finally {
       this.queueRunning = false
+      if (this.turnQueue.length > 0 || (this.pendingReconfigure && !this.busy())) {
+        void this.drainQueue()
+      }
     }
   }
 
@@ -595,7 +723,8 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       },
       agents: {
         known: true,
-        value: [{ name: 'default', description: 'Claude Code native agent', mode: 'primary' }],
+        current: this.activeAgent,
+        value: listExternalAgents(this.harnessId, this.env),
       },
       config: {
         known: true,

@@ -16,7 +16,7 @@ function makeTempDir(prefix: string): string {
   return dir
 }
 
-function startFakeOpenAiGateway() {
+function startFakeOpenAiGateway(opts?: { callTool?: { name: string; args: Record<string, unknown> } }) {
   const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
     `data: ${JSON.stringify({ id: 'chatcmpl-min', object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 
@@ -28,6 +28,26 @@ function startFakeOpenAiGateway() {
         return Response.json({ models: { 'test-model': { name: 'Test Model', limit: { context: 128_000, output: 4_096 } } } })
       }
       if (req.method === 'POST' && url.pathname.endsWith('/chat/completions')) {
+        const reqBody = (await req.json().catch(() => ({}))) as { messages?: Array<{ role?: string }> }
+        const hasToolResult = Array.isArray(reqBody.messages) && reqBody.messages.some((m) => m.role === 'tool')
+        if (opts?.callTool && !hasToolResult) {
+          const body = [
+            chunk({
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_min_1',
+                  type: 'function',
+                  function: { name: opts.callTool.name, arguments: JSON.stringify(opts.callTool.args) },
+                },
+              ],
+            }),
+            chunk({}, 'tool_calls'),
+            'data: [DONE]\n\n',
+          ].join('')
+          return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+        }
         const body = [
           chunk({ role: 'assistant', content: 'minimal ok' }),
           chunk({}, 'stop'),
@@ -199,5 +219,162 @@ describe('PI (pi) vs PI Minimal (pi-minimal) profile split', () => {
     expect(rt.profile).toBe('full')
     expect(rt.extensionStatus().loaded.length).toBeGreaterThan(0)
     expect(rt.toolNames()).toContain('codemode')
+  })
+
+  test('pi-minimal with KORTIX_META_AGENT=1 and My Kortix config mounts lightweight platform + cloud delegation tools without heavy Pi extensions', async () => {
+    const gateway = startFakeOpenAiGateway({ callTool: { name: 'kortix_list_agents', args: { scope: 'mine' } } })
+    cleanups.push(() => gateway.stop())
+
+    const reachableRequests: string[] = []
+    const controlPlane = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url)
+        if (req.method === 'GET' && url.pathname === '/v1/workspaces/proj_min_meta/sessions/ses_min_meta/reachable') {
+          reachableRequests.push(`${url.pathname}${url.search}`)
+          return Response.json({ self: null, reachable: [] })
+        }
+        return new Response('not found', { status: 404 })
+      },
+    })
+    cleanups.push(() => controlPlane.stop(true))
+
+    const workspace = makeTempDir('kortix-pi-min-meta-ws-')
+    const stateDir = makeTempDir('kortix-pi-min-meta-state-')
+    const agentDir = makeTempDir('kortix-pi-min-meta-agent-')
+    const packagesDir = makeTempDir('kortix-pi-min-meta-pkgs-')
+
+    const env: NodeJS.ProcessEnv = {
+      KORTIX_HARNESS: 'pi-minimal',
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_PI_STATE_DIR: stateDir,
+      KORTIX_PI_AGENT_DIR: agentDir,
+      KORTIX_PI_PACKAGES_DIR: packagesDir,
+      KORTIX_PI_PACKAGES: JSON.stringify(['npm:fake-heavy-pkg@1.0.0']),
+      KORTIX_LLM_BASE_URL: gateway.url,
+      KORTIX_API_URL: `http://127.0.0.1:${controlPlane.port}/v1`,
+      KORTIX_PROJECT_ID: 'proj_min_meta',
+      KORTIX_TOKEN: 'test-token',
+      KORTIX_MODEL: 'kortix/test-model',
+      KORTIX_SESSION_ID: 'ses_min_meta',
+      KORTIX_META_AGENT: '1',
+      KORTIX_AGENT_NAME: 'mykortix',
+      KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({
+        agent: {
+          mykortix: {
+            mode: 'primary',
+            prompt: 'You are My Kortix.',
+          },
+        },
+        kortix_tools: [
+          'web_search',
+          'kortix_agents',
+          'kortix_sessions',
+          'kortix_session_search',
+          'kortix_session_read',
+        ],
+      }),
+    }
+
+    const cfg = loadConfig(env)
+    const service = createPiHarnessService(requirePiConfig(cfg), undefined, {
+      profile: 'minimal',
+      sessionId: 'ses_min_meta',
+      env,
+    })
+    cleanups.push(() => service.lifecycle.stop())
+
+    await service.lifecycle.start()
+    const rt = service.runtime()!
+    expect(rt.profile).toBe('minimal')
+
+    // Heavy Pi extensions and project packages remain skipped.
+    const extStatus = rt.extensionStatus()
+    expect(extStatus.loaded).toEqual([])
+    expect(extStatus.failed).toEqual([])
+
+    const tools = rt.toolNames()
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        'bash',
+        'read',
+        'write',
+        'edit',
+        'glob',
+        'grep',
+        'question',
+        'web_search',
+        'kortix_agents',
+        'kortix_sessions',
+        'kortix_session_search',
+        'kortix_session_read',
+        'kortix_agent',
+        'kortix_task_stop',
+        'kortix_send_message',
+        'kortix_list_agents',
+      ]),
+    )
+    for (const excluded of ['codemode', 'workflow', 'agent', 'task', 'send_message', 'list_agents', 'show', 'image_gen']) {
+      expect(tools).not.toContain(excluded)
+    }
+
+    const caps = await service.diagnostics.capabilities()
+    expect(caps).toContain('session.compact')
+    expect(caps).toContain('session.steer')
+    expect(caps).toContain('session.log.v2')
+    expect(caps).not.toContain('session.subagents')
+    expect(caps).not.toContain('session.context_record')
+
+    // Adapted cloud delegation tool executes cleanly inside pi-minimal's turn loop.
+    const admitted = rt.admit({ text: 'list reachable agents', files: [] })
+    expect(await admitted.done).toBe('completed')
+    expect(reachableRequests).toEqual(['/v1/workspaces/proj_min_meta/sessions/ses_min_meta/reachable?scope=mine'])
+  })
+
+  test('pi-minimal with explicit kortix_tools mounts configured platform tools without cloud delegation or heavy extensions', async () => {
+    const gateway = startFakeOpenAiGateway()
+    cleanups.push(() => gateway.stop())
+
+    const workspace = makeTempDir('kortix-pi-min-ktools-ws-')
+    const stateDir = makeTempDir('kortix-pi-min-ktools-state-')
+    const agentDir = makeTempDir('kortix-pi-min-ktools-agent-')
+    const packagesDir = makeTempDir('kortix-pi-min-ktools-pkgs-')
+
+    const env: NodeJS.ProcessEnv = {
+      KORTIX_HARNESS: 'pi-minimal',
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_PI_STATE_DIR: stateDir,
+      KORTIX_PI_AGENT_DIR: agentDir,
+      KORTIX_PI_PACKAGES_DIR: packagesDir,
+      KORTIX_LLM_BASE_URL: gateway.url,
+      KORTIX_TOKEN: 'test-token',
+      KORTIX_MODEL: 'kortix/test-model',
+      KORTIX_SESSION_ID: 'ses_min_ktools',
+      KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({
+        agent: { build: { mode: 'primary' } },
+        kortix_tools: ['web_search'],
+      }),
+    }
+
+    const cfg = loadConfig(env)
+    const service = createPiHarnessService(requirePiConfig(cfg), undefined, {
+      profile: 'minimal',
+      sessionId: 'ses_min_ktools',
+      env,
+    })
+    cleanups.push(() => service.lifecycle.stop())
+
+    await service.lifecycle.start()
+    const rt = service.runtime()!
+    expect(rt.extensionStatus().loaded).toEqual([])
+    expect(rt.extensionStatus().failed).toEqual([])
+
+    const tools = rt.toolNames()
+    expect(tools).toEqual(expect.arrayContaining(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'question', 'web_search']))
+    for (const excluded of ['kortix_agent', 'kortix_task_stop', 'kortix_send_message', 'kortix_list_agents', 'codemode', 'workflow', 'show']) {
+      expect(tools).not.toContain(excluded)
+    }
   })
 })

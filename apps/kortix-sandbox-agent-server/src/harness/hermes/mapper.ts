@@ -1,5 +1,5 @@
-import type { ModelRef, Usage } from '@kortix/api-contract/session-log'
-import { ExternalSessionLogAdapter, inferToolKind } from '../shared/external-session-log'
+import type { ModelRef, ToolCallBlock, Usage } from '@kortix/api-contract/session-log'
+import { ExternalSessionLogAdapter, inferToolKind, recordKortixAgentToolResult } from '../shared/external-session-log'
 
 export interface HermesJsonRpcNotification {
   method: string
@@ -77,6 +77,7 @@ export class HermesEventMapper {
   private finalTextBuffer = ''
   private lastUsage: Usage | null = null
   private readonly delegateCalls = new Map<string, string>()
+  private readonly toolNamesByCallId = new Map<string, string>()
 
   constructor(
     private readonly sessionLog: ExternalSessionLogAdapter,
@@ -120,6 +121,7 @@ export class HermesEventMapper {
     this.finalTextBuffer = ''
     this.lastUsage = null
     this.delegateCalls.clear()
+    this.toolNamesByCallId.clear()
     this.sessionLog.startAssistantMessage({
       threadId: this.sessionLog.rootThreadId,
       messageId: assistantMessageId,
@@ -259,6 +261,7 @@ export class HermesEventMapper {
       const title = asString(update.title)
       const rawName = asString(update.toolName) ?? asString(update.name) ?? asString(meta?.toolName) ?? title ?? 'tool'
       const rawInput = update.rawInput ?? update.input ?? update.arguments ?? {}
+      this.toolNamesByCallId.set(callId, rawName)
 
       if (assistantId) {
         this.sessionLog.upsertToolCall(rootId, assistantId, {
@@ -295,18 +298,36 @@ export class HermesEventMapper {
       const isCompleted = statusRaw === 'completed' || statusRaw === 'complete' || statusRaw === 'done'
       const isFailed = statusRaw === 'failed' || statusRaw === 'error'
       const outputText = extractOutputText(update)
+      const meta = asRecord(update._meta) ?? asRecord(update.meta)
 
       if (assistantId) {
         if (isCompleted || isFailed) {
+          const toolName =
+            asString(update.toolName) ??
+            asString(update.name) ??
+            asString(meta?.toolName) ??
+            this.toolNamesByCallId.get(callId) ??
+            this.sessionLog
+              .getMessage(assistantId)
+              ?.blocks.find((b): b is ToolCallBlock => b.type === 'tool_call' && b.call_id === callId)?.name ??
+            asString(update.title) ??
+            ''
+          const rawResult = update.rawOutput ?? update.output ?? update.content ?? update.text ?? outputText
+          const details = toolName ? recordKortixAgentToolResult(this.sessionLog, toolName, rawResult) : undefined
           this.sessionLog.completeToolResult(rootId, assistantId, callId, {
             text: outputText,
             isError: isFailed,
             ...(isFailed && asString(update.error) ? { error: { message: asString(update.error)! } } : {}),
+            ...(details ? { details } : {}),
           })
         } else {
+          const runningName = asString(update.toolName) ?? asString(update.name) ?? asString(meta?.toolName) ?? asString(update.title) ?? 'tool'
+          if (asString(update.toolName) ?? asString(update.name) ?? asString(meta?.toolName)) {
+            this.toolNamesByCallId.set(callId, runningName)
+          }
           this.sessionLog.upsertToolCall(rootId, assistantId, {
             callId,
-            name: asString(update.toolName) ?? asString(update.name) ?? asString(update.title) ?? 'tool',
+            name: runningName,
             status: 'running',
             ...(asString(update.title) ? { title: asString(update.title) } : {}),
           })
@@ -314,7 +335,6 @@ export class HermesEventMapper {
       }
 
       const trackedSubagent = this.delegateCalls.get(callId)
-      const meta = asRecord(update._meta) ?? asRecord(update.meta)
       const subagentId =
         trackedSubagent ??
         asString(update.subagentId) ??

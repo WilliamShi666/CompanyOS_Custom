@@ -25,6 +25,9 @@ export async function runHermes(context: HarnessBootContext): Promise<void> {
         })
       },
       isBusy: (service) => service.runtime()?.busy() ?? false,
+      asks: (service) => service.asks,
+      selectedModel: (service) => service.runtime()?.selectedModel() ?? undefined,
+      activeAgentName: (service) => service.runtime()?.activeAgentName() ?? undefined,
     },
   )
 }

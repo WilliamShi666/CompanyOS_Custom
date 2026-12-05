@@ -3,6 +3,7 @@ import type { Config } from '@/lib/config/config'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import type { ProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { HarnessDefinition, HarnessService, HarnessStartupOptions } from '../harness'
+import type { ExternalAskBroker } from '../shared/external-asks'
 import { createExternalBlobStore } from '../shared/external-blob-store'
 import type { ExternalBootState } from '../shared/external-boot'
 import {
@@ -29,6 +30,7 @@ import { DeepSeekHarnessRuntime, type DeepSeekRuntimeHooks } from './runtime'
 export interface DeepSeekHarnessService extends HarnessService {
   readonly id: 'deepseek-harness'
   readonly runtime: () => DeepSeekHarnessRuntime | null
+  readonly asks: ExternalAskBroker
 }
 
 export function createDeepSeekHarnessService(
@@ -72,6 +74,7 @@ export function createDeepSeekHarnessService(
   return {
     id: 'deepseek-harness',
     runtime: live,
+    asks: runtime.asks,
     environment: { home: homedir() },
     lifecycle: {
       async start() {
