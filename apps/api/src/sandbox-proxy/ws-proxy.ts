@@ -58,6 +58,14 @@ export interface PreviewWsData {
   queue?: Array<string | Buffer | ArrayBuffer | Uint8Array>;
   /** Interval that pings both legs — see PREVIEW_WS_KEEPALIVE_MS. */
   keepalive?: ReturnType<typeof setInterval>;
+  /** Provider-specific keepalive interval override (ms). */
+  keepaliveMs?: number;
+  /** Proactive server-side upstream WS rotation interval (ms). */
+  proactiveRotateMs?: number;
+  rotateTimer?: ReturnType<typeof setTimeout>;
+  nextUpstream?: WebSocket;
+  rotating?: boolean;
+  refreshUpstream?: () => Promise<{ url: string; headers: Record<string, string> }>;
   /** The connect-time session gate, asked again while the socket is open. */
   accessCheck?: () => Promise<boolean>;
   /** Stops the periodic re-check. */
@@ -308,6 +316,9 @@ async function resolveUpgradeForPrincipal(input: {
       data: {
         type: 'preview-ws', url: upstream.url, headers: upstream.headers,
         ingress: { sandboxId, port: upstreamPort },
+        keepaliveMs: upstream.keepaliveMs,
+        proactiveRotateMs: upstream.proactiveRotateMs,
+        refreshUpstream: upstream.refreshUpstream,
         accessCheck: upstream.accessCheck,
       },
     };
@@ -373,7 +384,10 @@ export const previewWsHandlers = {
       // Armed only once the pair is actually established — a ping before the
       // upstream opens has nothing to keep alive.
       stopPreviewWsKeepalive(state);
-      state.keepalive = setInterval(() => pingPreviewWsLegs(ws), PREVIEW_WS_KEEPALIVE_MS);
+      state.keepalive = setInterval(
+        () => pingPreviewWsLegs(ws),
+        state.keepaliveMs ?? PREVIEW_WS_KEEPALIVE_MS,
+      );
     };
 
     upstream.onmessage = (ev: MessageEvent) => {
@@ -410,6 +424,11 @@ export const previewWsHandlers = {
     // a close leaks one timer per terminal the box has ever opened.
     stopPreviewWsKeepalive(ws.data);
     stopPreviewWsAccessRecheck(ws.data);
+    if (ws.data.rotateTimer) {
+      clearTimeout(ws.data.rotateTimer);
+      ws.data.rotateTimer = undefined;
+    }
+    try { ws.data.nextUpstream?.close(); } catch {}
     try { ws.data.upstream?.close(); } catch {}
   },
 };

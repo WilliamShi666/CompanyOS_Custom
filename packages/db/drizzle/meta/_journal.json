@@ -1884,6 +1884,13 @@
       "when": 1795992865194,
       "tag": "20261129225425_phase3_rate_limit_and_task_status",
       "breakpoints": true
+    },
+    {
+      "idx": 269,
+      "version": "7",
+      "when": 1796537562599,
+      "tag": "20261206061242_add_cn_e2b_sandbox_provider",
+      "breakpoints": true
     }
   ]
 }

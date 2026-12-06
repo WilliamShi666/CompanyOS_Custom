@@ -3,7 +3,10 @@ import { logger } from '../../lib/logger';
 import { ingressTargetUrl } from '../../platform/providers/ingress-url';
 import { DEAD_CREDENTIAL_BURST_SUPPRESSED } from '../../shared/dead-credential-log';
 import { logWindowDecision, logWindowWarnDecision } from '../../shared/log-window';
-import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
+import {
+  classifyProviderProxyResponse,
+  isProviderNotRunningError,
+} from '../../platform/providers';
 import {
   buildSandboxUpstreamHeaders,
   invalidatePreviewLink,
@@ -31,7 +34,6 @@ import {
   isUploadRequest,
 } from '../preview-retry-budget';
 import { releasePromptDelivery } from '../prompt-dedupe';
-import { isProviderIngressAuthFailure } from '../provider-auth';
 import { portFailureHop } from '../proxy-hop';
 import { shouldBypassIngressCache } from '../sse-stall';
 import type { ForwardRequest, ForwardState } from './context';
@@ -363,11 +365,15 @@ async function handleUpstreamFailureStatus(
 ): Promise<Response | 'retry' | null> {
   const { sandboxId, port, method, remainingPath, origin, redirectPrefix, record, userId, serviceKey, promptDedupeKey, incomingHeaders, upstreamPort, ptl, turn } = req;
   const { nonReplayableWrite } = plan;
-  // A resumed Daytona sandbox can reject a cached preview token. Its edge
-  // answers either JSON 401 or a login redirect; neither is the daemon's
-  // signed-context refusal. Drop every transport's cached link for this
-  // port and refresh once for reads. Never replay a write here.
-  if (await isProviderIngressAuthFailure(record.provider, upstream)) {
+  const classification = await classifyProviderProxyResponse(record.provider, upstream, {
+    externalId: sandboxId,
+    port,
+  });
+
+  // Provider-edge auth refusal (e.g. Daytona 307/401 or cn-e2b 403 token error):
+  // drop every transport's cached link for this port and refresh once for reads.
+  // Never replay a write here.
+  if (classification?.kind === 'auth-failed') {
     await upstream.body?.cancel().catch(() => {});
     invalidatePreviewLink(sandboxId, port);
     if (!state.providerCredentialsRefreshed && (method === 'GET' || method === 'HEAD') && attempt < MAX_RETRIES) {
@@ -409,12 +415,6 @@ async function handleUpstreamFailureStatus(
     return jsonProxyError({ error: 'sandbox proxy authentication rejected' }, 502, origin);
   }
 
-  // Daytona returns various error codes when the sandbox isn't ready:
-  //   400 "no IP address found" — sandbox is stopped
-  //   400 "failed to get runner info" — sandbox is archived (no runner)
-  //   502 — container started but the port isn't listening yet
-  //   503 — sandbox service temporarily unavailable
-  // Retry with auto-wake so users don't see errors during the boot window.
   if (upstream.status === 503) {
     const bodyText = await upstream
       .clone()
@@ -422,22 +422,9 @@ async function handleUpstreamFailureStatus(
       .catch(() => '');
     if (isDaemonRuntimeNotReady(upstream.headers, bodyText)) {
       void markSandboxUsed(sandboxId);
-      // The daemon rejected the request as not-ready, so the runtime did NOT
-      // enqueue the prompt. Release the dedupe claim so the client's retry
-      // (once the runtime is up) actually delivers instead of short-circuiting
-      // to a bogus 200 "duplicate" that would drop the message.
       if (promptDedupeKey) releasePromptDelivery(promptDedupeKey);
       await turn.abandon();
       const notReadyHeaders = clientResponseHeaders(upstream.headers, origin);
-      // Attribute the designed answer (proxy-hop.ts). The hop is the PORT's
-      // hop, not a hardcoded `daemon`: a user app on an ordinary port that
-      // mimics the daemon's not-ready shape (the match is header/body text)
-      // must not borrow the daemon's identity — as `upstream_port` its GET
-      // 503 stays logged (request-log-suppression.ts suppresses only the
-      // daemon-attributed shapes) and
-      // the probe counts it, while the real boot-window answer on the
-      // session-data ports (8000/4096/4097 — /lsp/diagnostics, /permission,
-      // /vcs/diff, …) is suppressed instead of paging a route 5xx rise.
       notReadyHeaders.set(PROXY_HOP_HEADER, portFailureHop(upstreamPort));
       notReadyHeaders.set(PROXY_UPSTREAM_STATUS_HEADER, String(upstream.status));
       if (notReadyHeaders.get('Access-Control-Allow-Origin')) {
@@ -446,8 +433,6 @@ async function handleUpstreamFailureStatus(
           `${PROXY_HOP_HEADER}, ${PROXY_UPSTREAM_STATUS_HEADER}`,
         );
       }
-      // The answer is built from the clone; release the original, or its
-      // unread body pins the upstream connection until GC (KRTX-2803).
       await upstream.body?.cancel().catch(() => {});
       return new Response(bodyText, {
         status: upstream.status,
@@ -457,17 +442,7 @@ async function handleUpstreamFailureStatus(
     }
   }
 
-  // A port exposed a moment ago (`resolveIngress` exposes on first use): the
-  // Platinum control plane caches a sandbox's route for 1 s and the edge for
-  // 200 ms, so a request in that window gets the edge's own
-  // `404 port-not-exposed`. A desktop panel opened right after the session
-  // started framed that page and kept it. The edge answered itself, so even a
-  // write is safe to send again; past the retry budget the 404 passes through.
-  if (
-    upstream.status === 404 &&
-    upstream.headers.get('x-pt-edge-verdict') === 'port-not-exposed' &&
-    attempt < MAX_RETRIES
-  ) {
+  if (classification?.kind === 'port-not-exposed' && attempt < MAX_RETRIES) {
     logger.warn('[PREVIEW] edge has no route for the port yet', {
       sandboxId,
       port,
@@ -479,21 +454,8 @@ async function handleUpstreamFailureStatus(
     return 'retry';
   }
 
-  if (upstream.status === 502 || upstream.status === 503) {
-    // A prompt-delivery or upload POST is NEVER retried on a 5xx: an upstream
-    // 502 can mean the sandbox already accepted the body (the gateway just
-    // dropped the response), so re-POSTing would enqueue the message twice or
-    // write the file twice. Pass the upstream response straight through to the
-    // passthrough below. GET/idempotent requests retry as before. The one
-    // exception: the Platinum edge marks every answer it gives itself with
-    // `x-pt-edge-verdict` — it did not proxy the request, so the box never
-    // saw the body and a replay cannot deliver it twice (CFG-12).
-    const edgeRefused = upstream.headers.has('x-pt-edge-verdict');
-    // The edge answered for a refused daemon port: the daemon is dead on a
-    // running box. Start its relaunch now; waiting for the next `/start` or
-    // reaper tick left uploads 502ing for minutes (KRTX-4438). Dynamic import:
-    // the repair wiring must stay out of this module's static graph
-    // (module-graph.test.ts).
+  if (classification?.kind === 'edge-refused' || upstream.status === 502 || upstream.status === 503) {
+    const edgeRefused = classification?.kind === 'edge-refused';
     if (edgeRefused && upstream.status === 502 && portFailureHop(upstreamPort) === 'daemon') {
       void import('../../projects/surface')
         .then(({ repairDeadDaemonOnEdgeRefusal }) => repairDeadDaemonOnEdgeRefusal(req.record.sandboxId))
@@ -504,15 +466,8 @@ async function handleUpstreamFailureStatus(
           }),
         );
     }
-    if ((!nonReplayableWrite || edgeRefused) && attempt < MAX_RETRIES) {
-      // Port not ready yet — sandbox is booting (container running, port down).
-      // Always `info`: the loop is actively recovering from this attempt, so a
-      // settled request must not page. A per-attempt `warn` makes the log rate
-      // polls x attempts during a transient — a half-hour provider blip turned
-      // every daemon-port poll into warns and paged the sweep at 186x baseline
-      // (KRTX-4673; same amplification class as KRTX-4365's user-port warns).
-      // The give-up line below is the one a failed request leaves, throttled
-      // (KRTX-4695).
+    const canRetryEdgeRefusal = edgeRefused && classification.safeToRetryWrite;
+    if ((!nonReplayableWrite || canRetryEdgeRefusal) && attempt < MAX_RETRIES) {
       logger.info(
         `[PREVIEW] Sandbox ${sandboxId}:${port} returned ${upstream.status} (port not ready, attempt ${attempt + 1}/${MAX_RETRIES + 1})`,
       );
@@ -521,9 +476,6 @@ async function handleUpstreamFailureStatus(
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
       return 'retry';
     }
-    // The port never answered within the retry budget. Only a genuinely failed
-    // request (every attempt answered 502/503) reaches the emit below; through
-    // the throttle its rate tracks hammered (sandbox, port) pairs, not polls.
     if (attempt >= MAX_RETRIES) {
       reportPortNotAnswering(
         `[PREVIEW] Sandbox ${sandboxId}:${port} still not answering after ${MAX_RETRIES + 1} attempts (status ${upstream.status})`,
@@ -531,9 +483,6 @@ async function handleUpstreamFailureStatus(
         port,
       );
     }
-    // Retries exhausted and the port still isn't answering. Show the friendly
-    // "port unreachable" page to browsers instead of the upstream's bare 5xx;
-    // programmatic clients still get the real status + JSON via passthrough.
     if (!nonReplayableWrite && isBrowserNavigation(incomingHeaders)) {
       void markSandboxUsed(sandboxId);
       ptl.log({ path: remainingPath, port, upstream_status: upstream.status });
@@ -544,37 +493,39 @@ async function handleUpstreamFailureStatus(
         origin,
         incomingHeaders,
         reason: 'sandbox port unreachable',
-        // The provider edge answered — it reached the box and found the
-        // port shut. So the hop is whatever lives on that port: the runtime
-        // (8000/4096/4097) or the user's own process.
         hop: portFailureHop(upstreamPort),
         upstreamStatus: upstream.status,
       });
     }
   }
 
-  if (upstream.status === 400) {
-    const bodyText = await upstream.text();
-    // legacy allowlist: Daytona's edge marks a stopped or archived box only
-    // with this 400 text, no code. Delete when Daytona types the answer.
-    const isSandboxDown =
-      bodyText.includes('no IP address found') ||
-      bodyText.includes('failed to get runner info');
-    // Daytona rejected this BEFORE the runtime — the box has no runner, so the
-    // prompt certainly was not enqueued. On the last attempt we stop
-    // retrying and pass the 400 through, and the dedupe claim must go with
-    // it: otherwise the client's retry under the same Idempotency-Key hits
-    // the bogus 200 "duplicate" and the message is lost. (Reviewer caught
-    // this: the retry guard used to be part of THIS condition, so the final
-    // attempt fell through holding the claim.)
-    if (isSandboxDown && attempt >= MAX_RETRIES && promptDedupeKey) {
+  if (classification?.kind === 'not-running') {
+    if (attempt >= MAX_RETRIES && promptDedupeKey) {
       releasePromptDelivery(promptDedupeKey);
     }
-    if (isSandboxDown && attempt < MAX_RETRIES) {
-      state.sawDeadSignal = true; // confirmed-dead → erroring the row is justified
+    if ((!nonReplayableWrite || classification.safeToRetryWrite) && attempt < MAX_RETRIES) {
+      if (!state.wakeTriggered) {
+        logger.warn(`[PREVIEW] Sandbox ${sandboxId} is not running (${classification.reason ?? 'provider'}), triggering wake`);
+        await wakeSandbox(sandboxId);
+        state.wakeTriggered = true;
+      }
+      invalidatePreviewLink(sandboxId, port);
+      await upstream.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+      return 'retry';
+    }
+  }
+
+  if (classification?.kind === 'dead') {
+    state.sawDeadSignal = true;
+    const shouldRetryDead = classification.safeToRetryWrite && attempt < MAX_RETRIES;
+    if (!shouldRetryDead && promptDedupeKey) {
+      releasePromptDelivery(promptDedupeKey);
+    }
+    if (shouldRetryDead) {
       if (!state.wakeTriggered) {
         console.warn(
-          `[PREVIEW] Sandbox ${sandboxId} is stopped/archived (Daytona: ${bodyText.slice(0, 120)}), triggering wake`,
+          `[PREVIEW] Sandbox ${sandboxId} is stopped/archived (${classification.reason ?? 'provider'}), triggering wake`,
         );
         await wakeSandbox(sandboxId);
         state.wakeTriggered = true;
@@ -584,14 +535,13 @@ async function handleUpstreamFailureStatus(
         );
       }
       invalidatePreviewLink(sandboxId, port);
+      await upstream.body?.cancel().catch(() => {});
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
       return 'retry';
     }
-    // Not a Daytona stopped error — a definitive 400, never enqueued. Pass it
-    // through and let a same-key retry deliver.
     await turn.abandon();
-    if (promptDedupeKey) releasePromptDelivery(promptDedupeKey);
     const errHeaders = clientResponseHeaders(upstream.headers, origin);
+    const bodyText = await upstream.text().catch(() => '');
     return new Response(bodyText, {
       status: upstream.status,
       statusText: upstream.statusText,
@@ -671,14 +621,15 @@ async function recoverFromAttemptError(
   // found" 400 in the response path. A bare 409 (empty body, a CP
   // mid-degradation) is NOT this class — only the typed, body-confirmed
   // signal counts.
-  if (isPlatinumNotRunningVerdict(err)) state.sawDeadSignal = true;
+  const isNotRunning = isProviderNotRunningError(req.record.provider, err);
+  if (isNotRunning) state.sawDeadSignal = true;
 
   // One wake per request — EXCEPT a not-running verdict, which is the one
   // error that changes the box's world: the provider itself just refused
   // the box. It justifies a (re)start even after an earlier wake's status
   // read came back stale — the provider can answer its GET `running` for a
   // box its own expose/exec refuse (observed in prod for over an hour).
-  if (!state.wakeTriggered || isPlatinumNotRunningVerdict(err)) {
+  if (!state.wakeTriggered || isNotRunning) {
     await wakeSandbox(sandboxId, err);
     state.wakeTriggered = true;
   }

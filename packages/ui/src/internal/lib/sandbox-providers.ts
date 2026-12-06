@@ -3,6 +3,7 @@
 const PROVIDER_LABEL: Record<string, string> = {
   platinum: 'Platinum',
   daytona: 'Daytona',
+  'cn-e2b': 'Domestic Cloud (cn-e2b)',
 };
 
 /** Platinum is the reference provider. Daytona is a legacy fallback with removal scheduled. */

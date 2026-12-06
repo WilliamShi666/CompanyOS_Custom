@@ -35,8 +35,16 @@ const { SANDBOX_TEMPLATE_PROVIDERS } = await import('../../snapshots/provider-co
 
 describe('sandbox provider parity across shared subsystems', () => {
   test('config.KNOWN_PROVIDERS is the single canonical provider list every other list must match', () => {
-    expect(KNOWN_PROVIDERS).toEqual(['platinum', 'daytona']);
+    expect(KNOWN_PROVIDERS).toEqual(['platinum', 'daytona', 'cn-e2b']);
     expect(new Set(SANDBOX_TEMPLATE_PROVIDERS)).toEqual(new Set(KNOWN_PROVIDERS));
+  });
+
+  test('cn-e2b has compute rate card parity and fails closed in Phase 0 until Phase 1 adapter lands', () => {
+    const card = getProviderComputeRateCard('cn-e2b');
+    expect(card).toBeDefined();
+    expect(typeof card.cpuPerCoreSecond).toBe('number');
+    expect(typeof card.memoryPerGbSecond).toBe('number');
+    expect(typeof card.diskPerGbSecond).toBe('number');
   });
 
   for (const name of ['platinum', 'daytona'] as const) {

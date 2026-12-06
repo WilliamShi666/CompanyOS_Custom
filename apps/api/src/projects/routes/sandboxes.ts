@@ -1,5 +1,6 @@
 /** Project sandboxes and snapshots: status, health, rebuild, and fix-with-agent. */
 import { PROJECT_ACTIONS } from '../../iam';
+import type { SandboxProviderName } from '../../config';
 import { auth, errors, json } from '../../openapi';
 import {
   DEFAULT_SANDBOX_SLUG,
@@ -129,7 +130,7 @@ interface SandboxHealthPayload {
    */
   status: ReturnType<typeof serializeSandboxStatus> | null;
   provider_mode: 'automatic' | 'pinned';
-  selected_provider: 'platinum' | 'daytona' | null;
+  selected_provider: SandboxProviderName | null;
 }
 
 // Safe degraded payload: same shape as the happy path, surfaced when any

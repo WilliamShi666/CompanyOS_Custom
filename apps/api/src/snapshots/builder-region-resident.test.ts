@@ -59,6 +59,7 @@ test('home-region projects and other providers never ask Platinum', async () => 
   const { calls, prepare } = prepareSpy('ready');
   expect(await templateRegionResident('p1', 'platinum', 'kortix-tpl-new', 3_000, { readMetadata: async () => ({ experimental: { volumes: false } }), prepare, placement })).toBe(true);
   expect(await templateRegionResident('p1', 'daytona', 'kortix-tpl-new', 3_000, { readMetadata: async () => ON, prepare, placement })).toBe(true);
+  expect(await templateRegionResident('p1', 'cn-e2b', 'kortix-tpl-new', 3_000, { readMetadata: async () => ON, prepare, placement })).toBe(true);
   expect(calls).toEqual([]);
 });
 

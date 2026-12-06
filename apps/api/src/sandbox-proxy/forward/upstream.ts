@@ -9,6 +9,7 @@ import {
   previewGrantMs,
 } from '../../projects/sandbox-deadline';
 import { markSandboxUsed } from '../backend';
+import { providerCapabilities } from '../../platform/providers';
 import { jsonProxyError } from '../pre-prompt-env-sync';
 import { recordDaemonTiming } from './daemon-timing';
 import { appCookieHeader } from '../preview-session';
@@ -307,7 +308,13 @@ export async function respondFromUpstream(
       ),
     );
   }
-  const respHeaders = clientResponseHeaders(upstream.headers, origin);
+  const respHeaders = clientResponseHeaders(upstream.headers, origin, {
+    stripAttachmentDisposition: Boolean(
+      providerCapabilities(record.provider)?.stripAttachmentDisposition,
+    ),
+    upstreamPort,
+    requestPath: remainingPath,
+  });
   if (state.effectiveMessageId) {
     respHeaders.set(EFFECTIVE_MESSAGE_ID_HEADER, state.effectiveMessageId);
     const exposed = respHeaders.get('Access-Control-Expose-Headers');

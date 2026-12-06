@@ -12,7 +12,7 @@ describe('sandbox template provider coverage', () => {
     // Extends automatically as SANDBOX_TEMPLATE_PROVIDERS grows — this is the
     // test the reinforcement asked for: adding a provider without wiring it
     // in here fails loudly instead of silently under-covering it.
-    expect(SANDBOX_TEMPLATE_PROVIDERS).toEqual(['platinum', 'daytona']);
+    expect(SANDBOX_TEMPLATE_PROVIDERS).toEqual(['platinum', 'daytona', 'cn-e2b']);
   });
 
   test('synchronizes reusable templates to every enabled provider regardless of routing pins', () => {
@@ -33,10 +33,10 @@ describe('sandbox template provider coverage', () => {
 
   test('observes the current image independently on Platinum and Daytona', async () => {
     const calls: string[] = [];
-    const states = { daytona: 'active', platinum: 'building' } as const;
+    const states = { daytona: 'active', platinum: 'building', 'cn-e2b': 'missing' } as const;
 
     const result = await observeTemplateProviderCoverage('kortix-default-current', {
-      isProviderEnabled: () => true,
+      isProviderEnabled: (provider) => provider !== 'cn-e2b',
       getProvider: (provider) => ({
         getSnapshotState: async (snapshotName: string) => {
           calls.push(`${provider}:${snapshotName}`);
@@ -54,6 +54,7 @@ describe('sandbox template provider coverage', () => {
       .toEqual([
         { provider: 'platinum', status: 'building', launch_ready: false },
         { provider: 'daytona', status: 'ready', launch_ready: true },
+        { provider: 'cn-e2b', status: 'unavailable', launch_ready: false },
       ]);
   });
 

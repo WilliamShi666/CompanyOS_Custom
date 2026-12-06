@@ -75,4 +75,16 @@ describe('preview WebSocket keepalive', () => {
   test('the interval clears the measured 60s upstream cut twice over', () => {
     expect(PREVIEW_WS_KEEPALIVE_MS * 2).toBeLessThan(MEASURED_UPSTREAM_CUT_MS);
   });
+
+  test('PreviewWsData supports provider-configured keepaliveMs and proactiveRotateMs seams', () => {
+    const state: PreviewWsData = {
+      type: 'preview-ws',
+      url: 'wss://box/pty',
+      headers: {},
+      keepaliveMs: 20_000,
+      proactiveRotateMs: 48_000,
+    };
+    expect(state.keepaliveMs).toBe(20_000);
+    expect(state.proactiveRotateMs).toBe(48_000);
+  });
 });

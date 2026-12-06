@@ -3,7 +3,32 @@ import { config } from '../../config';
 // Platinum is the reference provider; Daytona is a legacy fallback (removal
 // scheduled). E2B support is discontinued: a stored `e2b` row resolves through
 // tryGetProvider() to null.
-export type ProviderName = 'platinum' | 'daytona';
+export type ProviderName = 'platinum' | 'daytona' | 'cn-e2b';
+
+export interface SandboxProviderCapabilities {
+  workspaceVolumes: boolean;
+  nativeDriveMounts: boolean;
+  liveVolumeAttach: boolean;
+  binaryPatchSwap: boolean;
+  appVolumes: boolean;
+  /** Interval for proxy WS PING frames on both legs. Omit for default 25_000 ms. */
+  wsKeepaliveMs?: number;
+  /** Observed hard max upstream WS connection lifetime (e.g. 58_000 ms on ACS Express). */
+  wsMaxLifetimeMs?: number;
+  /** Proactive server-side upstream WS rotation interval before wsMaxLifetimeMs (e.g. 48_000 ms). */
+  wsProactiveRotateMs?: number;
+  /** True when provider HTTP gateway injects `content-disposition: attachment` on previews. */
+  stripAttachmentDisposition?: boolean;
+  /** True when provider natively wakes a paused box on first HTTP ingress request. */
+  autoResumeOnHttp?: boolean;
+}
+
+export type ProxyResponseClassification = {
+  kind: 'edge-refused' | 'port-not-exposed' | 'auth-failed' | 'not-running' | 'dead';
+  /** True ONLY when the provider edge answered before forwarding the body to the box. */
+  safeToRetryWrite: boolean;
+  reason?: string;
+};
 
 export class WarmRuntimeUnavailableError extends Error {
   constructor(message: string) {
@@ -190,6 +215,10 @@ export interface ResolvedSandboxIngress {
   websocket?: {
     userContextQueryParam?: string;
     queryDefaults?: Record<string, string>;
+    /** Override proxy WS keepalive ping interval for this ingress. */
+    keepaliveMs?: number;
+    /** Proactive upstream WS rotation interval in ms (e.g. 48_000 for cn-e2b). */
+    proactiveRotateMs?: number;
   };
 }
 
@@ -247,6 +276,31 @@ export interface SandboxStartOptions {
 export interface SandboxProvider {
   readonly name: ProviderName;
   readonly provisioning: ProvisioningTraits;
+  readonly capabilities?: SandboxProviderCapabilities;
+  /**
+   * Authoritative check when a proxied response suggests the sandbox may not be
+   * running. Providers whose gateway returns ambiguous 500s (e.g. cn-e2b ACS
+   * Express) MUST query their control plane (`GET /sandboxes/{externalId}`)
+   * rather than trusting the proxy status/body alone.
+   */
+  isNotRunningResponse?(
+    res: Response,
+    externalId: string,
+  ): Promise<'running' | 'paused' | 'dead' | 'unknown'>;
+  /**
+   * True when a thrown provider/control-plane error confirms the box is not
+   * running (e.g. Platinum's `PlatinumSandboxNotRunningError`).
+   */
+  isNotRunningError?(err: unknown): boolean;
+  /**
+   * Classify provider-edge HTTP failure responses so `sandbox-proxy/forward/retry.ts`
+   * never checks provider-specific headers (`x-pt-edge-verdict`, Daytona 400 text,
+   * or ACS `x-fc-error-type`) directly. Returns null for ordinary app responses.
+   */
+  classifyProxyResponse?(
+    res: Response,
+    ctx: { externalId: string; port: number },
+  ): Promise<ProxyResponseClassification | null>;
   /**
    * How long the shared proxy may cache one resolved ingress. Omit for the
    * default cache. Use zero when the provider owns a shorter credential cache.

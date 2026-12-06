@@ -1,5 +1,6 @@
 import { changeRequests, projectSessions } from '@kortix/db';
 import { and, asc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { config } from '../config';
 import { logger } from '../lib/logger';
 import { tickRunningComputeCharges } from '../billing/services/compute-metering';
 import { cleanupExpiredConnectorAttachments } from '../connectors/attachments';
@@ -8,7 +9,7 @@ import { recordAuditEvent } from '../shared/audit';
 import { escalateProviderAuthOutage } from '../shared/provider-auth';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { reconcileStaleBuilds } from '../snapshots/builder';
-import { reconcilePlatinumTemplateQuota, reconcileSnapshotQuota } from '../snapshots/quota-gc';
+import { type QuotaGcResult, reconcilePlatinumTemplateQuota, reconcileSnapshotQuota } from '../snapshots/quota-gc';
 import { EMPTY_APP_IMAGE_RECLAIM_RESULT, reclaimAppDeploymentImages } from '../apps/images';
 import { sweepAppRetention } from '../apps/retention';
 import { sweepAppVolumes } from '../apps/volumes';
@@ -353,6 +354,19 @@ export async function runProjectMaintenance(): Promise<void> {
   }
 }
 
+function emptyQuotaGcPass(): QuotaGcResult {
+  return {
+    observationStatus: 'provider_not_configured',
+    orgTotal: 0,
+    managedCount: 0,
+    eligible: 0,
+    deleted: 0,
+    deferred: 0,
+    budgetUnresolved: false,
+    dryRun: false,
+  };
+}
+
 function quotaGcFailed(provider: 'daytona' | 'platinum', err: unknown) {
   escalateProviderAuthOutage(provider, 'snapshot quota GC', err);
   console.warn(
@@ -458,8 +472,13 @@ function runMaintenanceSweeps() {
     // every identity drift) before a provider's org image cap fills up:
     // Daytona 100 snapshots, Platinum `PLATINUM_TEMPLATE_QUOTA` templates.
     // Pressure-gated + bounded; no-op while the ORG total is small.
-    () => reconcileSnapshotQuota().catch((err) => quotaGcFailed('daytona', err)),
-    () => reconcilePlatinumTemplateQuota().catch((err) => quotaGcFailed('platinum', err)),
+    () => (config.isProviderEnabled('daytona')
+      ? reconcileSnapshotQuota().catch((err) => quotaGcFailed('daytona', err))
+      : Promise.resolve(emptyQuotaGcPass())),
+    () => (config.isPlatinumEnabled()
+      ? reconcilePlatinumTemplateQuota().catch((err) => quotaGcFailed('platinum', err))
+      : Promise.resolve(emptyQuotaGcPass())),
+    // Reserve Phase 1 slot for cn-e2b template quota GC when config.isProviderEnabled('cn-e2b').
     // App deployment images (`kortix-app-<deploymentId>`): one per build,
     // counted against Platinum's per-org template cap. The quota GC above
     // reaps an untracked one only after its idle floor. Deletes only images whose deployment THIS

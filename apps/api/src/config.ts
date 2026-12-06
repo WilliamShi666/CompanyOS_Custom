@@ -47,7 +47,7 @@ process.env.GIT_NO_LAZY_FETCH = '1';
 // removal is scheduled, existing Daytona sessions keep working for now, and it
 // gets no new features and no support guarantee. E2B support is discontinued;
 // the DB enum keeps `e2b` only so legacy rows stay readable.
-export type SandboxProviderName = 'platinum' | 'daytona';
+export type SandboxProviderName = 'platinum' | 'daytona' | 'cn-e2b';
 type InternalKortixEnv = 'dev' | 'staging' | 'prod' | 'preview';
 
 // ─── Zod Helpers ────────────────────────────────────────────────────────────
@@ -897,6 +897,9 @@ const envSchema = z.object({
   PLATINUM_API_URL_LOCAL: optStr,
   PLATINUM_API_KEY_LOCAL: optStr,
 
+  // ── Domestic E2B-compatible sandbox provider (cn-e2b, Phase 1 runtime) ──
+  CN_SANDBOX_API_KEY: optStr,
+
   // ── Sandbox Platform ──────────────────────────────────────────────────────
   // Public API base URL, without a route suffix. Auto-derived from PORT in local mode.
   KORTIX_URL: optStr,
@@ -1196,7 +1199,7 @@ type EnvIssue = { var: string; message: string; level: 'error' | 'warn' };
 // ALLOWED_SANDBOX_PROVIDERS — adding a new provider is a one-place change
 // here plus a case in `getProvider()` in platform/providers/index.ts.
 // `e2b` is not listed: E2B support is discontinued, so the entry is ignored.
-export const KNOWN_PROVIDERS: readonly SandboxProviderName[] = ['platinum', 'daytona'] as const;
+export const KNOWN_PROVIDERS: readonly SandboxProviderName[] = ['platinum', 'daytona', 'cn-e2b'] as const;
 
 /**
  * Parse comma-separated provider list (e.g. "platinum,daytona"). `fallback` is
@@ -1312,6 +1315,14 @@ function validateEnv(): z.infer<typeof envSchema> {
       issues.push({
         var: 'PLATINUM_API_URL',
         message: `Required when ALLOWED_SANDBOX_PROVIDERS includes "platinum"${providerKeySuffix}`,
+        level: providerKeyLevel,
+      });
+  }
+  if (providers.includes('cn-e2b')) {
+    if (!raw.CN_SANDBOX_API_KEY)
+      issues.push({
+        var: 'CN_SANDBOX_API_KEY',
+        message: `Required when ALLOWED_SANDBOX_PROVIDERS includes "cn-e2b"${providerKeySuffix}`,
         level: providerKeyLevel,
       });
   }
@@ -1765,6 +1776,7 @@ export const config = {
   PLATINUM_TEMPLATE: env.PLATINUM_TEMPLATE,
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
+  CN_SANDBOX_API_KEY: env.CN_SANDBOX_API_KEY,
   // ─── Sandbox Provisioning (Platform) ──────────────────────────────────────
   KORTIX_URL: env.KORTIX_URL,
   ARTIFACT_CONTENT_URL: env.ARTIFACT_CONTENT_URL.replace(/\/+$/, ''),
@@ -1927,6 +1939,8 @@ export const config = {
         return !!this.DAYTONA_API_KEY;
       case 'platinum':
         return !!this.PLATINUM_API_KEY;
+      case 'cn-e2b':
+        return !!this.CN_SANDBOX_API_KEY;
       default: {
         const exhaustive: never = name;
         return exhaustive;
