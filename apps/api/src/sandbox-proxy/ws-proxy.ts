@@ -16,13 +16,14 @@
 // Every terminal uses the daemon's own PTY, `/kortix/pty/{id}/connect` on 8000.
 // ════════════════════════════════════════════════════════════════════════════
 
-import { authenticatePreviewPrincipalDetailed } from './preview-auth';
-import { bindPreviewResource, bindPreviewSession } from './preview-audit';
-import { resolvePreviewWsUpstream } from './forward';
-import { invalidatePreviewLink, resolveSandboxIngress } from './backend';
-import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
+import { isPtyWebSocketPath } from '../platform/providers/pty-ingress';
 import { onSpaceAccessBust } from '../shared/space-access';
 import { recheckStreamAccess } from '../shared/stream-access-recheck';
+import { resolvePreviewWsUpstream } from './forward';
+import { invalidatePreviewLink } from './backend';
+import { authenticatePreviewPrincipalDetailed } from './preview-auth';
+import { bindPreviewResource, bindPreviewSession } from './preview-audit';
+import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
 
 /**
  * How often the proxy pings BOTH legs of a preview WebSocket.
@@ -44,6 +45,10 @@ import { recheckStreamAccess } from '../shared/stream-access-recheck';
  * clears Cloudflare's ~100 s WebSocket idle timeout on the browser leg.
  */
 export const PREVIEW_WS_KEEPALIVE_MS = 25_000;
+const WS_ROTATE_HANDSHAKE_TIMEOUT_MS = 5_000;
+const PTY_TAIL_BUFFER_MAX_CHARS = 64 * 1024;
+export const WS_PROACTIVE_ROTATE_CLOSE_CODE = 4090;
+export const WS_PROACTIVE_ROTATE_CLOSE_REASON = 'upstream-rotate';
 
 /** Per-connection state stashed on the upgraded socket's `data`. */
 export interface PreviewWsData {
@@ -52,6 +57,8 @@ export interface PreviewWsData {
   headers: Record<string, string>;
   /** Cache identity for refreshing a refused upstream handshake. */
   ingress?: { sandboxId: string; port: number };
+  /** Original remaining path of the upstream socket (used to classify Tier A PTY). */
+  remainingPath?: string;
   // Populated in the `open` handler once the upstream socket exists.
   upstream?: WebSocket;
   ready?: boolean;
@@ -66,6 +73,11 @@ export interface PreviewWsData {
   nextUpstream?: WebSocket;
   rotating?: boolean;
   refreshUpstream?: () => Promise<{ url: string; headers: Record<string, string> }>;
+  /** Injectable upstream socket factory for deterministic unit tests. */
+  createUpstreamWebSocket?: (url: string, headers: Record<string, string>) => WebSocket;
+  /** Rolling tail of PTY text sent to client, for scrollback overlap deduplication on swap. */
+  ptyTail?: string;
+  dedupePtyReplayPending?: boolean;
   /** The connect-time session gate, asked again while the socket is open. */
   accessCheck?: () => Promise<boolean>;
   /** Stops the periodic re-check. */
@@ -165,9 +177,272 @@ export function stopPreviewWsRotation(state: PreviewWsData): void {
     clearTimeout(state.rotateTimer);
     state.rotateTimer = undefined;
   }
-  try { state.nextUpstream?.close(); } catch {}
-  state.nextUpstream = undefined;
+  if (state.nextUpstream) {
+    state.nextUpstream.onopen = null;
+    state.nextUpstream.onmessage = null;
+    state.nextUpstream.onclose = null;
+    state.nextUpstream.onerror = null;
+    try { state.nextUpstream.close(); } catch {}
+    state.nextUpstream = undefined;
+  }
   state.rotating = false;
+}
+
+function pathnameOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).pathname;
+  } catch {
+    return rawUrl;
+  }
+}
+
+function appendPtyTail(state: PreviewWsData, chunk: string): void {
+  const combined = (state.ptyTail ?? '') + chunk;
+  state.ptyTail =
+    combined.length > PTY_TAIL_BUFFER_MAX_CHARS
+      ? combined.slice(combined.length - PTY_TAIL_BUFFER_MAX_CHARS)
+      : combined;
+}
+
+/**
+ * Deduplicate replayed PTY scrollback on a Tier A upstream dual-socket swap:
+ * if `chunk` starts with a suffix already present at the end of `tail`, strip
+ * that overlapping prefix so xterm does not duplicate terminal history.
+ */
+export function stripPtyReplayOverlap(tail: string, chunk: string): string {
+  if (!tail || !chunk) return chunk;
+  if (tail.endsWith(chunk)) return '';
+  if (chunk.startsWith(tail)) return chunk.slice(tail.length);
+
+  // Use a short anchor from the end of `tail` to find overlap candidates quickly.
+  const anchorLen = Math.min(tail.length, 64);
+  const anchor = tail.slice(tail.length - anchorLen);
+  let searchFrom = 0;
+  while (searchFrom < chunk.length) {
+    const idx = chunk.indexOf(anchor, searchFrom);
+    if (idx < 0) break;
+    const overlapLen = idx + anchorLen;
+    if (overlapLen <= tail.length && tail.endsWith(chunk.slice(0, overlapLen))) {
+      return chunk.slice(overlapLen);
+    }
+    searchFrom = idx + 1;
+  }
+
+  // Fallback for very short chunks (< 64 chars) that overlap the very end of tail.
+  const maxCheck = Math.min(tail.length, chunk.length - 1);
+  for (let len = maxCheck; len >= 1; len -= 1) {
+    if (tail.endsWith(chunk.slice(0, len))) {
+      return chunk.slice(len);
+    }
+  }
+  return chunk;
+}
+
+function openUpstreamSocket(state: PreviewWsData, url: string, headers: Record<string, string>): WebSocket {
+  const upstream = state.createUpstreamWebSocket
+    ? state.createUpstreamWebSocket(url, headers)
+    : new WebSocket(url, { headers } as any);
+  upstream.binaryType = 'arraybuffer';
+  return upstream;
+}
+
+function detachUpstreamHandlers(upstream: WebSocket): void {
+  upstream.onopen = null;
+  upstream.onmessage = null;
+  upstream.onclose = null;
+  upstream.onerror = null;
+}
+
+function attachUpstreamHandlers(ws: ServerWs, upstream: WebSocket): void {
+  const state = ws.data;
+  const isPty = isPtyWebSocketPath(state.remainingPath ?? pathnameOf(state.url));
+
+  const invalidateFailedHandshake = () => {
+    if (!state.ready && state.ingress) {
+      invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
+    }
+  };
+
+  upstream.onopen = () => {
+    if (state.upstream !== upstream) return;
+    state.ready = true;
+    const queued = state.queue ?? [];
+    state.queue = [];
+    for (const msg of queued) {
+      try { upstream.send(msg as any); } catch {}
+    }
+    // Armed only once the pair is actually established — a ping before the
+    // upstream opens has nothing to keep alive.
+    stopPreviewWsKeepalive(state);
+    state.keepalive = setInterval(
+      () => pingPreviewWsLegs(ws),
+      state.keepaliveMs ?? PREVIEW_WS_KEEPALIVE_MS,
+    );
+    armPreviewWsRotation(ws);
+  };
+
+  upstream.onmessage = (ev: MessageEvent) => {
+    if (state.upstream !== upstream) return;
+    let payload = ev.data;
+    if (isPty && typeof payload === 'string') {
+      if (state.dedupePtyReplayPending) {
+        state.dedupePtyReplayPending = false;
+        payload = stripPtyReplayOverlap(state.ptyTail ?? '', payload);
+        if (!payload) return;
+      }
+      appendPtyTail(state, payload);
+    }
+    try { ws.send(payload as any); } catch {}
+  };
+
+  upstream.onclose = (ev: CloseEvent) => {
+    if (state.upstream !== upstream) return;
+    invalidateFailedHandshake();
+    if (ev.code === 1006 && state.ingress) {
+      invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
+    }
+    stopPreviewWsKeepalive(state);
+    stopPreviewWsRotation(state);
+    stopPreviewWsAccessRecheck(state);
+    try { ws.close(sanitizePreviewWsCloseCode(ev.code), (ev.reason || '').slice(0, 120)); } catch {}
+  };
+
+  upstream.onerror = () => {
+    if (state.upstream !== upstream) return;
+    invalidateFailedHandshake();
+    stopPreviewWsKeepalive(state);
+    stopPreviewWsRotation(state);
+    stopPreviewWsAccessRecheck(state);
+    try { ws.close(4502, 'upstream error'); } catch {}
+  };
+}
+
+function closeForProactiveRotate(ws: ServerWs): void {
+  const state = ws.data;
+  const oldUpstream = state.upstream;
+  stopPreviewWsKeepalive(state);
+  stopPreviewWsRotation(state);
+  stopPreviewWsAccessRecheck(state);
+  if (oldUpstream) {
+    detachUpstreamHandlers(oldUpstream);
+    try { oldUpstream.close(1000, WS_PROACTIVE_ROTATE_CLOSE_REASON); } catch {}
+  }
+  if (state.ingress) {
+    invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
+  }
+  try { ws.close(WS_PROACTIVE_ROTATE_CLOSE_CODE, WS_PROACTIVE_ROTATE_CLOSE_REASON); } catch {}
+}
+
+/** Arm the proactive upstream rotation timer when `proactiveRotateMs > 0`. */
+export function armPreviewWsRotation(ws: ServerWs): void {
+  const state = ws.data;
+  if (!state.proactiveRotateMs || state.proactiveRotateMs <= 0) return;
+  if (state.rotateTimer) {
+    clearTimeout(state.rotateTimer);
+    state.rotateTimer = undefined;
+  }
+  state.rotateTimer = setTimeout(() => {
+    state.rotateTimer = undefined;
+    void rotatePreviewWsUpstream(ws);
+  }, state.proactiveRotateMs);
+}
+
+/**
+ * Proactively rotate the upstream WebSocket before a provider hard lifetime cut
+ * (e.g. ACS Express 58.0 s):
+ *   - Tier A (PTY `/kortix/pty/...`): seamlessly swap to a fresh upstream socket
+ *     and close the old one without interrupting the browser WebSocket. Falls
+ *     back to Tier B `4090` close if swap or refresh fails.
+ *   - Tier B (stateful streams like `voxl:6901`, Chrome bridge, user apps):
+ *     close cleanly with `4090` (`upstream-rotate`) so the client silently
+ *     re-dials with 0 ms delay and zero `1006` error banner.
+ */
+export async function rotatePreviewWsUpstream(ws: ServerWs): Promise<void> {
+  const state = ws.data;
+  if (state.rotating || !state.upstream) return;
+  const oldUpstream = state.upstream;
+  const isPty = isPtyWebSocketPath(state.remainingPath ?? pathnameOf(state.url));
+
+  if (!isPty || !state.refreshUpstream) {
+    closeForProactiveRotate(ws);
+    return;
+  }
+
+  state.rotating = true;
+  if (state.ingress) {
+    invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
+  }
+
+  let fresh: { url: string; headers: Record<string, string> };
+  try {
+    fresh = await state.refreshUpstream();
+  } catch {
+    if (!state.rotating || state.upstream !== oldUpstream) return;
+    closeForProactiveRotate(ws);
+    return;
+  }
+
+  // Connection was closed or revoked while refreshing ingress.
+  if (!state.rotating || state.upstream !== oldUpstream) return;
+
+  let nextUpstream: WebSocket;
+  try {
+    nextUpstream = openUpstreamSocket(state, fresh.url, fresh.headers);
+  } catch {
+    closeForProactiveRotate(ws);
+    return;
+  }
+
+  state.nextUpstream = nextUpstream;
+  let settled = false;
+  const handshakeTimer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    detachUpstreamHandlers(nextUpstream);
+    try { nextUpstream.close(); } catch {}
+    if (state.nextUpstream === nextUpstream) state.nextUpstream = undefined;
+    if (state.rotating && state.upstream === oldUpstream) {
+      closeForProactiveRotate(ws);
+    }
+  }, WS_ROTATE_HANDSHAKE_TIMEOUT_MS);
+
+  const fallbackOnSwapFailure = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(handshakeTimer);
+    detachUpstreamHandlers(nextUpstream);
+    const stillActive = state.rotating && state.nextUpstream === nextUpstream && state.upstream === oldUpstream;
+    if (state.nextUpstream === nextUpstream) state.nextUpstream = undefined;
+    if (stillActive) {
+      closeForProactiveRotate(ws);
+    }
+  };
+
+  nextUpstream.onopen = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(handshakeTimer);
+    if (!state.rotating || state.nextUpstream !== nextUpstream || state.upstream !== oldUpstream) {
+      detachUpstreamHandlers(nextUpstream);
+      try { nextUpstream.close(); } catch {}
+      return;
+    }
+
+    detachUpstreamHandlers(oldUpstream);
+    state.url = fresh.url;
+    state.headers = fresh.headers;
+    state.upstream = nextUpstream;
+    state.nextUpstream = undefined;
+    state.rotating = false;
+    state.ready = true;
+    state.dedupePtyReplayPending = true;
+    attachUpstreamHandlers(ws, nextUpstream);
+    try { oldUpstream.close(1000, WS_PROACTIVE_ROTATE_CLOSE_REASON); } catch {}
+    armPreviewWsRotation(ws);
+  };
+
+  nextUpstream.onerror = fallbackOnSwapFailure;
+  nextUpstream.onclose = fallbackOnSwapFailure;
 }
 
 /** True when the path is a path-based preview route eligible for WS proxying. */
@@ -327,8 +602,11 @@ async function resolveUpgradeForPrincipal(input: {
     return {
       ok: true,
       data: {
-        type: 'preview-ws', url: upstream.url, headers: upstream.headers,
+        type: 'preview-ws',
+        url: upstream.url,
+        headers: upstream.headers,
         ingress: { sandboxId, port: upstreamPort },
+        remainingPath,
         keepaliveMs: upstream.keepaliveMs,
         proactiveRotateMs: upstream.proactiveRotateMs,
         refreshUpstream: upstream.refreshUpstream,
@@ -365,61 +643,24 @@ export const previewWsHandlers = {
     const state = ws.data;
     state.queue = [];
     state.ready = false;
-    const invalidateFailedHandshake = () => {
-      if (!state.ready && state.ingress) {
-        invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
-      }
-    };
 
     let upstream: WebSocket;
     try {
       // Bun extends the WebSocket constructor with a `headers` option so we can
-      // forward the Daytona preview token / service key / signed user-context.
-      upstream = new WebSocket(state.url, { headers: state.headers } as any);
+      // forward the provider preview token / service key / signed user-context.
+      upstream = openUpstreamSocket(state, state.url, state.headers);
     } catch (err) {
-      invalidateFailedHandshake();
+      if (state.ingress) {
+        invalidatePreviewLink(state.ingress.sandboxId, state.ingress.port);
+      }
       console.warn('[PREVIEW-WS] upstream connect threw:', (err as Error)?.message || err);
       try { ws.close(1011, 'upstream connect failed'); } catch {}
       return;
     }
 
-    upstream.binaryType = 'arraybuffer';
     state.upstream = upstream;
     armPreviewWsAccessRecheck(ws);
-
-    upstream.onopen = () => {
-      state.ready = true;
-      const queued = state.queue ?? [];
-      state.queue = [];
-      for (const msg of queued) {
-        try { upstream.send(msg as any); } catch {}
-      }
-      // Armed only once the pair is actually established — a ping before the
-      // upstream opens has nothing to keep alive.
-      stopPreviewWsKeepalive(state);
-      state.keepalive = setInterval(
-        () => pingPreviewWsLegs(ws),
-        state.keepaliveMs ?? PREVIEW_WS_KEEPALIVE_MS,
-      );
-    };
-
-    upstream.onmessage = (ev: MessageEvent) => {
-      try { ws.send(ev.data as any); } catch {}
-    };
-
-    upstream.onclose = (ev: CloseEvent) => {
-      invalidateFailedHandshake();
-      stopPreviewWsKeepalive(state);
-      stopPreviewWsAccessRecheck(state);
-      try { ws.close(sanitizePreviewWsCloseCode(ev.code), (ev.reason || '').slice(0, 120)); } catch {}
-    };
-
-    upstream.onerror = () => {
-      invalidateFailedHandshake();
-      stopPreviewWsKeepalive(state);
-      stopPreviewWsAccessRecheck(state);
-      try { ws.close(4502, 'upstream error'); } catch {}
-    };
+    attachUpstreamHandlers(ws, upstream);
   },
 
   message(ws: ServerWs, message: string | Buffer) {

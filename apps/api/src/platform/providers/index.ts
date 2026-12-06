@@ -6,6 +6,7 @@ import type {
   SandboxProvider,
   SandboxProviderCapabilities,
 } from './contract';
+import { classifyCnE2bProxyResponseStateless, CnE2bProvider } from './cn-e2b';
 import { classifyDaytonaProxyResponse, DaytonaProvider } from './daytona';
 import { classifyPlatinumProxyResponse, PlatinumProvider } from './platinum';
 
@@ -42,7 +43,11 @@ export function getProvider(name: ProviderName): SandboxProvider {
       provider = new DaytonaProvider();
       break;
     case 'cn-e2b':
-      throw new Error('cn-e2b provider not initialized (Phase 1)');
+      if (!config.CN_SANDBOX_API_KEY) {
+        throw new Error('cn-e2b provider requires CN_SANDBOX_API_KEY to be set.');
+      }
+      provider = new CnE2bProvider();
+      break;
     default: {
       const exhaustive: never = name;
       throw new Error(`Unknown sandbox provider: ${exhaustive}`);
@@ -106,5 +111,6 @@ export async function classifyProviderProxyResponse(
   }
   if (name === 'platinum') return classifyPlatinumProxyResponse(res);
   if (name === 'daytona') return classifyDaytonaProxyResponse(res);
+  if (name === 'cn-e2b') return classifyCnE2bProxyResponseStateless(res);
   return null;
 }

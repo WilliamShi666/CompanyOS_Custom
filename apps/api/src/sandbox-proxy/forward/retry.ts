@@ -6,6 +6,7 @@ import { logWindowDecision, logWindowWarnDecision } from '../../shared/log-windo
 import {
   classifyProviderProxyResponse,
   isProviderNotRunningError,
+  providerCapabilities,
 } from '../../platform/providers';
 import {
   buildSandboxUpstreamHeaders,
@@ -390,10 +391,15 @@ async function handleUpstreamFailureStatus(
     }, 503, origin);
   }
 
+  const stripAttachmentDisposition = Boolean(
+    providerCapabilities(record.provider)?.stripAttachmentDisposition,
+  );
   if (upstream.status >= 300 && upstream.status < 400) {
     await turn.abandon();
     if (promptDedupeKey) releasePromptDelivery(promptDedupeKey);
-    const respHeaders = clientResponseHeaders(upstream.headers, origin);
+    const respHeaders = clientResponseHeaders(upstream.headers, origin, {
+      stripAttachmentDisposition,
+    });
     const safeLocation = sanitizeRedirectLocation(
       previewUrl,
       upstream.headers.get('location'),
@@ -424,7 +430,9 @@ async function handleUpstreamFailureStatus(
       void markSandboxUsed(sandboxId);
       if (promptDedupeKey) releasePromptDelivery(promptDedupeKey);
       await turn.abandon();
-      const notReadyHeaders = clientResponseHeaders(upstream.headers, origin);
+      const notReadyHeaders = clientResponseHeaders(upstream.headers, origin, {
+        stripAttachmentDisposition,
+      });
       notReadyHeaders.set(PROXY_HOP_HEADER, portFailureHop(upstreamPort));
       notReadyHeaders.set(PROXY_UPSTREAM_STATUS_HEADER, String(upstream.status));
       if (notReadyHeaders.get('Access-Control-Allow-Origin')) {
@@ -498,7 +506,9 @@ async function handleUpstreamFailureStatus(
       await markSandboxErrored(sandboxId);
     }
     await turn.abandon();
-    const errHeaders = clientResponseHeaders(upstream.headers, origin);
+    const errHeaders = clientResponseHeaders(upstream.headers, origin, {
+      stripAttachmentDisposition,
+    });
     const bodyText = await upstream.text().catch(() => '');
     return new Response(bodyText, {
       status: upstream.status,

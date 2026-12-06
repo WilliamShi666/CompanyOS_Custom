@@ -75,7 +75,7 @@ desktop() {
         # `6901-<id>.daytonaproxy01.net`); the proxy sends no Origin here.
         voxl --port="${DESKTOP_PORT}" --enable-resize=true --files-root="${HOME}" \
           --enable-basic-auth=false \
-          --allowed-hosts="${KORTIX_DESKTOP_ALLOWED_HOSTS:-.aec.local,.daytonaproxy01.net}" || true
+          --allowed-hosts="${KORTIX_DESKTOP_ALLOWED_HOSTS:-.aec.local,.daytonaproxy01.net${CN_SANDBOX_DOMAIN:+,.$CN_SANDBOX_DOMAIN}}" || true
         sleep 1
       done
       ;;
@@ -130,6 +130,27 @@ fi
 # Set before the privilege drop so the hard limit binds every descendant.
 ulimit -c 0 2>/dev/null || true
 
+# cn-e2b Gen-2 background mode: ACS runs systemd as PID 1, ignores image
+# ENTRYPOINT/CMD, and invokes `sudo -n -E /usr/local/bin/kortix-entrypoint
+# --cn-e2b-background` from the template startCommand. Detach the supervisor
+# via setsid and exit 0 so the template snapshot captures live :8000 + :6901
+# while envd stays untouched on :49983.
+cn_e2b_background=0
+passthrough_args=()
+for arg in "$@"; do
+  if [ "${arg}" = "--cn-e2b-background" ]; then
+    cn_e2b_background=1
+  else
+    passthrough_args+=("${arg}")
+  fi
+done
+set -- "${passthrough_args[@]}"
+
+if [ "${cn_e2b_background}" = "1" ]; then
+  setsid -f "$0" "$@" >/var/log/kortix-entrypoint.log 2>&1 </dev/null
+  exit 0
+fi
+
 if [ "$(id -u)" -eq 0 ] && id kortix >/dev/null 2>&1; then
   # TEMPORARY: Platinum starts with /dev/shm as a plain directory and low
   # nofile limits. Both settings must be repaired before the privilege drop.
@@ -173,6 +194,20 @@ if [ "$(id -u)" -eq 0 ] && id kortix >/dev/null 2>&1; then
   # why a silent env loss here would be so hard to spot.
   exec sudo -E -u kortix -- env \
     HOME=/home/kortix USER=kortix LOGNAME=kortix PATH="${PATH}" \
+    "$0" "$@"
+elif [ "$(id -u)" -eq 0 ] && id user >/dev/null 2>&1; then
+  # Fallback for cn-e2b Gen-2 bases that define `user` at uid 1000 without `kortix`.
+  grep -q " /dev/shm " /proc/mounts \
+    || { mkdir -p /dev/shm && mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm; } 2>/dev/null \
+    || true
+  chmod 1777 /dev/shm 2>/dev/null || true
+  chmod 644 /etc/hosts 2>/dev/null || true
+  export HOME=/home/user USER=user LOGNAME=user SHELL=/bin/bash
+  if command -v setpriv >/dev/null 2>&1; then
+    exec setpriv --reuid user --regid user --init-groups "$0" "$@"
+  fi
+  exec sudo -E -u user -- env \
+    HOME=/home/user USER=user LOGNAME=user PATH="${PATH}" \
     "$0" "$@"
 fi
 

@@ -41,6 +41,7 @@ import {
 import { db } from '../shared/db';
 import { escalateProviderAuthOutage } from '../shared/provider-auth';
 import { projectsView } from '../workspaces/rows';
+import { AliyunSandboxOpenApiClient } from './providers/cn-e2b-aliyun-openapi';
 import { fetchAllTemplates, productionPlatinumClient, type PlatinumClient } from './providers/platinum-templates';
 import { templateInUseCount } from './providers/platinum-upload';
 import {
@@ -81,7 +82,7 @@ export interface QuotaGcResult {
 
 export interface SnapshotQuotaIo {
   /** The provider whose org this pass reclaims. Defaults to `daytona`. */
-  provider?: 'daytona' | 'platinum';
+  provider?: 'daytona' | 'platinum' | 'cn-e2b';
   /** The org cap. Defaults to Daytona's. */
   budget?: OrgImageBudget;
   isConfigured(): boolean;
@@ -378,21 +379,45 @@ export function reconcilePlatinumTemplateQuota(
   return reconcileSnapshotQuota(opts, platinumSnapshotQuotaIo());
 }
 
-/**
- * One GC pass over the cn-e2b org's templates (stubbed until Phase 1 adapter
- * replaces it with the real cn-e2b SnapshotQuotaIo backend).
- */
+/** Build the SnapshotQuotaIo backend for the cn-e2b template quota pass. */
+export function cnE2bSnapshotQuotaIo(
+  client: AliyunSandboxOpenApiClient = new AliyunSandboxOpenApiClient(),
+): SnapshotQuotaIo {
+  const budget = platinumOrgBudget(config.CN_SANDBOX_TEMPLATE_QUOTA);
+  return {
+    provider: 'cn-e2b',
+    budget,
+    isConfigured: () => Boolean(config.CN_SANDBOX_API_KEY) && (client.isConfigured() || client.isDataPlaneConfigured()),
+    listSnapshots: async () => {
+      const templates = await client.listTemplates();
+      return templates.map((t) => ({
+        id: t.templateId,
+        name: t.name,
+        state: t.status || 'unknown',
+        createdAt: t.createdAt ?? null,
+        lastUsedAt: t.lastUsedAt ?? null,
+      }));
+    },
+    loadReferencedSnapshotNames,
+    deleteSnapshotById: async (templateId) => {
+      try {
+        await client.deleteTemplate(templateId);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.warn('[snapshot-gc] cn-e2b template delete failed', {
+          templateId,
+          error: message.slice(0, 200),
+        });
+        return false;
+      }
+    },
+  };
+}
+
+/** One GC pass over the cn-e2b org's templates. */
 export async function reconcileCnE2bTemplateQuota(
   opts: { dryRun?: boolean; now?: number } = {},
 ): Promise<QuotaGcResult> {
-  return {
-    observationStatus: 'provider_not_configured',
-    orgTotal: 0,
-    managedCount: 0,
-    eligible: 0,
-    deleted: 0,
-    deferred: 0,
-    budgetUnresolved: false,
-    dryRun: opts.dryRun ?? false,
-  };
+  return reconcileSnapshotQuota(opts, cnE2bSnapshotQuotaIo());
 }
