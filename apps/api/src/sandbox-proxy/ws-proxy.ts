@@ -77,6 +77,8 @@ export interface PreviewWsData {
 // LISTEN/NOTIFY; without it, another replica re-checks within 60 s).
 const openPreviewSockets = new Set<ServerWs>();
 const revokePreviewWs = (ws: ServerWs) => {
+  stopPreviewWsKeepalive(ws.data);
+  stopPreviewWsRotation(ws.data);
   stopPreviewWsAccessRecheck(ws.data);
   try { ws.close(4403, 'access revoked'); } catch {}
   try { ws.data.upstream?.close(); } catch {}
@@ -155,6 +157,17 @@ export function stopPreviewWsKeepalive(state: PreviewWsData): void {
   if (!state.keepalive) return;
   clearInterval(state.keepalive);
   state.keepalive = undefined;
+}
+
+/** Stop any pending proactive rotation and close a staged upstream socket. Idempotent. */
+export function stopPreviewWsRotation(state: PreviewWsData): void {
+  if (state.rotateTimer) {
+    clearTimeout(state.rotateTimer);
+    state.rotateTimer = undefined;
+  }
+  try { state.nextUpstream?.close(); } catch {}
+  state.nextUpstream = undefined;
+  state.rotating = false;
 }
 
 /** True when the path is a path-based preview route eligible for WS proxying. */
@@ -423,12 +436,8 @@ export const previewWsHandlers = {
     // The interval holds a reference to the socket pair. Leaving it armed after
     // a close leaks one timer per terminal the box has ever opened.
     stopPreviewWsKeepalive(ws.data);
+    stopPreviewWsRotation(ws.data);
     stopPreviewWsAccessRecheck(ws.data);
-    if (ws.data.rotateTimer) {
-      clearTimeout(ws.data.rotateTimer);
-      ws.data.rotateTimer = undefined;
-    }
-    try { ws.data.nextUpstream?.close(); } catch {}
     try { ws.data.upstream?.close(); } catch {}
   },
 };

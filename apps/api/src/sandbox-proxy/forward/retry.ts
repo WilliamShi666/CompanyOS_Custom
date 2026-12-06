@@ -454,7 +454,60 @@ async function handleUpstreamFailureStatus(
     return 'retry';
   }
 
-  if (classification?.kind === 'edge-refused' || upstream.status === 502 || upstream.status === 503) {
+  if (classification?.kind === 'not-running') {
+    if (attempt >= MAX_RETRIES && promptDedupeKey) {
+      releasePromptDelivery(promptDedupeKey);
+    }
+    if ((!nonReplayableWrite || classification.safeToRetryWrite) && attempt < MAX_RETRIES) {
+      if (!state.wakeTriggered) {
+        logger.warn(`[PREVIEW] Sandbox ${sandboxId} is not running (${classification.reason ?? 'provider'}), triggering wake`);
+        await wakeSandbox(sandboxId);
+        state.wakeTriggered = true;
+      }
+      invalidatePreviewLink(sandboxId, port);
+      await upstream.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+      return 'retry';
+    }
+  }
+
+  if (classification?.kind === 'dead') {
+    state.sawDeadSignal = true;
+    const shouldRetryDead = classification.safeToRetryWrite && attempt < MAX_RETRIES;
+    if (!shouldRetryDead && promptDedupeKey) {
+      releasePromptDelivery(promptDedupeKey);
+    }
+    if (shouldRetryDead) {
+      if (!state.wakeTriggered) {
+        console.warn(
+          `[PREVIEW] Sandbox ${sandboxId} is stopped/archived (${classification.reason ?? 'provider'}), triggering wake`,
+        );
+        await wakeSandbox(sandboxId);
+        state.wakeTriggered = true;
+      } else {
+        console.warn(
+          `[PREVIEW] Sandbox ${sandboxId} still booting (attempt ${attempt + 1}/${MAX_RETRIES + 1})`,
+        );
+      }
+      invalidatePreviewLink(sandboxId, port);
+      await upstream.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+      return 'retry';
+    }
+    if (!classification.safeToRetryWrite) {
+      await markSandboxErrored(sandboxId);
+    }
+    await turn.abandon();
+    const errHeaders = clientResponseHeaders(upstream.headers, origin);
+    const bodyText = await upstream.text().catch(() => '');
+    return new Response(bodyText, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: errHeaders,
+    });
+  }
+
+  if (classification?.kind === 'edge-refused' || (!classification && (upstream.status === 502 || upstream.status === 503))) {
     const edgeRefused = classification?.kind === 'edge-refused';
     if (edgeRefused && upstream.status === 502 && portFailureHop(upstreamPort) === 'daemon') {
       void import('../../projects/surface')
@@ -497,56 +550,6 @@ async function handleUpstreamFailureStatus(
         upstreamStatus: upstream.status,
       });
     }
-  }
-
-  if (classification?.kind === 'not-running') {
-    if (attempt >= MAX_RETRIES && promptDedupeKey) {
-      releasePromptDelivery(promptDedupeKey);
-    }
-    if ((!nonReplayableWrite || classification.safeToRetryWrite) && attempt < MAX_RETRIES) {
-      if (!state.wakeTriggered) {
-        logger.warn(`[PREVIEW] Sandbox ${sandboxId} is not running (${classification.reason ?? 'provider'}), triggering wake`);
-        await wakeSandbox(sandboxId);
-        state.wakeTriggered = true;
-      }
-      invalidatePreviewLink(sandboxId, port);
-      await upstream.body?.cancel().catch(() => {});
-      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
-      return 'retry';
-    }
-  }
-
-  if (classification?.kind === 'dead') {
-    state.sawDeadSignal = true;
-    const shouldRetryDead = classification.safeToRetryWrite && attempt < MAX_RETRIES;
-    if (!shouldRetryDead && promptDedupeKey) {
-      releasePromptDelivery(promptDedupeKey);
-    }
-    if (shouldRetryDead) {
-      if (!state.wakeTriggered) {
-        console.warn(
-          `[PREVIEW] Sandbox ${sandboxId} is stopped/archived (${classification.reason ?? 'provider'}), triggering wake`,
-        );
-        await wakeSandbox(sandboxId);
-        state.wakeTriggered = true;
-      } else {
-        console.warn(
-          `[PREVIEW] Sandbox ${sandboxId} still booting (attempt ${attempt + 1}/${MAX_RETRIES + 1})`,
-        );
-      }
-      invalidatePreviewLink(sandboxId, port);
-      await upstream.body?.cancel().catch(() => {});
-      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
-      return 'retry';
-    }
-    await turn.abandon();
-    const errHeaders = clientResponseHeaders(upstream.headers, origin);
-    const bodyText = await upstream.text().catch(() => '');
-    return new Response(bodyText, {
-      status: upstream.status,
-      statusText: upstream.statusText,
-      headers: errHeaders,
-    });
   }
 
   return null;

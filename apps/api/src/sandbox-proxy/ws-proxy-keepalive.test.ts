@@ -4,6 +4,7 @@ import {
   PREVIEW_WS_KEEPALIVE_MS,
   pingPreviewWsLegs,
   stopPreviewWsKeepalive,
+  stopPreviewWsRotation,
   type PreviewWsData,
 } from './ws-proxy';
 
@@ -86,5 +87,23 @@ describe('preview WebSocket keepalive', () => {
     };
     expect(state.keepaliveMs).toBe(20_000);
     expect(state.proactiveRotateMs).toBe(48_000);
+  });
+
+  test('stopPreviewWsRotation clears rotateTimer, closes nextUpstream, and resets rotating', () => {
+    let nextClosed = 0;
+    const state: PreviewWsData = {
+      type: 'preview-ws',
+      url: 'wss://box/pty',
+      headers: {},
+      rotating: true,
+      rotateTimer: setTimeout(() => {}, 60_000),
+      nextUpstream: { close: () => { nextClosed += 1; } } as unknown as WebSocket,
+    };
+    stopPreviewWsRotation(state);
+    expect(state.rotateTimer).toBeUndefined();
+    expect(state.nextUpstream).toBeUndefined();
+    expect(state.rotating).toBe(false);
+    expect(nextClosed).toBe(1);
+    expect(() => stopPreviewWsRotation(state)).not.toThrow();
   });
 });
