@@ -11,6 +11,7 @@ import {
   storageChargeKey,
   storageChargeUsd,
   storageDaysToRead,
+  syncStorageCharges,
 } from './storage-charges';
 
 const fresh = { chargedGibHours: 0, chargeSeq: 0, pendingGibHours: null, pendingUsd: null };
@@ -115,5 +116,38 @@ describe('the day window', () => {
 
   test('the cursor never moves back', () => {
     expect(nextStorageCursor('2026-11-01', '2026-11-01', [], new Set())).toBe('2026-11-01');
+  });
+});
+
+describe('syncStorageCharges non-Platinum isolation', () => {
+  test('performs zero provider/ledger calls when feeds() is empty', async () => {
+    let calls = 0;
+    const fail = async () => {
+      calls += 1;
+      throw new Error('should not be called when Platinum feeds are absent');
+    };
+    const result = await syncStorageCharges({
+      feeds: () => [],
+      usage: fail,
+      storageEvents: fail,
+      volumeName: fail,
+      readCursor: fail,
+      writeCursor: fail,
+      readEventsState: fail,
+      writeEventsState: fail,
+      storageBilled: fail,
+      settle: fail,
+      now: () => Date.UTC(2026, 11, 6),
+    });
+    expect(calls).toBe(0);
+    expect(result).toEqual({
+      days: 0,
+      events: 0,
+      charged: 0,
+      chargedUsd: 0,
+      unattributed: 0,
+      waived: 0,
+      failed: 0,
+    });
   });
 });

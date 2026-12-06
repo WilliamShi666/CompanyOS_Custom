@@ -4,9 +4,11 @@ import {
   PTY_MAX_ATTACH_FAILURES,
   PTY_WAKE_DEADLINE_MS,
   PTY_WAKE_RETRY_MS,
+  PTY_PROACTIVE_ROTATE_CLOSE_CODE,
   classifyPtyAttachProbe,
   classifyPtyClose,
   deriveTerminalPanelState,
+  isProactiveRotateClose,
   nextPtyAttachStep,
   shouldAutoReplaceTerminal,
   shouldExpirePtyConnect,
@@ -137,6 +139,20 @@ describe('classifyPtyClose', () => {
   test('leaves an intentional shell exit ended', () => {
     expect(classifyPtyClose({ code: 1000, reason: 'pty exited (0)', hadError: false })).toBe(
       'ended',
+    );
+  });
+
+  test('treats proactive 4090 / upstream-rotate closes as reconnect', () => {
+    expect(PTY_PROACTIVE_ROTATE_CLOSE_CODE).toBe(4090);
+    expect(isProactiveRotateClose(4090, '')).toBe(true);
+    expect(isProactiveRotateClose(1000, 'upstream-rotate')).toBe(true);
+    expect(isProactiveRotateClose(1006, 'UPSTREAM-ROTATE handover')).toBe(true);
+    expect(isProactiveRotateClose(1006, '')).toBe(false);
+    expect(classifyPtyClose({ code: 4090, reason: 'upstream-rotate', hadError: false })).toBe(
+      'reconnect',
+    );
+    expect(classifyPtyClose({ code: 1000, reason: 'upstream-rotate', hadError: false })).toBe(
+      'reconnect',
     );
   });
 });

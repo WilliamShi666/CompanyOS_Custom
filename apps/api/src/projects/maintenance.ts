@@ -9,7 +9,12 @@ import { recordAuditEvent } from '../shared/audit';
 import { escalateProviderAuthOutage } from '../shared/provider-auth';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { reconcileStaleBuilds } from '../snapshots/builder';
-import { type QuotaGcResult, reconcilePlatinumTemplateQuota, reconcileSnapshotQuota } from '../snapshots/quota-gc';
+import {
+  type QuotaGcResult,
+  reconcileCnE2bTemplateQuota,
+  reconcilePlatinumTemplateQuota,
+  reconcileSnapshotQuota,
+} from '../snapshots/quota-gc';
 import { EMPTY_APP_IMAGE_RECLAIM_RESULT, reclaimAppDeploymentImages } from '../apps/images';
 import { sweepAppRetention } from '../apps/retention';
 import { sweepAppVolumes } from '../apps/volumes';
@@ -367,7 +372,7 @@ function emptyQuotaGcPass(): QuotaGcResult {
   };
 }
 
-function quotaGcFailed(provider: 'daytona' | 'platinum', err: unknown) {
+function quotaGcFailed(provider: 'daytona' | 'platinum' | 'cn-e2b', err: unknown) {
   escalateProviderAuthOutage(provider, 'snapshot quota GC', err);
   console.warn(
     `[project-maintenance] ${provider} snapshot quota GC failed:`,
@@ -478,7 +483,9 @@ function runMaintenanceSweeps() {
     () => (config.isPlatinumEnabled()
       ? reconcilePlatinumTemplateQuota().catch((err) => quotaGcFailed('platinum', err))
       : Promise.resolve(emptyQuotaGcPass())),
-    // Reserve Phase 1 slot for cn-e2b template quota GC when config.isProviderEnabled('cn-e2b').
+    () => (config.isProviderEnabled('cn-e2b')
+      ? reconcileCnE2bTemplateQuota().catch((err) => quotaGcFailed('cn-e2b', err))
+      : Promise.resolve(emptyQuotaGcPass())),
     // App deployment images (`kortix-app-<deploymentId>`): one per build,
     // counted against Platinum's per-org template cap. The quota GC above
     // reaps an untracked one only after its idle floor. Deletes only images whose deployment THIS
@@ -622,6 +629,7 @@ function logMaintenanceCycle(
     staleBuilds,
     snapshotGc,
     platinumTemplateGc,
+    cnE2bTemplateGc,
     appImages,
     connectorAttachments,
     promptAttachments,
@@ -656,6 +664,7 @@ function logMaintenanceCycle(
       staleBuilds.closedFailed ||
       snapshotGc.deleted ||
       platinumTemplateGc.deleted ||
+      cnE2bTemplateGc.deleted ||
       appImages.released ||
       appImages.runtimesRemoved ||
       appImages.errors ||
@@ -756,6 +765,8 @@ function logMaintenanceCycle(
     // the cap every build in the org fails (2026-11-19).
     `platinum_templates_org=${platinumTemplateGc.orgTotal}`,
     `platinum_templates_deleted=${platinumTemplateGc.deleted}`,
+    `cn_e2b_templates_org=${cnE2bTemplateGc.orgTotal}`,
+    `cn_e2b_templates_deleted=${cnE2bTemplateGc.deleted}`,
     // The sweeps run SWEEP_CONCURRENCY at a time. A cycle that takes longer
     // than the interval makes the next tick skip, which halves every sweep's
     // rate: alert on this value approaching the interval.

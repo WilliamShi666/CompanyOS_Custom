@@ -48,7 +48,7 @@ import { cn } from '../../lib/utils';
 import { probePreviewPort, type PreviewPortProbe } from '@kortix/sdk';
 import { useHasSessionDesktop } from '@kortix/sdk/react';
 import { ArrowSquareOutIcon, MonitorIcon } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 
 export const DESKTOP_URL = 'http://localhost:6901/';
@@ -65,6 +65,53 @@ const subscribeVisibility = (onChange: () => void) => {
   return () => document.removeEventListener('visibilitychange', onChange);
 };
 const tabVisible = () => document.visibilityState === 'visible';
+
+/**
+ * Probe + iframe mount epoch for `SessionDesktop`.
+ *
+ * Once the desktop answers `'reachable'`, a transient `'unknown'` probe result
+ * (e.g. during a background `voxl:6901` WebSocket rotation) keeps `'reachable'`
+ * and the current `frameEpoch` so the iframe and canvas stay mounted without
+ * resetting `control`. Only the initial load or an explicit
+ * `'unreachable' -> 'reachable'` recovery bumps `frameEpoch`.
+ */
+export interface DesktopProbeState {
+  probe: PreviewPortProbe;
+  needsFreshFrame: boolean;
+  frameEpoch: number;
+}
+
+export const INITIAL_DESKTOP_PROBE_STATE: DesktopProbeState = {
+  probe: 'unknown',
+  needsFreshFrame: true,
+  frameEpoch: 0,
+};
+
+export function reduceDesktopProbeState(
+  state: DesktopProbeState,
+  next: PreviewPortProbe,
+): DesktopProbeState {
+  if (next === 'reachable') {
+    if (state.needsFreshFrame || state.probe === 'unreachable') {
+      return {
+        probe: 'reachable',
+        needsFreshFrame: false,
+        frameEpoch: state.frameEpoch + 1,
+      };
+    }
+    return state.probe === 'reachable' ? state : { ...state, probe: 'reachable' };
+  }
+  if (next === 'unreachable') {
+    return state.probe === 'unreachable' && state.needsFreshFrame
+      ? state
+      : { ...state, probe: 'unreachable', needsFreshFrame: true };
+  }
+  // next === 'unknown': preserve live frame across transient background probes.
+  if (state.probe === 'reachable') {
+    return state;
+  }
+  return state.probe === 'unknown' ? state : { ...state, probe: 'unknown' };
+}
 
 export function SessionDesktop({
   projectId,
@@ -87,7 +134,8 @@ export function SessionDesktop({
   // `undefined` until the session's daemon answers its health probe.
   const hasDesktop = useHasSessionDesktop();
   // `unreachable` = the proxy answered 502/503/504: nothing listens on 6901.
-  const [probe, setProbe] = useState<PreviewPortProbe>('unknown');
+  const [probeState, dispatchProbe] = useReducer(reduceDesktopProbeState, INITIAL_DESKTOP_PROBE_STATE);
+  const { probe, frameEpoch } = probeState;
   const [attempt, setAttempt] = useState(0);
   const visible = useSyncExternalStore(subscribeVisibility, tabVisible, () => true);
   const live = probe === 'reachable';
@@ -102,7 +150,7 @@ export function SessionDesktop({
     const ask = async () => {
       const result = await probePreviewPort(src, { signal: abort.signal, timeoutMs: PROBE_TIMEOUT_MS });
       if (abort.signal.aborted) return;
-      setProbe(result);
+      dispatchProbe(result);
       if (result !== 'reachable') timer = setTimeout(ask, PROBE_INTERVAL_MS);
     };
     void ask();
@@ -194,8 +242,8 @@ export function SessionDesktop({
           ) : (
             <>
               <iframe
-                // A new frame once the desktop answers: it loads the desktop fresh.
-                key={live ? 'live' : 'waiting'}
+                // A new frame once the desktop answers initially or recovers from `unreachable`.
+                key={frameEpoch}
                 ref={frameRef}
                 src={src}
                 title={t('title')}

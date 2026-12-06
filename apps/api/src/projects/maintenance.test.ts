@@ -12,7 +12,14 @@ import { mockConfigModule } from './reaping/test-support/mock-config';
 // wide fan of DB/provider modules. `shouldForceResetStaleLock` is a pure
 // function with none of that runtime surface, so everything below is purely
 // to let the module load in isolation.
-mock.module('../config', () => mockConfigModule());
+const enabledProviders = new Set<string>();
+let platinumEnabled = false;
+mock.module('../config', () =>
+  mockConfigModule({
+    isProviderEnabled: (provider: string) => enabledProviders.has(provider),
+    isPlatinumEnabled: () => platinumEnabled,
+  }),
+);
 
 // How many sweeps are in flight at once. A tracked sweep holds its slot for one
 // timer turn, so sweeps that start together are counted together.
@@ -76,6 +83,7 @@ mock.module('../snapshots/builder', () => ({
   reconcileStaleBuilds: tracked({ checked: 0, closedReady: 0, closedFailed: 0 }),
 }));
 const emptyQuotaGcPass = async () => ({
+  observationStatus: 'provider_not_configured' as const,
   orgTotal: 0,
   managedCount: 0,
   eligible: 0,
@@ -84,9 +92,13 @@ const emptyQuotaGcPass = async () => ({
   budgetUnresolved: false,
   dryRun: false,
 });
+const reconcileSnapshotQuotaSpy = mock(emptyQuotaGcPass);
+const reconcilePlatinumTemplateQuotaSpy = mock(emptyQuotaGcPass);
+const reconcileCnE2bTemplateQuotaSpy = mock(emptyQuotaGcPass);
 mock.module('../snapshots/quota-gc', () => ({
-  reconcileSnapshotQuota: emptyQuotaGcPass,
-  reconcilePlatinumTemplateQuota: emptyQuotaGcPass,
+  reconcileSnapshotQuota: reconcileSnapshotQuotaSpy,
+  reconcilePlatinumTemplateQuota: reconcilePlatinumTemplateQuotaSpy,
+  reconcileCnE2bTemplateQuota: reconcileCnE2bTemplateQuotaSpy,
 }));
 // Controllable per-test: the first call can be made to hang forever (to
 // simulate the exact 2026-07-02 failure mode — an unbounded provider call
@@ -298,5 +310,34 @@ describe('runProjectMaintenance stale-lock generation guard', () => {
     expect(__isMaintenanceRunningForTest()).toBe(false);
 
     delete process.env.KORTIX_PROJECT_MAINTENANCE_STALL_MS;
+  });
+});
+
+describe('cn-e2b template quota GC wiring', () => {
+  test('runs reconcileCnE2bTemplateQuota only when cn-e2b is enabled, leaving Platinum/Daytona behavior intact', async () => {
+    enabledProviders.clear();
+    platinumEnabled = false;
+    reconcileSnapshotQuotaSpy.mockClear();
+    reconcilePlatinumTemplateQuotaSpy.mockClear();
+    reconcileCnE2bTemplateQuotaSpy.mockClear();
+
+    await runProjectMaintenance();
+    expect(reconcileCnE2bTemplateQuotaSpy).not.toHaveBeenCalled();
+    expect(reconcilePlatinumTemplateQuotaSpy).not.toHaveBeenCalled();
+    expect(reconcileSnapshotQuotaSpy).not.toHaveBeenCalled();
+
+    enabledProviders.add('cn-e2b');
+    await runProjectMaintenance();
+    expect(reconcileCnE2bTemplateQuotaSpy).toHaveBeenCalledTimes(1);
+    expect(reconcilePlatinumTemplateQuotaSpy).not.toHaveBeenCalled();
+
+    enabledProviders.clear();
+    platinumEnabled = true;
+    reconcileCnE2bTemplateQuotaSpy.mockClear();
+    await runProjectMaintenance();
+    expect(reconcileCnE2bTemplateQuotaSpy).not.toHaveBeenCalled();
+    expect(reconcilePlatinumTemplateQuotaSpy).toHaveBeenCalledTimes(1);
+
+    platinumEnabled = false;
   });
 });

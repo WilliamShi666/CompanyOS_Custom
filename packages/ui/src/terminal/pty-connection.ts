@@ -134,6 +134,7 @@ export function classifyPtyClose(input: {
   // 1000 (the historical proxy behavior behind the user-visible failure).
   if (reason.includes('pty exited')) return 'ended';
   if (
+    isProactiveRotateClose(input.code, input.reason) ||
     input.hadError ||
     reason.includes('idle timeout') ||
     reason.includes('upstream error') ||
@@ -143,6 +144,17 @@ export function classifyPtyClose(input: {
   }
 
   return 'ended';
+}
+
+export const PTY_PROACTIVE_ROTATE_CLOSE_CODE = 4090;
+
+/**
+ * True when the sandbox proxy closed the socket proactively before a hard
+ * upstream WS lifetime limit (e.g. ACS Express 58s cut) so the client can
+ * silently re-attach at 0 ms without flashing an overlay.
+ */
+export function isProactiveRotateClose(code: number, reason: string): boolean {
+  return code === PTY_PROACTIVE_ROTATE_CLOSE_CODE || reason.toLowerCase().includes('upstream-rotate');
 }
 
 /** Prevent a bad runtime from creating terminals forever in a replacement loop. */

@@ -274,6 +274,29 @@ describe('startPtyConnection — close classification', () => {
     expect(life.dials().at(-1)?.wake).toBe(true);
     life.stop();
   });
+
+  test('a proactive 4090 upstream-rotate close reconnects at 0 ms with no overlay flash and zero failure increment', async () => {
+    const life = startLifecycle();
+    await flush(150);
+    life.lastSocket().serverOpen();
+    expect(life.calls.phases.at(-1)).toBe(null);
+    const listCallsBefore = listKortixPty.mock.calls.length;
+
+    life.lastSocket().serverClose(4090, 'upstream-rotate');
+    // Still null immediately on close — never flashes 'reconnecting'.
+    expect(life.calls.phases.at(-1)).toBe(null);
+    expect(life.refs.failuresRef.current).toBe(0);
+
+    await flush(20);
+    expect(life.sockets().length).toBe(2);
+    expect(listKortixPty.mock.calls.length).toBe(listCallsBefore);
+    expect(life.refs.failuresRef.current).toBe(0);
+    expect(life.calls.phases).not.toContain('reconnecting');
+    life.lastSocket().serverOpen();
+    expect(life.calls.statuses.at(-1)).toBe('connected');
+    expect(life.calls.phases.at(-1)).toBe(null);
+    life.stop();
+  });
 });
 
 describe('startPtyConnection — teardown', () => {
