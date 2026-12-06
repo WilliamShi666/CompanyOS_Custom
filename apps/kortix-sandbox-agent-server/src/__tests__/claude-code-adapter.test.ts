@@ -719,4 +719,114 @@ describe('claude-code adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('auto-allows mcp__kortix__* and ToolSearch after toolGuardCheck and disallows local Agent/Task in KORTIX_META_AGENT=1 mode', async () => {
+    const workspace = makeTempDir('cc-meta-ws-')
+    const stateRoot = makeTempDir('cc-meta-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'claude-code',
+      KORTIX_META_AGENT: '1',
+      KORTIX_HARNESS_OPTIONS: JSON.stringify({ subagent_isolation: 'auto' }),
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-cc-meta',
+      agentName: 'mykortix',
+      directory: workspace,
+      stateDir: join(stateRoot, 'claude-code'),
+      cloudTeam: false,
+    })
+    await mcpBridge.start()
+
+    let capturedOptions: ClaudeSdkOptions | undefined
+    let resolveTurnEnded!: () => void
+    const turnEnded = new Promise<void>((resolve) => {
+      resolveTurnEnded = resolve
+    })
+
+    const service = createClaudeCodeHarnessService(cfg, undefined, {
+      sessionId: 'sess-cc-meta',
+      llmProxyPort: 4416,
+      mcpBridge,
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async () => {
+          resolveTurnEnded()
+          return true
+        },
+        queryFn: ({ options }) => {
+          capturedOptions = options
+          async function* stream(): AsyncGenerator<SDKMessage> {
+            yield {
+              type: 'result',
+              subtype: 'success',
+              duration_ms: 5,
+              duration_api_ms: 2,
+              is_error: false,
+              num_turns: 1,
+              result: 'ok',
+              session_id: 'cc-meta-native',
+              total_cost_usd: 0,
+              usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+              modelUsage: {},
+              permission_denials: [],
+              uuid: '00000000-0000-0000-0000-000000000099',
+            } as unknown as SDKMessage
+          }
+          return stream()
+        },
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      await service.turns.prompt('sess-cc-meta', {
+        messageId: 'msg-cc-meta-1',
+        parts: [{ type: 'text', text: 'Delegate work' }],
+      })
+      await turnEnded
+      await Bun.sleep(0)
+
+      expect(capturedOptions?.disallowedTools).toEqual(['Agent', 'Task'])
+      const canUseTool = capturedOptions?.canUseTool
+      expect(canUseTool).toBeDefined()
+
+      const ac = new AbortController()
+      const kortixRes = await canUseTool!(
+        'mcp__kortix__kortix_agent',
+        { prompt: 'Subagent task' },
+        { signal: ac.signal, toolUseID: 'tu-kortix-1', requestId: 'req-kortix-1' },
+      )
+      expect(kortixRes).toEqual({ behavior: 'allow', updatedInput: { prompt: 'Subagent task' } })
+
+      const searchRes = await canUseTool!(
+        'ToolSearch',
+        { query: 'kortix_agent' },
+        { signal: ac.signal, toolUseID: 'tu-search-1', requestId: 'req-search-1' },
+      )
+      expect(searchRes).toEqual({ behavior: 'allow', updatedInput: { query: 'kortix_agent' } })
+      expect(service.runtime()!.asks.listPermissions()).toHaveLength(0)
+
+      // Goal-mode / toolGuardCheck still runs BEFORE auto-allow.
+      let guardCalledWith: unknown = null
+      service.runtime()!.setToolGuardCheck?.((toolInput) => {
+        guardCalledWith = toolInput
+        return 'Goal guard blocked tool'
+      })
+      const guardedRes = await canUseTool!(
+        'mcp__kortix__kortix_agent',
+        { prompt: 'Blocked task' },
+        { signal: ac.signal, toolUseID: 'tu-kortix-2', requestId: 'req-kortix-2' },
+      )
+      expect(guardCalledWith).toEqual({ prompt: 'Blocked task' })
+      expect(guardedRes).toEqual({ behavior: 'deny', message: 'Goal guard blocked tool' })
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

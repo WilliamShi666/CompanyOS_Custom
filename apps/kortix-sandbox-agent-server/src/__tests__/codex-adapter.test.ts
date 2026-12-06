@@ -548,4 +548,101 @@ describe('codex adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('handles mcpServer/elicitation/request for kortix immediately and routes external MCP servers through ExternalAskBroker', async () => {
+    const workspace = makeTempDir('cx-mcp-elig-ws-')
+    const stateRoot = makeTempDir('cx-mcp-elig-state-')
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'codex',
+      KORTIX_CODEX_PATH: '/usr/bin/env',
+      KORTIX_HARNESS_OPTIONS: JSON.stringify({ approval_policy: 'on-request' }),
+    }
+    const cfg = loadHostConfig(env)
+
+    const sentResponses: Array<{ id: number | string; result: unknown }> = []
+    const handlers: { onServerRequest: ((r: JsonRpcServerRequest) => void) | null } = { onServerRequest: null }
+
+    const service = createCodexHarnessService(cfg, undefined, {
+      sessionId: 'sess-cx-mcp-elig',
+      llmProxyPort: 4412,
+      env,
+      hooks: {
+        createTransport: async () => ({
+          pid: 9500,
+          async sendRequest(method) {
+            if (method === 'thread/start') return { thread: { id: 'thr-mcp-elig' } }
+            return {}
+          },
+          async sendNotification() {},
+          async sendResponse(id, result) {
+            sentResponses.push({ id, result })
+          },
+          onNotification() {},
+          onServerRequest(h) {
+            handlers.onServerRequest = h
+          },
+          onExit() {},
+          async close() {},
+        }),
+      },
+    })
+
+    await service.lifecycle.start()
+    try {
+      // 1) Trusted platform 'kortix' MCP bridge server auto-accepts immediately.
+      handlers.onServerRequest?.({
+        id: 'elic-kortix-1',
+        method: 'mcpServer/elicitation/request',
+        params: { serverName: 'kortix', message: 'Allow kortix tool' },
+      })
+      await Bun.sleep(5)
+      expect(sentResponses).toContainEqual({ id: 'elic-kortix-1', result: { action: 'accept' } })
+      expect(service.runtime()!.asks.listPermissions()).toHaveLength(0)
+
+      // 2) External MCP server routes through ExternalAskBroker: 'once' -> accept.
+      handlers.onServerRequest?.({
+        id: 'elic-ext-allow',
+        method: 'mcpServer/elicitation/request',
+        params: { serverName: 'github', message: 'Create issue' },
+      })
+      await Bun.sleep(10)
+      expect(service.runtime()!.asks.listPermissions().map((p) => p.id)).toContain('elic-ext-allow')
+      await service.turns.replyPermission('elic-ext-allow', { reply: 'once' })
+      await Bun.sleep(5)
+      expect(sentResponses).toContainEqual({ id: 'elic-ext-allow', result: { action: 'accept' } })
+
+      // 3) External MCP server routes through ExternalAskBroker: 'reject' -> decline.
+      handlers.onServerRequest?.({
+        id: 'elic-ext-deny',
+        method: 'mcpServer/elicitation/request',
+        params: { server: 'github', message: 'Delete repo' },
+      })
+      await Bun.sleep(10)
+      expect(service.runtime()!.asks.listPermissions().map((p) => p.id)).toContain('elic-ext-deny')
+      await service.turns.replyPermission('elic-ext-deny', { reply: 'reject' })
+      await Bun.sleep(5)
+      expect(sentResponses).toContainEqual({ id: 'elic-ext-deny', result: { action: 'decline' } })
+
+      // 4) item/permissions/requestApproval maps 'always' -> session scope and 'reject' -> empty permissions.
+      handlers.onServerRequest?.({
+        id: 'perm-req-allow',
+        method: 'item/permissions/requestApproval',
+        params: { permissions: { network: { enabled: true } } },
+      })
+      await Bun.sleep(10)
+      expect(service.runtime()!.asks.listPermissions().map((p) => p.id)).toContain('perm-req-allow')
+      await service.turns.replyPermission('perm-req-allow', { reply: 'always' })
+      await Bun.sleep(5)
+      expect(sentResponses).toContainEqual({
+        id: 'perm-req-allow',
+        result: { permissions: { network: { enabled: true } }, scope: 'session' },
+      })
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
 })

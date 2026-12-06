@@ -34,7 +34,12 @@ const savedCompiledProcessEnv: Record<string, string | undefined> = {}
 
 function saveProcessEnvSnapshot(): void {
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith(COMPILED_AGENT_CONFIG_ENV) || key === 'KORTIX_AGENT_NAME' || key === 'KORTIX_MODEL') {
+    if (
+      key.startsWith(COMPILED_AGENT_CONFIG_ENV) ||
+      key === 'KORTIX_AGENT_NAME' ||
+      key === 'KORTIX_MODEL' ||
+      key === 'KORTIX_META_AGENT'
+    ) {
       savedCompiledProcessEnv[key] = process.env[key]
     }
   }
@@ -98,7 +103,12 @@ afterEach(async () => {
   }
   resetKortixEventBusForTests()
   for (const key of Object.keys(process.env)) {
-    if (key.startsWith(COMPILED_AGENT_CONFIG_ENV) || key === 'KORTIX_AGENT_NAME' || key === 'KORTIX_MODEL') {
+    if (
+      key.startsWith(COMPILED_AGENT_CONFIG_ENV) ||
+      key === 'KORTIX_AGENT_NAME' ||
+      key === 'KORTIX_MODEL' ||
+      key === 'KORTIX_META_AGENT'
+    ) {
       if (savedCompiledProcessEnv[key] === undefined) delete process.env[key]
       else process.env[key] = savedCompiledProcessEnv[key]
     }
@@ -289,6 +299,120 @@ describe('createExternalControlService.applyEnvironment()', () => {
     expect(rtEnv[compiledAgentConfigGzPartEnv(0)]).toBeUndefined()
     expect(compiledAgentConfigFromEnv(rtEnv)).toBe(smallJson)
     expect(mcpBridge.listTools().map((t) => t.name)).toEqual(['memory'])
+  })
+
+  test('ignores incoming KORTIX_COMPILED_AGENT_CONFIG lacking mykortix when KORTIX_META_AGENT=1, preserving mykortix and kortix_tools in mcpBridge', async () => {
+    saveProcessEnvSnapshot()
+    const dir = makeTempDir('ext-meta-guard-')
+    const workspace = join(dir, 'ws')
+    const cfg = loadHostConfig({ ...process.env, KORTIX_WORKSPACE: workspace, KORTIX_PROJECT_TARGET: workspace })
+    const projectEnv = createProjectEnvStore({})
+
+    const initialMetaConfig: CompiledAgentSet = {
+      agent: {
+        mykortix: {
+          mode: 'primary',
+          description: 'Platform meta agent',
+          prompt: 'You are My Kortix.',
+        },
+      },
+      kortix_tools: ['web_search', 'kortix_agent'],
+    }
+    const initialJson = JSON.stringify(initialMetaConfig)
+    process.env[COMPILED_AGENT_CONFIG_ENV] = initialJson
+    const rtEnv: NodeJS.ProcessEnv = {
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_META_AGENT: '1',
+      [COMPILED_AGENT_CONFIG_ENV]: initialJson,
+    }
+
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-meta-guard',
+      agentName: 'mykortix',
+      directory: workspace,
+      stateDir: join(dir, 'mcp'),
+      compiledConfig: initialMetaConfig,
+      hostedTools: [stubHostedTool('web_search'), stubHostedTool('memory')],
+      cloudTeam: false,
+      env: rtEnv,
+    })
+    activeBridges.push(mcpBridge)
+    await mcpBridge.start()
+
+    const sessionLog = new ExternalSessionLogAdapter({
+      sessionId: 'sess-meta-guard',
+      rootThreadId: 'sess-meta-guard',
+      harness: 'codex',
+      harnessVersion: '1.0.0',
+    })
+    const rt: ExternalRuntimeHandle = {
+      rootId: 'sess-meta-guard',
+      harnessId: 'codex',
+      harnessVersion: '1.0.0',
+      sessionLog,
+      asks: new ExternalAskBroker(),
+      mcpBridge,
+      env: rtEnv,
+      getState: () => 'ok',
+      busy: () => false,
+      pid: () => 4343,
+      selectedModel: () => 'anthropic/claude-sonnet-4-6',
+      activeAgentName: () => 'mykortix',
+      admit: async () => ({ messageId: 'm1' }),
+      steer: async () => 'no_turn',
+      abort: async () => {},
+      compact: async () => {},
+      reconfigure: async () => {},
+      stateDoc: () => ({}),
+      stateEtag: () => '"etag"',
+      turnProbe: () => ({ inFlight: false, end: null, orphanedPrompt: false }),
+    }
+
+    const control = createExternalControlService(() => rt).bind({
+      cfg,
+      projectEnv,
+      agentEnvFile: join(dir, 'agent-env.sh'),
+    })
+
+    // Incoming env-sync pushes a project config lacking `mykortix` (plus a project env var to trigger mcpBridge.reconfigure).
+    const clobberJson = JSON.stringify({
+      default_agent: 'coder',
+      agent: {
+        coder: {
+          mode: 'primary',
+          prompt: 'Coder only',
+          tools: { '*': false },
+        },
+      },
+      kortix_tools: [],
+    })
+
+    const res = await control.applyEnvironment({
+      revision: 'rev-clobber',
+      env: { FOO: 'bar' },
+      runtimeEnv: {
+        [COMPILED_AGENT_CONFIG_ENV]: clobberJson,
+      },
+    })
+    expect(res.ok).toBe(true)
+    expect(compiledAgentConfigFromEnv(rtEnv)).toBe(initialJson)
+    expect(compiledAgentConfigFromEnv(process.env)).toBe(initialJson)
+    expect(mcpBridge.currentCompiledConfig?.agent?.mykortix?.prompt).toBe('You are My Kortix.')
+    expect(mcpBridge.currentCompiledConfig?.kortix_tools).toEqual(['web_search', 'kortix_agent'])
+    expect(mcpBridge.listTools().map((t) => t.name).sort()).toEqual(['memory', 'web_search'])
+
+    // Null overwrite is also ignored in KORTIX_META_AGENT=1 mode.
+    await control.applyEnvironment({
+      revision: 'rev-null',
+      env: {},
+      runtimeEnv: {
+        [COMPILED_AGENT_CONFIG_ENV]: null,
+      },
+    })
+    expect(compiledAgentConfigFromEnv(rtEnv)).toBe(initialJson)
+    expect(mcpBridge.currentCompiledConfig?.agent?.mykortix).toBeDefined()
+    expect(mcpBridge.currentCompiledConfig?.kortix_tools).toEqual(['web_search', 'kortix_agent'])
   })
 })
 

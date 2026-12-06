@@ -6,7 +6,7 @@ import type { CompiledAgentSet } from '@kortix/api-contract/runtime-relay'
 import { ClaudeCodeRuntime } from '@/harness/claude-code/runtime'
 import type { JsonRpcNotification } from '@/harness/codex/mapper'
 import { CodexRuntime, type CodexJsonRpcTransport } from '@/harness/codex/runtime'
-import { buildDshCordisPatchEntries } from '@/harness/deepseek-harness/profile-config'
+import { buildDshCordisPatchEntries, escapeDshPromptTemplate } from '@/harness/deepseek-harness/profile-config'
 import { DeepSeekHarnessRuntime } from '@/harness/deepseek-harness/runtime'
 import type { HermesJsonRpcNotification } from '@/harness/hermes/mapper'
 import { HermesRuntime, type HermesAcpTransport } from '@/harness/hermes/runtime'
@@ -467,5 +467,26 @@ describe('external-prompt', () => {
     expect(personaPrefix).toContain('<project_instructions path="AGENTS.md">\nDSH AGENTS instructions\n</project_instructions>')
     expect(personaPrefix).toContain(EXTERNAL_HOW_YOU_WRITE)
     expect(personaPrefix).toContain(EXTERNAL_ACT_BEFORE_YOU_ASK)
+  })
+
+  test('buildDshCordisPatchEntries escapes {{ ... }} in supplied systemPrompt while preserving default {{model}}', () => {
+    expect(escapeDshPromptTemplate('Hello {{ event.data.thread_id }} world')).toBe('Hello { { event.data.thread_id } } world')
+
+    const customEntries = buildDshCordisPatchEntries({
+      llmProxyPort: 4419,
+      subagentIsolation: 'separate',
+      systemPrompt: 'Trigger payload uses {{ event.data.thread_id }} and {{ item.id }}.',
+    })
+    const customSys = customEntries.find((e) => e.id === 'system-prompt') as { config: { personaPrefix: string } }
+    expect(customSys.config.personaPrefix).toBe('Trigger payload uses { { event.data.thread_id } } and { { item.id } }.')
+    expect(customSys.config.personaPrefix).not.toContain('{{')
+    expect(customSys.config.personaPrefix).not.toContain('}}')
+
+    const defaultEntries = buildDshCordisPatchEntries({
+      llmProxyPort: 4419,
+      subagentIsolation: 'auto',
+    })
+    const defaultSys = defaultEntries.find((e) => e.id === 'system-prompt') as { config: { personaPrefix: string } }
+    expect(defaultSys.config.personaPrefix).toContain('You are a coding agent powered by the {{model}} model.')
   })
 })

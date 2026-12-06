@@ -5,6 +5,7 @@ import {
   COMPILED_AGENT_CONFIG_GZ_CAPABILITY,
   fitsInEnvString,
 } from '@kortix/api-contract/compiled-agent-config-env';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { db } from '../../shared/db';
 import { resolveSandboxIngress } from '../../sandbox-proxy/backend';
 import { errorMessage } from '../../shared/error-message';
@@ -21,6 +22,7 @@ import { repositoryAccessFromSessionMetadata } from './session-sandbox-metadata'
 import { hasConfigReleaseCapability } from './session-config-release';
 import { resolveSandboxEnvSnapshot } from './sandbox-env-snapshot';
 import { SANDBOX_SERVICE_PORT, postEnvToDaemon } from './sandbox-env-transport';
+import { buildMyKortixConfig } from './my-kortix-agent';
 
 /**
  * A push target that exists but is not `active` is a control-plane DIVERGENCE,
@@ -162,9 +164,10 @@ export async function pushSessionAgentConfigToSandbox(input: {
       manifestPath: input.manifestPath ?? 'kortix.yaml',
       gitAuthToken: null,
     };
-    const compiled =
-      !repositoryAccessFromSessionMetadata(session?.metadata) &&
-      session?.agentName
+    const compiled = isMyKortixAgentName(session?.agentName)
+      ? buildMyKortixConfig()
+      : !repositoryAccessFromSessionMetadata(session?.metadata) &&
+          session?.agentName
         ? await resolveSelectedAgentConfigForSession(
             gitProject,
             session.agentName,

@@ -230,13 +230,18 @@ function collectModelEntries(config: DshProfileConfig, extraModels: readonly str
   return collectDshRegisteredModels(config.llm.model, extraModels).map((id) => ({ id }))
 }
 
+/** Escape `{{` / `}}` in caller-supplied prompt prose so `@deepseek-ai/dsh-system-prompt` does not parse them as template variables. */
+export function escapeDshPromptTemplate(text: string): string {
+  return text.replaceAll('{{', '{ {').replaceAll('}}', '} }')
+}
+
 /** Build the ordered Cordis patch list (`--patch`) consumed by `dsh --profile acp`. */
 export function buildDshCordisPatchEntries(opts: BuildDshProfileConfigOptions): CordisPatchEntry[] {
   const config = buildDshProfileConfig(opts)
   const activeModel = normalizeDshModelId(config.llm.model)
   const modelEntries = collectModelEntries(config, opts.extraModels)
   const personaPrefix = opts.systemPrompt?.trim()
-    ? opts.systemPrompt.trim()
+    ? escapeDshPromptTemplate(opts.systemPrompt.trim())
     : [
         'You are a coding agent powered by the {{model}} model.',
         subagentIsolationInstruction(config.agentTeams.subagentIsolation),

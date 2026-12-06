@@ -850,6 +850,13 @@ export class HarnessMcpBridge {
       })
     }
 
+    if (req.method.toUpperCase() === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+
     const sessionHeader = req.headers.get('mcp-session-id')
     if (sessionHeader) {
       const existing = this.sessions.get(sessionHeader)

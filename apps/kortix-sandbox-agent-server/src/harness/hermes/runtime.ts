@@ -350,6 +350,9 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     if (changed || this.skillsLoadedAgent !== targetAgent) {
       await this.reloadSkills()
     }
+    if (changed) {
+      this.writeSoulFile(compiled)
+    }
     return changed
   }
 
@@ -398,7 +401,27 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     ]
   }
 
-  writeConfig(modelOverride?: string | null): string {
+  private writeSoulFile(compiled?: CompiledAgentSet | null, systemPrompt?: string): string {
+    mkdirSync(this.hermesCfg.hermesHome, { recursive: true, mode: 0o700 })
+    const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const opts = this.hermesCfg.hermesHarnessOptions
+    const resolvedCompiled = compiled !== undefined ? compiled : parseExternalCompiledConfig(this.env)
+    const soulContent =
+      systemPrompt ??
+      buildExternalSystemPrompt({
+        cwd,
+        env: this.env,
+        compiled: resolvedCompiled,
+        agentName: this.activeAgent,
+        subagentIsolation: opts.subagent_isolation ?? 'auto',
+        skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
+      })
+    const soulPath = join(this.hermesCfg.hermesHome, 'SOUL.md')
+    writeFileSync(soulPath, soulContent, { mode: 0o600 })
+    return soulPath
+  }
+
+  writeConfig(modelOverride?: string | null, systemPrompt?: string): string {
     mkdirSync(this.hermesCfg.hermesHome, { recursive: true, mode: 0o700 })
     const configYamlPath = join(this.hermesCfg.hermesHome, 'config.yaml')
     // Hermes 0.19+ ignores OPENAI_BASE_URL and reads endpoint/default model from config.yaml.
@@ -416,7 +439,19 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     if (normalizedModel) {
       lines.push(`  default: ${JSON.stringify(normalizedModel)}`)
     }
+    if (this.mcpBridge && this.mcpBridge.port > 0) {
+      lines.push(
+        'mcp_servers:',
+        '  kortix:',
+        `    url: ${JSON.stringify(this.mcpBridge.url)}`,
+        '    headers:',
+        `      Authorization: ${JSON.stringify(`Bearer ${this.mcpBridge.token}`)}`,
+        '    timeout: 180',
+        '    skip_preflight: true',
+      )
+    }
     writeFileSync(configYamlPath, `${lines.join('\n')}\n`, { mode: 0o600 })
+    this.writeSoulFile(compiled, systemPrompt)
     return configYamlPath
   }
 
@@ -425,7 +460,6 @@ export class HermesRuntime implements ExternalRuntimeHandle {
     const compiled = parseExternalCompiledConfig(this.env)
     this.activeAgent = resolveExternalAgentName(compiled, this.env, this.activeAgent)
     const normalizedModel = this.resolveAgentDefaultModel(compiled, this.activeAgent) ?? normalizeExternalModelId(this.hermesCfg.hermesModel)
-    this.writeConfig(normalizedModel)
     await this.reloadSkills()
     await this.mcpBridge?.start()
     if (this.mcpBridge && (this.appliedBridgeAgent !== this.activeAgent || this.mcpBridge.agentName !== this.activeAgent)) {
@@ -436,6 +470,17 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       })
       this.appliedBridgeAgent = this.activeAgent
     }
+    const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+    const opts = this.hermesCfg.hermesHarnessOptions
+    const developerInstructions = buildExternalSystemPrompt({
+      cwd,
+      env: this.env,
+      compiled,
+      agentName: this.activeAgent,
+      subagentIsolation: opts.subagent_isolation ?? 'auto',
+      skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
+    })
+    this.writeConfig(normalizedModel, developerInstructions)
 
     const binaryPath = this.hermesCfg.hermesExecutablePath
     if (!binaryPath) {
@@ -444,9 +489,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       throw new Error(this.lastError)
     }
 
-    const cwd = this.cfg.projectTarget || this.cfg.workspace || '/workspace'
     const subprocessEnv = this.buildSubprocessEnv()
-    const opts = this.hermesCfg.hermesHarnessOptions
     const toolsets = resolveEffectiveHermesToolsets(opts)
     // Hermes ACP only accepts --accept-hooks (no --profile / --disable-toolset CLI flags);
     // profile and toolsets are passed via session/new below.
@@ -493,14 +536,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       ...(toolsets.enabledToolsets !== undefined ? { enabled_toolsets: toolsets.enabledToolsets } : {}),
       ...(toolsets.disabledToolsets.length > 0 ? { disabled_toolsets: toolsets.disabledToolsets } : {}),
       ...(normalizedModel ? { model: normalizedModel } : {}),
-      developerInstructions: buildExternalSystemPrompt({
-        cwd,
-        env: this.env,
-        compiled,
-        agentName: this.activeAgent,
-        subagentIsolation: opts.subagent_isolation ?? 'auto',
-        skillsPrompt: formatExternalSkillsForPrompt(this.projectedSkills),
-      }),
+      developerInstructions,
     })) as { sessionId?: string; session_id?: string } | undefined
 
     this.sessionBaselineAgent = this.activeAgent
@@ -558,6 +594,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         await this.restart()
       } else {
         await this.reloadSkills()
+        await this.mcpBridge?.start()
         this.writeConfig(effectiveModel)
       }
     })()

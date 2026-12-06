@@ -163,6 +163,23 @@ export function buildAgentSwitchSystemDelta(options: {
 
 const answer = (status: number, body: unknown): HarnessTurnResponse => ({ status, body })
 
+function hasMyKortixAgentEntry(raw: string | null): boolean {
+  if (!raw) return false
+  try {
+    const parsed = JSON.parse(raw) as { agent?: unknown } | null
+    const agents = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed.agent : null
+    return Boolean(
+      agents &&
+        typeof agents === 'object' &&
+        !Array.isArray(agents) &&
+        Object.hasOwn(agents, 'mykortix') &&
+        Boolean((agents as Record<string, unknown>).mykortix),
+    )
+  } catch {
+    return false
+  }
+}
+
 export function hashStateDoc(doc: Record<string, unknown>): string {
   const { built_at: _builtAt, seq: _seq, ...stable } = doc
   return `"${createHash('sha256').update(JSON.stringify(stable)).digest('hex').slice(0, 16)}"`
@@ -260,6 +277,11 @@ export function createExternalControlService(runtime: () => ExternalRuntimeHandl
               if (name === COMPILED_AGENT_CONFIG_ENV) {
                 const nextValue = v === null ? null : typeof v === 'string' ? v : undefined
                 if (nextValue === undefined) continue
+                const isMetaAgent = process.env.KORTIX_META_AGENT === '1' || rtEnv?.KORTIX_META_AGENT === '1'
+                if (isMetaAgent && !hasMyKortixAgentEntry(nextValue)) {
+                  logger.warn('[env] ignoring KORTIX_COMPILED_AGENT_CONFIG without mykortix entry in meta-agent session')
+                  continue
+                }
                 let changed = false
                 if (compiledAgentConfigFromEnv(process.env) !== (nextValue ?? undefined)) {
                   setCompiledAgentConfigEnv(process.env, nextValue)

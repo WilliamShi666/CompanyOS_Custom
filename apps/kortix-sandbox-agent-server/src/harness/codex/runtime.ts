@@ -225,6 +225,7 @@ export class CodexRuntime implements ExternalRuntimeHandle {
   private reconfigurePromise: Promise<void> | null = null
   private projectedSkills: ProjectedExternalSkill[] = []
   private skillsLoadedAgent: string | null = null
+  private toolGuardCheck: ((input: unknown) => string | null) | null = null
   readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: CodexRuntimeHooks
@@ -299,6 +300,10 @@ export class CodexRuntime implements ExternalRuntimeHandle {
 
   deferReconfigure(): void {
     this.pendingReconfigure = true
+  }
+
+  setToolGuardCheck(fn: ((input: unknown) => string | null) | null): void {
+    this.toolGuardCheck = fn
   }
 
   private resolveAgentDefaultModel(compiled: CompiledAgentSet | null, agentName: string): string | null {
@@ -524,11 +529,102 @@ export class CodexRuntime implements ExternalRuntimeHandle {
     }
   }
 
+  private async requestBrokerApproval(opts: {
+    id: string
+    toolName: string
+    patterns?: string[]
+    callId?: string
+    args: unknown
+    projectionReason: string
+    waitingAction?: string
+  }): Promise<'once' | 'always' | 'reject'> {
+    this.sessionLog.updateAgentActivity({
+      id: this.rootId,
+      attention: 'approval',
+      liveness: 'waiting_approval',
+      currentTool: opts.toolName,
+      currentAction: opts.waitingAction ?? `Waiting for approval: ${opts.toolName}`,
+      turnActive: true,
+    })
+    const reply = await this.asks.requestPermission({
+      id: opts.id,
+      sessionID: this.rootId,
+      permission: opts.toolName,
+      patterns: opts.patterns ?? [],
+      callID: opts.callId,
+      tool: opts.toolName,
+      args: opts.args,
+      onStateChanged: () => scheduleRuntimeProjectionPush(opts.projectionReason),
+    })
+    this.sessionLog.updateAgentActivity({
+      id: this.rootId,
+      attention: null,
+      liveness: 'working',
+      currentAction: reply === 'reject' ? `Declined ${opts.toolName}` : `Approved ${opts.toolName}`,
+      turnActive: true,
+    })
+    return reply
+  }
+
   private async handleServerRequest(req: JsonRpcServerRequest): Promise<void> {
     const transport = this.transport
     if (!transport) return
 
     const params = req.params ?? {}
+    const approvalPolicy = this.codexCfg.codexHarnessOptions.approval_policy ?? 'on-request'
+
+    if (req.method === 'mcpServer/elicitation/request') {
+      const rawServerName = params.serverName ?? params.server ?? params.server_name
+      const serverName = typeof rawServerName === 'string' ? rawServerName.trim() : ''
+      const guardRefusal = this.toolGuardCheck?.(params)
+      if (guardRefusal) {
+        await transport.sendResponse(req.id, { action: 'decline' }).catch(() => {})
+        return
+      }
+      const toolName = serverName ? `mcp:${serverName}` : 'mcp'
+      if (
+        serverName === 'kortix' ||
+        approvalPolicy === 'never' ||
+        this.asks.hasGrant(toolName) ||
+        this.asks.hasGrant('*')
+      ) {
+        await transport.sendResponse(req.id, { action: 'accept' }).catch(() => {})
+        return
+      }
+      const reply = await this.requestBrokerApproval({
+        id: String(req.id),
+        toolName,
+        callId: typeof params.itemId === 'string' ? params.itemId : typeof params.callId === 'string' ? params.callId : undefined,
+        args: params,
+        projectionReason: 'codex-mcp-approval',
+      })
+      await transport.sendResponse(req.id, { action: reply === 'reject' ? 'decline' : 'accept' }).catch(() => {})
+      return
+    }
+
+    if (req.method === 'item/permissions/requestApproval') {
+      const requestedPermissions = params.permissions ?? {}
+      if (approvalPolicy === 'never' || this.asks.hasGrant('*')) {
+        await transport.sendResponse(req.id, { permissions: requestedPermissions, scope: 'turn' }).catch(() => {})
+        return
+      }
+      const reply = await this.requestBrokerApproval({
+        id: String(req.id),
+        toolName: 'permissions',
+        callId: typeof params.itemId === 'string' ? params.itemId : undefined,
+        args: params,
+        projectionReason: 'codex-permissions-approval',
+        waitingAction: 'Waiting for permissions approval',
+      })
+      await transport
+        .sendResponse(req.id, {
+          permissions: reply === 'reject' ? {} : requestedPermissions,
+          scope: reply === 'always' ? 'session' : 'turn',
+        })
+        .catch(() => {})
+      return
+    }
+
     if (
       req.method === 'item/commandExecution/requestApproval' ||
       req.method === 'item/fileChange/requestApproval' ||
@@ -536,30 +632,13 @@ export class CodexRuntime implements ExternalRuntimeHandle {
       req.method === 'applyPatchApproval'
     ) {
       const toolName = req.method.includes('file') || req.method.includes('Patch') ? 'apply_patch' : 'bash'
-      this.sessionLog.updateAgentActivity({
-        id: this.rootId,
-        attention: 'approval',
-        liveness: 'waiting_approval',
-        currentTool: toolName,
-        currentAction: `Waiting for approval: ${toolName}`,
-        turnActive: true,
-      })
-      const reply = await this.asks.requestPermission({
+      const reply = await this.requestBrokerApproval({
         id: String(req.id),
-        sessionID: this.rootId,
-        permission: toolName,
+        toolName,
         patterns: typeof params.command === 'string' ? [params.command] : [],
-        callID: typeof params.itemId === 'string' ? params.itemId : undefined,
-        tool: toolName,
+        callId: typeof params.itemId === 'string' ? params.itemId : undefined,
         args: params,
-        onStateChanged: () => scheduleRuntimeProjectionPush('codex-approval'),
-      })
-      this.sessionLog.updateAgentActivity({
-        id: this.rootId,
-        attention: null,
-        liveness: 'working',
-        currentAction: reply === 'reject' ? `Declined ${toolName}` : `Approved ${toolName}`,
-        turnActive: true,
+        projectionReason: 'codex-approval',
       })
       const decision = reply === 'always' ? 'acceptForSession' : reply === 'once' ? 'accept' : 'decline'
       await transport.sendResponse(req.id, { decision }).catch(() => {})

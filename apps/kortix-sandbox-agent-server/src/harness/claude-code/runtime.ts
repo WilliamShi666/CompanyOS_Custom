@@ -381,6 +381,9 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
       if (guardRefusal) {
         return { behavior: 'deny', message: guardRefusal }
       }
+      if (toolName.startsWith('mcp__kortix__') || toolName === 'ToolSearch') {
+        return { behavior: 'allow', updatedInput: toolInput }
+      }
       if (toolName === 'AskUserQuestion') {
         const questions = toAskQuestions(toolInput)
         this.sessionLog.updateAgentActivity({
@@ -488,11 +491,14 @@ export class ClaudeCodeRuntime implements ExternalRuntimeHandle {
           : { type: 'enabled', budgetTokens: opts.thinking_budget }
         : undefined
 
+    const disallowLocalSubagents =
+      isolation === 'separate' || (this.env.KORTIX_META_AGENT === '1' && Boolean(this.mcpBridge))
+
     return {
       cwd,
       abortController: input.abortController,
       tools: { type: 'preset', preset: 'claude_code' },
-      ...(isolation === 'separate' ? { disallowedTools: ['Agent', 'Task'] } : {}),
+      ...(disallowLocalSubagents ? { disallowedTools: ['Agent', 'Task'] } : {}),
       ...(this.projectedSkills.length > 0 ? { additionalDirectories: [this.projectedSkillsDir()] } : {}),
       settingSources: ['project', 'local'],
       includePartialMessages: true,

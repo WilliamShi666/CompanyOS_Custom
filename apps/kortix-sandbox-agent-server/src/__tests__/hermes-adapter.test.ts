@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { COMPILED_AGENT_CONFIG_ENV } from '@kortix/api-contract/compiled-agent-config-env'
 import { loadHostConfig } from '@/lib/config/config'
 import { resetKortixEventBusForTests } from '@/services/event-bus/kortix-event-bus'
 import { LLM_PROXY_PLACEHOLDER_KEY } from '@/services/llm-proxy/llm-proxy'
@@ -573,6 +574,106 @@ describe('hermes adapter', () => {
 
       const promptModels = sentRequests.filter((r) => r.method === 'session/prompt').map((r) => r.params?.model)
       expect(promptModels).toEqual(['aicodewith/gpt-6.2-sol', 'openai/gpt-6.1-sol'])
+    } finally {
+      await service.lifecycle.stop()
+    }
+  })
+
+  test('writes SOUL.md, config.yaml mcp_servers.kortix, and answers HEAD /mcp preflight with 200', async () => {
+    const workspace = makeTempDir('hm-soul-ws-')
+    const stateRoot = makeTempDir('hm-soul-state-')
+    const compiled = {
+      agent: {
+        mykortix: {
+          mode: 'primary' as const,
+          prompt: 'You are My Kortix on Hermes.',
+        },
+      },
+      kortix_tools: ['web_search', 'kortix_agent'],
+    }
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: workspace,
+      KORTIX_PROJECT_TARGET: workspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_HARNESS: 'hermes',
+      KORTIX_HERMES_PATH: '/usr/bin/env',
+      KORTIX_META_AGENT: '1',
+      KORTIX_MODEL: 'deepseek/deepseek-flash',
+      [COMPILED_AGENT_CONFIG_ENV]: JSON.stringify(compiled),
+    }
+    const cfg = loadHostConfig(env)
+    const mcpBridge = new HarnessMcpBridge({
+      sessionId: 'sess-hm-soul',
+      agentName: 'mykortix',
+      directory: workspace,
+      stateDir: join(stateRoot, 'hermes'),
+      cloudTeam: false,
+      env,
+    })
+
+    const service = createHermesHarnessService(cfg, undefined, {
+      sessionId: 'sess-hm-soul',
+      llmProxyPort: 4424,
+      mcpBridge,
+      env,
+      hooks: {
+        createTransport: async () => ({
+          pid: 9450,
+          async sendRequest(method) {
+            if (method === 'session/new') return { sessionId: 'hm-soul-sess' }
+            return {}
+          },
+          async sendNotification() {},
+          async sendResponse() {},
+          onNotification() {},
+          onServerRequest() {},
+          onExit() {},
+          async close() {},
+        }),
+      },
+    })
+
+    // Leave mcpBridge unstarted before lifecycle.start() to verify start() starts mcpBridge before writeConfig().
+    await service.lifecycle.start()
+    try {
+      const hermesHome = join(stateRoot, 'hermes')
+      const soulPath = join(hermesHome, 'SOUL.md')
+      expect(existsSync(soulPath)).toBe(true)
+      const soulMd = readFileSync(soulPath, 'utf8')
+      expect(soulMd).toContain('You are My Kortix on Hermes.')
+
+      const configYaml = readFileSync(join(hermesHome, 'config.yaml'), 'utf8')
+      const parsedYaml = Bun.YAML.parse(configYaml) as {
+        mcp_servers?: {
+          kortix?: {
+            url?: string
+            headers?: { Authorization?: string }
+            timeout?: number
+            skip_preflight?: boolean
+          }
+        }
+      }
+      expect(parsedYaml.mcp_servers?.kortix).toEqual({
+        url: mcpBridge.url,
+        headers: { Authorization: `Bearer ${mcpBridge.token}` },
+        timeout: 180,
+        skip_preflight: true,
+      })
+
+      // HEAD /mcp with valid Bearer token succeeds with 200 + text/event-stream; GET without session ID remains 405.
+      const headRes = await fetch(mcpBridge.url, {
+        method: 'HEAD',
+        headers: { Authorization: `Bearer ${mcpBridge.token}` },
+      })
+      expect(headRes.status).toBe(200)
+      expect(headRes.headers.get('content-type')).toBe('text/event-stream')
+
+      const getRes = await fetch(mcpBridge.url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${mcpBridge.token}` },
+      })
+      expect(getRes.status).toBe(405)
     } finally {
       await service.lifecycle.stop()
     }
