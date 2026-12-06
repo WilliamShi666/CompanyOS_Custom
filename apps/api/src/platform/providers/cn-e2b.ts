@@ -542,10 +542,11 @@ export class CnE2bProvider implements SandboxProvider {
       metadata,
       envVars,
       ...(cfg.privateTraffic ? { network: { allowPublicTraffic: false } } : {}),
-      lifecycle: {
-        onTimeout: 'pause',
-        autoResume: cfg.autoResume,
-      },
+      // The gateway reads top-level `autoPause` and `autoResume: { enabled }`
+      // (the e2b SDK wire shape). A nested `lifecycle` object returns 201 but
+      // is ignored: a paused box then answers 500 and never resumes.
+      autoPause: true,
+      autoResume: { enabled: cfg.autoResume },
     };
 
     const res = await this.requestJson<E2bSandboxRecord>(cfg, '/sandboxes', {

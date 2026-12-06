@@ -80,7 +80,9 @@ describe('CnE2bProvider', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe('https://api.cn-hangzhou.sandbox.aliyuncs.com/sandboxes');
     expect(requests[0]?.body.network).toEqual({ allowPublicTraffic: false });
-    expect(requests[0]?.body.lifecycle).toEqual({ onTimeout: 'pause', autoResume: true });
+    expect(requests[0]?.body.autoPause).toBe(true);
+    expect(requests[0]?.body.autoResume).toEqual({ enabled: true });
+    expect(requests[0]?.body.lifecycle).toBeUndefined();
     const sentEnv = requests[0]?.body.envVars as Record<string, string>;
     expect(sentEnv.KORTIX_SANDBOX_PROVIDER).toBe('cn-e2b');
     expect(sentEnv.KORTIX_DESKTOP_ALLOWED_HOSTS).toContain('.cn-hangzhou.sandbox.aliyuncs.com');
@@ -116,7 +118,8 @@ describe('CnE2bProvider', () => {
       fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         expect(body.network).toBeUndefined();
-        expect(body.lifecycle).toEqual({ onTimeout: 'pause', autoResume: false });
+        expect(body.autoPause).toBe(true);
+        expect(body.autoResume).toEqual({ enabled: false });
         return new Response(
           JSON.stringify({
             sandboxID: 'sbx-pub-1',

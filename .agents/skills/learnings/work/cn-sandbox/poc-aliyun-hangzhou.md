@@ -25,7 +25,7 @@
 | 4 | Paused sandbox, `autoResume:true` | HTTP to its host returns `200` and the sandbox becomes `running`. |
 | 4 | Killed sandbox | HTTP to its host returns `500 InvocationError`. Unknown ID returns `404 SandboxNotFound`. |
 | 5 | envd | Present at `/usr/bin/envd`, listens on `49983`. PID 1 is `/usr/sbin/init` (systemd). |
-| 5 | ACR status | **Unverified.** No Alibaba Cloud credentials exist on this machine. |
+| 5 | ACR status | No Enterprise instance in `cn-hangzhou`. One Personal instance runs. Confirmed in the console on 2026-12-07 (see section 7). |
 
 ## 1. Data plane and templates
 
@@ -208,10 +208,9 @@ The console (`console.aliyun.com/sandbox/cn-hangzhou/sandbox-templates`) builds 
 - ACR in `cn-hangzhou`: **no Enterprise instance**. A **Personal edition** instance is running. The docs flag Personal edition as not suitable for stable production builds.
 - The template `poc_console_base` was created by this test. It is deleted at the end of the PoC (see cleanup below).
 
-### Not verified
+### Status of the 2026-12-06 open questions
 
-- **Whether envd is auto-injected into a non-official image.** A web search summary said `envd_inject` is on by default for non-official images, and that `copy` and `envd_inject` must be toggled together. I did not find that text in the fetched pages and I built no custom template. Treat it as unconfirmed.
-- **ACR status in `cn-hangzhou`.** There is no `aliyun` CLI, no `~/.aliyun`, and no `ALIYUN_*` / `ACR_*` variables in `.env.local`. The sandbox API key does not give access to the ACR control plane. Needed from the account owner: whether an ACR Enterprise instance exists in `cn-hangzhou`, and its VPC binding state.
+Both questions that were open on 2026-12-06 are answered in section 7: envd is auto-injected into a non-official image, and `cn-hangzhou` has no ACR Enterprise instance.
 
 ## 6. Cleanup
 
@@ -222,20 +221,73 @@ The console (`console.aliyun.com/sandbox/cn-hangzhou/sandbox-templates`) builds 
 ## Findings for the `cn-e2b` adapter design
 
 1. **WebSocket max lifetime of 58 s.** Build a reconnect path in `sandbox-proxy` and the client. Heartbeats do not help.
-2. **`content-disposition: attachment` on the HTTP gateway.** Strip it for the `3211` HTML preview. Not tested with HTML.
+2. **`content-disposition: attachment` on the HTTP gateway.** Strip it for the `3211` HTML preview. Confirmed with an HTML body on 2026-12-07 (section 7, C2).
 3. **Preview auth is opt-in.** Default sandboxes are public on every port. Use `network:{allowPublicTraffic:false}` and send `e2b-traffic-access-token` from the proxy for private previews.
 4. **Not-running detection.** Do not rely on the gateway response. Query `GET /sandboxes/{id}` for `state`.
-5. **Use `lifecycle:{onTimeout:'pause', autoResume:true}`.** A plain paused sandbox returns `500` to preview traffic. With `autoResume` the first request resumes it in about 345 ms.
-6. **Official templates need no console copy.** `base` and `code-interpreter-v1` work now. `desktop`, `pi`, `claude-code` and `opencode` are in the market list and were not created in this PoC.
+5. **Enable auto-resume with the top-level body fields `autoPause:true` and `autoResume:{enabled:true}`.** `lifecycle:{onTimeout:'pause', autoResume:true}` is the E2B SDK option name, not the wire format. A raw `POST /sandboxes` with a nested `lifecycle` object returns `201` and the gateway ignores it. A plain paused sandbox returns `500` to preview traffic. With the top-level fields the first request resumes it in 345-399 ms.
+6. **`base` and `code-interpreter-v1` need no console copy. `desktop` does.** `POST /sandboxes` with `templateID:"desktop"` returns `404 template not found`, and `desktop` is a reserved name that the copy dialog refuses. Create it from the console ("创建模板", market route) under a different name. `pi`, `claude-code` and `opencode` were not created in this PoC.
 7. **Run services in the template start command or systemd, not `ENTRYPOINT`.** Reserve `49983` for envd.
 8. **Resource ceiling of the default template:** 2 vCPU, 2 GiB, 15 GiB disk. Whether CompanyOS images fit is untested.
 
+## 7. Live verification of `CnE2bProvider` (2026-12-06 to 2026-12-07)
+
+- Scope: the real `CnE2bProvider` (`apps/api/src/platform/providers/cn-e2b.ts`) against `https://api.cn-hangzhou.sandbox.aliyuncs.com`. DB lookups were stubbed. Scripts were in a temp directory outside the repo and are deleted.
+- Preset: `aliyun-acs`. Config: `privateTraffic:true`, `autoResume:true`, `wsProactiveRotateMs:48000`, `wsMaxLifetimeMs:58000`, `stripAttachmentDisposition:true`.
+
+| ID | Check | Result |
+|---|---|---|
+| - | `create()` of `base` | `201` in 703 ms. Body has `network.allowPublicTraffic:false`. |
+| C3 | Preview on `3211` | No `e2b-traffic-access-token`: `403` (215 ms). Correct token: `200` (25 ms). |
+| C2 | HTML on `3211` (`text/html`, `<h1>cn-e2b-ok</h1>`) | Gateway headers: `content-type: text/html; charset=utf-8`, `content-disposition: attachment`. `clientResponseHeaders(..., {stripAttachmentDisposition:true})` removes `content-disposition` and keeps `content-type`. Without the option the header stays. |
+| C1 | WS echo on `6901` through `CnE2bProvider.resolveIngress` and the real `previewWsHandlers`, 130 s | 2 closes with `4090 upstream-rotate` at 48.2 s and 96.4 s. The client re-dialed each time. 25 of 25 messages echoed. `1006`: 0. |
+| C5 | `stop()` then HTTP with token | `state: paused` after 6.3-6.5 s. HTTP returns `200` in 399 ms. State is `running`. |
+| C4 | `remove()` | `DELETE` in 207-320 ms. `GET /sandboxes/<sandbox_id>` returns `404`. Gateway returns `500` with `x-fc-error-type: InvocationError`. `isNotRunningResponse()` returns `'dead'`. |
+
+C1 limits: the handlers ran on a local `Bun.serve`, not through the full API route. The PTY path (Tier A, seamless swap) was not run on the live gateway.
+
+### Defect found: nested `lifecycle` is ignored
+
+`create()` sent `lifecycle:{onTimeout:'pause', autoResume:true}`. The first C5 run returned `500` on every request to a paused sandbox, and the state stayed `paused`. The same result held for private, public, and 3 s settle variants. `e2b@2.67.1` builds the body with top-level `autoPause:true` and `autoResume:{enabled:true}`. With that shape the paused sandbox resumes (`200`, 399 ms). `create()` now sends the top-level fields. Only the `aliyun-acs` preset ran live. Every other preset shares this code path and is untested.
+
+### `desktop` official template
+
+- `POST /sandboxes` with `templateID:"desktop"` returns `404 template not found`.
+- The console copy dialog refuses `desktop`: `must not be a system reserved name`.
+- "创建模板" with "通过模板市场快速创建" and Desktop selected builds a template with a generated name. State was `ready` in under 20 s. Resources: 4 vCPU, 8 GB, 15 GB.
+- Sandbox from it: created in 725 ms, PID 1 `systemd`, `ss -tlnp` shows `49983` (envd), `22`, `111`, `6566`. **`6901` is not open.**
+- The image contains `/usr/bin/x11vnc`, `/usr/bin/Xvfb`, `/opt/noVNC`. The Aliyun doc says the live stream is x11vnc plus noVNC on **`6080`**, and it starts only after the SDK calls `stream.start`. `GET` on `6080` before that returns `500`. `stream.start` was not run.
+- The Aliyun doc says the Desktop template is not a ready-made built-in. Build it from the official Desktop image under your own name.
+
+### Custom image from a Personal ACR repository
+
+- Console form: "自定义创建", "自定义镜像", "公网访问", image from a Personal ACR repository, registry user and password set, start and ready commands empty. The form defaults to "VPC 内网访问", which needs a switch and security group.
+- Build reached `ready` in under 75 s (polled every 24 s).
+- Sandbox from it: created in 1568 ms. **PID 1 is `systemd`. `/usr/bin/envd` exists and runs. `49983` listens.** Other listeners: `22`, `111`. The image was a plain Debian 12 with no envd added by us, so the platform injects envd.
+- Default user in the custom image is `root`. The official `base` runs as `user`.
+- `commands.run`-equivalent shell exec works. A file written with `echo` and read back with `cat` matches. The SDK `files.write/read` calls were not run.
+
+### ACR in `cn-hangzhou`
+
+- Enterprise instances: none.
+- Personal instances: one, running.
+- Personal edition: the Aliyun doc flags it as not stable for production builds. VPC binding of the Personal instance was not checked.
+- Production builds need an Enterprise instance with an effective VPC binding. That prerequisite is not met.
+
+### Cleanup on 2026-12-07
+
+- Sandboxes: `GET /sandboxes` returned `200 []` after all runs.
+- Templates deleted in the console: `poc_console_base`, `poc_custom_plain`, and the generated Desktop template. `base` and `code-interpreter-v1` remain. They were created automatically by the first sandbox creates.
+- ACR: image version `1` of the test repository was deleted. The empty repository remains.
+- The ACR fixed password set for the test is still active.
+
 ## Open items
 
-- ACR Enterprise status in `cn-hangzhou` (needs account owner).
-- Custom-image envd injection (needs a real template build).
-- WebSocket 58 s limit: reproduce on another day or sandbox, and check whether a template or gateway option changes it.
-- `desktop` template: does it expose `6901`?
+- Decide the desktop port. Code assumes `6901` (`voxl`). The official Desktop image serves noVNC on `6080` after `stream.start`. Change the port, call `stream.start`, or build an own image.
+- Run the other presets (`tencent-ags`, `ppio`, and so on) against the top-level `autoPause` and `autoResume` shape. They share `create()`.
+- Run the PTY path (Tier A seamless swap at 48 s) on the live gateway.
+- Call the SDK `files.write/read` against a custom-image sandbox.
+- Check VPC binding of the Personal ACR instance, and obtain an ACR Enterprise instance for production builds.
+- WebSocket 58 s limit: reproduce on another day, and check whether a template or gateway option changes it. The 130 s run on 2026-12-06 is the only second observation.
 
 ## Incident note
 
