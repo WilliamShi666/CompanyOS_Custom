@@ -10,6 +10,7 @@
  * adapter by that string and delegates the actual snapshot build / state check.
  */
 
+import { cnE2bProvider } from './cn-e2b';
 import { daytonaProvider } from './daytona';
 import { platinumProvider } from './platinum';
 
@@ -159,6 +160,7 @@ export interface SandboxProviderAdapter {
 const ADAPTERS = new Map<string, SandboxProviderAdapter>();
 ADAPTERS.set(daytonaProvider.id, daytonaProvider);
 ADAPTERS.set(platinumProvider.id, platinumProvider);
+ADAPTERS.set(cnE2bProvider.id, cnE2bProvider);
 
 export function getSandboxProvider(id: string): SandboxProviderAdapter {
   const adapter = ADAPTERS.get(id);

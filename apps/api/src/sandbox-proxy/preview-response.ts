@@ -71,9 +71,25 @@ export function stripFrameAncestors(csp: string): string | null {
 // cross-site gate in preview-origin.ts (reads are governed by the CORS
 // allowlist, writes and WebSocket upgrades require a same-site Sec-Fetch-Site),
 // not a framing restriction.
-export function clientResponseHeaders(upstreamHeaders: Headers, origin: string): Headers {
+export interface ClientResponseHeadersOptions {
+  stripAttachmentDisposition?: boolean;
+  upstreamPort?: number;
+  requestPath?: string;
+}
+
+export function clientResponseHeaders(
+  upstreamHeaders: Headers,
+  origin: string,
+  opts?: ClientResponseHeadersOptions,
+): Headers {
   const headers = new Headers(upstreamHeaders);
   headers.delete('x-frame-options');
+  if (opts?.stripAttachmentDisposition) {
+    const disposition = headers.get('content-disposition');
+    if (disposition && /^\s*attachment\s*;?\s*$/i.test(disposition)) {
+      headers.delete('content-disposition');
+    }
+  }
   for (const key of ['content-security-policy', 'content-security-policy-report-only']) {
     const csp = headers.get(key);
     if (csp && /frame-ancestors/i.test(csp)) {

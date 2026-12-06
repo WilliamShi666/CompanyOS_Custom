@@ -37,7 +37,15 @@ export async function resolvePreviewWsUpstream(opts: {
    *  See `shouldWakeStoppedSandboxForWsAttach`. */
   wakeRequested?: boolean;
 }): Promise<
-  | { ok: true; url: string; headers: Record<string, string>; accessCheck: () => Promise<boolean> }
+  | {
+      ok: true;
+      url: string;
+      headers: Record<string, string>;
+      accessCheck: () => Promise<boolean>;
+      keepaliveMs?: number;
+      proactiveRotateMs?: number;
+      refreshUpstream?: () => Promise<{ url: string; headers: Record<string, string> }>;
+    }
   | { ok: false; status: number; message: string }
 > {
   const { userId, queryString } = opts;
@@ -105,31 +113,47 @@ export async function resolvePreviewWsUpstream(opts: {
     }
   }
 
+  const buildUpstreamTarget = (
+    resolvedIngress: Awaited<ReturnType<typeof resolveSandboxIngress>>,
+    resolvedHeaders: Record<string, string>,
+  ) => {
+    const wsBase = resolvedIngress.url
+      .replace(/\/$/, '')
+      .replace(/^http:/i, 'ws:')
+      .replace(/^https:/i, 'wss:');
+    const upstreamUrl = new URL(
+      ingressTargetUrl({ url: wsBase, queryToken: resolvedIngress.queryToken }, remainingPath + queryString),
+    );
+    if (resolvedIngress.websocket?.userContextQueryParam) {
+      const signedContext = resolvedHeaders[KORTIX_USER_CONTEXT_HEADER];
+      if (signedContext) {
+        upstreamUrl.searchParams.set(resolvedIngress.websocket.userContextQueryParam, signedContext);
+      }
+    }
+    for (const [key, value] of Object.entries(resolvedIngress.websocket?.queryDefaults ?? {})) {
+      if (!upstreamUrl.searchParams.has(key)) upstreamUrl.searchParams.set(key, value);
+    }
+    return { url: upstreamUrl.toString(), headers: resolvedHeaders };
+  };
+
   const ingress = await resolveSandboxIngress(record, ingressRequest);
-  const previewUrl = ingress.url;
-  const wsBase = previewUrl
-    .replace(/\/$/, '')
-    .replace(/^http:/i, 'ws:')
-    .replace(/^https:/i, 'wss:');
   const headers = await buildSandboxUpstreamHeaders({
     sandboxId,
     userId,
     serviceKey: record.serviceKey,
     providerHeaders: ingress.headers,
   });
-
-  const upstreamUrl = new URL(
-    ingressTargetUrl({ url: wsBase, queryToken: ingress.queryToken }, remainingPath + queryString),
-  );
-  if (ingress.websocket?.userContextQueryParam) {
-    const signedContext = headers[KORTIX_USER_CONTEXT_HEADER];
-    if (signedContext) {
-      upstreamUrl.searchParams.set(ingress.websocket.userContextQueryParam, signedContext);
-    }
-  }
-  for (const [key, value] of Object.entries(ingress.websocket?.queryDefaults ?? {})) {
-    if (!upstreamUrl.searchParams.has(key)) upstreamUrl.searchParams.set(key, value);
-  }
+  const target = buildUpstreamTarget(ingress, headers);
+  const refreshUpstream = async () => {
+    const freshIngress = await resolveSandboxIngress(record, ingressRequest);
+    const freshHeaders = await buildSandboxUpstreamHeaders({
+      sandboxId,
+      userId,
+      serviceKey: record.serviceKey,
+      providerHeaders: freshIngress.headers,
+    });
+    return buildUpstreamTarget(freshIngress, freshHeaders);
+  };
 
   // The socket re-checks the same session gate while it is open, with the
   // shared stream rules: no query in a project without a
@@ -145,5 +169,16 @@ export async function resolvePreviewWsUpstream(opts: {
       sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId),
     }),
   );
-  return { ok: true, url: upstreamUrl.toString(), headers, accessCheck };
+  return {
+    ok: true,
+    url: target.url,
+    headers: target.headers,
+    accessCheck,
+    ...(ingress.websocket?.keepaliveMs !== undefined
+      ? { keepaliveMs: ingress.websocket.keepaliveMs }
+      : {}),
+    ...(ingress.websocket?.proactiveRotateMs !== undefined
+      ? { proactiveRotateMs: ingress.websocket.proactiveRotateMs, refreshUpstream }
+      : {}),
+  };
 }

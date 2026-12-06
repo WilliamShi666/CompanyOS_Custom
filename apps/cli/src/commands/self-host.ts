@@ -760,6 +760,7 @@ function selfHostDoctor(flags: GlobalFlags): number {
     const env = loadEnv(flags.instance);
     const signUp = env ? openSignUpCheck(env) : null;
     if (signUp) checks.push({ name: 'open-sign-up', ...signUp });
+    if (env) checks.push(...evaluateCnE2bAndDriveDoctorChecks(env));
   }
   const ok = checks.every((check) => check.ok);
   if (flags.json) {
@@ -2595,31 +2596,188 @@ async function promptUpdatePolicyCompact(env: SelfHostEnv, flags: GlobalFlags): 
  * model picker). "The full flow needs to be perfect, all the other bullshit
  * needs to be removed" — this function IS that trim.
  */
+export const CN_SANDBOX_PRESETS = [
+  'aliyun-acs',
+  'tencent-ags',
+  'ppio',
+  'huawei-agentsphere',
+  'baidu-ax',
+  'ucloud',
+  'cubesandbox',
+  'custom',
+] as const;
+export type CnSandboxPreset = (typeof CN_SANDBOX_PRESETS)[number];
+
+export function defaultCnSandboxEndpoints(
+  preset: CnSandboxPreset,
+  region = 'cn-hangzhou',
+): { apiUrl: string; domain: string } {
+  const cleanRegion = region.trim() || 'cn-hangzhou';
+  switch (preset) {
+    case 'aliyun-acs': {
+      const domain = `${cleanRegion}.sandbox.aliyuncs.com`;
+      return { domain, apiUrl: `https://api.${domain}` };
+    }
+    case 'tencent-ags':
+      return { domain: 'tencentags.com', apiUrl: 'https://api.tencentags.com' };
+    case 'ppio':
+      return { domain: 'sandbox.ppio.cn', apiUrl: 'https://api.sandbox.ppio.cn' };
+    case 'huawei-agentsphere':
+      return { domain: 'agentsphere.huaweicloud.com', apiUrl: 'https://api.agentsphere.huaweicloud.com' };
+    case 'baidu-ax':
+      return { domain: 'sandbox.baidubce.com', apiUrl: 'https://api.sandbox.baidubce.com' };
+    case 'ucloud':
+      return { domain: 'sandbox.ucloud.cn', apiUrl: 'https://api.sandbox.ucloud.cn' };
+    case 'cubesandbox':
+      return { domain: 'cubesandbox.cn', apiUrl: 'https://api.cubesandbox.cn' };
+    case 'custom':
+      return { domain: '', apiUrl: '' };
+  }
+}
+
+export interface CnE2bWizardIo {
+  selectFrom<T extends string>(label: string, options: readonly T[], defaultValue: T): Promise<T>;
+  prompt(label: string, defaultValue?: string): Promise<string>;
+  promptSecret(label: string, current: string): Promise<string>;
+  write(text: string): void;
+}
+
+export async function configureCnE2bRuntimeAndDrives(
+  env: Record<string, string>,
+  io: CnE2bWizardIo = {
+    selectFrom,
+    prompt,
+    promptSecret,
+    write: (text) => {
+      process.stdout.write(text);
+    },
+  },
+): Promise<void> {
+  const currentPreset = (CN_SANDBOX_PRESETS as readonly string[]).includes(env.CN_SANDBOX_PRESET ?? '')
+    ? (env.CN_SANDBOX_PRESET as CnSandboxPreset)
+    : 'aliyun-acs';
+  const preset = await io.selectFrom('Domestic cloud preset (CN_SANDBOX_PRESET)', CN_SANDBOX_PRESETS, currentPreset);
+  const apiKey = await io.promptSecret('cn-e2b API key (CN_SANDBOX_API_KEY, e2b_...)', env.CN_SANDBOX_API_KEY ?? '');
+  const region = await io.prompt(
+    'Domestic cloud region (CN_SANDBOX_ALIYUN_REGION)',
+    env.CN_SANDBOX_ALIYUN_REGION || 'cn-hangzhou',
+  );
+  const defaults = defaultCnSandboxEndpoints(preset, region);
+  const apiUrl = await io.prompt('cn-e2b API URL (CN_SANDBOX_API_URL)', env.CN_SANDBOX_API_URL || defaults.apiUrl);
+  const domain = await io.prompt('cn-e2b sandbox domain (CN_SANDBOX_DOMAIN)', env.CN_SANDBOX_DOMAIN || defaults.domain);
+  const template = await io.prompt(
+    'cn-e2b template ID/alias (CN_SANDBOX_TEMPLATE, optional — leave blank for default)',
+    env.CN_SANDBOX_TEMPLATE ?? '',
+  );
+
+  env.ALLOWED_SANDBOX_PROVIDERS = 'cn-e2b';
+  env.CN_SANDBOX_PRESET = preset;
+  env.CN_SANDBOX_API_KEY = apiKey;
+  env.CN_SANDBOX_ALIYUN_REGION = region;
+  env.CN_SANDBOX_API_URL = apiUrl;
+  env.CN_SANDBOX_DOMAIN = domain;
+  env.CN_SANDBOX_TEMPLATE = template;
+
+  io.write(`\n  ${C.bold}Drives object storage (OSS / COS / MinIO)${C.reset}\n`);
+  io.write(
+    `  ${C.dim}cn-e2b uses S3-compatible object storage for Drives (Aliyun OSS: https://oss-${region}.aliyuncs.com, Tencent COS: https://cos.ap-guangzhou.myqcloud.com, MinIO: http://127.0.0.1:9000).${C.reset}\n`,
+  );
+  env.KORTIX_DRIVE_STORAGE_BACKEND = 'object';
+  env.KORTIX_DRIVE_S3_BUCKET = await io.prompt(
+    'Drives S3/OSS bucket (KORTIX_DRIVE_S3_BUCKET)',
+    env.KORTIX_DRIVE_S3_BUCKET ?? '',
+  );
+  env.KORTIX_DRIVE_S3_ENDPOINT = await io.prompt(
+    'Drives S3/OSS endpoint URL (KORTIX_DRIVE_S3_ENDPOINT)',
+    env.KORTIX_DRIVE_S3_ENDPOINT || (preset === 'aliyun-acs' ? `https://oss-${region}.aliyuncs.com` : ''),
+  );
+  env.KORTIX_DRIVE_S3_REGION = await io.prompt(
+    'Drives S3/OSS region (KORTIX_DRIVE_S3_REGION)',
+    env.KORTIX_DRIVE_S3_REGION || region || 'cn-hangzhou',
+  );
+  env.KORTIX_DRIVE_S3_ACCESS_KEY_ID = await io.prompt(
+    'Drives S3/OSS access key ID (KORTIX_DRIVE_S3_ACCESS_KEY_ID)',
+    env.KORTIX_DRIVE_S3_ACCESS_KEY_ID ?? '',
+  );
+  env.KORTIX_DRIVE_S3_SECRET_ACCESS_KEY = await io.promptSecret(
+    'Drives S3/OSS secret access key (KORTIX_DRIVE_S3_SECRET_ACCESS_KEY)',
+    env.KORTIX_DRIVE_S3_SECRET_ACCESS_KEY ?? '',
+  );
+
+  io.write(`\n  ${C.bold}Domestic wildcard preview TLS guidance${C.reset}\n`);
+  io.write(
+    `  ${C.dim}Set KORTIX_PREVIEW_BASE_DOMAIN on an ICP-filed domain with AliDNS/DNSPod DNS-01 wildcard TLS (\`kortix self-host tls wildcard\`) or Caddy HTTP-01 on-demand TLS.${C.reset}\n`,
+  );
+}
+
+export function evaluateCnE2bAndDriveDoctorChecks(
+  env: Record<string, string>,
+): Array<{ name: string; ok: boolean; detail: string }> {
+  const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+  if (sandboxProviders(env).includes('cn-e2b')) {
+    const hasKey = Boolean(env.CN_SANDBOX_API_KEY?.trim());
+    const preset = env.CN_SANDBOX_PRESET?.trim() || 'aliyun-acs';
+    checks.push({
+      name: 'cn-e2b-runtime',
+      ok: hasKey,
+      detail: hasKey
+        ? `CN_SANDBOX_API_KEY configured (preset: ${preset})`
+        : 'CN_SANDBOX_API_KEY is missing — run: kortix self-host env set CN_SANDBOX_API_KEY=<key>',
+    });
+  }
+  if ((env.KORTIX_DRIVE_STORAGE_BACKEND ?? '').trim().toLowerCase() === 'object') {
+    const bucket = env.KORTIX_DRIVE_S3_BUCKET?.trim() ?? '';
+    const endpoint = env.KORTIX_DRIVE_S3_ENDPOINT?.trim() ?? '';
+    checks.push({
+      name: 'drives-object-storage',
+      ok: Boolean(bucket),
+      detail: bucket
+        ? endpoint
+          ? `bucket ${bucket} (${endpoint})`
+          : `bucket ${bucket}`
+        : 'KORTIX_DRIVE_STORAGE_BACKEND=object but KORTIX_DRIVE_S3_BUCKET is unset — run: kortix self-host env set KORTIX_DRIVE_S3_BUCKET=<bucket>',
+    });
+  }
+  return checks;
+}
+
 async function configureConnections(env: SelfHostEnv, flags: GlobalFlags): Promise<void> {
   process.stdout.write(`\n  ${C.bold}Agent sandbox runtime${C.reset}\n`);
-  // Platinum is the only provider offered. An instance whose env still names a
-  // legacy provider the API runs (a SANDBOX_PROVIDER_KEY entry) keeps it, and
-  // its old sandboxes, until the operator enters a Platinum key: a blank answer
-  // must never point a working instance at a provider with no key.
+  // An instance whose env already names an active non-Platinum provider in
+  // SANDBOX_PROVIDER_KEY keeps it on non-interactive `--yes` runs until an
+  // operator explicitly switches providers in the guided wizard.
   const current = sandboxProviders(env)[0];
-  const legacy = current && current !== 'platinum' && SANDBOX_PROVIDER_KEY[current] ? current : undefined;
+  const existingNonPlatinum = current && current !== 'platinum' && SANDBOX_PROVIDER_KEY[current] ? current : undefined;
+  const legacyDaytona = current === 'daytona' ? 'daytona' : undefined;
   if (!shouldPrompt(flags)) {
-    if (!legacy) env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
+    if (!existingNonPlatinum) env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
   } else {
     process.stdout.write(
       `  ${C.cyan}platinum${C.reset}     ${C.dim}https://www.platinum.dev — Kortix's own microVM sandbox provider; needs PLATINUM_API_KEY${C.reset}\n`,
     );
-    if (legacy) {
-      process.stdout.write(
-        `  ${C.dim}This instance runs on "${legacy}". Enter a Platinum API key to move it to Platinum, or leave it blank to keep "${legacy}".${C.reset}\n`,
-      );
-    }
-    const key = await promptSecret('Platinum API key', legacy ? '' : env.PLATINUM_API_KEY);
-    if (key || !legacy) {
-      env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
-      env.PLATINUM_API_KEY = key;
-      env.PLATINUM_API_URL = await prompt('Platinum API URL', env.PLATINUM_API_URL || 'https://api.platinum.dev');
-      env.PLATINUM_TEMPLATE = await prompt('Platinum template (optional — leave blank for the platform default)', env.PLATINUM_TEMPLATE);
+    process.stdout.write(
+      `  ${C.cyan}cn-e2b${C.reset}       ${C.dim}Domestic Cloud (Alibaba Cloud ACS / Tencent AGS / PPIO / custom E2B-compatible); needs CN_SANDBOX_API_KEY${C.reset}\n`,
+    );
+    const selectedProvider = await selectFrom(
+      'Sandbox runtime provider',
+      ['platinum', 'cn-e2b'] as const,
+      current === 'cn-e2b' ? 'cn-e2b' : 'platinum',
+    );
+    if (selectedProvider === 'cn-e2b') {
+      await configureCnE2bRuntimeAndDrives(env);
+    } else {
+      if (legacyDaytona) {
+        process.stdout.write(
+          `  ${C.dim}This instance runs on "${legacyDaytona}". Enter a Platinum API key to move it to Platinum, or leave it blank to keep "${legacyDaytona}".${C.reset}\n`,
+        );
+      }
+      const key = await promptSecret('Platinum API key', legacyDaytona ? '' : env.PLATINUM_API_KEY);
+      if (key || !legacyDaytona) {
+        env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
+        env.PLATINUM_API_KEY = key;
+        env.PLATINUM_API_URL = await prompt('Platinum API URL', env.PLATINUM_API_URL || 'https://api.platinum.dev');
+        env.PLATINUM_TEMPLATE = await prompt('Platinum template (optional — leave blank for the platform default)', env.PLATINUM_TEMPLATE);
+      }
     }
   }
   // Kortix Apps (optional, default skip): Apps publish on a wildcard domain
@@ -2748,6 +2906,7 @@ export function sandboxProviders(env: Record<string, string>): string[] {
 /** The key each sandbox provider needs to be considered ready. */
 const SANDBOX_PROVIDER_KEY: Record<string, string> = {
   platinum: 'PLATINUM_API_KEY',
+  'cn-e2b': 'CN_SANDBOX_API_KEY',
   daytona: 'DAYTONA_API_KEY',
 };
 
@@ -2778,6 +2937,7 @@ export function gitProviderConfigured(env: Record<string, string>): boolean {
 // the one accurate item instead.
 const GIT_AND_SANDBOX_SECRET_KEYS: ReadonlySet<string> = new Set([
   'PLATINUM_API_KEY',
+  'CN_SANDBOX_API_KEY',
   'DAYTONA_API_KEY',
   'MANAGED_GIT_GITHUB_OWNER',
   'MANAGED_GIT_GITHUB_TOKEN',

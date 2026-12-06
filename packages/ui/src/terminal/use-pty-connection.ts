@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   classifyPtyAttachProbe,
   classifyPtyClose,
+  isProactiveRotateClose,
   nextPtyAttachStep,
   shouldExpirePtyConnect,
   type AttachPhase,
@@ -299,6 +300,20 @@ export function startPtyConnection(input: PtyConnectionLifecycleInput): () => vo
         failuresRef.current = 0;
         showPhase(null);
         updateStatus('disconnected');
+        return;
+      }
+      if (isProactiveRotateClose(event.code, event.reason || '')) {
+        // Proactive upstream handover (4090 / upstream-rotate): reconnect at 0 ms
+        // silently without flashing an overlay or counting a failure.
+        showPhase(null);
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = null;
+        }
+        reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null;
+          void connectWebSocket();
+        }, 0);
         return;
       }
       void handleAttachFailure(myConnectionId);

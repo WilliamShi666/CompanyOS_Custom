@@ -19,7 +19,7 @@ const worker = leaderTimer(async () => {
 
 /** Runs only where Kortix charges for usage and Platinum hosts the volumes. */
 export function startStorageBillingWorker(): void {
-  if (!config.KORTIX_BILLING_INTERNAL_ENABLED || !config.PLATINUM_API_KEY) return;
+  if (!config.KORTIX_BILLING_INTERNAL_ENABLED || !config.isPlatinumEnabled()) return;
   worker.start();
 }
 

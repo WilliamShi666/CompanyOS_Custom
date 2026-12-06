@@ -99,8 +99,13 @@ export type DictationResult =
       retryAfterSeconds?: number;
     };
 
-/** Dictation runs where Kortix serves managed models (not on a self-host without Platinum). */
+/** Dictation runs via Platinum Inference or an OpenAI-compatible domestic endpoint. */
 export function dictationAvailable(): boolean {
+  const provider = config.KORTIX_DICTATION_PROVIDER ?? 'platinum';
+  if (provider === 'disabled') return false;
+  if (provider === 'openai-compatible') {
+    return Boolean(config.KORTIX_DICTATION_API_URL.trim() && config.KORTIX_DICTATION_API_KEY.trim());
+  }
   return Boolean(config.KORTIX_MANAGED_PROVIDER_ENABLED && config.PLATINUM_INFERENCE_API_KEY);
 }
 
@@ -117,16 +122,33 @@ type UpstreamAnswer =
   | { ok: true; text: string; seconds: number; upstreamCostUsd: number }
   | { ok: false; busy: boolean };
 
+function resolveDictationUpstream(): { provider: 'platinum' | 'openai-compatible'; model: string; url: string; apiKey: string } {
+  const provider = config.KORTIX_DICTATION_PROVIDER ?? 'platinum';
+  if (provider === 'openai-compatible') {
+    const base = config.KORTIX_DICTATION_API_URL.trim().replace(/\/+$/, '');
+    const model = config.KORTIX_DICTATION_MODEL.trim() || 'whisper-1';
+    const url = base.endsWith('/audio/transcriptions') ? base : `${base}/audio/transcriptions`;
+    return { provider: 'openai-compatible', model, url, apiKey: config.KORTIX_DICTATION_API_KEY.trim() };
+  }
+  const base = config.PLATINUM_INFERENCE_URL.replace(/\/+$/, '');
+  return {
+    provider: 'platinum',
+    model: DICTATION_MODEL,
+    url: `${base}/audio/transcriptions`,
+    apiKey: config.PLATINUM_INFERENCE_API_KEY,
+  };
+}
+
 async function callWhisper(audio: Blob, extension: string, requestId: string, signal?: AbortSignal): Promise<UpstreamAnswer> {
+  const upstream = resolveDictationUpstream();
   const form = new FormData();
   form.append('file', new File([audio], `dictation.${extension}`, { type: CONTAINERS[extension] }));
-  form.append('model', DICTATION_MODEL);
+  form.append('model', upstream.model);
   form.append('response_format', 'json');
   const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
-  const base = config.PLATINUM_INFERENCE_URL.replace(/\/+$/, '');
-  const response = await fetch(`${base}/audio/transcriptions`, {
+  const response = await fetch(upstream.url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${config.PLATINUM_INFERENCE_API_KEY}`, 'x-request-id': requestId },
+    headers: { authorization: `Bearer ${upstream.apiKey}`, 'x-request-id': requestId },
     body: form,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
@@ -138,12 +160,21 @@ async function callWhisper(audio: Blob, extension: string, requestId: string, si
   const body = (await response.json().catch(() => null)) as
     | { text?: unknown; usage?: { seconds?: unknown; cost?: unknown } }
     | null;
-  const seconds = Number(body?.usage?.seconds);
-  if (!body || !Number.isFinite(seconds) || seconds < 0) {
-    // No billed duration: the answer cannot be priced, so it is not delivered for free.
-    logger.error('[dictation] upstream answered without a billed duration', { requestId });
+  if (!body) {
+    logger.error('[dictation] upstream answered with invalid JSON', { requestId });
     return { ok: false, busy: false };
   }
+  const rawSeconds = body.usage?.seconds;
+  const parsedSeconds = rawSeconds === undefined || rawSeconds === null ? Number.NaN : Number(rawSeconds);
+  const allowUnbilled = upstream.provider === 'openai-compatible' && !config.KORTIX_BILLING_INTERNAL_ENABLED;
+  if (!Number.isFinite(parsedSeconds) || parsedSeconds < 0) {
+    if (!allowUnbilled) {
+      // No billed duration: the answer cannot be priced, so it is not delivered for free.
+      logger.error('[dictation] upstream answered without a billed duration', { requestId });
+      return { ok: false, busy: false };
+    }
+  }
+  const seconds = Number.isFinite(parsedSeconds) && parsedSeconds >= 0 ? parsedSeconds : 0;
   const cost = Number(body.usage?.cost);
   return {
     ok: true,
@@ -204,6 +235,7 @@ export async function transcribeDictation(
   const requestId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   const started = performance.now();
+  const upstreamInfo = resolveDictationUpstream();
   /**
    * The request-log row: what project budgets sum (`gateway_request_logs`,
    * rolled into `gateway_spend_daily`) and what the gateway Logs tab lists.
@@ -227,7 +259,7 @@ export async function transcribeDictation(
       requestedModel: 'dictation',
       resolvedModel: 'dictation',
       provider: 'kortix',
-      upstream: { provider: 'platinum', model: DICTATION_MODEL },
+      upstream: { provider: upstreamInfo.provider, model: upstreamInfo.model },
       billingMode: 'credits',
       streaming: false,
       status: result.status,
@@ -294,7 +326,7 @@ export async function transcribeDictation(
       projectId,
       provider: 'kortix',
       model: 'dictation',
-      upstream: { provider: 'platinum', model: DICTATION_MODEL },
+      upstream: { provider: upstreamInfo.provider, model: upstreamInfo.model },
       upstreamCost: answer.upstreamCostUsd,
       finalCost: costUsd,
       billingMode: 'credits',

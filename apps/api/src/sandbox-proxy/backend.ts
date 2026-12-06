@@ -25,13 +25,13 @@ import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { timeUpstream } from '../middleware/upstream-timing';
 import {
   getProvider,
+  isProviderNotRunningError,
   type ProviderName,
   type ResolvedSandboxIngress,
   type SandboxIngressRequest,
   type SandboxIngressRoute,
 } from '../platform/providers';
 import { recoverTurnsAfterRuntimeRestart } from '../projects/session-lifecycle/runtime-restart-recovery';
-import { isPlatinumNotRunningVerdict } from '../shared/platinum-not-running';
 import { setBounded } from '../shared/bounded-cache';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
@@ -405,7 +405,7 @@ export async function wakeSandbox(externalId: string, wakeReason?: unknown): Pro
     // WAS stopped no matter what `before` read — and ensureRunning just
     // started it — so every turn open on it is over and recovery fires here
     // exactly as it does for a GET that honestly said `stopped`.
-    if (before === 'stopped' || isPlatinumNotRunningVerdict(wakeReason)) {
+    if (before === 'stopped' || (provider.isNotRunningError?.(wakeReason) ?? isProviderNotRunningError(record.provider, wakeReason))) {
       await recoverTurnsAfterRuntimeRestart({
         sandboxId: record.sandboxId,
         sessionId: record.sessionId,

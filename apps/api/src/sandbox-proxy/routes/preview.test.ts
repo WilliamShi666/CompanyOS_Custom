@@ -361,6 +361,20 @@ describe('clientResponseHeaders', () => {
     const headers = clientResponseHeaders(upstream, '');
     expect(headers.getSetCookie()).toEqual([]);
   });
+
+  test('strips bare gateway-injected content-disposition: attachment only when stripAttachmentDisposition is true', () => {
+    const bare = new Headers({ 'content-disposition': 'attachment' });
+    // Platinum / default: untouched
+    expect(clientResponseHeaders(bare, '').get('content-disposition')).toBe('attachment');
+    expect(clientResponseHeaders(bare, '', { stripAttachmentDisposition: false }).get('content-disposition')).toBe('attachment');
+    // cn-e2b capability enabled: bare attachment stripped
+    expect(clientResponseHeaders(bare, '', { stripAttachmentDisposition: true }).has('content-disposition')).toBe(false);
+    // Explicit app filename preserved even when stripAttachmentDisposition is true
+    const download = new Headers({ 'content-disposition': 'attachment; filename="report.pdf"' });
+    expect(clientResponseHeaders(download, '', { stripAttachmentDisposition: true }).get('content-disposition')).toBe(
+      'attachment; filename="report.pdf"',
+    );
+  });
 });
 
 describe('sanitizeRedirectLocation', () => {

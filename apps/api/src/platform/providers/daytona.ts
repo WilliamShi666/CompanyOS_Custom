@@ -105,8 +105,10 @@ import type {
   ResolvedEndpoint,
   ProvisioningTraits,
   ProvisioningStatus,
+  ProxyResponseClassification,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
+  SandboxProviderCapabilities,
   SandboxWorkloadType,
 } from './contract';
 
@@ -155,8 +157,60 @@ function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
+export async function classifyDaytonaProxyResponse(
+  res: Response,
+): Promise<ProxyResponseClassification | null> {
+  if (res.status >= 300 && res.status < 400) {
+    try {
+      const location = new URL(res.headers.get('location') ?? '');
+      if (
+        location.origin === 'https://api.auth.daytona.io' &&
+        location.pathname === '/user_management/authorize'
+      ) {
+        return { kind: 'auth-failed', safeToRetryWrite: false, reason: 'daytona-login-redirect' };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  if (res.status === 401) {
+    const body = await res.clone().json().catch(() => null);
+    if (
+      body?.statusCode === 401 &&
+      body?.code === 'UNAUTHORIZED' &&
+      typeof body?.message === 'string' &&
+      body.message.startsWith('unauthorized: authentication failed:')
+    ) {
+      return { kind: 'auth-failed', safeToRetryWrite: false, reason: 'daytona-unauthorized' };
+    }
+    return null;
+  }
+  if (res.status === 400) {
+    const bodyText = await res.clone().text().catch(() => '');
+    if (
+      bodyText.includes('no IP address found') ||
+      bodyText.includes('failed to get runner info')
+    ) {
+      return { kind: 'dead', safeToRetryWrite: true, reason: 'daytona-stopped-or-archived' };
+    }
+  }
+  return null;
+}
+
 export class DaytonaProvider implements SandboxProvider {
   readonly name: ProviderName = 'daytona';
+
+  readonly capabilities: SandboxProviderCapabilities = {
+    workspaceVolumes: false,
+    nativeDriveMounts: false,
+    liveVolumeAttach: false,
+    binaryPatchSwap: false,
+    appVolumes: false,
+    wsKeepaliveMs: 25_000,
+    stripAttachmentDisposition: false,
+    autoResumeOnHttp: false,
+  };
 
   readonly provisioning: ProvisioningTraits = {
     async: false,
@@ -501,6 +555,17 @@ export class DaytonaProvider implements SandboxProvider {
     }
 
     return { url: ingress.url, headers };
+  }
+
+  isNotRunningError(_err: unknown): boolean {
+    return false;
+  }
+
+  async classifyProxyResponse(
+    res: Response,
+    _ctx: { externalId: string; port: number },
+  ): Promise<ProxyResponseClassification | null> {
+    return classifyDaytonaProxyResponse(res);
   }
 
   async ensureRunning(externalId: string): Promise<void> {

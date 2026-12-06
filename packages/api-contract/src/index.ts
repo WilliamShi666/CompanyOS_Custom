@@ -153,8 +153,8 @@ export type ProjectRole = z.infer<typeof ProjectRoleSchema>;
 
 /** Every sandbox provider the current platform can select or emit. */
 // Platinum is the reference provider; Daytona is a legacy fallback (removal
-// scheduled). E2B support is discontinued.
-export const SANDBOX_PROVIDERS = ['platinum', 'daytona'] as const;
+// scheduled); cn-e2b is the domestic E2B-compatible provider. E2B support is discontinued.
+export const SANDBOX_PROVIDERS = ['platinum', 'daytona', 'cn-e2b'] as const;
 export const SandboxProviderSchema = z.enum(SANDBOX_PROVIDERS);
 export type SandboxProvider = z.infer<typeof SandboxProviderSchema>;
 

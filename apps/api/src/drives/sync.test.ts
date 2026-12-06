@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { config } from '../config';
 import type { RecordedDriveMount } from './service';
-import { isDriveSyncBox, syncMountAllows } from './sync';
+import { driveSyncEnabled, isDriveSyncBox, syncMountAllows } from './sync';
 
 const DRIVE = 'd1';
 const company: RecordedDriveMount = { driveId: DRIVE, kind: 'project', mountPath: '/drives/company', readOnly: true, subdir: '/Company' };
@@ -53,5 +54,49 @@ describe('drive sync conditional write', () => {
     const { withSyncPathLock } = await import('./sync');
     await expect(withSyncPathLock(DRIVE, '/b.md', async () => { throw new Error('storage down'); })).rejects.toThrow('storage down');
     expect(await withSyncPathLock(DRIVE, '/b.md', async () => 'ok')).toBe('ok');
+  });
+});
+
+describe('driveSyncEnabled auto-enable for object backend', () => {
+  const mutableConfig = config as unknown as {
+    KORTIX_DRIVES_SYNC: string;
+    KORTIX_DRIVE_STORAGE_BACKEND: 'auto' | 'platinum' | 'object';
+    KORTIX_DRIVE_S3_BUCKET: string;
+    PLATINUM_API_KEY: string;
+  };
+  const saved = {
+    sync: mutableConfig.KORTIX_DRIVES_SYNC,
+    backend: mutableConfig.KORTIX_DRIVE_STORAGE_BACKEND,
+    bucket: mutableConfig.KORTIX_DRIVE_S3_BUCKET,
+    platinumKey: mutableConfig.PLATINUM_API_KEY,
+  };
+
+  afterEach(() => {
+    mutableConfig.KORTIX_DRIVES_SYNC = saved.sync;
+    mutableConfig.KORTIX_DRIVE_STORAGE_BACKEND = saved.backend;
+    mutableConfig.KORTIX_DRIVE_S3_BUCKET = saved.bucket;
+    mutableConfig.PLATINUM_API_KEY = saved.platinumKey;
+  });
+
+  test('auto-enables when object backend is active and KORTIX_DRIVES_SYNC is unset', () => {
+    mutableConfig.KORTIX_DRIVES_SYNC = '';
+    mutableConfig.KORTIX_DRIVE_STORAGE_BACKEND = 'object';
+    mutableConfig.KORTIX_DRIVE_S3_BUCKET = 'cn-drives';
+    expect(driveSyncEnabled()).toBe(true);
+  });
+
+  test('stays off when platinum backend is active and KORTIX_DRIVES_SYNC is unset', () => {
+    mutableConfig.KORTIX_DRIVES_SYNC = '';
+    mutableConfig.KORTIX_DRIVE_STORAGE_BACKEND = 'auto';
+    mutableConfig.PLATINUM_API_KEY = 'pt_test';
+    mutableConfig.KORTIX_DRIVE_S3_BUCKET = '';
+    expect(driveSyncEnabled()).toBe(false);
+  });
+
+  test('explicit KORTIX_DRIVES_SYNC=off disables sync even on object backend', () => {
+    mutableConfig.KORTIX_DRIVES_SYNC = 'off';
+    mutableConfig.KORTIX_DRIVE_STORAGE_BACKEND = 'object';
+    mutableConfig.KORTIX_DRIVE_S3_BUCKET = 'cn-drives';
+    expect(driveSyncEnabled()).toBe(false);
   });
 });

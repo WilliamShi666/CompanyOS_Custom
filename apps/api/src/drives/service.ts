@@ -55,6 +55,7 @@ import {
 } from './folders';
 import {
   DRIVE_MOVING_MESSAGE,
+  type DriveStorageBackendKind,
   type DriveVolume,
   DriveStorageError,
   attachSandboxVolume,
@@ -66,6 +67,7 @@ import {
   knownVolumeType,
   moveVolumeFile,
   openDriveVolume,
+  resolveDriveStorageBackendKind,
   sandboxMountLimit,
   sandboxMountPaths,
   sandboxVolumeMounts,
@@ -171,18 +173,23 @@ export async function openConflictCounts(driveIds: string[]): Promise<Map<string
 }
 
 /** The drive's volume as every storage call addresses it: by name, in its region, fenced while it moves. */
-export function driveVolume(drive: Pick<DriveRow, 'platinumVolumeName' | 'platinumVolumeRegion' | 'platinumVolumeMove'>): DriveVolume {
+export function driveVolume(
+  drive: Pick<DriveRow, 'platinumVolumeName' | 'platinumVolumeRegion' | 'platinumVolumeMove'> & { storageBackend?: string | null },
+): DriveVolume {
   const move = drive.platinumVolumeMove;
+  const backend: DriveStorageBackendKind | undefined =
+    drive.storageBackend === 'object' ? 'object' : drive.storageBackend === 'platinum' ? 'platinum' : undefined;
   return {
     name: drive.platinumVolumeName,
     region: drive.platinumVolumeRegion ?? null,
+    ...(backend ? { backend } : {}),
     ...(move && !move.finished_at ? { moving: true } : {}),
   };
 }
 
 /** Volume stats, best effort: a slow or failed lookup reads as null. */
 export async function driveStats(drive: DriveRow): Promise<VolumeInfo | null> {
-  if (!driveStorageAvailable() || !drive.platinumVolumeId) return null;
+  if (!driveStorageAvailable() || (!drive.platinumVolumeId && drive.storageBackend !== 'object')) return null;
   return getDriveVolume(driveVolume(drive), AbortSignal.timeout(3_000)).catch(() => null);
 }
 
@@ -212,6 +219,7 @@ export async function ensureProjectDrive(accountId: string, projectId: string): 
   if (existing) return existing;
   const driveId = crypto.randomUUID();
   const [project] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  const storageBackend = resolveDriveStorageBackendKind();
   const [created] = await db
     .insert(drives)
     .values({
@@ -221,7 +229,9 @@ export async function ensureProjectDrive(accountId: string, projectId: string): 
       kind: 'project',
       name: PROJECT_DRIVE_NAME,
       platinumVolumeName: driveVolumeName(driveId),
-      platinumVolumeRegion: resolveSessionSandboxRegion(project?.metadata ?? null) ?? null,
+      platinumVolumeId: storageBackend === 'object' ? `obj:${driveId}` : null,
+      platinumVolumeRegion: storageBackend === 'object' ? null : (resolveSessionSandboxRegion(project?.metadata ?? null) ?? null),
+      storageBackend: storageBackend ?? 'platinum',
     })
     .onConflictDoNothing()
     .returning();
@@ -259,7 +269,7 @@ export async function openVolumeFor(drive: DriveRow, signal?: AbortSignal): Prom
 
 /** A read: a drive with no volume yet (or none on this storage account) answers `empty`. */
 export async function readDriveVolume<T>(drive: DriveRow, op: (volume: DriveVolume) => Promise<T>, empty: () => T): Promise<T> {
-  if (!drive.platinumVolumeId) return empty();
+  if (!drive.platinumVolumeId && drive.storageBackend !== 'object') return empty();
   try {
     return await op(driveVolume(drive));
   } catch (err) {

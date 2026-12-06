@@ -1,7 +1,14 @@
 import { config, KNOWN_PROVIDERS } from '../../config';
-import type { ProviderName, SandboxProvider } from './contract';
-import { DaytonaProvider } from './daytona';
-import { PlatinumProvider } from './platinum';
+import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
+import type {
+  ProviderName,
+  ProxyResponseClassification,
+  SandboxProvider,
+  SandboxProviderCapabilities,
+} from './contract';
+import { classifyCnE2bProxyResponseStateless, CnE2bProvider } from './cn-e2b';
+import { classifyDaytonaProxyResponse, DaytonaProvider } from './daytona';
+import { classifyPlatinumProxyResponse, PlatinumProvider } from './platinum';
 
 export * from './contract';
 
@@ -35,6 +42,12 @@ export function getProvider(name: ProviderName): SandboxProvider {
       }
       provider = new DaytonaProvider();
       break;
+    case 'cn-e2b':
+      if (!config.CN_SANDBOX_API_KEY) {
+        throw new Error('cn-e2b provider requires CN_SANDBOX_API_KEY to be set.');
+      }
+      provider = new CnE2bProvider();
+      break;
     default: {
       const exhaustive: never = name;
       throw new Error(`Unknown sandbox provider: ${exhaustive}`);
@@ -65,4 +78,39 @@ export function tryGetProvider(name: string): SandboxProvider | null {
   } catch {
     return null;
   }
+}
+
+export function providerCapabilities(name: string): SandboxProviderCapabilities | undefined {
+  return tryGetProvider(name)?.capabilities;
+}
+
+/**
+ * Provider-agnostic error classification with a stateless fallback when the
+ * provider client is unconfigured (e.g. unit tests with mocked config).
+ */
+export function isProviderNotRunningError(name: string, err: unknown): boolean {
+  const provider = tryGetProvider(name);
+  if (provider?.isNotRunningError) return provider.isNotRunningError(err);
+  if (name === 'daytona') return isPlatinumNotRunningVerdict(err);
+  if (name === 'platinum') return isPlatinumNotRunningVerdict(err);
+  return false;
+}
+
+/**
+ * Provider-agnostic proxy response classification with a stateless fallback for
+ * unconfigured unit-test environments (e.g. mocked `config` without API keys).
+ */
+export async function classifyProviderProxyResponse(
+  name: string,
+  res: Response,
+  ctx: { externalId: string; port: number },
+): Promise<ProxyResponseClassification | null> {
+  const provider = tryGetProvider(name);
+  if (provider?.classifyProxyResponse) {
+    return provider.classifyProxyResponse(res, ctx);
+  }
+  if (name === 'platinum') return classifyPlatinumProxyResponse(res);
+  if (name === 'daytona') return classifyDaytonaProxyResponse(res);
+  if (name === 'cn-e2b') return classifyCnE2bProxyResponseStateless(res);
+  return null;
 }

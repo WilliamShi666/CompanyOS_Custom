@@ -21,6 +21,7 @@ import { MAX_VOLUME_GB, type AppMount } from '@kortix/shared/app-config';
 import { and, asc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { logger } from '../lib/logger';
+import { providerCapabilities } from '../platform/providers';
 import { db } from '../shared/db';
 import { AppVolumeStoreError, appVolumeStore, type AppVolumeInfo } from './volume-store';
 
@@ -39,9 +40,9 @@ export class AppVolumeError extends Error {
   }
 }
 
-/** Volumes live on Platinum only. */
+/** Volumes live on providers whose capabilities include `appVolumes`. */
 export function appVolumesSupported(provider: string): boolean {
-  return provider === 'platinum';
+  return providerCapabilities(provider)?.appVolumes ?? provider === 'platinum';
 }
 
 export type ReleaseProviderChoice =
@@ -49,12 +50,14 @@ export type ReleaseProviderChoice =
   | { ok: false; provider: string };
 
 /**
- * The provider a release deploys to. A named provider wins. Otherwise every
- * App release takes Platinum when it is configured: Apps run on Platinum, and
- * a release without mounts is stateless, so an App on another provider moves
- * on its next release. Without Platinum an App keeps the provider of its
- * latest release; else `null` leaves the platform default to the deployment
- * worker. Mounts on a provider other than Platinum are refused.
+ * The provider a release deploys to:
+ * 1. An explicit `requested` provider wins.
+ * 2. Releases with mounts require a volume-capable provider (`previous` if it
+ *    supports volumes, else `'platinum'` when enabled, else `platformDefault`
+ *    which fails closed).
+ * 3. Mountless releases keep Platinum-first behavior when
+ *    `platformDefault === 'platinum'` and `platinumEnabled`, otherwise keep
+ *    `previous` or return `null` so the worker picks `platformDefault`.
  */
 export function chooseReleaseProvider(input: {
   requested?: string | null;
@@ -62,15 +65,35 @@ export function chooseReleaseProvider(input: {
   previous?: string | null;
   platinumEnabled: boolean;
   platformDefault: string;
+  providerSupportsVolumes?: (provider: string) => boolean;
 }): ReleaseProviderChoice {
   const { requested, hasMounts, previous, platinumEnabled, platformDefault } = input;
-  let provider: string | null = requested ?? null;
-  if (!provider && platinumEnabled) provider = 'platinum';
-  if (!provider) provider = previous ?? null;
-  if (hasMounts && !appVolumesSupported(provider ?? platformDefault)) {
-    return { ok: false, provider: provider ?? platformDefault };
+  const supportsVolumes = input.providerSupportsVolumes ?? appVolumesSupported;
+
+  if (requested) {
+    if (hasMounts && !supportsVolumes(requested)) {
+      return { ok: false, provider: requested };
+    }
+    return { ok: true, provider: requested };
   }
-  return { ok: true, provider };
+
+  if (hasMounts) {
+    const candidate =
+      previous && supportsVolumes(previous)
+        ? previous
+        : platinumEnabled
+          ? 'platinum'
+          : platformDefault;
+    if (!supportsVolumes(candidate)) {
+      return { ok: false, provider: candidate };
+    }
+    return { ok: true, provider: candidate };
+  }
+
+  if (platformDefault === 'platinum' && platinumEnabled) {
+    return { ok: true, provider: 'platinum' };
+  }
+  return { ok: true, provider: previous ?? null };
 }
 
 /** The Platinum volume name: environments share a provider org, not a database. */

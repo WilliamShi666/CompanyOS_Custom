@@ -17,6 +17,32 @@ test('ALLOWED_SANDBOX_PROVIDERS=platinum makes Platinum the active provider', as
   expect(config.getDefaultProvider()).toBe('platinum');
   const p = m.getProvider('platinum');
   expect(p.name).toBe('platinum');
+  expect(p.capabilities).toEqual({
+    workspaceVolumes: true,
+    nativeDriveMounts: true,
+    liveVolumeAttach: true,
+    binaryPatchSwap: true,
+    appVolumes: true,
+    wsKeepaliveMs: 25_000,
+    stripAttachmentDisposition: false,
+    autoResumeOnHttp: false,
+  });
+  expect(await p.classifyProxyResponse!(
+    new Response(null, { status: 404, headers: { 'x-pt-edge-verdict': 'port-not-exposed' } }),
+    { externalId: 'sbx-1', port: 3000 },
+  )).toEqual({ kind: 'port-not-exposed', safeToRetryWrite: true, reason: 'port-not-exposed' });
+  expect(await p.classifyProxyResponse!(
+    new Response(null, { status: 502, headers: { 'x-pt-edge-verdict': 'upstream-refused' } }),
+    { externalId: 'sbx-1', port: 8000 },
+  )).toEqual({ kind: 'edge-refused', safeToRetryWrite: true, reason: 'upstream-refused' });
+  expect(await p.classifyProxyResponse!(
+    new Response('ok', { status: 200 }),
+    { externalId: 'sbx-1', port: 3000 },
+  )).toBeNull();
+  const notRunningErr = new Error('platinum POST /expose -> 409 {"code":"sandbox_not_running"}');
+  notRunningErr.name = 'PlatinumSandboxNotRunningError';
+  expect(p.isNotRunningError!(notRunningErr)).toBe(true);
+  expect(p.isNotRunningError!(new Error('connect ETIMEDOUT'))).toBe(false);
 });
 
 test('getProvider(platinum) throws without PLATINUM_API_KEY (fail-closed)', async () => {

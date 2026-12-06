@@ -69,6 +69,7 @@ export const sandboxProviderEnum = kortixSchema.enum('sandbox_provider', [
   'daytona',
   'platinum',
   'e2b',
+  'cn-e2b',
 ]);
 
 export const projectStatusEnum = kortixSchema.enum('project_status', ['active', 'archived']);
@@ -9506,6 +9507,8 @@ export const drives = kortixSchema.table('drives', {
   indexHead: text('index_head'),
   /** When the indexer last compared the volume head with `index_head`; null = due now. */
   indexCheckedAt: timestamp('index_checked_at', { withTimezone: true }),
+  /** 'platinum' (or null for legacy rows) vs 'object' (ObjectStore + Postgres). */
+  storageBackend: text('storage_backend'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -10897,4 +10900,100 @@ export const rateLimitLeases = kortixSchema.table('rate_limit_leases', {
 }, (table) => [
   primaryKey({ columns: [table.leaseKey, table.ownerId], name: 'rate_limit_leases_pkey' }),
   index('idx_rate_limit_leases_expires_at').on(table.expiresAt),
+]).enableRLS();
+
+// ─── Object-Store Drives (Phase 2) ──────────────────────────────────────────
+
+export interface DriveUploadPlanRecord {
+  files: Array<{ path: string; size: number; blocks: string[] }>;
+  overwrite: boolean;
+}
+
+/**
+ * Live file and folder tree for drives backed by `ObjectDriveStorageBackend`
+ * (`drives.storage_backend = 'object'`). RLS enabled, no policies (API service
+ * role only).
+ */
+export const driveEntries = kortixSchema.table('drive_entries', {
+  driveId: uuid('drive_id')
+    .notNull()
+    .references(() => drives.driveId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  parentDir: text('parent_dir').notNull(),
+  entryType: text('entry_type').notNull(),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }).default(0).notNull(),
+  blobKey: text('blob_key'),
+  contentSha256: text('content_sha256'),
+  etag: text('etag').notNull(),
+  mode: integer('mode').default(0o644).notNull(),
+  mtimeMs: bigint('mtime_ms', { mode: 'number' }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.driveId, table.path] }),
+  index('idx_drive_entries_drive_parent').on(table.driveId, table.parentDir, table.path),
+  index('idx_drive_entries_drive_prefix').on(table.driveId, table.path),
+  check('drive_entries_type', sql`${table.entryType} in ('file', 'dir')`),
+]).enableRLS();
+
+/**
+ * Append-only commit log for drives backed by `ObjectDriveStorageBackend`.
+ * Supports head tracking, commit listing, and point-in-time restore.
+ */
+export const driveCommits = kortixSchema.table('drive_commits', {
+  commitId: uuid('commit_id').defaultRandom().primaryKey(),
+  driveId: uuid('drive_id')
+    .notNull()
+    .references(() => drives.driveId, { onDelete: 'cascade' }),
+  parentId: uuid('parent_id'),
+  kind: text('kind').default('api_write').notNull(),
+  authorKind: text('author_kind').default('system').notNull(),
+  authorId: text('author_id'),
+  changedPaths: integer('changed_paths').default(0).notNull(),
+  deletedPaths: integer('deleted_paths').default(0).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_drive_commits_drive_created').on(table.driveId, table.createdAt),
+]).enableRLS();
+
+/**
+ * Point-in-time entry snapshots per commit for drives backed by
+ * `ObjectDriveStorageBackend`.
+ */
+export const driveEntryVersions = kortixSchema.table('drive_entry_versions', {
+  commitId: uuid('commit_id')
+    .notNull()
+    .references(() => driveCommits.commitId, { onDelete: 'cascade' }),
+  driveId: uuid('drive_id')
+    .notNull()
+    .references(() => drives.driveId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  op: text('op').notNull(),
+  entryType: text('entry_type').notNull(),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }).default(0).notNull(),
+  blobKey: text('blob_key'),
+  contentSha256: text('content_sha256'),
+  etag: text('etag'),
+  mode: integer('mode').default(0o644).notNull(),
+  mtimeMs: bigint('mtime_ms', { mode: 'number' }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.commitId, table.path] }),
+  index('idx_drive_entry_versions_drive_path').on(table.driveId, table.path),
+  check('drive_entry_versions_op', sql`${table.op} in ('put', 'delete', 'mkdir')`),
+]).enableRLS();
+
+/**
+ * Stateful chunked/block upload sessions for `ObjectDriveStorageBackend`.
+ */
+export const driveUploads = kortixSchema.table('drive_uploads', {
+  uploadId: text('upload_id').primaryKey(),
+  driveId: uuid('drive_id')
+    .notNull()
+    .references(() => drives.driveId, { onDelete: 'cascade' }),
+  planJson: jsonb('plan_json').$type<DriveUploadPlanRecord>().notNull(),
+  receivedBlocks: jsonb('received_blocks').$type<Record<string, number>>().default({}).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_drive_uploads_drive').on(table.driveId),
+  index('idx_drive_uploads_expires').on(table.expiresAt),
 ]).enableRLS();

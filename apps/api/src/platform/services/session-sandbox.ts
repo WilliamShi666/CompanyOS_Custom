@@ -462,9 +462,9 @@ interface SessionProvisionContext {
   // copied in and synced by the box's daemon instead of failing to boot.
   drivesSyncAllowed: boolean;
   // A My Kortix box mounts no Files, except in a space thread with `chat` on:
-  // there it mounts them on Platinum like any session (its thread files,
-  // memory/thread-files.ts). Off Platinum it boots without them, as before.
+  // there it mounts them on Platinum or syncs them on non-Platinum when enabled.
   myKortixSpaceDrives?: boolean;
+  myKortixSpaceSyncAllowed?: boolean;
 }
 
 /** Insert the `provisioning` row, or claim an authorized recovery placeholder. */
@@ -639,6 +639,8 @@ export async function provisionSessionSandbox(opts: {
     (await import('../../drives/service')
       .then((m) => m.sessionDriveMountEnabled() && m.sessionMountsSpaceFiles(projectId, sandboxId))
       .catch(() => false));
+  const myKortixSpaceSyncAllowed =
+    myKortixSpaceDrives && (await import('../../drives/sync').then((m) => m.driveSyncEnabled()).catch(() => false));
   const resolveImage = (
     gitProject: GitBackedProject,
     targetProvider: string,
@@ -804,6 +806,7 @@ export async function provisionSessionSandbox(opts: {
       drivesRequirePlatinum,
       drivesSyncAllowed,
       myKortixSpaceDrives,
+      myKortixSpaceSyncAllowed,
     },
     state,
   );
@@ -886,7 +889,9 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
         reservedSlots: state.workspaceVolume ? 1 : 0,
       }),
     );
-  if (drivesRequirePlatinum && providerName !== 'platinum' && drivesSyncAllowed) {
+  const shouldSyncDrives =
+    (drivesRequirePlatinum && drivesSyncAllowed) || Boolean(myKortixSpaceDrives && ctx.myKortixSpaceSyncAllowed);
+  if (shouldSyncDrives && providerName !== 'platinum') {
     if (!state.driveMountsResolved) {
       state.driveMounts = await planDrives();
       state.driveMountsResolved = true;
@@ -970,14 +975,15 @@ async function recordAttemptBoot(
   state: SessionProvisionState,
   result: ProvisionResult,
 ): Promise<AttemptBoxMetadata> {
-  const { providerCreateInput, drivesSyncAllowed } = ctx;
+  const { providerCreateInput, drivesSyncAllowed, myKortixSpaceSyncAllowed } = ctx;
   const { providerName } = state;
   // Folders storage refused at the create: the box booted without them.
   const dropped = droppedFolderMounts(state.driveMounts, result);
   const driveMounts = dropped.length ? withoutDroppedFolders(state.driveMounts!, dropped) : state.driveMounts;
   // What this sandbox really mounted: the session's drive chip reads it back.
+  const syncActive = drivesSyncAllowed || Boolean(myKortixSpaceSyncAllowed);
   const mountedDrives =
-    driveMounts && (providerCreateInput.volumes || (providerName !== 'platinum' && drivesSyncAllowed))
+    driveMounts && (providerCreateInput.volumes || (providerName !== 'platinum' && syncActive))
       ? driveMounts.mounts
       : [];
   // And the folders it does not mount (past its mount slots, Files in another

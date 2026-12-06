@@ -93,9 +93,17 @@ RUN printf '{"name":"kortix-cli-build","private":true,"workspaces":["apps/cli","
 
 # ─── Stage 3: runtime ───────────────────────────────────────────────────
 
-FROM ubuntu:24.04
+ARG DOCKER_MIRROR=""
+FROM ${DOCKER_MIRROR:+${DOCKER_MIRROR}/library/}ubuntu:24.04
 
+ARG CN_MIRROR=0
 ENV DEBIAN_FRONTEND=noninteractive
+RUN if [ "${CN_MIRROR}" = "1" ]; then \
+        sed -i 's|http://archive.ubuntu.com|http://mirrors.aliyun.com|g; s|http://security.ubuntu.com|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true; \
+        printf '%s\n' 'registry=https://registry.npmmirror.com' > /etc/npmrc; \
+        printf '%s\n' '[global]' 'index-url = https://mirrors.aliyun.com/pypi/simple/' > /etc/pip.conf; \
+        mkdir -p /etc/uv && printf '%s\n' 'index-url = "https://mirrors.aliyun.com/pypi/simple/"' > /etc/uv/uv.toml; \
+    fi
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl git gzip libatomic1 sudo tmux iproute2 iputils-arping util-linux \
@@ -416,6 +424,7 @@ RUN if [ -f /opt/kortix/pi-agent/settings.json ]; then /usr/local/bin/kortix-age
     && /usr/local/bin/kortix-agent bake-runtime-assets-state
 WORKDIR /workspace
 
+# Port 49983 is reserved for cn-e2b/ACS Gen-2 envd — never bind it here.
 EXPOSE 8000
 
 ENTRYPOINT ["/usr/local/bin/kortix-entrypoint"]

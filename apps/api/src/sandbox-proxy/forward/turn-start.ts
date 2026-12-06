@@ -44,7 +44,7 @@ import { MEMORY_TURN_SYSTEM_MAX_CHARS } from '@kortix/api-contract';
 import { isMemoryTurnRoute, memoryChannelsOn, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem } from '../../memory/turn-body';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
-import { isPlatinumConfigured } from '../../shared/platinum';
+import { driveStorageAvailable } from '../../drives/volumes';
 import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
 import type { ForwardRequest, ForwardState } from './context';
 
@@ -374,7 +374,7 @@ export async function syncEnvBeforeTurnStart(
  * memory list. Any failure: the body goes on with what was built.
  * `/steer` never passes here (the API posts it to the box directly).
  */
-async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Promise<void> {
+export async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Promise<void> {
   // Once per request: a retry attempt keeps the body the first attempt built.
   if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return;
   state.memoryLayersChecked = true;
@@ -412,7 +412,7 @@ async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Pr
     const myKortix = isMyKortixAgentName(req.record.agentName);
     if (myKortix && myKortixTurnMemory(where?.space ?? null, isMyKortixAgentName) === 'personal') {
       const [memory, board] = await Promise.all([
-        isPlatinumConfigured()
+        driveStorageAvailable()
           ? import('../../memory/my-memory').then(({ myKortixMemoryTurn }) => myKortixMemoryTurn(req.record.projectId, sessionId, req.userId))
           : null,
         chatThreadBoardTurn(req.record.projectId, sessionId, req.userId),

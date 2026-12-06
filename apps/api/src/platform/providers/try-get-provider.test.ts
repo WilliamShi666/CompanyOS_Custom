@@ -12,10 +12,14 @@ describe('tryGetProvider', () => {
     expect(tryGetProvider('e2b')).toBeNull();
   });
 
+  test('returns null for cn-e2b while uninitialized in Phase 0', () => {
+    expect(tryGetProvider('cn-e2b')).toBeNull();
+  });
+
   test('never throws, whatever the provider string', () => {
     // Disabled providers (API key unset) throw inside getProvider; tryGetProvider
     // converts every such failure to null.
-    for (const name of ['platinum', 'daytona', 'e2b', '', 'garbage']) {
+    for (const name of ['platinum', 'daytona', 'cn-e2b', 'e2b', '', 'garbage']) {
       expect(() => tryGetProvider(name)).not.toThrow();
     }
   });

@@ -70,10 +70,12 @@ import type {
   ProvisionResult,
   ProvisioningStatus,
   ProvisioningTraits,
+  ProxyResponseClassification,
   ResolvedEndpoint,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
   SandboxProvider,
+  SandboxProviderCapabilities,
   SandboxStartOptions,
   SandboxStatus,
 } from './contract';
@@ -561,8 +563,32 @@ function isNameTakenConflict(error: unknown): boolean {
   return http.status === 409 && http.code === 'name_taken';
 }
 
+export function classifyPlatinumProxyResponse(
+  res: Response,
+): ProxyResponseClassification | null {
+  const verdict = res.headers.get('x-pt-edge-verdict');
+  if (res.status === 404 && verdict === 'port-not-exposed') {
+    return { kind: 'port-not-exposed', safeToRetryWrite: true, reason: verdict };
+  }
+  if ((res.status === 502 || res.status === 503) && verdict !== null) {
+    return { kind: 'edge-refused', safeToRetryWrite: true, reason: verdict };
+  }
+  return null;
+}
+
 export class PlatinumProvider implements SandboxProvider {
   readonly name: ProviderName = 'platinum';
+
+  readonly capabilities: SandboxProviderCapabilities = {
+    workspaceVolumes: true,
+    nativeDriveMounts: true,
+    liveVolumeAttach: true,
+    binaryPatchSwap: true,
+    appVolumes: true,
+    wsKeepaliveMs: 25_000,
+    stripAttachmentDisposition: false,
+    autoResumeOnHttp: false,
+  };
 
   readonly provisioning: ProvisioningTraits = {
     async: false,
@@ -1605,6 +1631,17 @@ export class PlatinumProvider implements SandboxProvider {
     }
 
     return { url: ingress.url, headers };
+  }
+
+  isNotRunningError(err: unknown): boolean {
+    return isPlatinumNotRunningVerdict(err);
+  }
+
+  async classifyProxyResponse(
+    res: Response,
+    _ctx: { externalId: string; port: number },
+  ): Promise<ProxyResponseClassification | null> {
+    return classifyPlatinumProxyResponse(res);
   }
 
   async ensureRunning(externalId: string, wakeReason?: unknown): Promise<void> {

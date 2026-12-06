@@ -47,7 +47,7 @@ process.env.GIT_NO_LAZY_FETCH = '1';
 // removal is scheduled, existing Daytona sessions keep working for now, and it
 // gets no new features and no support guarantee. E2B support is discontinued;
 // the DB enum keeps `e2b` only so legacy rows stay readable.
-export type SandboxProviderName = 'platinum' | 'daytona';
+export type SandboxProviderName = 'platinum' | 'daytona' | 'cn-e2b';
 type InternalKortixEnv = 'dev' | 'staging' | 'prod' | 'preview';
 
 // ─── Zod Helpers ────────────────────────────────────────────────────────────
@@ -207,6 +207,7 @@ const envSchema = z.object({
   // whose DNS does not fit that shape. A deployment with neither keeps previews
   // on the path proxy. See sandbox-proxy/preview-hosts.ts.
   KORTIX_PREVIEW_BASE_DOMAIN: optStr,
+  KORTIX_APPS_BASE_DOMAIN: optStr,
   // Self-host alias domains (KORTIX_DOMAIN_ALIASES, derived by the CLI): extra
   // Apps / preview base domains this deployment also serves, comma-separated.
   // Hosts under them resolve exactly like hosts under the primary base, so
@@ -714,6 +715,21 @@ const envSchema = z.object({
   // a shared volume has no commits, so it has no version history. A drive that
   // is already shared stays shared either way.
   KORTIX_SHARED_DRIVES: optBoolFalse,
+  // ── Object-store Drives & Memory backend (Phase 2) ──────────────────────
+  KORTIX_DRIVE_STORAGE_BACKEND: z
+    .enum(['auto', 'platinum', 'object'])
+    .optional()
+    .default('auto'),
+  KORTIX_DRIVE_S3_BUCKET: optStr,
+  KORTIX_DRIVE_S3_REGION: optStrDefault('cn-hangzhou'),
+  KORTIX_DRIVE_S3_ENDPOINT: optUrl(''),
+  KORTIX_DRIVE_S3_PUBLIC_ENDPOINT: optUrl(''),
+  KORTIX_DRIVE_S3_FORCE_PATH_STYLE: optBoolFalse,
+  KORTIX_DRIVE_S3_PREFIX: optStrDefault('drives/'),
+  KORTIX_DRIVE_S3_ACCESS_KEY_ID: optStr,
+  KORTIX_DRIVE_S3_SECRET_ACCESS_KEY: optStr,
+  KORTIX_DRIVE_MAX_BYTES_PER_VOLUME: optInt(50 * 1024 * 1024 * 1024),
+  KORTIX_DRIVE_MAX_FILE_BYTES: optInt(10 * 1024 * 1024 * 1024),
   // Stateless sandboxes kill switch. `off` (or 0/false/no): no new session gets
   // a /workspace volume. Unset, `on` or anything else: every new Platinum
   // session gets one (the default since 2026-11-23). A session that already
@@ -897,6 +913,42 @@ const envSchema = z.object({
   PLATINUM_API_URL_LOCAL: optStr,
   PLATINUM_API_KEY_LOCAL: optStr,
 
+  // ── Domestic E2B-compatible sandbox provider (cn-e2b, Phase 1 runtime) ──
+  CN_SANDBOX_PRESET: z
+    .enum([
+      'aliyun-acs',
+      'tencent-ags',
+      'ppio',
+      'huawei-agentsphere',
+      'baidu-ax',
+      'ucloud',
+      'cubesandbox',
+      'custom',
+    ])
+    .optional()
+    .default('aliyun-acs'),
+  CN_SANDBOX_API_KEY: optStr,
+  CN_SANDBOX_API_URL: optUrl(''),
+  CN_SANDBOX_DOMAIN: optStr,
+  CN_SANDBOX_TEMPLATE: optStr,
+  CN_SANDBOX_MYKORTIX_TEMPLATE: optStr,
+  CN_SANDBOX_TEMPLATE_QUOTA: optInt(100),
+  CN_SANDBOX_PRIVATE_TRAFFIC: optBoolTrue,
+  CN_SANDBOX_AUTO_RESUME: optBoolTrue,
+  CN_SANDBOX_WS_ROTATE_MS: optInt(48_000),
+  CN_SANDBOX_DEFAULT_CPU: optInt(4),
+  CN_SANDBOX_DEFAULT_MEMORY_GB: optInt(8),
+  CN_SANDBOX_DEFAULT_DISK_GB: optInt(20),
+  CN_SANDBOX_ALIYUN_ACCESS_KEY_ID: optStr,
+  CN_SANDBOX_ALIYUN_ACCESS_KEY_SECRET: optStr,
+  CN_SANDBOX_ALIYUN_REGION: optStrDefault('cn-hangzhou'),
+  CN_SANDBOX_ALIYUN_TEAM_ID: optStr,
+  CN_SANDBOX_ACR_REGISTRY: optStr,
+  CN_SANDBOX_ACR_NAMESPACE: optStr,
+  CN_SANDBOX_ACR_USERNAME: optStr,
+  CN_SANDBOX_ACR_PASSWORD: optStr,
+  CN_SANDBOX_DOCKER_MIRROR: optStrDefault('docker.m.daocloud.io'),
+
   // ── Sandbox Platform ──────────────────────────────────────────────────────
   // Public API base URL, without a route suffix. Auto-derived from PORT in local mode.
   KORTIX_URL: optStr,
@@ -1024,6 +1076,13 @@ const envSchema = z.object({
   KORTIX_FEEDBACK_REQS_PER_MIN: optInt(10),
   // Composer dictations per user per minute (POST /v1/projects/:id/dictation).
   KORTIX_DICTATION_REQS_PER_MIN: optInt(20),
+  KORTIX_DICTATION_PROVIDER: z
+    .enum(['platinum', 'openai-compatible', 'disabled'])
+    .optional()
+    .default('platinum'),
+  KORTIX_DICTATION_API_URL: optUrl(''),
+  KORTIX_DICTATION_API_KEY: optStr,
+  KORTIX_DICTATION_MODEL: optStrDefault('whisper-1'),
   KORTIX_LLM_ROUTER_REQS_PER_MIN_FREE: optInt(60),
   KORTIX_LLM_ROUTER_REQS_PER_MIN_PAID: optInt(600),
   // Per-credential bound on the LLM gateway mount (/v1/llm and its
@@ -1196,7 +1255,7 @@ type EnvIssue = { var: string; message: string; level: 'error' | 'warn' };
 // ALLOWED_SANDBOX_PROVIDERS — adding a new provider is a one-place change
 // here plus a case in `getProvider()` in platform/providers/index.ts.
 // `e2b` is not listed: E2B support is discontinued, so the entry is ignored.
-export const KNOWN_PROVIDERS: readonly SandboxProviderName[] = ['platinum', 'daytona'] as const;
+export const KNOWN_PROVIDERS: readonly SandboxProviderName[] = ['platinum', 'daytona', 'cn-e2b'] as const;
 
 /**
  * Parse comma-separated provider list (e.g. "platinum,daytona"). `fallback` is
@@ -1312,6 +1371,14 @@ function validateEnv(): z.infer<typeof envSchema> {
       issues.push({
         var: 'PLATINUM_API_URL',
         message: `Required when ALLOWED_SANDBOX_PROVIDERS includes "platinum"${providerKeySuffix}`,
+        level: providerKeyLevel,
+      });
+  }
+  if (providers.includes('cn-e2b')) {
+    if (!raw.CN_SANDBOX_API_KEY)
+      issues.push({
+        var: 'CN_SANDBOX_API_KEY',
+        message: `Required when ALLOWED_SANDBOX_PROVIDERS includes "cn-e2b"${providerKeySuffix}`,
         level: providerKeyLevel,
       });
   }
@@ -1524,6 +1591,7 @@ export const config = {
   // blank value must not turn into an instance called "".
   KORTIX_INSTANCE_ID: env.KORTIX_INSTANCE_ID || undefined,
   KORTIX_PREVIEW_BASE_DOMAIN: env.KORTIX_PREVIEW_BASE_DOMAIN,
+  KORTIX_APPS_BASE_DOMAIN: env.KORTIX_APPS_BASE_DOMAIN,
   KORTIX_APPS_BASE_DOMAIN_ALIASES: env.KORTIX_APPS_BASE_DOMAIN_ALIASES,
   KORTIX_DOMAIN_ALIASES: env.KORTIX_DOMAIN_ALIASES,
   KORTIX_PREVIEW_BASE_DOMAIN_ALIASES: env.KORTIX_PREVIEW_BASE_DOMAIN_ALIASES,
@@ -1699,6 +1767,17 @@ export const config = {
   KORTIX_DRIVES_SESSION_MOUNT: env.KORTIX_DRIVES_SESSION_MOUNT,
   KORTIX_DRIVES_SYNC: env.KORTIX_DRIVES_SYNC,
   KORTIX_SHARED_DRIVES: env.KORTIX_SHARED_DRIVES,
+  KORTIX_DRIVE_STORAGE_BACKEND: env.KORTIX_DRIVE_STORAGE_BACKEND,
+  KORTIX_DRIVE_S3_BUCKET: env.KORTIX_DRIVE_S3_BUCKET,
+  KORTIX_DRIVE_S3_REGION: env.KORTIX_DRIVE_S3_REGION,
+  KORTIX_DRIVE_S3_ENDPOINT: env.KORTIX_DRIVE_S3_ENDPOINT,
+  KORTIX_DRIVE_S3_PUBLIC_ENDPOINT: env.KORTIX_DRIVE_S3_PUBLIC_ENDPOINT,
+  KORTIX_DRIVE_S3_FORCE_PATH_STYLE: env.KORTIX_DRIVE_S3_FORCE_PATH_STYLE,
+  KORTIX_DRIVE_S3_PREFIX: env.KORTIX_DRIVE_S3_PREFIX,
+  KORTIX_DRIVE_S3_ACCESS_KEY_ID: env.KORTIX_DRIVE_S3_ACCESS_KEY_ID,
+  KORTIX_DRIVE_S3_SECRET_ACCESS_KEY: env.KORTIX_DRIVE_S3_SECRET_ACCESS_KEY,
+  KORTIX_DRIVE_MAX_BYTES_PER_VOLUME: env.KORTIX_DRIVE_MAX_BYTES_PER_VOLUME,
+  KORTIX_DRIVE_MAX_FILE_BYTES: env.KORTIX_DRIVE_MAX_FILE_BYTES,
   KORTIX_WORKSPACE_VOLUMES: env.KORTIX_WORKSPACE_VOLUMES,
   KORTIX_PLATINUM_US_REGION_DEFAULT: env.KORTIX_PLATINUM_US_REGION_DEFAULT,
   KORTIX_PROJECT_SNAPSHOT_MODE: env.KORTIX_PROJECT_SNAPSHOT_MODE,
@@ -1765,6 +1844,28 @@ export const config = {
   PLATINUM_TEMPLATE: env.PLATINUM_TEMPLATE,
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
+  CN_SANDBOX_PRESET: env.CN_SANDBOX_PRESET,
+  CN_SANDBOX_API_KEY: env.CN_SANDBOX_API_KEY,
+  CN_SANDBOX_API_URL: env.CN_SANDBOX_API_URL,
+  CN_SANDBOX_DOMAIN: env.CN_SANDBOX_DOMAIN,
+  CN_SANDBOX_TEMPLATE: env.CN_SANDBOX_TEMPLATE,
+  CN_SANDBOX_MYKORTIX_TEMPLATE: env.CN_SANDBOX_MYKORTIX_TEMPLATE,
+  CN_SANDBOX_TEMPLATE_QUOTA: env.CN_SANDBOX_TEMPLATE_QUOTA,
+  CN_SANDBOX_PRIVATE_TRAFFIC: env.CN_SANDBOX_PRIVATE_TRAFFIC,
+  CN_SANDBOX_AUTO_RESUME: env.CN_SANDBOX_AUTO_RESUME,
+  CN_SANDBOX_WS_ROTATE_MS: env.CN_SANDBOX_WS_ROTATE_MS,
+  CN_SANDBOX_DEFAULT_CPU: env.CN_SANDBOX_DEFAULT_CPU,
+  CN_SANDBOX_DEFAULT_MEMORY_GB: env.CN_SANDBOX_DEFAULT_MEMORY_GB,
+  CN_SANDBOX_DEFAULT_DISK_GB: env.CN_SANDBOX_DEFAULT_DISK_GB,
+  CN_SANDBOX_ALIYUN_ACCESS_KEY_ID: env.CN_SANDBOX_ALIYUN_ACCESS_KEY_ID,
+  CN_SANDBOX_ALIYUN_ACCESS_KEY_SECRET: env.CN_SANDBOX_ALIYUN_ACCESS_KEY_SECRET,
+  CN_SANDBOX_ALIYUN_REGION: env.CN_SANDBOX_ALIYUN_REGION,
+  CN_SANDBOX_ALIYUN_TEAM_ID: env.CN_SANDBOX_ALIYUN_TEAM_ID,
+  CN_SANDBOX_ACR_REGISTRY: env.CN_SANDBOX_ACR_REGISTRY,
+  CN_SANDBOX_ACR_NAMESPACE: env.CN_SANDBOX_ACR_NAMESPACE,
+  CN_SANDBOX_ACR_USERNAME: env.CN_SANDBOX_ACR_USERNAME,
+  CN_SANDBOX_ACR_PASSWORD: env.CN_SANDBOX_ACR_PASSWORD,
+  CN_SANDBOX_DOCKER_MIRROR: env.CN_SANDBOX_DOCKER_MIRROR,
   // ─── Sandbox Provisioning (Platform) ──────────────────────────────────────
   KORTIX_URL: env.KORTIX_URL,
   ARTIFACT_CONTENT_URL: env.ARTIFACT_CONTENT_URL.replace(/\/+$/, ''),
@@ -1847,6 +1948,10 @@ export const config = {
   KORTIX_DEMO_REQUEST_REQS_PER_MIN: env.KORTIX_DEMO_REQUEST_REQS_PER_MIN,
   KORTIX_FEEDBACK_REQS_PER_MIN: env.KORTIX_FEEDBACK_REQS_PER_MIN,
   KORTIX_DICTATION_REQS_PER_MIN: env.KORTIX_DICTATION_REQS_PER_MIN,
+  KORTIX_DICTATION_PROVIDER: env.KORTIX_DICTATION_PROVIDER,
+  KORTIX_DICTATION_API_URL: env.KORTIX_DICTATION_API_URL,
+  KORTIX_DICTATION_API_KEY: env.KORTIX_DICTATION_API_KEY,
+  KORTIX_DICTATION_MODEL: env.KORTIX_DICTATION_MODEL,
   KORTIX_LLM_ROUTER_REQS_PER_MIN_FREE: env.KORTIX_LLM_ROUTER_REQS_PER_MIN_FREE,
   KORTIX_LLM_ROUTER_REQS_PER_MIN_PAID: env.KORTIX_LLM_ROUTER_REQS_PER_MIN_PAID,
   KORTIX_LLM_GATEWAY_REQS_PER_MIN: env.KORTIX_LLM_GATEWAY_REQS_PER_MIN,
@@ -1927,6 +2032,8 @@ export const config = {
         return !!this.DAYTONA_API_KEY;
       case 'platinum':
         return !!this.PLATINUM_API_KEY;
+      case 'cn-e2b':
+        return !!this.CN_SANDBOX_API_KEY;
       default: {
         const exhaustive: never = name;
         return exhaustive;

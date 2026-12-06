@@ -122,6 +122,14 @@ export interface KortixToolchainLayerOpts {
    * boot. Unset renders the layer byte-identical to before.
    */
   containerRuntime?: boolean;
+  /**
+   * Use mainland China domestic mirrors (Aliyun apt/PyPI, npmmirror, Playwright
+   * mirror, and optional Docker Hub registry mirror). Unset renders the layer
+   * byte-identical to before.
+   */
+  cnMirror?: boolean;
+  /** Optional Docker Hub mirror host (e.g. `docker.m.daocloud.io`) when `cnMirror` is true. */
+  dockerMirror?: string;
 }
 
 export interface BuildLayeredDockerfileOpts
@@ -377,6 +385,53 @@ export function claudeCodeInstallLines(): string {
   ].join('\n');
 }
 
+export const DEFAULT_CN_DOCKER_MIRROR = 'docker.m.daocloud.io';
+
+/**
+ * Apply mainland China domestic mirror configuration to a rendered Dockerfile:
+ *   - Rewrites bare Docker Hub `FROM <image>` (without an explicit registry host)
+ *     to pull through `dockerMirror` (default `docker.m.daocloud.io`).
+ *   - Configures Aliyun apt (`mirrors.aliyun.com`), npmmirror, Aliyun PyPI
+ *     (`UV_INDEX_URL`, `PIP_INDEX_URL`), and Playwright mirror right after
+ *     `ENV DEBIAN_FRONTEND=noninteractive`.
+ */
+export function applyCnMirrorToDockerfile(
+  dockerfile: string,
+  opts: { dockerMirror?: string } = {},
+): string {
+  const mirror = (opts.dockerMirror ?? DEFAULT_CN_DOCKER_MIRROR).trim().replace(/\/+$/, '');
+  let result = dockerfile;
+  if (mirror) {
+    result = result.replace(
+      /^(FROM(?:\s+--platform=\S+)?\s+)([^\s]+)(.*)$/gm,
+      (_match, prefix: string, image: string, suffix: string) => {
+        if (image.startsWith('$') || image.startsWith(mirror)) return `${prefix}${image}${suffix}`;
+        const slash = image.indexOf('/');
+        const firstSeg = slash >= 0 ? image.slice(0, slash) : '';
+        const hasRegistryHost =
+          slash >= 0 && (firstSeg.includes('.') || firstSeg.includes(':') || firstSeg === 'localhost');
+        if (hasRegistryHost) return `${prefix}${image}${suffix}`;
+        const rewritten = slash >= 0 ? `${mirror}/${image}` : `${mirror}/library/${image}`;
+        return `${prefix}${rewritten}${suffix}`;
+      },
+    );
+  }
+
+  const mirrorBlock = [
+    'ENV DEBIAN_FRONTEND=noninteractive',
+    'RUN sed -i \'s|http://archive.ubuntu.com|http://mirrors.aliyun.com|g; s|http://security.ubuntu.com|http://mirrors.aliyun.com|g; s|http://deb.debian.org|http://mirrors.aliyun.com|g; s|http://security.debian.org|http://mirrors.aliyun.com|g\' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true',
+    'ENV npm_config_registry=https://registry.npmmirror.com \\',
+    '    UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \\',
+    '    PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \\',
+    '    PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright',
+  ].join('\n');
+
+  if (result.includes('ENV DEBIAN_FRONTEND=noninteractive') && !result.includes('mirrors.aliyun.com')) {
+    result = result.replace('ENV DEBIAN_FRONTEND=noninteractive', mirrorBlock);
+  }
+  return result;
+}
+
 /**
  * The network half of a project agent's runtime layer: the Kortix defaults'
  * setup, then the workstation. Renders against an EMPTY build context — it
@@ -384,13 +439,19 @@ export function claudeCodeInstallLines(): string {
  * directly onto `kortixArtifactLayer`.
  */
 export function kortixToolchainLayer(opts: KortixToolchainLayerOpts): string {
-  return [
-    '',
-    '# ─── Kortix runtime layer (auto-injected) ──────────────────────────',
-    '# Everything below is added by the Kortix snapshot builder. Do not',
-    "# edit by hand — your project Dockerfile above is preserved verbatim.",
-    '',
-  ].join('\n') + kortixDefaultsSetup() + kortixWorkstationTooling(opts);
+  const rendered =
+    [
+      '',
+      '# ─── Kortix runtime layer (auto-injected) ──────────────────────────',
+      '# Everything below is added by the Kortix snapshot builder. Do not',
+      "# edit by hand — your project Dockerfile above is preserved verbatim.",
+      '',
+    ].join('\n') +
+    kortixDefaultsSetup() +
+    kortixWorkstationTooling(opts);
+  return opts.cnMirror
+    ? applyCnMirrorToDockerfile(rendered, { dockerMirror: opts.dockerMirror })
+    : rendered;
 }
 
 /** The staged half of the runtime layer: the Kortix defaults' tail. */
@@ -408,7 +469,10 @@ export function kortixArtifactLayer(opts: KortixArtifactLayerOpts): string {
  */
 export function buildLayeredDockerfile(opts: BuildLayeredDockerfileOpts): string {
   const trimmed = normalizeUserDockerfileForSnapshot(opts.userDockerfile).trimEnd();
-  return `${trimmed}\n${kortixToolchainLayer(opts)}${kortixArtifactLayer(opts)}`;
+  const base = `${trimmed}\n${kortixToolchainLayer({ ...opts, cnMirror: false })}${kortixArtifactLayer(opts)}`;
+  return opts.cnMirror
+    ? applyCnMirrorToDockerfile(base, { dockerMirror: opts.dockerMirror })
+    : base;
 }
 
 
