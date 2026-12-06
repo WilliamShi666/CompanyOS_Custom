@@ -341,7 +341,7 @@ RUN if [ "${INSTALL_EXTERNAL_HARNESSES}" = "1" ]; then \
             ln -s /opt/kortix/dsh/node_modules /opt/kortix/dsh/plugins/billion-context/node_modules; \
            fi \
         && uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv \
-        && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent[acp]==${HERMES_VERSION}" \
+        && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent[acp,mcp]==${HERMES_VERSION}" \
         && test -x /opt/kortix/claude/bin/claude \
         && test -x /opt/kortix/codex/bin/codex \
         && test -x /opt/kortix/dsh/bin/dsh \
