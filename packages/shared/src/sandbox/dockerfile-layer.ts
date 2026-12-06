@@ -348,7 +348,7 @@ export function externalHarnessToolchainLines(): string[] {
     `        ln -s /opt/kortix/dsh/node_modules ${DSH_PLUGINS_DIR}/billion-context/node_modules; \\`,
     '       fi \\',
     '    && uv venv --python /home/kortix/.local/bin/python3 /opt/kortix/hermes/venv \\',
-    `    && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent[acp]==${HERMES_VERSION}" \\`,
+    `    && uv pip install --python /opt/kortix/hermes/venv/bin/python "hermes-agent[acp,mcp]==${HERMES_VERSION}" \\`,
     `    && test -x ${CODEX_PATH} \\`,
     `    && test -x ${DSH_PATH} \\`,
     `    && test -f ${DSH_PLUGINS_DIR}/dsh-agent-teams/package.json \\`,

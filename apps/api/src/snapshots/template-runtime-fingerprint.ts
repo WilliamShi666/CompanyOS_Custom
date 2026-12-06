@@ -220,7 +220,8 @@ const FINGERPRINT_EXCLUDES = ['node_modules', '.bin', 'dist', '.turbo', '.cache'
 // the OpenCode config dir are gone (~580 MB on x86_64).
 // v53: no baked model catalog (/opt/kortix/llm-catalog.json, 5.4 MB, 8,279
 // models). pi sizes models from the project's live list only.
-const RUNTIME_LAYER_VERSION = 'verified-runtime-artifacts-v53';
+// v54: install hermes-agent[acp,mcp] so Hermes mounts Kortix MCP control-plane tools.
+const RUNTIME_LAYER_VERSION = 'verified-runtime-artifacts-v54';
 
 // The runtime layer bakes source artifacts into every template's rootfs. The
 // first set is the kortix-agent binary (its source, package.json and the shared
