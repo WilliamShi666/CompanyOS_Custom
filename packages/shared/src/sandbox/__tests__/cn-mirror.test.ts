@@ -39,7 +39,8 @@ describe('cn-e2b domestic mirror and Gen-2 sandbox compatibility', () => {
       dockerMirror: 'docker.m.daocloud.io',
     });
     expect(mirrored).toContain('FROM docker.m.daocloud.io/library/ubuntu:24.04');
-    expect(mirrored).toContain('mirrors.aliyun.com');
+    expect(mirrored).toContain('http://mirrors.aliyun.com');
+    expect(mirrored).not.toContain('archive.ubuntu.com|https://mirrors.aliyun.com');
     expect(mirrored).toContain('npm_config_registry=https://registry.npmmirror.com');
     expect(mirrored).toContain('UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/');
     expect(mirrored).toContain('PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright');
@@ -57,9 +58,10 @@ describe('cn-e2b domestic mirror and Gen-2 sandbox compatibility', () => {
       'utf8',
     );
     expect(dockerfile).toContain('ARG DOCKER_MIRROR=""');
-    expect(dockerfile).toContain('FROM ${DOCKER_MIRROR:+${DOCKER_MIRROR}/}ubuntu:24.04');
+    expect(dockerfile).toContain('FROM ${DOCKER_MIRROR:+${DOCKER_MIRROR}/library/}ubuntu:24.04');
     expect(dockerfile).toContain('ARG CN_MIRROR=0');
-    expect(dockerfile).toContain('mirrors.aliyun.com');
+    expect(dockerfile).toContain('http://mirrors.aliyun.com');
+    expect(dockerfile).not.toContain('archive.ubuntu.com|https://mirrors.aliyun.com');
     expect(dockerfile).toContain('registry.npmmirror.com');
     expect(dockerfile).toContain('49983');
   });

@@ -419,7 +419,7 @@ export function applyCnMirrorToDockerfile(
 
   const mirrorBlock = [
     'ENV DEBIAN_FRONTEND=noninteractive',
-    'RUN sed -i \'s|http://archive.ubuntu.com|https://mirrors.aliyun.com|g; s|http://security.ubuntu.com|https://mirrors.aliyun.com|g; s|http://deb.debian.org|https://mirrors.aliyun.com|g; s|http://security.debian.org|https://mirrors.aliyun.com|g\' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true',
+    'RUN sed -i \'s|http://archive.ubuntu.com|http://mirrors.aliyun.com|g; s|http://security.ubuntu.com|http://mirrors.aliyun.com|g; s|http://deb.debian.org|http://mirrors.aliyun.com|g; s|http://security.debian.org|http://mirrors.aliyun.com|g\' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true',
     'ENV npm_config_registry=https://registry.npmmirror.com \\',
     '    UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \\',
     '    PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \\',

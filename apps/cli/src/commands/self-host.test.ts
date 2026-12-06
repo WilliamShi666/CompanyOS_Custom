@@ -185,22 +185,24 @@ describe('kortix self-host CLI cn-e2b + doctor integration', () => {
   let configRoot: string;
   let instance: string;
 
+  let bin: string;
+
   beforeEach(() => {
     tmp = mkdtempSync(join(tmpdir(), 'kortix-self-host-cne2b-'));
     configRoot = join(tmp, 'self-host');
     instance = `kortixcn${randomUUID().replaceAll('-', '')}`;
-  });
-
-  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
-
-  async function run(args: string[]) {
-    const bin = join(tmp, 'bin');
+    bin = join(tmp, 'bin');
     mkdirSync(bin, { recursive: true });
     writeFileSync(
       join(bin, 'docker'),
       '#!/bin/sh\necho "Docker version 27.0.0"\nexit 0\n',
       { mode: 0o755 },
     );
+  });
+
+  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+  async function run(args: string[]) {
     const proc = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, 'self-host', ...args, '--instance', instance],
       cwd: tmp,
@@ -224,34 +226,63 @@ describe('kortix self-host CLI cn-e2b + doctor integration', () => {
     return { code, stdout, stderr };
   }
 
-  test('configure --yes preserves cn-e2b and doctor --json reports cn-e2b and object drives readiness', async () => {
+  function patchEnv(overrides: Record<string, string>) {
+    const file = join(configRoot, instance, '.env');
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
+    const map = new Map<string, string>();
+    for (const line of lines) {
+      const idx = line.indexOf('=');
+      if (idx > 0) map.set(line.slice(0, idx), line.slice(idx + 1));
+    }
+    for (const [k, v] of Object.entries(overrides)) {
+      map.set(k, v);
+    }
+    const next = [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+    writeFileSync(file, `${next}\n`, { encoding: 'utf8', mode: 0o600 });
+  }
+
+  test('configure --yes preserves cn-e2b runtime selection', async () => {
     expect((await run(['init', '--yes'])).code).toBe(0);
-    expect(
-      (
-        await run([
-          'env',
-          'set',
-          'ALLOWED_SANDBOX_PROVIDERS=cn-e2b',
-          'CN_SANDBOX_API_KEY=e2b_synthetic',
-          'KORTIX_DRIVE_STORAGE_BACKEND=object',
-          'KORTIX_DRIVE_S3_BUCKET=cn-drives',
-        ])
-      ).code,
-    ).toBe(0);
+    patchEnv({
+      ALLOWED_SANDBOX_PROVIDERS: 'cn-e2b',
+      CN_SANDBOX_API_KEY: 'e2b_synthetic',
+    });
 
     const configured = await run(['configure', '--yes']);
     expect(configured.code).toBe(0);
     expect(configured.stdout).toContain('Agent sandbox runtime (cn-e2b): configured');
     const envText = readFileSync(join(configRoot, instance, '.env'), 'utf8');
     expect(envText).toContain('ALLOWED_SANDBOX_PROVIDERS=cn-e2b');
+  });
+
+  test('doctor --json passes when cn-e2b and object drives bucket are configured', async () => {
+    expect((await run(['init', '--yes'])).code).toBe(0);
+    patchEnv({
+      ALLOWED_SANDBOX_PROVIDERS: 'cn-e2b',
+      CN_SANDBOX_API_KEY: 'e2b_synthetic',
+      KORTIX_DRIVE_STORAGE_BACKEND: 'object',
+      KORTIX_DRIVE_S3_BUCKET: 'cn-drives',
+    });
 
     const doctorOk = await run(['doctor', '--json']);
+    expect(doctorOk.code).toBe(0);
     const checksOk = JSON.parse(doctorOk.stdout).checks as Array<{ name: string; ok: boolean; detail: string }>;
     expect(checksOk.find((c) => c.name === 'cn-e2b-runtime')?.ok).toBe(true);
     expect(checksOk.find((c) => c.name === 'drives-object-storage')?.ok).toBe(true);
+  });
 
-    // Removing the bucket makes doctor fail on drives-object-storage.
-    expect((await run(['env', 'set', 'KORTIX_DRIVE_S3_BUCKET='])).code).toBe(0);
+  test('doctor --json fails when KORTIX_DRIVE_STORAGE_BACKEND=object without KORTIX_DRIVE_S3_BUCKET', async () => {
+    expect((await run(['init', '--yes'])).code).toBe(0);
+    patchEnv({
+      ALLOWED_SANDBOX_PROVIDERS: 'cn-e2b',
+      CN_SANDBOX_API_KEY: 'e2b_synthetic',
+      KORTIX_DRIVE_STORAGE_BACKEND: 'object',
+      KORTIX_DRIVE_S3_BUCKET: '',
+    });
+
     const doctorMissingBucket = await run(['doctor', '--json']);
     expect(doctorMissingBucket.code).not.toBe(0);
     const checksMissing = JSON.parse(doctorMissingBucket.stdout).checks as Array<{
