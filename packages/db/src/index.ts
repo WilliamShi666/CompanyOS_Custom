@@ -174,10 +174,14 @@ export {
   creditPurchases,
   // Mobile push notification device tokens
   pushDeviceTokens,
-  // Drives (shared folders backed by Platinum volumes)
+  // Drives (shared folders backed by Platinum volumes or ObjectStore)
   drives,
   driveFolderAdminReads,
   driveGrants,
+  driveEntries,
+  driveCommits,
+  driveEntryVersions,
+  driveUploads,
   storageCharges,
   providerOrphanBoxCosts,
   platinumVolumeDeletions,
@@ -373,7 +377,7 @@ export {
 } from './schema/kortix';
 export type { AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
 export { readStoredAgentGrant } from './schema/kortix';
-export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
+export type { AccountBrandingRecord, DriveUploadPlanRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';
 export type { ProjectSpaceTabRecord } from './schema/kortix';
 export type { ProjectGoalCriterion, ProjectGoalSessionRef, ProjectGoalVerification } from './schema/kortix';

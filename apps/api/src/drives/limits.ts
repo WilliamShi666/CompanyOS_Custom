@@ -16,6 +16,7 @@ import { getTier } from '../billing/services/tiers';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import {
+  type DriveStorageBackendKind,
   type DriveVolume,
   DriveStorageError,
   formatBytes,
@@ -150,9 +151,22 @@ const usageInFlight = new Map<string, Promise<VolumeUsage | null>>();
 const USAGE_TTL_MS = 60_000;
 const USAGE_CACHE_MAX = 5_000;
 
-type UsageDrive = { platinumVolumeName: string; platinumVolumeRegion: string | null; platinumVolumeId: string | null };
+type UsageDrive = {
+  platinumVolumeName: string;
+  platinumVolumeRegion: string | null;
+  platinumVolumeId: string | null;
+  storageBackend?: string | null;
+};
 
-const volumeOf = (d: UsageDrive): DriveVolume => ({ name: d.platinumVolumeName, region: d.platinumVolumeRegion ?? null });
+const volumeOf = (d: UsageDrive): DriveVolume => {
+  const backend: DriveStorageBackendKind | undefined =
+    d.storageBackend === 'object' ? 'object' : d.storageBackend === 'platinum' ? 'platinum' : undefined;
+  return {
+    name: d.platinumVolumeName,
+    region: d.platinumVolumeRegion ?? null,
+    ...(backend ? { backend } : {}),
+  };
+};
 
 const empty = (): VolumeUsage => ({ usedBytes: 0, fileCount: 0, head: null, folders: [], at: Date.now() });
 
@@ -240,6 +254,7 @@ export async function accountDriveUsage(
       platinumVolumeName: drives.platinumVolumeName,
       platinumVolumeRegion: drives.platinumVolumeRegion,
       platinumVolumeId: drives.platinumVolumeId,
+      storageBackend: drives.storageBackend,
     })
     .from(drives)
     .where(and(eq(drives.accountId, accountId), eq(drives.kind, 'project'), isNotNull(drives.projectId)));

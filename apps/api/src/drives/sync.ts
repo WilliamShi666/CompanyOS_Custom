@@ -8,6 +8,7 @@
 
 import { config } from '../config';
 import type { RecordedDriveMount } from './service';
+import { resolveDriveStorageBackendKind } from './volumes';
 
 /** The box env var that turns the daemon's drive sync on. */
 export const DRIVE_SYNC_ENV = 'KORTIX_DRIVE_SYNC';
@@ -16,13 +17,15 @@ export const DRIVE_SYNC_ENV = 'KORTIX_DRIVE_SYNC';
 export const DRIVE_SYNC_METADATA_KEY = 'driveSync';
 
 /**
- * Operator switch, off by default: KORTIX_DRIVES_SYNC=on lets a project with
- * drives boot its sessions on a provider other than Platinum, with the drives
- * synced in. Off, such a session refuses to boot (drives are Platinum only).
+ * Operator switch: KORTIX_DRIVES_SYNC=on/off overrides explicitly.
+ * When unset, drive sync auto-enables for the `object` drive backend
+ * because non-Platinum sandboxes cannot mount Platinum volumes natively.
  */
 export function driveSyncEnabled(): boolean {
   const raw = (config.KORTIX_DRIVES_SYNC ?? '').trim().toLowerCase();
-  return raw === '1' || raw === 'on' || raw === 'true' || raw === 'yes';
+  if (raw === '0' || raw === 'off' || raw === 'false' || raw === 'no') return false;
+  if (raw === '1' || raw === 'on' || raw === 'true' || raw === 'yes') return true;
+  return resolveDriveStorageBackendKind() === 'object';
 }
 
 export function isDriveSyncBox(row: { provider: string; metadata: unknown } | null | undefined): boolean {

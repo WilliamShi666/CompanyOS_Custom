@@ -59,6 +59,11 @@ import {
   connectors,
   providerEvents,
   sessionLifecycleCommands,
+  drives,
+  driveEntries,
+  driveCommits,
+  driveEntryVersions,
+  driveUploads,
 } from './kortix';
 
 function columnNames(table: any): string[] {
@@ -837,5 +842,30 @@ describe('workspaces M4 account_id indexes', () => {
       expect(idx?.config.unique).toBe(false);
       expect(idx?.config.columns.map((c) => ('name' in c ? c.name : undefined))).toEqual(['account_id']);
     }
+  });
+});
+
+describe('object-store drives schema (Phase 2)', () => {
+  test('drives carries nullable storage_backend for per-row backend routing', () => {
+    const col = getTableConfig(drives).columns.find((c) => c.name === 'storage_backend');
+    expect(col).toBeDefined();
+    expect(col?.notNull).toBe(false);
+  });
+
+  test('declares drive_entries, drive_commits, drive_entry_versions, and drive_uploads with expected indexes', () => {
+    expect(getTableConfig(driveEntries).name).toBe('drive_entries');
+    expect(indexNames(driveEntries)).toContain('idx_drive_entries_drive_parent');
+    expect(indexNames(driveEntries)).toContain('idx_drive_entries_drive_prefix');
+    expect(columnNames(driveEntries)).toContain('parent_dir');
+
+    expect(getTableConfig(driveCommits).name).toBe('drive_commits');
+    expect(indexNames(driveCommits)).toContain('idx_drive_commits_drive_created');
+
+    expect(getTableConfig(driveEntryVersions).name).toBe('drive_entry_versions');
+    expect(indexNames(driveEntryVersions)).toContain('idx_drive_entry_versions_drive_path');
+
+    expect(getTableConfig(driveUploads).name).toBe('drive_uploads');
+    expect(indexNames(driveUploads)).toContain('idx_drive_uploads_drive');
+    expect(indexNames(driveUploads)).toContain('idx_drive_uploads_expires');
   });
 });
