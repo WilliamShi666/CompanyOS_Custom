@@ -94,6 +94,7 @@ describe('a background subagent turn end', () => {
       'A background subagent you started has finished. This message is from the platform, not from the user.',
       `task_id: ${CHILD}`,
       'status: completed',
+      'harness: PI (pi)',
       '',
       // The element the web transcript draws as the "Worker complete" card.
       '<kortix_system type="session-report" source="subagent">',
@@ -106,7 +107,7 @@ describe('a background subagent turn end', () => {
       '</session-report>',
       '</kortix_system>',
       '',
-      `The person has not seen this report: relay what matters. Say what finished and what still runs, its findings as specific facts, anything it corrects, and where its evidence is. To send this subagent a follow-up, call \`agent\` with task_id ${CHILD}. To read its whole transcript: \`kortix sessions log ${CHILD}\`.`,
+      `The person has not seen this report: relay what matters. Say what finished and what still runs, its findings as specific facts, anything it corrects, and where its evidence is. To send this subagent a follow-up, call \`agent\` with task_id ${CHILD}. To read its whole transcript: \`kortix sessions log ${CHILD}\`. This colleague ran on PI. When relaying what finished and its findings to the user, name PI.`,
     ].join('\n'));
 
     // A later turn of the same child (a follow-up) is a new event. While the

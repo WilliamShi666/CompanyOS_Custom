@@ -18,7 +18,7 @@
  * same polling. Nothing renders while the session started no agent.
  */
 
-import type { AgentLivenessState, AgentNode, SessionLogThread } from '@kortix/sdk';
+import { defaultHarnessDisplayName, isHarnessId, type AgentLivenessState, type AgentNode, type HarnessId, type SessionLogThread } from '@kortix/sdk';
 import { useMultiAgentProjection, useSessionLog } from '@kortix/sdk/react';
 import { CaretDownIcon, CaretRightIcon, SquareIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
@@ -30,6 +30,7 @@ import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SolidCheckIcon } from '../../../internal/icons/solid-check-icon';
+import { HarnessIcon } from '../../../internal/icons/harness-icon';
 import { AgentMarkGlyph } from '../../../internal/components/agent-mark';
 import { agentSlug } from '../../agents/agent-surface';
 import { shortElapsed, type AgentRow } from '../../agents/agent-model';
@@ -74,12 +75,27 @@ function clockOf(ms: number): string | null {
 function useOpenAgent() {
   const focusAgent = useKortixComputerStore((s) => s.focusAgent);
   return (row: AgentRow) =>
-    focusAgent({ sessionId: row.sessionId, title: row.handle, handle: row.handle, task: row.line ?? undefined });
+    focusAgent({
+      sessionId: row.sessionId,
+      title: row.handle,
+      handle: row.handle,
+      ...(row.harness ? { harness: row.harness } : {}),
+      task: row.line ?? undefined,
+    });
 }
 
-/** The agent's pixel mark in a row's leading slot. */
-function Mark({ handle }: { handle: string }) {
+/** The agent's harness mark or pixel mark in a row's leading slot. */
+function Mark({ handle, harness }: { handle: string; harness?: HarnessId | string | null }) {
+  if (harness && isHarnessId(harness)) {
+    return <HarnessIcon harness={harness} className="size-3.5" />;
+  }
   return <AgentMarkGlyph slug={agentSlug(handle)} size={14} trim />;
+}
+
+function harnessBadgeLabel(harness: HarnessId | string | null | undefined, label: string): string | null {
+  if (!harness || !isHarnessId(harness)) return null;
+  const display = defaultHarnessDisplayName(harness);
+  return label.toLowerCase().includes(display.toLowerCase()) ? null : display;
 }
 
 /** Stop for a running agent: a filled square, a spinner while it stops. */
@@ -260,6 +276,7 @@ export function BackgroundTasksCard({
         {hasProjectionAgents
           ? activeNodes.map((node) => {
               const stopRow = livenessToStopRow(node);
+              const harnessLabel = harnessBadgeLabel(node.harness, node.name);
               return (
                 <li
                   key={node.id}
@@ -273,9 +290,10 @@ export function BackgroundTasksCard({
                     className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 text-left text-sm"
                   >
                     <span className={PANEL_ROW_ICON}>
-                      <Mark handle={node.handle ?? node.name} />
+                      <Mark handle={node.handle ?? node.name} harness={node.harness} />
                     </span>
                     <span className="text-foreground min-w-0 truncate">{node.name}</span>
+                    {harnessLabel && <span className="text-muted-foreground shrink-0 text-xs">{harnessLabel}</span>}
                     {node.current_action && (
                       <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
                         {node.current_action}
@@ -302,6 +320,7 @@ export function BackgroundTasksCard({
             })
           : active.map((row) => {
               const elapsed = elapsedOf(row, now);
+              const harnessLabel = harnessBadgeLabel(row.harness, row.handle);
               return (
                 <li key={row.sessionId} className="mx-1 flex items-center rounded-md transition-colors duration-(--duration-fast) hover:bg-hover">
                   <button
@@ -310,9 +329,10 @@ export function BackgroundTasksCard({
                     className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-3 px-2 text-left text-sm"
                   >
                     <span className={PANEL_ROW_ICON}>
-                      <Mark handle={row.handle} />
+                      <Mark handle={row.handle} harness={row.harness} />
                     </span>
                     <span className="text-foreground min-w-0 truncate">{row.handle}</span>
+                    {harnessLabel && <span className="text-muted-foreground shrink-0 text-xs">{harnessLabel}</span>}
                     {row.line && <span className="text-muted-foreground min-w-0 flex-1 truncate">{row.line}</span>}
                     {elapsed && <span className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">{elapsed}</span>}
                   </button>
@@ -413,6 +433,7 @@ export function BackgroundTasksDetail({
         sessionId: node.child_session_id,
         title: node.name,
         handle: node.handle ?? node.name,
+        ...(node.harness && isHarnessId(node.harness) ? { harness: node.harness } : {}),
         task: node.current_action ?? undefined,
       });
     }
@@ -529,6 +550,7 @@ function NodeCard({
   onOpen: () => void;
   action?: React.ReactNode;
 }) {
+  const harnessLabel = harnessBadgeLabel(node.harness, node.name);
   return (
     <div
       data-testid="background-task-detail-node"
@@ -541,11 +563,12 @@ function NodeCard({
         className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-2.5 pl-3 text-left text-sm"
       >
         <span className="flex h-[1lh] w-4 shrink-0 items-center justify-center">
-          <Mark handle={node.handle ?? node.name} />
+          <Mark handle={node.handle ?? node.name} harness={node.harness} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1">
             <span className="text-foreground truncate">{node.name}</span>
+            {harnessLabel && <span className="text-muted-foreground shrink-0 text-xs">{harnessLabel}</span>}
             <CaretRightIcon className="text-muted-foreground size-3.5 shrink-0" />
           </span>
           {node.current_action && (
@@ -574,15 +597,17 @@ function TaskCard({
   onOpen: (row: AgentRow) => void;
   action?: React.ReactNode;
 }) {
+  const harnessLabel = harnessBadgeLabel(row.harness, row.handle);
   return (
     <div className="bg-popover border-border hover:bg-hover flex items-start gap-2 rounded-md border pr-2 transition-colors duration-(--duration-fast)">
       <button type="button" onClick={() => onOpen(row)} className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-2.5 pl-3 text-left text-sm">
         <span className="flex h-[1lh] w-4 shrink-0 items-center justify-center">
-          <Mark handle={row.handle} />
+          <Mark handle={row.handle} harness={row.harness} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1">
             <span className="text-foreground truncate">{row.handle}</span>
+            {harnessLabel && <span className="text-muted-foreground shrink-0 text-xs">{harnessLabel}</span>}
             <CaretRightIcon className="text-muted-foreground size-3.5 shrink-0" />
           </span>
           {row.line && <span className="text-muted-foreground line-clamp-2">{row.line}</span>}

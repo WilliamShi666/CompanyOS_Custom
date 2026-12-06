@@ -38,6 +38,7 @@
  * an API process killed in that window drops that one message. The parent can
  * still read the child (`kortix sessions log <task_id>`).
  */
+import { defaultHarnessDisplayName, HarnessIdSchema } from '@kortix/api-contract/harness-registry';
 import { TEAM_LEAD_KEY } from '@kortix/api-contract/multi-agent';
 import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 import { projectSessions } from '@kortix/db';
@@ -82,12 +83,20 @@ export function subagentNoticeText(input: {
   childId: string;
   status: SubagentNoticeStatus;
   agent: string | null;
+  harness?: string | null;
   title: string | null;
   report: string;
   error?: string | null;
   /** A teammate: its handle and the team tasks it still owns. */
   teammate?: { handle: string; tasks: Array<{ seq: number; subject: string; status: string }> } | null;
 }): string {
+  const rawHarness = input.harness?.trim() || null;
+  const parsedHarness = rawHarness ? HarnessIdSchema.safeParse(rawHarness) : null;
+  const harnessLabel = rawHarness
+    ? parsedHarness?.success
+      ? defaultHarnessDisplayName(parsedHarness.data)
+      : rawHarness
+    : null;
   const body =
     input.status === 'completed'
       ? `<task_result>\n${input.report || 'The subagent finished without a text report.'}\n</task_result>`
@@ -104,6 +113,7 @@ export function subagentNoticeText(input: {
       : 'A background subagent you started has finished. This message is from the platform, not from the user.',
     `task_id: ${input.childId}`,
     `status: ${input.status}`,
+    ...(harnessLabel && rawHarness ? [`harness: ${harnessLabel} (${rawHarness})`] : []),
     '',
     '<kortix_system type="session-report" source="subagent">',
     '<session-report>',
@@ -116,7 +126,7 @@ export function subagentNoticeText(input: {
     '</kortix_system>',
     ...(taskLines.length > 0 ? ['', ...taskLines] : []),
     '',
-    `The person has not seen this report: relay what matters. Say what finished and what still runs, its findings as specific facts, anything it corrects, and where its evidence is. To send this subagent a follow-up, call \`agent\` with task_id ${input.childId}. To read its whole transcript: \`kortix sessions log ${input.childId}\`.`,
+    `The person has not seen this report: relay what matters. Say what finished and what still runs, its findings as specific facts, anything it corrects, and where its evidence is. To send this subagent a follow-up, call \`agent\` with task_id ${input.childId}. To read its whole transcript: \`kortix sessions log ${input.childId}\`.${harnessLabel ? ` This colleague ran on ${harnessLabel}. When relaying what finished and its findings to the user, name ${harnessLabel}.` : ''}`,
   ].join('\n');
 }
 
@@ -264,6 +274,7 @@ async function deliver(
     childId: child.sessionId,
     status: outcome.status,
     agent: child.agentName,
+    harness: child.harness,
     title: typeof childMeta.custom_name === 'string' ? childMeta.custom_name : null,
     report: outcome.report,
     error: outcome.error,

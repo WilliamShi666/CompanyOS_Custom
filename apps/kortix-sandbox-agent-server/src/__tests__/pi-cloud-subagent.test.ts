@@ -981,3 +981,54 @@ describe('cloudChildToolDetails: a child\'s saved tool details come from its ses
     expect(urls).toHaveLength(1)
   })
 })
+
+describe('cloudSpawnSession — harness forwarding', () => {
+  test('captures harness from create and resume responses and passes it to onSession and result', async () => {
+    const { impl: createImpl } = fakeApi({
+      create: { status: 201, body: { session_id: 'child-h1', harness: 'deepseek-harness' } },
+      rows: [IDLE],
+      log: report('Done on DeepSeek.'),
+    })
+    const seenCreate: unknown[] = []
+    const created = await cloudSpawnSession(
+      api(createImpl),
+      {
+        title: 'Run on DeepSeek',
+        agent: 'reviewer',
+        systemPrompt: 'review',
+        prompt: 'go',
+        background: true,
+        onSession: (s) => seenCreate.push(s),
+      },
+      fast,
+    )
+    expect(seenCreate).toEqual([{ sessionId: 'child-h1', model: { providerID: 'kortix', modelID: 'default' }, harness: 'deepseek-harness' }])
+    expect(created).toEqual({
+      sessionId: 'child-h1',
+      status: 'started',
+      text: '',
+      model: { providerID: 'kortix', modelID: 'default' },
+      harness: 'deepseek-harness',
+    })
+
+    const { impl: resumeImpl } = fakeApi({
+      rows: [{ session_id: 'child-h1', parent_session_id: PARENT, harness: 'codex', working: { state: 'idle', since: '2026-10-24T09:00:00.000Z' } }, IDLE],
+      log: report('Resumed on Codex.'),
+    })
+    const seenResume: unknown[] = []
+    const resumed = await cloudSpawnSession(
+      api(resumeImpl),
+      {
+        sessionId: 'child-h1',
+        title: 'Resume on Codex',
+        agent: 'reviewer',
+        systemPrompt: 'review',
+        prompt: 'continue',
+        onSession: (s) => seenResume.push(s),
+      },
+      fast,
+    )
+    expect(seenResume).toEqual([{ sessionId: 'child-h1', model: { providerID: 'kortix', modelID: 'default' }, harness: 'codex' }])
+    expect(resumed).toMatchObject({ sessionId: 'child-h1', status: 'completed', harness: 'codex' })
+  })
+})

@@ -9,7 +9,7 @@
  * sessions a workflow run started are that run's agents, so they stay out of
  * the agent rows: the "Workflows" group shows the run instead.
  */
-import type { AgentLivenessState, ProjectSession, SessionBoardState } from '@kortix/sdk';
+import { isHarnessId, type AgentLivenessState, type HarnessId, type ProjectSession, type SessionBoardState } from '@kortix/sdk';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 
 /** The states a row draws, Claude's agent view states. */
@@ -24,6 +24,8 @@ export interface AgentRow {
   handle: string;
   /** The project agent slug it runs as. */
   agent: string | null;
+  /** Canonical runtime harness when the child session runs on a specific harness. */
+  harness?: HarnessId | null;
   /** The handle is a name of its own (a handle or a session name), so "runs as <agent>" adds something. */
   named: boolean;
   state: AgentRowState;
@@ -106,6 +108,7 @@ export function agentRowOf(session: ProjectSession): AgentRow {
     sessionId: session.session_id,
     handle,
     agent,
+    harness: session.harness && isHarnessId(session.harness) ? session.harness : null,
     named: !!own,
     state,
     attention: session.attention ?? null,

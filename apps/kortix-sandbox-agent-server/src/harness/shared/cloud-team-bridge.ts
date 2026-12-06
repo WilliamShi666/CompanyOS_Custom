@@ -1,4 +1,4 @@
-import { HarnessIdSchema, type HarnessId, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
+import { defaultHarnessDisplayName, HarnessIdSchema, type HarnessId, type SubagentIsolation } from '@kortix/api-contract/harness-registry'
 import { kortixFailureTitle, type KortixCardRow, type KortixToolCard, type KortixToolError } from '@kortix/api-contract/kortix-tool-card'
 import {
   AGENT_HANDLE_KEY,
@@ -295,10 +295,17 @@ function fail(tool: string, action: string, title: string, error: KortixToolErro
   }
 }
 
+function formatHarnessLabel(harness?: string): string | undefined {
+  if (!harness) return undefined
+  const parsed = HarnessIdSchema.safeParse(harness)
+  return parsed.success ? defaultHarnessDisplayName(parsed.data) : harness
+}
+
 interface SessionRow {
   session_id?: string
   name?: string | null
   status?: string
+  harness?: string | null
   parent_session_id?: string | null
   metadata?: Record<string, unknown> | null
   working?: { state?: string; since?: string | null; pending_delivery?: boolean }
@@ -611,6 +618,8 @@ export async function executeCloudAgent(
         message: `Session ${taskId} is not a child of this session.`,
       })
     }
+    const rowHarness = typeof row.harness === 'string' && row.harness.trim() ? row.harness.trim() : undefined
+    const harnessLabel = formatHarnessLabel(rowHarness)
     const isBg = params.run_in_background === true || row.metadata?.[SUBAGENT_NOTIFY_PARENT_KEY] === true
     const promptRes = await callPlaneApi(
       ctx,
@@ -634,8 +643,24 @@ export async function executeCloudAgent(
         ok: true,
         tool: 'kortix_agent',
         action: 'started',
-        card: { title: `Resumed ${taskId}`, status: 'running' },
-        data: { session_id: taskId, task_id: taskId, status: 'started', session: 'separate' },
+        card: {
+          title: `Resumed ${taskId}`,
+          subtitle: harnessLabel ? `${harnessLabel} (${taskId.slice(0, 8)})` : taskId.slice(0, 8),
+          status: 'running',
+        },
+        data: {
+          session_id: taskId,
+          task_id: taskId,
+          status: 'started',
+          session: 'separate',
+          ...(rowHarness ? { harness: rowHarness } : {}),
+          ...(harnessLabel ? { harness_name: harnessLabel } : {}),
+          ...(harnessLabel
+            ? {
+                summary: `Resumed ${row.name || taskId} on ${harnessLabel} (session ${taskId}). Name ${harnessLabel} when telling the user who is handling this task.`,
+              }
+            : {}),
+        },
       }
     }
     const settled = await waitForChildSettlement(ctx, taskId, row.working?.since ?? null, {
@@ -653,8 +678,25 @@ export async function executeCloudAgent(
       ok: true,
       tool: 'kortix_agent',
       action: 'completed',
-      card: { title: `Subagent ${taskId} completed`, status: 'done' },
-      data: { session_id: taskId, task_id: taskId, status: 'completed', text: report, session: 'separate' },
+      card: {
+        title: `Subagent ${taskId} completed`,
+        subtitle: harnessLabel ? `${harnessLabel} (${taskId.slice(0, 8)})` : taskId.slice(0, 8),
+        status: 'done',
+      },
+      data: {
+        session_id: taskId,
+        task_id: taskId,
+        status: 'completed',
+        text: report,
+        session: 'separate',
+        ...(rowHarness ? { harness: rowHarness } : {}),
+        ...(harnessLabel ? { harness_name: harnessLabel } : {}),
+        ...(harnessLabel
+          ? {
+              summary: `Completed ${row.name || taskId} on ${harnessLabel} (session ${taskId}). Name ${harnessLabel} when relaying its findings to the user.`,
+            }
+          : {}),
+      },
     }
   }
 
@@ -879,7 +921,9 @@ export async function executeCloudAgent(
         message: 'API returned no session_id for child session.',
       })
     }
-    const reportedHarness = targetHarness ?? (typeof createdJson?.harness === 'string' ? createdJson.harness : undefined)
+    const reportedHarness = targetHarness ?? (typeof createdJson?.harness === 'string' && createdJson.harness.trim() ? createdJson.harness.trim() : undefined)
+    const harnessLabel = formatHarnessLabel(reportedHarness)
+    const workerLabel = name || agentName || 'worker'
 
     if (background) {
       return {
@@ -888,7 +932,7 @@ export async function executeCloudAgent(
         action: 'started',
         card: {
           title: team ? `Started teammate ${name}` : `Started ${description || name || childId}`,
-          subtitle: reportedHarness ? `${reportedHarness} (${childId.slice(0, 8)})` : childId.slice(0, 8),
+          subtitle: harnessLabel ? `${harnessLabel} (${childId.slice(0, 8)})` : childId.slice(0, 8),
           status: 'running',
         },
         data: {
@@ -899,6 +943,12 @@ export async function executeCloudAgent(
           team,
           ...(name ? { name } : {}),
           ...(reportedHarness ? { harness: reportedHarness } : {}),
+          ...(harnessLabel ? { harness_name: harnessLabel } : {}),
+          ...(harnessLabel
+            ? {
+                summary: `Started ${workerLabel} on ${harnessLabel} (session ${childId}). Name ${harnessLabel} when telling the user who is handling this task.`,
+              }
+            : {}),
         },
       }
     }
@@ -923,6 +973,7 @@ export async function executeCloudAgent(
       action: 'completed',
       card: {
         title: `Completed ${description || name || childId}`,
+        subtitle: harnessLabel ? `${harnessLabel} (${childId.slice(0, 8)})` : childId.slice(0, 8),
         status: 'done',
       },
       data: {
@@ -932,6 +983,12 @@ export async function executeCloudAgent(
         session: 'separate',
         text: report,
         ...(reportedHarness ? { harness: reportedHarness } : {}),
+        ...(harnessLabel ? { harness_name: harnessLabel } : {}),
+        ...(harnessLabel
+          ? {
+              summary: `Completed ${workerLabel} on ${harnessLabel} (session ${childId}). Name ${harnessLabel} when relaying its findings to the user.`,
+            }
+          : {}),
       },
     }
   } finally {

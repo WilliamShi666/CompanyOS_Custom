@@ -193,6 +193,7 @@ export function usePanelHandoffs({
           sessionId={focusedAgent.sessionId}
           title={focusedAgent.title || undefined}
           handle={focusedAgent.handle || undefined}
+          harness={focusedAgent.harness ?? undefined}
           task={focusedAgent.task}
           failure={focusedAgent.failure}
           projectId={projectId ?? undefined}

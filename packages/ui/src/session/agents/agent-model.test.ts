@@ -73,6 +73,13 @@ describe('agentRowOf', () => {
     expect(agentRowOf(session('s', { board_state: 'idle', working })).workingSinceMs).toBeNull();
     expect(agentRowOf(session('s', { board_state: 'working' })).workingSinceMs).toBeNull();
   });
+
+  test('carries canonical harness id when valid and null when absent or unknown', () => {
+    expect(agentRowOf(session('s', { harness: 'deepseek-harness' })).harness).toBe('deepseek-harness');
+    expect(agentRowOf(session('s', { harness: 'codex' })).harness).toBe('codex');
+    expect(agentRowOf(session('s')).harness).toBeNull();
+    expect(agentRowOf(session('s', { harness: 'unknown-harness' as never })).harness).toBeNull();
+  });
 });
 
 describe('stripGroups', () => {

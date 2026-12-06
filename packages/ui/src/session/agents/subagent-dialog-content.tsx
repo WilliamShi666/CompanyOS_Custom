@@ -1,6 +1,6 @@
 'use client';
 
-import { stopProjectSession, type ProjectSession } from '@kortix/sdk';
+import { defaultHarnessDisplayName, isHarnessId, stopProjectSession, type HarnessId, type ProjectSession } from '@kortix/sdk';
 import { qk, useNow, useProjectSession, usePromptAttachments } from '@kortix/sdk/react';
 import { ArrowLeftIcon, ArrowSquareOutIcon, SquareIcon, XIcon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { useTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
@@ -42,6 +43,8 @@ export interface SubagentDialogProps {
   sessionId: string;
   /** What the opener calls it; the session's own handle wins once its row loads. */
   title?: string;
+  /** Canonical runtime harness when the child session runs on a specific harness. */
+  harness?: HarnessId | null;
   /** The project; default: the project of the session page the dialog opens over. */
   projectId?: string;
   /** Why it did not finish, when the opener knows: one sentence, the raw text behind Details. */
@@ -176,12 +179,14 @@ function SubagentBody({ sub, projectId, sessionId, density }: { sub: Subagent; p
   );
 }
 
-export function SubagentDialogContent({ open, onOpenChange, sessionId, title, projectId: projectIdProp, failure }: SubagentDialogProps) {
+export function SubagentDialogContent({ open, onOpenChange, sessionId, title, harness, projectId: projectIdProp, failure }: SubagentDialogProps) {
   const tStrip = useTranslations('multiAgent.strip');
   const tNotice = useTranslations('multiAgent.notice');
   const ids = useSessionIds();
   const projectId = projectIdProp ?? ids.projectId ?? undefined;
   const sub = useSubagent(projectId, sessionId, title, open);
+  const rawHarness = sub.agent?.harness ?? harness ?? null;
+  const effectiveHarness = rawHarness && isHarnessId(rawHarness) ? rawHarness : null;
 
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
@@ -212,12 +217,18 @@ export function SubagentDialogContent({ open, onOpenChange, sessionId, title, pr
         <div className="flex shrink-0 items-center gap-2.5 border-b py-2.5 pr-3 pl-4">
           {sub.agent && <AgentStateMark state={sub.agent.state} size="md" />}
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-baseline gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {effectiveHarness && <HarnessIcon harness={effectiveHarness} className="size-4" />}
               <ModalTitle className="min-w-0 truncate text-sm font-medium">{sub.name}</ModalTitle>
               {sub.stateText && <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{sub.stateText}</span>}
             </div>
             <ModalDescription className="text-muted-foreground truncate text-xs">
-              {sub.agent?.agent && sub.agent.named ? tStrip('runsAs', { agent: agentDisplayName(sub.agent.agent) }) : null}
+              {[
+                sub.agent?.agent && sub.agent.named ? tStrip('runsAs', { agent: agentDisplayName(sub.agent.agent) }) : null,
+                effectiveHarness ? defaultHarnessDisplayName(effectiveHarness) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || null}
             </ModalDescription>
           </div>
           <SubagentActions sub={sub} projectId={projectId} sessionId={sessionId} onLeave={() => onOpenChange(false)}>
@@ -249,6 +260,8 @@ export interface SubagentPanelProps {
   title?: string;
   /** The agent's handle, for its pixel mark. */
   handle?: string;
+  /** Canonical runtime harness when the child session runs on a specific harness. */
+  harness?: HarnessId | null;
   projectId?: string;
   /** What it works on, as the chat row says it; the session's own name wins. */
   task?: string;
@@ -276,6 +289,7 @@ export function SubagentPanel({
   sessionId,
   title,
   handle,
+  harness,
   projectId: projectIdProp,
   task: taskProp,
   failure,
@@ -291,6 +305,8 @@ export function SubagentPanel({
   const tAgent = useTranslations('tools.agent');
   const now = useNow(1_000, sub.working);
   const face = handle || sub.agent?.agent || 'general';
+  const rawHarness = sub.agent?.harness ?? harness ?? null;
+  const effectiveHarness = rawHarness && isHarnessId(rawHarness) ? rawHarness : null;
   // The name the person clicked in the chat; what the agent works on, muted, after it.
   const name = title || sub.name;
   const ownName = typeof sub.row.data?.name === 'string' ? sub.row.data.name : '';
@@ -325,7 +341,7 @@ export function SubagentPanel({
               className="hover:bg-secondary focus-visible:ring-ring duration-fast -ml-1.5 flex h-8 min-w-0 cursor-default items-center gap-2 rounded-md px-1.5 transition-colors outline-none focus-visible:ring-2"
             >
               <h2 data-agent-state={sub.agent?.state} className="flex min-w-0">
-                <AgentChip handle={face} name={name} plain className="max-w-none" />
+                <AgentChip handle={face} name={name} harness={effectiveHarness} plain className="max-w-none" />
               </h2>
             </div>
           </HoverCardTrigger>

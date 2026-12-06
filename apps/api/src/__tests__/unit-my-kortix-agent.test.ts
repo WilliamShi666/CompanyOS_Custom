@@ -81,6 +81,9 @@ describe('My Kortix agent', () => {
     expect(MY_KORTIX_PROMPT).toContain('`agent({ name, team: true })`; a name alone is a plain hand-off');
     expect(MY_KORTIX_PROMPT).toContain('tell the person it is a role for this session only');
     expect(MY_KORTIX_PROMPT).toContain('`kortix_change_requests`');
+    expect(MY_KORTIX_PROMPT).toContain('`harness_name`');
+    expect(MY_KORTIX_PROMPT).toContain('DeepSeek Harness');
+    expect(MY_KORTIX_PROMPT).not.toContain('| harness, pi, model provider');
     // No shell command for change requests: the tool shows the person a card.
     expect(MY_KORTIX_PROMPT).not.toContain('kortix cr');
     expect(MY_KORTIX_DESCRIPTION).toBe(

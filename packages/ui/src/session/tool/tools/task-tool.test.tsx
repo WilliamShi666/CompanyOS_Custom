@@ -119,4 +119,65 @@ describe('TaskTool colleague row follows the children poll', () => {
     expect(text()).toContain('Done');
     expect(text()).not.toContain('Working');
   });
+
+  test('renders the child harness icon and display name from child session, metadata, or input', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.project.session(P, CHILD), childRow({ harness: 'deepseek-harness', working: busy, board_state: 'working' }));
+    children = [childRow({ harness: 'deepseek-harness', working: busy, board_state: 'working' })];
+    const harnessCall = toolCallBlock({
+      type: 'tool',
+      tool: 'task',
+      callID: 'call-harness',
+      state: {
+        status: 'running',
+        input: { description: 'Check logs', prompt: 'Check logs', subagent_type: 'worker' },
+        metadata: { sessionId: CHILD },
+      },
+    } as unknown as ToolPart);
+
+    await act(async () => {
+      root = create(
+        <QueryClientProvider client={client}>
+          <IntlTestProvider>
+            <SessionIdsProvider projectId={P} sessionId={PARENT}>
+              <TaskTool call={harnessCall} />
+            </SessionIdsProvider>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 3; i++) await settle();
+    expect(text()).toContain('"data-harness":"deepseek-harness"');
+    expect(text()).toContain('"data-harness-icon":"deepseek-harness"');
+    expect(text()).toContain('DeepSeek Harness');
+
+    await act(async () => root!.unmount());
+    root = undefined;
+
+    const metaCall = toolCallBlock({
+      type: 'tool',
+      tool: 'task',
+      callID: 'call-harness-meta',
+      state: {
+        status: 'completed',
+        input: { description: 'Run codex check', prompt: 'Run codex check', subagent_type: 'worker' },
+        metadata: { sessionId: 'sess-meta-only', harness: 'codex' },
+      },
+    } as unknown as ToolPart);
+    await act(async () => {
+      root = create(
+        <QueryClientProvider client={client}>
+          <IntlTestProvider>
+            <SessionIdsProvider projectId={P} sessionId={PARENT}>
+              <TaskTool call={metaCall} />
+            </SessionIdsProvider>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 3; i++) await settle();
+    expect(text()).toContain('"data-harness":"codex"');
+    expect(text()).toContain('"data-harness-icon":"codex"');
+    expect(text()).toContain('Codex');
+  });
 });

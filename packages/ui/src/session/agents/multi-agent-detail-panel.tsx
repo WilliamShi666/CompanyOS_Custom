@@ -211,10 +211,12 @@ function SubagentDetailHeader({
         <span>{resolvedBackLabel}</span>
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <AgentFace handle={agent.handle ?? agent.name} />
+        <AgentFace handle={agent.handle ?? agent.name} harness={agent.harness} />
         <span className="text-foreground truncate text-sm font-medium">{agent.name}</span>
         {agent.harness && isHarnessId(agent.harness) && (
-          <HarnessIcon harness={agent.harness} className="size-3.5" />
+          <span data-slot="subagent-header-harness" className="text-muted-foreground shrink-0 text-xs">
+            {defaultHarnessDisplayName(agent.harness)}
+          </span>
         )}
       </div>
       {onClose && (
@@ -470,14 +472,16 @@ function AgentRosterRow({
         className="focus-visible:ring-ring hover:bg-hover duration-fast -mx-1.5 flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-1.5 py-0.5 text-left transition-colors outline-none motion-reduce:transition-none focus-visible:ring-2"
       >
         <span className="mt-0.5 shrink-0">
-          <AgentFace handle={agent.handle ?? agent.name} />
+          <AgentFace handle={agent.handle ?? agent.name} harness={agent.harness} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="text-foreground truncate text-sm font-normal">{agent.name}</span>
               {agent.harness && isHarnessId(agent.harness) && (
-                <HarnessIcon harness={agent.harness} className="size-3.5" />
+                <span data-slot="agent-roster-harness" className="text-muted-foreground shrink-0 text-xs">
+                  {defaultHarnessDisplayName(agent.harness)}
+                </span>
               )}
             </span>
             <LivenessBadge state={agent.liveness} durationMs={duration} className="shrink-0" />
@@ -733,6 +737,7 @@ export function MultiAgentDetailPanel({
         projectId={projectId}
         title={selectedAgent.name}
         handle={selectedAgent.handle ?? selectedAgent.name}
+        harness={selectedAgent.harness && isHarnessId(selectedAgent.harness) ? selectedAgent.harness : null}
         task={selectedAgent.current_action ?? undefined}
         failure={selectedAgent.error_message ?? undefined}
         onClose={onClose ?? (() => setSelectedAgentState(null))}

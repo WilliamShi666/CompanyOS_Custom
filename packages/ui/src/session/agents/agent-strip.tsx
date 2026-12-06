@@ -431,7 +431,7 @@ function AgentLineRow({
   const t = useTranslations('multiAgent.strip');
   // The result, or what it waits for: the row's second line, before "runs as".
   const detail = row.state === 'needs_input' ? (row.line ?? t(`attention.${row.attention ?? 'question'}`)) : row.line;
-  const chip = <AgentChip handle={row.handle} name={row.handle} className="max-w-none min-w-0 shrink" />;
+  const chip = <AgentChip handle={row.handle} name={row.handle} harness={row.harness} className="max-w-none min-w-0 shrink" />;
   const stateWord = rowState(row, now, t);
   const sub = [detail, row.named && row.agent ? t('runsAs', { agent: agentDisplayName(row.agent) }) : null].filter(Boolean).join(' · ');
   return (

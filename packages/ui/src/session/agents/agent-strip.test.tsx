@@ -361,6 +361,23 @@ describe('AgentsPanel — the popover rows', () => {
     expect(text).not.toContain('runs as');
   });
 
+  test('a row with a canonical harness renders its harness icon and compact harness name', () => {
+    const html = panel({
+      agents: [
+        row('worker', 'working', { harness: 'deepseek-harness' }),
+        row('Codex helper', 'working', { harness: 'codex' }),
+      ],
+    });
+    expect(html).toContain('data-harness="deepseek-harness"');
+    expect(html).toContain('data-harness-icon="deepseek-harness"');
+    expect(html).toContain('data-slot="agent-chip-harness"');
+    expect(textOf(html)).toContain('DeepSeek Harness');
+    // Does not duplicate harness name when the handle already includes it.
+    expect(html.match(/data-slot="agent-chip-harness"/g)).toHaveLength(1);
+    expect(html).toContain('data-harness="codex"');
+    expect(html).toContain('data-harness-icon="codex"');
+  });
+
   test('teammates sit under Team; the Agents header shows only beside another group', () => {
     const alone = textOf(panel({ agents: [row('helper', 'working')] }));
     expect(alone).not.toContain('Agents');

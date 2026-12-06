@@ -1,12 +1,13 @@
 'use client';
 
 import { ArrowUpRightIcon } from '@phosphor-icons/react';
-import type { ProjectSession } from '@kortix/sdk';
+import { defaultHarnessDisplayName, isHarnessId, type HarnessId, type ProjectSession } from '@kortix/sdk';
 import { useProjectSession } from '@kortix/sdk/react';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { CopyButton } from '../../markdown/copy-button';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { useProjectSessionHref } from '../../internal/lib/navigation/session-href';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../primitives/hover-card';
 import { useSessionIds } from '../../providers/session-ids';
@@ -72,23 +73,25 @@ const OPEN_DELAY = 350;
 export function AgentHoverCard({
   sessionId,
   name,
+  harness,
   className,
   children,
 }: {
   sessionId: string;
   name: string;
+  harness?: HarnessId | string | null;
   /** The trigger box: it takes the chip's place in the row, so it takes its flex. */
   className?: string;
   children: ReactElement;
 }) {
   return (
-    <LazyAgentCard className={className} card={(open) => (open ? <AgentCardBody sessionId={sessionId} name={name} /> : null)}>
+    <LazyAgentCard className={className} card={(open) => (open ? <AgentCardBody sessionId={sessionId} name={name} harness={harness} /> : null)}>
       {children}
     </LazyAgentCard>
   );
 }
 
-function AgentCardBody({ sessionId, name }: { sessionId: string; name: string }) {
+function AgentCardBody({ sessionId, name, harness }: { sessionId: string; name: string; harness?: HarnessId | string | null }) {
   const t = useTranslations('tools.agent');
   const ids = useSessionIds();
   const href = useProjectSessionHref()(sessionId);
@@ -96,6 +99,8 @@ function AgentCardBody({ sessionId, name }: { sessionId: string; name: string })
   const session = (row.data as ProjectSession | undefined) ?? null;
   const agent = session ? agentRowOf(session) : null;
   const model = session?.model?.split('/').pop() ?? null;
+  const rawHarness = session?.harness ?? harness;
+  const effectiveHarness = rawHarness && isHarnessId(rawHarness) ? rawHarness : null;
   const line = agent?.line ?? null;
   return (
     <div className="flex flex-col gap-2 px-3 py-2.5 text-sm" data-slot="agent-hover-card">
@@ -109,6 +114,15 @@ function AgentCardBody({ sessionId, name }: { sessionId: string; name: string })
           <>
             <dt>{t('card.runsAs')}</dt>
             <dd className="text-foreground min-w-0 truncate">{agentDisplayName(agent.agent)}</dd>
+          </>
+        )}
+        {effectiveHarness && (
+          <>
+            <dt>Harness</dt>
+            <dd className="text-foreground flex min-w-0 items-center gap-1.5 truncate">
+              <HarnessIcon harness={effectiveHarness} className="size-3" />
+              <span className="truncate">{defaultHarnessDisplayName(effectiveHarness)}</span>
+            </dd>
           </>
         )}
         {model && (
@@ -145,6 +159,7 @@ export interface AgentInlineDetail {
   state?: string;
   task?: string;
   model?: string | null;
+  harness?: HarnessId | string | null;
   /** One line on where it ran, or why it never did. */
   note?: string;
 }
@@ -174,6 +189,7 @@ export function AgentInlineHoverCard({
 function InlineCardBody({ name, detail }: { name: string; detail: AgentInlineDetail }) {
   const t = useTranslations('tools.agent');
   const model = detail.model?.split('/').pop() ?? null;
+  const effectiveHarness = detail.harness && isHarnessId(detail.harness) ? detail.harness : null;
   return (
     <div className="flex flex-col gap-2 px-3 py-2.5 text-sm" data-slot="agent-hover-card">
       <div className="flex min-w-0 items-center gap-2">
@@ -181,10 +197,23 @@ function InlineCardBody({ name, detail }: { name: string; detail: AgentInlineDet
         {detail.state && <span className="text-muted-foreground shrink-0 text-xs">{detail.state}</span>}
       </div>
       {detail.task && <p className="text-muted-foreground line-clamp-2 text-xs">{detail.task}</p>}
-      {model && (
+      {(effectiveHarness || model) && (
         <dl className="text-muted-foreground grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs">
-          <dt>{t('card.model')}</dt>
-          <dd className="text-foreground min-w-0 truncate">{model}</dd>
+          {effectiveHarness && (
+            <>
+              <dt>Harness</dt>
+              <dd className="text-foreground flex min-w-0 items-center gap-1.5 truncate">
+                <HarnessIcon harness={effectiveHarness} className="size-3" />
+                <span className="truncate">{defaultHarnessDisplayName(effectiveHarness)}</span>
+              </dd>
+            </>
+          )}
+          {model && (
+            <>
+              <dt>{t('card.model')}</dt>
+              <dd className="text-foreground min-w-0 truncate">{model}</dd>
+            </>
+          )}
         </dl>
       )}
       {detail.note && <p className="text-muted-foreground text-xs">{detail.note}</p>}

@@ -52,8 +52,11 @@ describe('ADR-9 cloud-team-bridge', () => {
     )
 
     expect(result.ok).toBe(true)
+    expect(result.card.subtitle).toBe('Codex (child-se)')
     expect((result.data as { session_id: string }).session_id).toBe('child-sess-100')
     expect((result.data as { harness: string }).harness).toBe('codex')
+    expect((result.data as { harness_name: string }).harness_name).toBe('Codex')
+    expect((result.data as { summary: string }).summary).toContain('Codex')
 
     const createCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/sessions'))!
     expect(createCall.headers.get('idempotency-key')).toBe('idem-abc-123')
@@ -339,5 +342,120 @@ describe('ADR-9 cloud-team-bridge', () => {
       status: 'failed',
       summary: 'Migration lint failed',
     })
+  })
+
+  test('includes harness_name, card.subtitle, and summary on spawn (background/foreground) and resume', async () => {
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (method === 'GET' && url.includes('/sessions?parent=')) {
+        return new Response(JSON.stringify([]), { status: 200 })
+      }
+      if (method === 'POST' && url.endsWith('/sessions')) {
+        return new Response(JSON.stringify({ session_id: 'child-ds-1', harness: 'deepseek-harness' }), { status: 201 })
+      }
+      if (method === 'GET' && url.endsWith('/sessions/child-ds-1')) {
+        return new Response(
+          JSON.stringify({
+            session_id: 'child-ds-1',
+            name: 'worker',
+            parent_session_id: 'lead-1',
+            harness: 'deepseek-harness',
+            status: 'completed',
+            metadata: { notify_parent: true },
+            working: { state: 'idle', since: '2026-11-29T00:00:00Z' },
+          }),
+          { status: 200 },
+        )
+      }
+      if (method === 'POST' && url.endsWith('/sessions/child-ds-1/prompts')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 202 })
+      }
+      if (method === 'GET' && url.endsWith('/sessions/child-ds-1/log?limit=20')) {
+        return new Response(
+          JSON.stringify({
+            session: { session_id: 'child-ds-1', title: 'worker', created_at: '2026-11-29T00:00:00Z' },
+            generation: 1,
+            threads: [],
+            thread_id: 't1',
+            messages: [
+              {
+                message_id: 'm1',
+                thread_id: 't1',
+                seq: 1,
+                role: 'assistant',
+                kind: 'turn',
+                status: 'complete',
+                in_context: true,
+                model: null,
+                usage: null,
+                finish: 'stop',
+                error: null,
+                created_at: '2026-11-29T00:00:00Z',
+                completed_at: '2026-11-29T00:00:01Z',
+                producer: { harness: 'deepseek-harness', harness_version: '1', adapter_version: '1' },
+                blocks: [{ type: 'text', id: 'b1', text: 'Done on DeepSeek.' }],
+              },
+            ],
+            has_more: false,
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+
+    const tools = createCloudTeamBridgeTools({
+      apiUrl: 'https://api.example.test',
+      projectId: 'proj-1',
+      token: 'tok-parent',
+      sessionId: 'lead-1',
+      fetchImpl: fakeFetch,
+      pollIntervalMs: 1,
+    })
+    const agentTool = tools.find((t) => t.name === 'kortix_agent')!
+
+    const bgSpawn = await agentTool.execute({
+      description: 'Check repo',
+      prompt: 'Check repo',
+      subagent_type: 'worker',
+      harness: 'deepseek-harness',
+      run_in_background: true,
+    })
+    expect(bgSpawn.ok).toBe(true)
+    expect(bgSpawn.card.subtitle).toBe('DeepSeek Harness (child-ds)')
+    expect(bgSpawn.data).toMatchObject({
+      harness: 'deepseek-harness',
+      harness_name: 'DeepSeek Harness',
+    })
+    expect((bgSpawn.data as { summary: string }).summary).toContain('DeepSeek Harness')
+
+    const fgSpawn = await agentTool.execute({
+      description: 'Check repo fg',
+      prompt: 'Check repo fg',
+      subagent_type: 'worker',
+      harness: 'deepseek-harness',
+      run_in_background: false,
+    })
+    expect(fgSpawn.ok).toBe(true)
+    expect(fgSpawn.card.subtitle).toBe('DeepSeek Harness (child-ds)')
+    expect(fgSpawn.data).toMatchObject({
+      harness: 'deepseek-harness',
+      harness_name: 'DeepSeek Harness',
+    })
+    expect((fgSpawn.data as { summary: string }).summary).toContain('DeepSeek Harness')
+
+    const bgResume = await agentTool.execute({
+      task_id: 'child-ds-1',
+      prompt: 'Continue',
+      run_in_background: true,
+    })
+    expect(bgResume.ok).toBe(true)
+    expect(bgResume.card.subtitle).toBe('DeepSeek Harness (child-ds)')
+    expect(bgResume.data).toMatchObject({
+      harness: 'deepseek-harness',
+      harness_name: 'DeepSeek Harness',
+    })
+    expect((bgResume.data as { summary: string }).summary).toContain('DeepSeek Harness')
   })
 })

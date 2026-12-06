@@ -30,7 +30,7 @@ export const SubagentPanel = lazyClient(() => import('./subagent-dialog-content'
  * opens as a dialog.
  */
 export function SubagentDialog(props: SubagentDialogProps & { handle?: string; task?: string }) {
-  const { open, onOpenChange, sessionId, title, projectId, handle, task, failure } = props;
+  const { open, onOpenChange, sessionId, title, projectId, handle, harness, task, failure } = props;
   const activate = useContext(AgentActivateContext);
   const ids = useSessionIds();
   const inPanel = !!activate && (!projectId || projectId === ids.projectId);
@@ -38,9 +38,16 @@ export function SubagentDialog(props: SubagentDialogProps & { handle?: string; t
   // One request per open: handing it on closes `open`, so the effect does not fire again.
   useEffect(() => {
     if (!open || !inPanel || !activate) return;
-    activate({ sessionId, title: title ?? '', handle: handle ?? '', task: task || undefined, failure: failure || undefined });
+    activate({
+      sessionId,
+      title: title ?? '',
+      handle: handle ?? '',
+      ...(harness ? { harness } : {}),
+      task: task || undefined,
+      failure: failure || undefined,
+    });
     onOpenChange(false);
-  }, [open, inPanel, activate, onOpenChange, sessionId, title, handle, task, failure]);
+  }, [open, inPanel, activate, onOpenChange, sessionId, title, handle, harness, task, failure]);
 
   const opened = useOpenedOnce(open && !inPanel);
   if (!opened || inPanel) return null;

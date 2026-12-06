@@ -1,3 +1,4 @@
+import type { HarnessId } from '@kortix/sdk';
 // Direct store import, not the `@/features/files` barrel: the barrel drags the
 // runtime file API (and its hooks) into every route that reads this store.
 import { useFilesStore } from './files-store';
@@ -49,6 +50,8 @@ export interface FocusedAgent {
   title: string;
   /** The agent's handle, for its pixel mark. */
   handle: string;
+  /** Canonical runtime harness when the child session runs on a specific harness. */
+  harness?: HarnessId | null;
   /** What it works on: the chat row's muted line. */
   task?: string;
   /** Why it did not finish, when the chat row knows (the raw platform text). */

@@ -1,7 +1,9 @@
 'use client';
 
+import { defaultHarnessDisplayName, isHarnessId, type HarnessId } from '@kortix/sdk';
 import { ArrowUpRightIcon, CaretRightIcon } from '@phosphor-icons/react';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
+import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { useContext, useId, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -33,8 +35,27 @@ export function agentSlug(handle: string): string {
   return /^(mykortix|meta)-[0-9a-f]{8}$/.test(handle) ? 'mykortix' : handle;
 }
 
-/** The agent's face: its pixel mark on its tile, 16px, in the row's icon lane. */
-export function AgentFace({ handle, className }: { handle: string; className?: string }) {
+/** The agent's face: its harness mark or pixel mark on its tile, 16px, in the row's icon lane. */
+export function AgentFace({
+  handle,
+  harness,
+  className,
+}: {
+  handle: string;
+  harness?: HarnessId | string | null;
+  className?: string;
+}) {
+  if (harness && isHarnessId(harness)) {
+    return (
+      <span
+        aria-hidden
+        data-harness={harness}
+        className={cn('bg-secondary flex size-4 shrink-0 items-center justify-center rounded-sm', className)}
+      >
+        <HarnessIcon harness={harness} className="size-3.5" />
+      </span>
+    );
+  }
   const slug = agentSlug(handle);
   return (
     <span
@@ -71,34 +92,55 @@ export function SmallGlyph({ status, label }: { status: SessionDisplayStatus; la
 export function AgentChip({
   handle,
   name,
+  harness,
+  showHarnessName = true,
   className,
   plain = false,
 }: {
   handle: string;
   name: ReactNode;
+  harness?: HarnessId | string | null;
+  showHarnessName?: boolean;
   className?: string;
   /** Mark and name only, no pill: for a header that already has its own surface. */
   plain?: boolean;
 }) {
+  const validHarness = harness && isHarnessId(harness) ? harness : null;
+  const harnessLabel = validHarness ? defaultHarnessDisplayName(validHarness) : null;
+  const showHarness =
+    Boolean(validHarness && harnessLabel) &&
+    showHarnessName !== false &&
+    !(typeof name === 'string' && name.toLowerCase().includes(harnessLabel!.toLowerCase()));
   const slug = agentSlug(handle);
   return (
     <span
       data-tone="agent"
       data-slot="agent-chip"
-      style={{ ...agentMarkVars(slug), ...(plain ? {} : { backgroundColor: 'color-mix(in oklab, var(--mark-ink) 14%, transparent)' }) }}
+      {...(validHarness ? { 'data-harness': validHarness } : {})}
+      style={
+        validHarness
+          ? undefined
+          : { ...agentMarkVars(slug), ...(plain ? {} : { backgroundColor: 'color-mix(in oklab, var(--mark-ink) 14%, transparent)' }) }
+      }
       className={cn(
         'text-foreground flex h-6 max-w-44 min-w-0 shrink-0 items-center gap-1.5 text-sm',
         !plain && 'rounded-full pr-2.5 pl-1.5',
+        validHarness && !plain && 'bg-secondary',
         className,
       )}
     >
       <span className="flex w-3.5 shrink-0 justify-center">
-        <AgentMarkGlyph slug={slug} size={14} trim />
+        {validHarness ? <HarnessIcon harness={validHarness} className="size-3.5" /> : <AgentMarkGlyph slug={slug} size={14} trim />}
       </span>
       {/* A cut name stays readable on hover. */}
       <span className="min-w-0 truncate" title={typeof name === 'string' ? name : undefined}>
         {name}
       </span>
+      {showHarness && (
+        <span data-slot="agent-chip-harness" className="text-muted-foreground shrink-0 text-xs">
+          {harnessLabel}
+        </span>
+      )}
     </span>
   );
 }
@@ -116,6 +158,7 @@ export function AgentTrigger({
   title,
   subtitle,
   handle,
+  harness,
   lead,
   trail,
   sessionId,
@@ -124,6 +167,7 @@ export function AgentTrigger({
   title: string;
   subtitle?: string | null;
   handle?: string;
+  harness?: HarnessId | string | null;
   lead?: string;
   trail?: string;
   /** The agent's own session: its chip then opens a hover card with the id and a link. */
@@ -140,10 +184,12 @@ export function AgentTrigger({
   // In the chat a role name ("Bike delivery operations researcher") keeps its words; the
   // subtitle yields first. The narrow panel lets the chip shrink instead.
   // The panel names the agent by its mark and name, no tinted pill.
-  const chip = handle ? <AgentChip handle={handle} name={title} plain={panel} className={panel ? 'max-w-none shrink' : 'max-w-64'} /> : null;
+  const chip = handle ? (
+    <AgentChip handle={handle} name={title} harness={harness} plain={panel} className={panel ? 'max-w-none shrink' : 'max-w-72'} />
+  ) : null;
   const name = chip ? (
     sessionId && PROJECT_SESSION_ID.test(sessionId) ? (
-      <AgentHoverCard sessionId={sessionId} name={title} className={panel ? 'shrink' : 'shrink-0'}>
+      <AgentHoverCard sessionId={sessionId} name={title} harness={harness} className={panel ? 'shrink' : 'shrink-0'}>
         {chip}
       </AgentHoverCard>
     ) : detail ? (

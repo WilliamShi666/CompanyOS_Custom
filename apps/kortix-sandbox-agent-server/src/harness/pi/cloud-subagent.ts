@@ -325,6 +325,7 @@ interface SessionRow {
   session_id?: string
   name?: string | null
   status?: string
+  harness?: string | null
   parent_session_id?: string | null
   metadata?: Record<string, unknown> | null
   working?: { state?: string; since?: string | null; pending_delivery?: boolean }
@@ -402,16 +403,20 @@ export async function cloudSpawnSession(
       if (pending) return { sessionId: '', status: 'awaiting_approval', text: pending.text, ...(pending.askId ? { askId: pending.askId } : {}), model }
       return { sessionId: '', status: 'error', text: '', error: `child session create answered ${created.status}: ${body.slice(0, 500)}`, model }
     }
-    const createdJson = (await created.json().catch(() => null)) as { session_id?: string; sessionId?: string } | null
+    const createdJson = (await created.json().catch(() => null)) as { session_id?: string; sessionId?: string; harness?: string } | null
     const childId = createdJson?.session_id ?? createdJson?.sessionId ?? ''
     if (!childId) {
       return { sessionId: '', status: 'error', text: '', error: 'child session create returned no session_id', model }
     }
+    const childHarness = typeof createdJson?.harness === 'string' && createdJson.harness.trim() ? createdJson.harness.trim() : undefined
     // Publish the child id to the tool part NOW, so the UI links the real child while it works.
-    input.onSession?.({ sessionId: childId, model })
+    input.onSession?.({ sessionId: childId, model, ...(childHarness ? { harness: childHarness } : {}) })
     // From here the API lists the child as working, so the slot is released below.
-    if (input.background || input.teammate) return { sessionId: childId, status: 'started', text: '', model }
-    return await settleAndRead(http, childId, null, input, model, opts)
+    if (input.background || input.teammate) {
+      return { sessionId: childId, status: 'started', text: '', model, ...(childHarness ? { harness: childHarness } : {}) }
+    }
+    const settled = await settleAndRead(http, childId, null, input, model, opts)
+    return childHarness ? { ...settled, harness: childHarness } : settled
   } finally {
     api.live.count -= 1
   }
@@ -605,6 +610,7 @@ async function resumeChild(
   const row = (await res.json().catch(() => null)) as SessionRow | null
   if (!row || (api.sessionId && row.parent_session_id !== api.sessionId)) throw notChild
   if (row.working?.state === 'working') throw new Error(`task_id ${childId} is already running`)
+  const rowHarness = typeof row.harness === 'string' && row.harness.trim() ? row.harness.trim() : undefined
   const baseline = row.working?.since ?? null
   // A background child stays one: the API delivers this turn's report too.
   const background = row.metadata?.[SUBAGENT_NOTIFY_PARENT_KEY] === true
@@ -624,15 +630,16 @@ async function resumeChild(
         }),
       })
     } catch (err) {
-      return { sessionId: childId, status: 'error', text: '', error: `follow-up prompt failed: ${errorText(err)}`, model }
+      return { sessionId: childId, status: 'error', text: '', error: `follow-up prompt failed: ${errorText(err)}`, model, ...(rowHarness ? { harness: rowHarness } : {}) }
     }
     if (sent.status !== 200 && sent.status !== 202) {
       const body = (await sent.text().catch(() => '')).slice(0, 500)
-      return { sessionId: childId, status: 'error', text: '', error: `follow-up prompt answered ${sent.status}: ${body}`, model }
+      return { sessionId: childId, status: 'error', text: '', error: `follow-up prompt answered ${sent.status}: ${body}`, model, ...(rowHarness ? { harness: rowHarness } : {}) }
     }
-    input.onSession?.({ sessionId: childId, model })
-    if (background) return { sessionId: childId, status: 'started', text: '', model }
-    return await settleAndRead(http, childId, baseline, input, model, opts)
+    input.onSession?.({ sessionId: childId, model, ...(rowHarness ? { harness: rowHarness } : {}) })
+    if (background) return { sessionId: childId, status: 'started', text: '', model, ...(rowHarness ? { harness: rowHarness } : {}) }
+    const settled = await settleAndRead(http, childId, baseline, input, model, opts)
+    return rowHarness ? { ...settled, harness: rowHarness } : settled
   } finally {
     api.live.count -= 1
   }

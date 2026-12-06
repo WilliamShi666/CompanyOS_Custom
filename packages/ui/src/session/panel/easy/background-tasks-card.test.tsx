@@ -230,4 +230,63 @@ describe('Background tasks', () => {
     expect(panelJson).toContain('scout');
     expect(panelJson).toContain('verifier');
   });
+
+  test('renders harness icon and display name on projection nodes and MultiAgentDetailPanel roster + drill-in header without duplicate icons', async () => {
+    const projectId = 'proj-harness';
+    const sessionId = 'ses-root-harness';
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.project.sessionMultiAgent(projectId, sessionId), {
+      agents: [
+        {
+          id: 'ds-worker-1',
+          thread_id: 'ds-worker-1',
+          name: 'worker',
+          handle: 'worker',
+          harness: 'deepseek-harness',
+          execution_kind: 'in_process_thread',
+          liveness: 'working',
+          current_action: 'Checking logs',
+        },
+      ],
+    });
+
+    const cardHtml = await renderMounted(
+      createElement(BackgroundTasksCard, {
+        projectId,
+        sessionId,
+        live: true,
+        onOpenDetail: () => {},
+      }),
+      client,
+    );
+    expect(cardHtml).toContain('data-harness-icon="deepseek-harness"');
+    expect(cardHtml).toContain('DeepSeek Harness');
+
+    const detailHtml = await renderMounted(
+      createElement(BackgroundTasksDetail, {
+        projectId,
+        sessionId,
+        live: true,
+      }),
+      client,
+    );
+    expect(detailHtml).toContain('data-harness-icon="deepseek-harness"');
+    expect(detailHtml).toContain('DeepSeek Harness');
+
+    const panelHtml = await renderMounted(
+      createElement(MultiAgentDetailPanel, {
+        projectId,
+        sessionId,
+        live: true,
+        initialAgentId: 'ds-worker-1',
+      }),
+      client,
+    );
+    expect(panelHtml).toContain('data-harness="deepseek-harness"');
+    expect(panelHtml).toContain('data-slot="subagent-header-harness"');
+    expect(panelHtml).toContain('DeepSeek Harness');
+    // Header renders AgentFace once (inside header) plus body detail, never two icons in <header>.
+    const headerMatch = panelHtml.match(/<header[^>]*>[\s\S]*?<\/header>/);
+    expect(headerMatch?.[0].match(/data-harness-icon="deepseek-harness"/g)).toHaveLength(1);
+  });
 });

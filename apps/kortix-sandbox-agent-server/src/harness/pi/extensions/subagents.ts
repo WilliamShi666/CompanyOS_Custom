@@ -61,6 +61,7 @@
  * child). A `separate` child runs its own pi, so it may delegate again, up to the depth cap.
  */
 import type { ExtensionAPI, InlineExtension } from '@earendil-works/pi-coding-agent'
+import { defaultHarnessDisplayName, HarnessIdSchema } from '@kortix/api-contract/harness-registry'
 import type { CompiledAgent } from '@kortix/api-contract/runtime-relay'
 import type { RuntimeQuestion } from '@kortix/api-contract/transcript'
 import { Type } from 'typebox'
@@ -233,7 +234,7 @@ export interface SpawnSessionInput {
   waitMs?: number
   signal?: AbortSignal
   /** Called once the child exists, before its model runs. */
-  onSession?: (session: { sessionId: string; model: { providerID: string; modelID: string } }) => void
+  onSession?: (session: { sessionId: string; model: { providerID: string; modelID: string }; harness?: string }) => void
 }
 
 export interface SpawnSessionResult {
@@ -246,6 +247,8 @@ export interface SpawnSessionResult {
   text: string
   error?: string
   model: { providerID: string; modelID: string }
+  /** Canonical runtime harness the child session runs on, when known. */
+  harness?: string
   /** Where the child ran. */
   session?: SubagentSession
   /** The call named an earlier child of this session that had finished: it continued that child instead of starting one. */
@@ -484,18 +487,26 @@ export function subagents(host: KortixHost): InlineExtension {
   return { name: 'kortix-subagents', factory: (pi) => register(pi, host) }
 }
 
+function formatHarnessLabel(harness?: string): string | undefined {
+  if (!harness) return undefined
+  const parsed = HarnessIdSchema.safeParse(harness)
+  return parsed.success ? defaultHarnessDisplayName(parsed.data) : harness
+}
+
 /** The tool result of a background call: where the report will come from, and how to steer the child meanwhile. */
-const BACKGROUND_STARTED = (taskId: string, name?: string) =>
+const BACKGROUND_STARTED = (taskId: string, name?: string, harnessLabel?: string) =>
   [
-    `The subagent${name ? ` "${name}"` : ''} runs in the background in its own session. Its final report arrives later as a new message in this session.`,
+    `The subagent${name ? ` "${name}"` : ''} runs in the background in its own session${harnessLabel ? ` on ${harnessLabel}` : ''}. Its final report arrives later as a new message in this session.`,
+    ...(harnessLabel ? [`harness: ${harnessLabel}`] : []),
     'Do not wait or poll for it: continue with other work, or end your turn.',
     `Message it while it works: send_message({ to: "${name ?? taskId}" }). Stop it: task_stop({ ${name ? `name: "${name}"` : `task_id: "${taskId}"`} }). Send it a follow-up after it finished: send_message({ to: "${name ?? taskId}" }), or agent with task_id ${taskId}. Do not start a new agent for follow-up work.`,
   ].join('\n')
 
 /** The tool result of a teammate spawn. */
-const TEAMMATE_STARTED = (taskId: string, name: string) =>
+const TEAMMATE_STARTED = (taskId: string, name: string, harnessLabel?: string) =>
   [
-    `Teammate "${name}" started in its own session (${taskId}). It works through the team task list and messages you with send_message.`,
+    `Teammate "${name}" started in its own session (${taskId})${harnessLabel ? ` on ${harnessLabel}` : ''}. It works through the team task list and messages you with send_message.`,
+    ...(harnessLabel ? [`harness: ${harnessLabel}`] : []),
     'Its messages and its final report arrive in this session as new messages. Do not wait or poll: create tasks, start the other teammates, or end your turn.',
     `Message it: send_message({ to: "${name}" }). Stop it: task_stop({ name: "${name}" }), or ask it first with send_message type "shutdown_request".`,
   ].join('\n')
@@ -560,22 +571,25 @@ function register(pi: ExtensionAPI, host: KortixHost): void {
             details: { awaitingApproval: true, ...(result.askId ? { askId: result.askId } : {}), ...(handle ? { name: handle } : {}) },
           }
         }
+        const harnessLabel = formatHarnessLabel(result.harness)
         const body =
           result.status === 'error'
             ? `<task_error>\n${result.error ?? 'The subagent failed.'}\n</task_error>`
             : result.status === 'started'
-              ? `<task_started>\n${teammate ? TEAMMATE_STARTED(result.sessionId, teammate.handle) : BACKGROUND_STARTED(result.sessionId, handle)}\n</task_started>`
+              ? `<task_started>\n${teammate ? TEAMMATE_STARTED(result.sessionId, teammate.handle, harnessLabel) : BACKGROUND_STARTED(result.sessionId, handle, harnessLabel)}\n</task_started>`
               : `<task_result>\n${result.text}\n</task_result>`
         const label = sameSessionLabel(params)
         const where = result.session
           ? `\nsession: ${result.session}${result.notice ? ` (${result.notice})` : ''}${label ? `\n${label} is a label here: a subagent in this session is not addressable by name. Continue it with task_id.` : ''}`
           : ''
+        const harnessLine = harnessLabel ? `\nharness: ${harnessLabel}` : ''
         const continued = followUp && result.session !== 'same' && result.status !== 'error' ? `\n${CONTINUED_NOTE(result.sessionId, handle)}` : ''
         return {
-          content: [{ type: 'text' as const, text: `task_id: ${result.sessionId} (for resuming to continue this task if needed)${where}${continued}\n\n${body}` }],
+          content: [{ type: 'text' as const, text: `task_id: ${result.sessionId} (for resuming to continue this task if needed)${where}${harnessLine}${continued}\n\n${body}` }],
           details: {
             sessionId: result.sessionId,
             model: result.model,
+            ...(result.harness ? { harness: result.harness } : {}),
             ...(result.session ? { session: result.session } : {}),
             ...(result.status === 'started' ? { background: true } : {}),
             ...(handle ? { name: handle } : {}),

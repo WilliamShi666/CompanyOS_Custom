@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext } from 'react';
-import { type ToolOutcome } from '@kortix/sdk';
+import { type HarnessId, type ToolOutcome } from '@kortix/sdk';
 import { isInvisibleActivityPart } from '@kortix/sdk';
 import { toolKind, type ToolCallBlock } from '@kortix/sdk';
 
@@ -166,4 +166,4 @@ export const BoundActivateContext = createContext<(() => void) | null>(null);
  * read-only transcript, the agent's own panel and the marketing demo: there the
  * agent row opens the agent dialog instead.
  */
-export const AgentActivateContext = createContext<((agent: { sessionId: string; title: string; handle: string; task?: string; failure?: string }) => void) | null>(null);
+export const AgentActivateContext = createContext<((agent: { sessionId: string; title: string; handle: string; harness?: HarnessId | null; task?: string; failure?: string }) => void) | null>(null);

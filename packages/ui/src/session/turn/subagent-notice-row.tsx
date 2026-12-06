@@ -1,5 +1,6 @@
 'use client';
 
+import { isHarnessId, type HarnessId } from '@kortix/sdk';
 import { useProjectSession } from '@kortix/sdk/react';
 import { workflowResultMarkdown } from '../tool/tools/workflow-result-text';
 import { useState } from 'react';
@@ -34,13 +35,14 @@ const ONLY_DONE = /^(done|finished|completed?|all done|ok(ay)?)[.!]*$/i;
 const SANDBOX_PATH = /\/workspace\/(?:[\w.-]+\/)*([\w.-]+)/g;
 
 /** Who the notice is from: the handle its parent gave it, else the kind of agent, else the task. */
-function useNoticeName(notice: SubagentNotice): { name: string; face: string } {
+function useNoticeName(notice: SubagentNotice): { name: string; face: string; harness: HarnessId | null } {
   const t = useTranslations('multiAgent.notice');
   const ids = useSessionIds();
   const child = useProjectSession(ids.projectId, notice.sessionId, { enabled: !!ids.projectId });
   const handle = child.data?.agent_handle?.trim() || notice.handle;
   const name = (handle || (notice.agent ? agentDisplayName(notice.agent) : '') || notice.title || t('fallbackName')).replace(WORKFLOW_SUFFIX, '');
-  return { name, face: handle || notice.agent || 'general' };
+  const harness = child.data?.harness && isHarnessId(child.data.harness) ? child.data.harness : null;
+  return { name, face: handle || notice.agent || 'general', harness };
 }
 
 /**
@@ -55,7 +57,7 @@ function useNoticeName(notice: SubagentNotice): { name: string; face: string } {
  */
 export function SubagentNoticeRow({ notice }: { notice: SubagentNotice; defaultOpen?: boolean }) {
   const t = useTranslations('multiAgent.notice');
-  const { name, face } = useNoticeName(notice);
+  const { name, face, harness } = useNoticeName(notice);
   const [viewing, setViewing] = useState(false);
   const failed = notice.status === 'failed';
   const result = readableReport(notice.result);
@@ -72,12 +74,12 @@ export function SubagentNoticeRow({ notice }: { notice: SubagentNotice; defaultO
     <div data-testid="subagent-notice" data-notice-status={notice.status} data-child-session={notice.sessionId} className="min-w-0">
       <AgentRowScope>
         <BasicTool
-          trigger={<AgentTrigger handle={face} title={name} subtitle={subtitle} sessionId={notice.sessionId} />}
+          trigger={<AgentTrigger handle={face} title={name} subtitle={subtitle} harness={harness} sessionId={notice.sessionId} />}
           triggerAction={<AgentStatus status={NOTICE_GLYPH[notice.status]} label={t(`state.${notice.status}`)} opens />}
           onClick={() => setViewing(true)}
         />
       </AgentRowScope>
-      <SubagentDialog open={viewing} onOpenChange={setViewing} sessionId={notice.sessionId} title={name} handle={face} task={subtitle} failure={failed ? result || t('failedSentence') : undefined} />
+      <SubagentDialog open={viewing} onOpenChange={setViewing} sessionId={notice.sessionId} title={name} handle={face} harness={harness} task={subtitle} failure={failed ? result || t('failedSentence') : undefined} />
     </div>
   );
 }

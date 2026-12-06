@@ -8,7 +8,7 @@ import type { ToolProps } from '../shared/types';
 import { useTranslations } from '../../../i18n';
 import { getChildSessionId } from '../../../internal/session-types';
 import { useContext, useMemo, useState } from 'react';
-import type { ProjectSession, SessionLogThread } from '@kortix/sdk';
+import { isHarnessId, type HarnessId, type ProjectSession, type SessionLogThread } from '@kortix/sdk';
 import { useProjectSession, useSessionAsks, useSessionStateStore } from '@kortix/sdk/react';
 import { agentDisplayName } from '../../../internal/components/agent-mark';
 import { useSessionIds } from '../../../providers/session-ids';
@@ -111,6 +111,11 @@ export function TaskTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   const stateLabel = failedBeforeStart ? t('notStarted') : t(`state.${state}`);
   const metaModel = partMetadata(call).model as { modelID?: unknown } | undefined;
   const callModel = typeof metaModel?.modelID === 'string' ? metaModel.modelID : null;
+  const rawHarness =
+    (childRow.data as ProjectSession | undefined)?.harness ??
+    (typeof partMetadata(call).harness === 'string' ? partMetadata(call).harness : undefined) ??
+    (typeof input.harness === 'string' ? input.harness : undefined);
+  const harness: HarnessId | null = rawHarness && isHarnessId(rawHarness) ? rawHarness : null;
 
   // A row with a session opens it: beside the chat in the side panel, or as the agent
   // dialog where there is no panel. Its prompt, steps and answer are that session's
@@ -123,7 +128,16 @@ export function TaskTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
   return (
     <AgentRowScope>
       <BasicTool
-        trigger={<AgentTrigger handle={handle} title={title} subtitle={subtitle} sessionId={childSessionId} detail={{ state: stateLabel, task: description, model: callModel, note: failedBeforeStart ? t('notStartedSentence') : t('card.inline') }} />}
+        trigger={
+          <AgentTrigger
+            handle={handle}
+            title={title}
+            subtitle={subtitle}
+            harness={harness}
+            sessionId={childSessionId}
+            detail={{ state: stateLabel, task: description, model: callModel, harness, note: failedBeforeStart ? t('notStartedSentence') : t('card.inline') }}
+          />
+        }
         triggerAction={<AgentStatus status={STATE_GLYPH[state]} label={stateLabel} opens={opensAgent || hasBody} />}
         onClick={opensAgent ? () => setModalOpen(true) : undefined}
         defaultOpen={defaultOpen}
@@ -144,7 +158,7 @@ export function TaskTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
       </BasicTool>
       <SubAgentStatusBanner childSessionId={childSessionId} childThread={childThread} />
       {childSessionId && (
-        <SubagentDialog open={modalOpen} onOpenChange={setModalOpen} sessionId={childSessionId} title={title} handle={handle} task={description || undefined} failure={errorText || undefined} />
+        <SubagentDialog open={modalOpen} onOpenChange={setModalOpen} sessionId={childSessionId} title={title} handle={handle} harness={harness} task={description || undefined} failure={errorText || undefined} />
       )}
     </AgentRowScope>
   );
