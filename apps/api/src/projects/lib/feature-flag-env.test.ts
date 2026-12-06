@@ -25,17 +25,59 @@ describe('featureFlagsEnvValue', () => {
     expect(value).not.toContain('artifact_comments');
   });
   test('goal_mode is listed wherever a Drive can hold a goal, with the goals flag off: a chat binds its own goal', () => {
-    const settings = config as { PLATINUM_API_KEY?: string };
-    const before = settings.PLATINUM_API_KEY;
+    const settings = config as {
+      PLATINUM_API_KEY?: string;
+      KORTIX_DRIVE_STORAGE_BACKEND?: 'auto' | 'platinum' | 'object';
+      KORTIX_DRIVE_S3_BUCKET?: string;
+    };
+    const beforeKey = settings.PLATINUM_API_KEY;
+    const beforeBackend = settings.KORTIX_DRIVE_STORAGE_BACKEND;
+    const beforeBucket = settings.KORTIX_DRIVE_S3_BUCKET;
     try {
       settings.PLATINUM_API_KEY = '';
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = 'auto';
+      settings.KORTIX_DRIVE_S3_BUCKET = '';
       expect(featureFlagsEnvValue({ experimental: { goals: false } }).split(',')).not.toContain('goal_mode');
       settings.PLATINUM_API_KEY = 'test-key';
       const value = featureFlagsEnvValue({ experimental: { goals: false } }).split(',');
       expect(value).toContain('goal_mode');
       expect(value).not.toContain('goals');
     } finally {
-      settings.PLATINUM_API_KEY = before;
+      settings.PLATINUM_API_KEY = beforeKey;
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = beforeBackend;
+      settings.KORTIX_DRIVE_S3_BUCKET = beforeBucket;
+    }
+  });
+  test('artifacts, drives, volumes, and goal_mode follow driveStorageAvailable() on object storage without Platinum', () => {
+    const settings = config as {
+      PLATINUM_API_KEY?: string;
+      KORTIX_DRIVE_STORAGE_BACKEND?: 'auto' | 'platinum' | 'object';
+      KORTIX_DRIVE_S3_BUCKET?: string;
+    };
+    const beforeKey = settings.PLATINUM_API_KEY;
+    const beforeBackend = settings.KORTIX_DRIVE_STORAGE_BACKEND;
+    const beforeBucket = settings.KORTIX_DRIVE_S3_BUCKET;
+    try {
+      settings.PLATINUM_API_KEY = '';
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = 'object';
+      settings.KORTIX_DRIVE_S3_BUCKET = 'cn-drives';
+      const withObject = featureFlagsEnvValue({ experimental: { goals: false } }).split(',');
+      expect(withObject).toContain('artifacts');
+      expect(withObject).toContain('drives');
+      expect(withObject).toContain('volumes');
+      expect(withObject).toContain('goal_mode');
+
+      settings.KORTIX_DRIVE_S3_BUCKET = '';
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = 'auto';
+      const withoutDrive = featureFlagsEnvValue({ experimental: { goals: false } }).split(',');
+      expect(withoutDrive).not.toContain('artifacts');
+      expect(withoutDrive).not.toContain('drives');
+      expect(withoutDrive).not.toContain('volumes');
+      expect(withoutDrive).not.toContain('goal_mode');
+    } finally {
+      settings.PLATINUM_API_KEY = beforeKey;
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = beforeBackend;
+      settings.KORTIX_DRIVE_S3_BUCKET = beforeBucket;
     }
   });
   test('chrome is listed exactly where the API serves Kortix in Chrome, over a stored flag-era `chrome: false`', () => {

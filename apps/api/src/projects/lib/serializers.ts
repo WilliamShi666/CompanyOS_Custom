@@ -42,7 +42,7 @@ import { normalizeProjectIcon } from './project-icon';
 import { probeProjectSecret } from '../secrets/envelope';
 import { secretStrategyLockHolds } from '../../secrets/strategy';
 import { isDeprecatedProvider } from '../../platform/providers/deprecated';
-import { isPlatinumConfigured } from '../../shared/platinum';
+import { driveStorageAvailable } from '../../drives/storage-backend';
 import { workspaceVolumesEnabled } from '../../platform/services/workspace-volume';
 import { projectsView } from '../../workspaces/rows';
 
@@ -410,9 +410,9 @@ export function serializeProject(
       pooled_provider_secrets: true,
       secrets_egress: true,
       warm_sessions: false,
-      volumes: isPlatinumConfigured(),
-      drives: isPlatinumConfigured(),
-      artifacts: isPlatinumConfigured(),
+      volumes: driveStorageAvailable(),
+      drives: driveStorageAvailable(),
+      artifacts: driveStorageAvailable(),
       artifact_comments: false,
       workspace_volume: workspaceVolumesEnabled(),
       chrome: config.KORTIX_CHROME_ENABLED,

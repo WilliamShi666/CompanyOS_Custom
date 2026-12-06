@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { config } from '../../config';
 import { resolveFeatureFlag, resolveFeatureFlags } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
-import { isPlatinumConfigured } from '../../shared/platinum';
+import { driveStorageAvailable } from '../../drives/storage-backend';
 import { projectsView } from '../../workspaces/rows';
 
 /**
@@ -58,7 +58,7 @@ export function featureFlagsEnvValue(metadata: unknown): string {
   return [
     ...flags,
     ...LEGACY_IMAGE_FLAGS,
-    ...(isPlatinumConfigured() ? [...DRIVE_FLAGS, GOAL_MODE_BOX_FLAG] : []),
+    ...(driveStorageAvailable() ? [...DRIVE_FLAGS, GOAL_MODE_BOX_FLAG] : []),
     ...(config.KORTIX_CHROME_ENABLED ? [CHROME_BOX_FLAG] : []),
   ]
     .sort()

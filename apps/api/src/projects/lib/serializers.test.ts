@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { config } from '../../config';
 import {
   type SecretAgentGrantConfig,
   buildSecretView,
@@ -519,5 +520,38 @@ describe('secret audit agent grants', () => {
       .toHaveProperty('agents', ['agent-2']);
     expect(buildSecretView({ ...base, shared: secretRow(), agentGrants: declarative([]) }))
       .toHaveProperty('agents', null);
+  });
+});
+
+describe('serializeProject drive flags follow driveStorageAvailable', () => {
+  test('enables drives, volumes, and artifacts on object storage without Platinum, and disables when unconfigured', () => {
+    const settings = config as {
+      PLATINUM_API_KEY?: string;
+      KORTIX_DRIVE_STORAGE_BACKEND?: 'auto' | 'platinum' | 'object';
+      KORTIX_DRIVE_S3_BUCKET?: string;
+    };
+    const beforeKey = settings.PLATINUM_API_KEY;
+    const beforeBackend = settings.KORTIX_DRIVE_STORAGE_BACKEND;
+    const beforeBucket = settings.KORTIX_DRIVE_S3_BUCKET;
+    try {
+      settings.PLATINUM_API_KEY = '';
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = 'object';
+      settings.KORTIX_DRIVE_S3_BUCKET = 'cn-drives';
+      const withObject = serializeProject(projectRow({})).experimental;
+      expect(withObject.drives).toBe(true);
+      expect(withObject.volumes).toBe(true);
+      expect(withObject.artifacts).toBe(true);
+
+      settings.KORTIX_DRIVE_S3_BUCKET = '';
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = 'auto';
+      const withoutDrive = serializeProject(projectRow({})).experimental;
+      expect(withoutDrive.drives).toBe(false);
+      expect(withoutDrive.volumes).toBe(false);
+      expect(withoutDrive.artifacts).toBe(false);
+    } finally {
+      settings.PLATINUM_API_KEY = beforeKey;
+      settings.KORTIX_DRIVE_STORAGE_BACKEND = beforeBackend;
+      settings.KORTIX_DRIVE_S3_BUCKET = beforeBucket;
+    }
   });
 });
