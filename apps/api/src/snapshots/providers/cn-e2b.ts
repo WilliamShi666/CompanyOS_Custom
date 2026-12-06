@@ -19,7 +19,7 @@ import type {
 import { normalizeExistingProviderState } from './state';
 
 export const CN_E2B_GEN2_START_CMD =
-  'sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background';
+  'if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi';
 export const CN_E2B_GEN2_READY_CMD =
   'curl -fsS http://127.0.0.1:8000/kortix/health >/dev/null';
 

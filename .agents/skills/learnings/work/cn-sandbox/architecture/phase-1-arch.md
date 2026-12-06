@@ -3,7 +3,7 @@ title: "Phase 1 Architecture: cn-e2b Runtime Provider, Gen-2 Templates & Proxy R
 status: stage-0-design
 owner: platform
 baseline: "dev @ 09b39d6ac0"
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Phase 1 Architecture: `cn-e2b` Runtime Provider, Gen-2 Snapshot Builder & Proxy Resilience
@@ -47,13 +47,16 @@ apps/api/src/snapshots/providers/
 
 ## 2. Sandbox Lifecycle State Machine & Deep Sleep Coordination
 
-PoC verified (`poc-aliyun-hangzhou.md` §2, §4): cold start 594 ms (SDK) / 2.1 s (REST), pause 5.4–6.5 s, explicit `connect` resume 521 ms (files + background processes survive), `autoResume: true` HTTP wake 345 ms.
+PoC verified (`poc-aliyun-hangzhou.md` §2, §4, §7): cold start 594–703 ms (SDK/REST `base`), pause 5.4–6.5 s, explicit `connect` resume 521 ms (files + background processes survive), top-level `autoPause: true` + `autoResume: { enabled: true }` HTTP wake 345–399 ms.
 
 ```text
                        POST /sandboxes
                        { templateID, timeout, envVars, metadata,
                          network: { allowPublicTraffic: !CN_SANDBOX_PRIVATE_TRAFFIC },
-                         lifecycle: { onTimeout: 'pause', autoResume: CN_SANDBOX_AUTO_RESUME } }
+                         autoPause: true,
+                         autoResume: { enabled: CN_SANDBOX_AUTO_RESUME } }
+                       (top-level E2B REST fields; NEVER nested `lifecycle`,
+                        which gateway returns 201 for and silently ignores)
                                      |
                                      v
                               +-------------+
@@ -61,12 +64,12 @@ PoC verified (`poc-aliyun-hangzhou.md` §2, §4): cold start 594 ms (SDK) / 2.1 
              |                +------+------+                              |
              |                       |                                     |
    POST /sandboxes/{id}/resume       |  stop(): POST /sandboxes/{id}/pause |
-   (or HTTP autoResume ~345ms        |          + poll GET state=='paused' |
+   (or HTTP autoResume 345-399ms     |          + poll GET state=='paused' |
     if DB row active & deadline>now) |          (confirm <= 15s)           |
-             |                       |  OR provider timeout (onTimeout)    |
+             |                       |  OR provider timeout (autoPause)    |
              |                       v                                     |
              |                +-------------+                              |
-             +----------------|   paused    |---(HTTP w/ autoResume=true)->+
+             +----------------|   paused    |---(HTTP w/ autoResume)------>+
                               +------+------+     (only reachable if API
                                      |             allows active DB row)
                      remove(): DELETE /sandboxes/{id} (204)
@@ -84,7 +87,7 @@ PoC verified (`poc-aliyun-hangzhou.md` §2, §4): cold start 594 ms (SDK) / 2.1 
    - Resolves `templateID`: `opts.snapshot || config.CN_SANDBOX_TEMPLATE` (for `mykortix`, `CN_SANDBOX_MYKORTIX_TEMPLATE` if set).
    - Builds `envVars`: merges caller env + **`KORTIX_DESKTOP_ALLOWED_HOSTS=".${domain},.aec.local,.daytonaproxy01.net"`** (critical so `voxl:6901` accepts `6901-<id>.<domain>` Host header!).
    - Builds ownership metadata tags (`kortix.managed`, `kortix.env`, `kortix.instance`, `kortix.sandbox_id`, `kortix.workload`) matching `platinum.ts` so `listManagedRunningSandboxes()` scopes orphan reaping strictly to this environment.
-   - Passes `timeout: Math.min(providerAutoStopBackstopMinutes() * 60, maxProviderTimeoutSec)` (default 12 h or vendor cap), `network: { allowPublicTraffic: !config.CN_SANDBOX_PRIVATE_TRAFFIC }`, and `lifecycle: { onTimeout: 'pause', autoResume: config.CN_SANDBOX_AUTO_RESUME }`.
+   - Passes `timeout: Math.min(providerAutoStopBackstopMinutes() * 60, maxProviderTimeoutSec)` (default 12 h or vendor cap), `network: { allowPublicTraffic: !config.CN_SANDBOX_PRIVATE_TRAFFIC }`, and top-level `autoPause: true` + `autoResume: { enabled: config.CN_SANDBOX_AUTO_RESUME }` (never nested `lifecycle`: `lifecycle` is JS SDK constructor input only, and the REST gateway returns `201` while silently ignoring it — verified in `poc-aliyun-hangzhou.md` §7).
    - Captures `sandboxID`, `envdAccessToken`, `trafficAccessToken` (never logged!), and stores `trafficAccessToken` + `envdAccessToken` in encrypted/redacted provider cache & `ProvisionResult.metadata` (redacted from audit/debug logs).
    - Verifies/boots `kortix-agent:8000` readiness (in case a base/custom template did not auto-start `kortix-entrypoint` via template start command, falls back to launching via `envd` `commands.run(..., { background: true })`).
 2. **`start(externalId)`**:
@@ -202,8 +205,9 @@ Browser / Ext             apps/api ws-proxy.ts                 ACS Gateway      
 +---------------------------------------------------------------------------------------+
 | Stage 1: Layered Dockerfile Rendering (CN_MIRROR=1)                                   |
 |  packages/shared/src/sandbox/dockerfile-layer.ts + apps/sandbox/Dockerfile            |
-|  - Base image: docker.m.daocloud.io/library/ubuntu:24.04 (or runtime-v2/base if P-1   |
-|    fallback needed)                                                                   |
+|  - Base image: docker.m.daocloud.io/library/ubuntu:24.04                              |
+|    (P-1 VERIFIED 2026-12-07: ACS auto-injects /usr/bin/envd:49983 into custom ACR     |
+|    images; locked desktop port is 6901 `voxl` — official Desktop 6080 noVNC not used) |
 |  - APT mirror: mirrors.aliyun.com/ubuntu                                              |
 |  - npm/pnpm:   https://registry.npmmirror.com                                         |
 |  - uv/PyPI:    https://mirrors.aliyun.com/pypi/simple/                                |
@@ -228,8 +232,9 @@ Browser / Ext             apps/api ws-proxy.ts                 ACS Gateway      
 |  - cpu: max(spec.cpu, CN_SANDBOX_DEFAULT_CPU=4)                                       |
 |  - memoryMB: max(spec.memoryGb*1024, CN_SANDBOX_DEFAULT_MEMORY_GB*1024=8192)          |
 |  - diskSizeMB: max(spec.diskGb*1024, CN_SANDBOX_DEFAULT_DISK_GB*1024=20480)           |
-|  - startCmd (runs as uid 1000 `user`, ENTRYPOINT/CMD ignored by Gen-2):               |
-|      "sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background"                |
+|  - startCmd (runs as `root` on custom ACR images or uid 1000 `user` on official base; |
+|    ENTRYPOINT/CMD ignored by Gen-2):                                                  |
+|      if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi |
 |  - readyCmd (polled up to 5 min, exit 0 = ready):                                     |
 |      "curl -fsS http://127.0.0.1:8000/kortix/health >/dev/null"                       |
 |  - Poll GetTemplate / GET /templates until buildStatus === 'ready'                    |
@@ -238,9 +243,10 @@ Browser / Ext             apps/api ws-proxy.ts                 ACS Gateway      
 
 ### Critical Gen-2 Entrypoint Adaptation (`apps/sandbox/entrypoint.sh`)
 
-In Platinum/Docker, `kortix-entrypoint` runs as PID 1 and `exec`s `kortix-agent`. On ACS Gen-2, **PID 1 is `/usr/sbin/init` (`systemd`)**, `envd` runs as a systemd service on `:49983`, and the template start command runs as `user` (uid 1000) with passwordless `sudo`:
+In Platinum/Docker, `kortix-entrypoint` runs as PID 1 and `exec`s `kortix-agent`. On ACS Gen-2, **PID 1 is `/usr/sbin/init` (`systemd`)**, `envd` is auto-injected as a systemd service on `:49983`, and live PoC §7 confirmed custom ACR images run as **`root`** by default while official `base` runs as **`user` (uid 1000, passwordless `sudo`)**:
 
-1. `kortix-entrypoint` adds a `--cn-e2b-background` mode invoked via `sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background`:
+1. `kortix-entrypoint` adds a `--cn-e2b-background` mode invoked via:
+   `if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi`
    - Ensures `/dev/shm` is `1777` tmpfs and `/workspace` exists and is writable by `kortix`/`user` (uid 1000).
    - Never conflicts with `user` vs `kortix` at uid 1000 (handles whichever username owns uid 1000 gracefully via `id -un 1000`!).
    - Starts `kortix-desktop start` (`Xvfb :1`, `XFCE`, `PulseAudio`, `voxl --port=6901 --allowed-hosts="${KORTIX_DESKTOP_ALLOWED_HOSTS}"`) detached via `setsid`.

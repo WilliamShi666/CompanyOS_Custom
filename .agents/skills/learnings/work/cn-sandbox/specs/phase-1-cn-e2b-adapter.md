@@ -33,7 +33,7 @@ Add to `envSchema` and exported `config` in `apps/api/src/config.ts`:
 | `CN_SANDBOX_MYKORTIX_TEMPLATE` | `optStr` | Optional pre-built My Kortix template ID/alias override |
 | `CN_SANDBOX_TEMPLATE_QUOTA` | `optInt(100)` | Org template cap for `reconcileCnE2bTemplateQuota` |
 | `CN_SANDBOX_PRIVATE_TRAFFIC` | `optBoolTrue` (`true`) | Sends `network: { allowPublicTraffic: false }` on create; enforces `e2b-traffic-access-token` |
-| `CN_SANDBOX_AUTO_RESUME` | `optBoolTrue` (`true`) | Sends `lifecycle: { onTimeout: 'pause', autoResume: true }` on create |
+| `CN_SANDBOX_AUTO_RESUME` | `optBoolTrue` (`true`) | Sends top-level `autoPause: true` and `autoResume: { enabled: true }` on create (never nested `lifecycle`, which the ACS gateway silently ignores) |
 | `CN_SANDBOX_WS_ROTATE_MS` | `optInt(48_000)` | Proactive WS upstream handover interval (`<58_000` ms ACS hard cut; `0` disables) |
 | `CN_SANDBOX_DEFAULT_CPU` | `optInt(4)` | Default template vCPU (sized up from ACS default 2 vCPU) |
 | `CN_SANDBOX_DEFAULT_MEMORY_GB` | `optInt(8)` | Default template RAM GiB (sized up from ACS default 2 GiB) |
@@ -150,14 +150,14 @@ readonly capabilities: SandboxProviderCapabilities = {
      "network": {
        "allowPublicTraffic": false
      },
-     "lifecycle": {
-       "onTimeout": "pause",
-       "autoResume": true
+     "autoPause": true,
+     "autoResume": {
+       "enabled": true
      }
    }
    ```
    - Omit `network.allowPublicTraffic: false` only if `CN_SANDBOX_PRIVATE_TRAFFIC=false`.
-   - Set `lifecycle` from `CN_SANDBOX_AUTO_RESUME`: `{ onTimeout: 'pause', autoResume: this.cfg.autoResume }`.
+   - Always send top-level `autoPause: true` and `autoResume: { enabled: this.cfg.autoResume }` on the REST wire format — **NEVER** nested `lifecycle: { onTimeout: 'pause', autoResume: ... }`. Live PoC (`poc-aliyun-hangzhou.md §7`) proved `lifecycle` is the JS SDK constructor option only; raw `POST /sandboxes` with a nested `lifecycle` object returns `201` while the ACS gateway silently ignores it (leaving paused sandboxes answering `500` instead of auto-resuming in 345–399 ms).
 7. Parse `201` response:
    - `externalId = body.sandboxID`
    - `envdAccessToken = body.envdAccessToken` (store in memory cache AND encrypted/server-side `metadata` — **NEVER log raw token**, redact in all error/debug logs!)
@@ -401,14 +401,15 @@ PoC verified 5 Gen-2 constraints that MUST be handled cleanly without breaking P
 1. **PID 1 is `systemd`, `envd` reserves port `49983`, `ENTRYPOINT`/`CMD` ignored**:
    - Kortix services MUST NOT bind `49983`.
    - In `cn-e2b` template `CreateTemplate`, pass:
-     - `startCmd`: `sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background` (starts `kortix-entrypoint` detached in background so `startCmd` exits cleanly and snapshot captures running `kortix-agent:8000` + `voxl:6901` + `systemd` + `envd:49983`!).
+     - `startCmd`: `if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi` (handles both `root`, verified default user on custom ACR images, and non-`root` `user` uid `1000` on official templates; starts `kortix-entrypoint` detached in background so `startCmd` exits cleanly and snapshot captures running `kortix-agent:8000` + `voxl:6901` + `systemd` + `envd:49983`!).
      - `readyCmd`: `curl -fsS http://127.0.0.1:8000/kortix/health` (polls until exit 0, max 5 min).
    - Also install an optional disabled-by-default systemd unit `/etc/systemd/system/kortix-sandbox.service` (or invoke via `startCmd` ONLY — **NEVER enable both** or port `8000` clashes per PoC §5!).
-2. **`user` (uid 1000) vs `kortix` (uid 1000) conflict**:
+2. **`root` (custom ACR) vs `user` (uid 1000, official `base`) vs `kortix` (uid 1000)**:
    - `apps/sandbox/Dockerfile:121` & `packages/shared/src/sandbox/defaults.ts:87-90` create `kortix` at uid `1000`.
-   - ACS Gen-2 console states start/ready commands execute as `user` (uid 1000, passwordless sudo).
+   - Live PoC (`poc-aliyun-hangzhou.md §7`) verified that custom ACR images boot with default user `root`, while official `base` runs as `user` (`uid 1000`, passwordless `sudo`).
    - **Resolution in `apps/sandbox/entrypoint.sh` & `defaults.ts`**:
-     - When building with `CN_E2B_COMPAT=1` (or unconditionally safe): if `user` exists at uid 1000, keep `user` at 1000 and create `kortix` at next uid OR create a `user` sudoers entry + symlink `/home/user` -> `/home/kortix` (or vice versa) so `sudo -n -E -u kortix` works identically whether invoked by `root` (Platinum) or `user` (ACS Gen-2).
+     - `startCmd` checks `id -u` and invokes `/usr/local/bin/kortix-entrypoint --cn-e2b-background` directly when `root`, or via `sudo -n -E` when non-`root`.
+     - Inside `entrypoint.sh`: when invoked as `root`, existing line 133 drops privileges to `kortix` (`setpriv --reuid kortix ...`); when building with `CN_E2B_COMPAT=1` on a base where `user` holds uid 1000, keep `user` at 1000 and create `kortix` at next uid with passwordless `sudo` so `sudo -n -E -u kortix` works identically across both `root` and `user`.
      - In `apps/sandbox/entrypoint.sh`: support `--cn-e2b-background` flag (spawns main supervisor via `setsid -f` into `/var/log/kortix-entrypoint.log`, waits for `/kortix/health`, exits 0) AND ensure `KORTIX_DESKTOP_ALLOWED_HOSTS` supports comma-separated wildcards including `.sandbox.aliyuncs.com` (default fallback remains `.aec.local,.daytonaproxy01.net` for Platinum/Daytona; `CnE2bProvider.create` injects `.${domain}`).
 3. **Domestic Mirrors (`CN_MIRROR=1` build arg)**:
    - Add `ARG CN_MIRROR=0` and `ARG DOCKER_MIRROR=""` to `apps/sandbox/Dockerfile` and `cnMirror?: boolean` option to `KortixToolchainLayerOpts` in `packages/shared/src/sandbox/dockerfile-layer.ts`:
@@ -420,15 +421,22 @@ PoC verified 5 Gen-2 constraints that MUST be handled cleanly without breaking P
 
 ---
 
-## 6. Pending PoC Closure Checklist (Executed Before Full Production Cutover)
+## 6. PoC Closure Status & Remaining Open Items (`poc-aliyun-hangzhou.md §7`)
 
-Stage 1 must run and record results for all 5 open items from `poc-aliyun-hangzhou.md`:
-1. **`poc_custom_plain` non-official image test**: Push minimal Ubuntu 24.04 image to ACR, build template via `CreateTemplate` / console, verify whether ACS auto-injects `envd:49983` or if `envd` binary must be copied from `fc-e2b-registry.cn-hangzhou.cr.aliyuncs.com/runtime-v2/base:v0.1.5`.
-2. **HTML body `content-disposition` test**: Serve `Content-Type: text/html` on `:3211`, confirm whether ACS adds `content-disposition: attachment` and confirm `sandbox-proxy` strips it so browser renders inline.
-3. **`desktop` market template probe**: Check whether market template `desktop` exposes `6901` (informational; primary path runs CompanyOS Ubuntu 24.04 + `voxl:6901`).
-4. **WS 58 s re-verification**: Re-run WS longevity test on a second day/template; confirm proactive `48_000 ms` rotation sustains >120 s continuous `voxl:6901` and PTY `:8000` sessions without user-visible drops.
-5. **ACR Enterprise provisioning**: Confirm with account owner whether to upgrade Hangzhou ACR from Personal to Enterprise (with VPC binding + outbound 443 SG) before prod rollout; keep Personal acceptable for dev/staging PoC only.
-6. **Cleanup**: Kill all temporary PoC sandboxes and delete temporary `poc_*` templates after verification (`GET /sandboxes` -> `[]`).
+Live verification on `cn-hangzhou` (`2026-12-06` to `2026-12-07`) closed the core technical unknowns:
+
+| Item | Status | Live Evidence / Locked Decision |
+|---|---|---|
+| **`P-1`: Non-official ACR image `envd:49983` auto-injection (`poc_custom_plain`)** | **VERIFIED / CLOSED** | Plain Debian 12 custom image from ACR built in `<75 s`, booted in `1,568 ms` with PID 1 `systemd`, `/usr/bin/envd` auto-injected and listening on `49983`, default user `root`, shell exec + file read/write passed. |
+| **Desktop port decision (`desktop` market template vs `voxl:6901`)** | **VERIFIED / LOCKED** | Official `desktop` template runs `x11vnc + noVNC` on `:6080` only after `stream.start`, does **not** expose `:6901`, and lacks `kortix-agent:8000` / 6 Harnesses. **Locked decision**: keep `:6901` (`voxl`) on the self-built CompanyOS `apps/sandbox` Ubuntu 24.04 image; do not use the official Desktop market image. |
+| **C2: HTML body `content-disposition: attachment` strip (`:3211`)** | **VERIFIED / CLOSED** | ACS gateway injects `content-disposition: attachment` on `text/html`; `clientResponseHeaders(..., { stripAttachmentDisposition: true })` removes it while preserving `content-type: text/html; charset=utf-8`. |
+| **C1 (Tier B), C3, C4, C5 live checks** | **VERIFIED / CLOSED** | C1: 130 s `:6901` WS echo completed 25/25 messages across 2 `4090 upstream-rotate` cycles (48.2 s, 96.4 s) with `0` `1006` drops. C3: `403` without token, `200` with token. C4: killed sandbox `500 InvocationError` + `GET /sandboxes/{id}` `404` -> `'dead'`. C5: top-level `autoPause: true` + `autoResume: { enabled: true }` resumed paused sandbox in `399 ms` (`200`). |
+| **PoC Cleanup** | **VERIFIED / CLOSED** | All live sandboxes deleted (`GET /sandboxes` -> `200 []`); temporary templates (`poc_console_base`, `poc_custom_plain`, generated Desktop template) and ACR test image deleted. |
+
+**Remaining open items before full production cutover**:
+1. **ACR Enterprise provisioning (`cn-hangzhou`)**: Hangzhou currently has a Personal ACR instance only (flagged by Aliyun as unsuitable for production builds). Provision an ACR Enterprise instance with effective VPC binding and outbound `443/TCP` security group before production template builds.
+2. **Live Tier A PTY seamless swap (`:8000/kortix/pty`)**: Re-verify Tier A 48 s rotation through the full `apps/api` route against live `cn-hangzhou` (the 130 s C1 live check exercised Tier B via local `Bun.serve`).
+3. **Additional presets & SDK `files.write/read` check**: Re-verify non-`aliyun-acs` presets (`tencent-ags`, `ppio`, etc.) against top-level `autoPause`/`autoResume`, confirm SDK `files.write/read` on custom ACR images, and re-confirm whether the 58 s WS hard limit is configurable at gateway/template level.
 
 ---
 

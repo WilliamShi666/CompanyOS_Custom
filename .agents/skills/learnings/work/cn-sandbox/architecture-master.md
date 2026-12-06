@@ -3,7 +3,7 @@ title: "Master Architecture: CompanyOS Domestic Sandbox Dual Execution Path"
 status: stage-0-design
 owner: platform
 baseline: "dev @ 09b39d6ac0"
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Master Architecture: Domestic Sandbox & Platinum-Free Storage Dual Execution Path
@@ -63,7 +63,7 @@ updated: 2026-12-06
                                           | Ubuntu 24.04 Gen-2 Sandbox (4C/8G/20G+)                 |
                                           |  PID 1: /usr/sbin/init (systemd)                        |
                                           |  PID N: /usr/bin/envd (:49983 RESERVED — untouched)     |
-                                          |  Start Cmd (user uid 1000 -> sudo -n):                  |
+                                          |  Start Cmd (root or uid 1000 -> sudo -n):                 |
                                           |    kortix-entrypoint -> kortix-agent (:8000)            |
                                           |      + PTY WS + Chrome Bridge (127.0.0.1:9333)          |
                                           |      + DriveSyncService (KORTIX_DRIVE_SYNC=1 -> API)    |
@@ -151,7 +151,7 @@ export interface SandboxProvider {
 | | `CN_SANDBOX_MYKORTIX_TEMPLATE` | `''` | Optional prebuilt My Kortix template override. |
 | | `CN_SANDBOX_TEMPLATE_QUOTA` | `100` | Org template cap for snapshot quota GC. |
 | | `CN_SANDBOX_PRIVATE_TRAFFIC` | `true` | Passes `network: { allowPublicTraffic: false }` + `e2b-traffic-access-token`. |
-| | `CN_SANDBOX_AUTO_RESUME` | `true` | Passes `lifecycle: { onTimeout: 'pause', autoResume: true }`. |
+| | `CN_SANDBOX_AUTO_RESUME` | `true` | Sends top-level `autoPause: true` + `autoResume: { enabled: true \| false }` on REST `POST /sandboxes` (never nested `lifecycle`, which gateway silently ignores with `201`). |
 | | `CN_SANDBOX_WS_ROTATE_MS` | `48000` | Proactive WS upstream rotation (< 58 s ACS hard cut); `0` disables. |
 | | `CN_SANDBOX_DEFAULT_CPU` / `_MEMORY_GB` / `_DISK_GB` | `4` / `8` / `20` | Sizes up above ACS default 2C/2G/15G. |
 | **`cn-e2b` Build / ACR** | `CN_SANDBOX_ALIYUN_ACCESS_KEY_ID` / `_SECRET` | `''` | Aliyun OpenAPI `sandbox20260820` `CreateTemplate` credentials. |
@@ -243,35 +243,37 @@ Browser/Ext <------- Client WS -------> apps/api ws-proxy.ts <------- Upstream W
 
 ### 3.5 Constraint 5: Deep Sleep Pause, Resume & `autoResume` Coordination
 
-**Observed Fact (`poc-aliyun-hangzhou.md` §4)**: Pause takes 5.4–6.5 s; `Sandbox.connect()` resumes in 521 ms preserving `/tmp`, filesystem, and background processes; `lifecycle: { onTimeout: 'pause', autoResume: true }` resumes on first HTTP request in ~345 ms.
+**Observed Fact (`poc-aliyun-hangzhou.md` §4, §7)**: Pause takes 5.4–6.5 s; `Sandbox.connect()` resumes in 521 ms preserving `/tmp`, filesystem, and background processes; top-level REST fields `autoPause: true` and `autoResume: { enabled: true }` resume on first HTTP request in 345–399 ms. Note: `lifecycle: { onTimeout: 'pause', autoResume: true }` is **JS SDK constructor input only** — sending nested `lifecycle` to REST `POST /sandboxes` returns `201` while silently ignoring it (leaving paused boxes returning `500` on HTTP).
 
 **Architecture & Safety Interaction with Kortix `deadline_at`**:
-- **Create**: pass `timeout` derived from `providerAutoStopBackstopMinutes() * 60` (clamped to provider ceiling) AND `lifecycle: { onTimeout: 'pause', autoResume: config.CN_SANDBOX_AUTO_RESUME }`.
+- **Create**: pass `timeout` derived from `providerAutoStopBackstopMinutes() * 60` (clamped to provider ceiling) AND top-level `autoPause: true` and `autoResume: { enabled: config.CN_SANDBOX_AUTO_RESUME }` (never nested `lifecycle`).
 - **Reaper Stop (`stop(externalId)`)**: When Kortix deliberately parks an expired box (`deadline_at <= now()`), `stop()` calls `POST /sandboxes/{id}/pause` and polls `GET /sandboxes/{id}` until `state === 'paused'` (15 s confirm deadline). Note: unlike Platinum where passive preview traffic could wake a stopped box, `sandbox-proxy/forward/access.ts` ALREADY gates stopped DB rows (`record.status !== 'active'`) BEFORE forwarding any HTTP request to the provider edge! Therefore, `autoResume: true` acts as a fast-resume safety net for active-deadline boxes that hit a provider-side timeout, while deliberately stopped boxes stay gated by `apps/api` until an explicit user wake/prompt.
 - **Explicit Resume (`start(externalId)`)**: calls `POST /sandboxes/{id}/resume` (E2B `connect` endpoint) and confirms `state === 'running'`. Because ACS deep sleep preserves RAM and running processes (`kortix-agent:8000` survives!), `wakeSandbox()` only runs `recoverTurnsAfterRuntimeRestart()` if `kortix-agent` restarted (checked via daemon boot nonce) or `before === 'removed'`.
 
 ### 3.6 Constraint 6: Gen-2 Template & Image Pipeline
 
-**Observed Facts (`poc-aliyun-hangzhou.md` §5, `README.md` §9)**:
+**Observed Facts (`poc-aliyun-hangzhou.md` §5, §7, `README.md` §9)**:
 - E2B SDK `Template.build()` fails (`400`/`412`) on ACS Express -> use **Aliyun OpenAPI `sandbox20260820` (`CreateTemplate`)** (or prebuilt console template) pulling from **ACR Enterprise** (`cn-hangzhou`).
-- PID 1 is `/usr/sbin/init` (`systemd`); `/usr/bin/envd` listens on **`49983` (RESERVED)**; image `ENTRYPOINT`/`CMD` are **ignored**.
-- Start and ready commands execute as **`user` (uid 1000, passwordless `sudo`)**.
+- PID 1 is `/usr/sbin/init` (`systemd`); `/usr/bin/envd` is **auto-injected** into custom ACR images and listens on **`49983` (RESERVED)**; image `ENTRYPOINT`/`CMD` are **ignored**.
+- Official `base` runs as **`user` (uid 1000, passwordless `sudo`)**, whereas custom ACR images default to **`root`** (`poc-aliyun-hangzhou.md` §7). `startCmd` MUST handle both.
 - Background shell commands via `envd` must use `commands.run(cmd, { background: true })` (not `nohup ... &`).
 - Default resources are 2C/2G/15G -> CompanyOS templates MUST request **>= 4 vCPU, 8 GiB RAM, 20 GiB disk** (2C/4G/20G minimum for `mykortix`).
 - Domestic builds use `CN_MIRROR=1` (`docker.m.daocloud.io`, mirrors.aliyun.com apt/PyPI, npmmirror).
 
 **Gen-2 Boot Contract**:
-- **Image user harmony**: `apps/sandbox/Dockerfile` creates `kortix` at uid 1000 (`if ubuntu -> userdel`). On ACS Gen-2, the runtime injects/runs start commands as `user` (uid 1000) with passwordless `sudo`. Our Gen-2 template start command runs:
-  `sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background` (which normalizes `/workspace`, `/dev/shm`, `PATH`, `KORTIX_DESKTOP_ALLOWED_HOSTS`, starts `kortix-desktop` + `kortix-agent:8000` detached as `kortix`/`user`, and NEVER touches `systemd` PID 1 or `envd:49983`).
+- **Image user harmony**: `apps/sandbox/Dockerfile` creates `kortix` at uid 1000 (`if ubuntu -> userdel`). On ACS Gen-2, custom ACR images default to `root` while official `base` runs as `user` (uid 1000, passwordless `sudo`). Our Gen-2 template start command runs:
+  `if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi`
+  (normalizes `/workspace`, `/dev/shm`, `PATH`, `KORTIX_DESKTOP_ALLOWED_HOSTS`, starts `kortix-desktop` + `kortix-agent:8000` detached as `kortix`/`user`, and NEVER touches `systemd` PID 1 or `envd:49983`).
 - **Readiness command** (required by ACS Gen-2, up to 5 min wait):
   `curl -fsS http://127.0.0.1:8000/kortix/health >/dev/null`
 - **No port conflict**: `kortix-agent` (`8000`), `voxl` (`6901`), `voice` (`6902`), `static-web` (`3211`/`3210`), `llm-proxy` (`4319`), `egress-shim` (`4321`), `chrome-bridge` (`9333`) all avoid `49983`.
 
-### 3.7 Constraint 7: Open PoC Items & Contingency Architecture
+### 3.7 Constraint 7: PoC Closure Status & Locked Desktop Architecture
 
-Tracked explicitly in `prd-master.md` §6 (`P-1` through `P-6`). Most critical architectural branch is `P-1` (`poc_custom_plain`):
-- **Primary path (if `envd` auto-injected into custom `ubuntu:24.04` image)**: Build standard `apps/sandbox/Dockerfile` with `CN_MIRROR=1` -> push to ACR Enterprise -> `CreateTemplate` via `sandbox20260820`.
-- **Fallback path (if `envd` requires official base)**: Layer CompanyOS workstation & `kortix-agent` onto `fc-e2b-registry.cn-hangzhou.cr.aliyuncs.com/runtime-v2/base:v0.1.5` (with Ubuntu 24.04 `voxl` library check / static-linked `voxl` or `libx264`/`libyuv` compat).
+Tracked in `prd-master.md` §6 (`P-1` through `P-6`). Two major branches closed via live `cn-hangzhou` verification (`poc-aliyun-hangzhou.md` §7, 2026-12-06..07):
+- **`P-1` (`poc_custom_plain` non-official image `envd:49983` auto-injection) — CLOSED / VERIFIED**: A plain custom ACR image boots with PID 1 `systemd`, `/usr/bin/envd` auto-injected listening on `49983`, and default user `root`. CompanyOS builds `apps/sandbox/Dockerfile` (`ubuntu:24.04` + `CN_MIRROR=1`) directly to ACR Enterprise -> `CreateTemplate` via `sandbox20260820`.
+- **Desktop Port Decision (`P-2`) — LOCKED**: Keep **`6901` (`voxl`) on our self-built `apps/sandbox` image**. The official ACS Desktop market image runs `x11vnc + noVNC` on **`6080`** (only after calling `stream.start`), does not expose `6901`, and lacks `kortix-agent:8000` and all 6 Harnesses.
+- **Remaining Pre-Prod Items**: Provision ACR Enterprise in `cn-hangzhou` (`P-5`), run live Tier A PTY seamless swap on live gateway, and validate non-ACS presets (`tencent-ags`, `ppio`, etc.) against top-level `autoPause`/`autoResume`.
 
 ---
 
@@ -282,7 +284,7 @@ Tracked explicitly in `prd-master.md` §6 (`P-1` through `P-6`). Most critical a
 |                    cn-e2b Ubuntu 24.04 Sandbox (Gen-2 MicroVM)                   |
 |                                                                                  |
 |  [systemd PID 1] ---> [/usr/bin/envd :49983]  (Provider exec/files/health only)  |
-|  [Template Start Cmd (user -> sudo -n)] ---> [kortix-entrypoint]                 |
+|  [Template Start Cmd (root or user -> sudo -n)] ---> [kortix-entrypoint]         |
 |     |                                                                            |
 |     +--> [kortix-agent :8000]                                                    |
 |     |       |-- In-process Harnesses:  Roys Alpha (pi), Pi (pi-minimal)          |

@@ -128,6 +128,9 @@ describe('cnE2bProvider snapshot adapter', () => {
         expect(stagedDockerfile).toContain('FROM docker.m.daocloud.io/library/ubuntu:24.04');
         expect(stagedDockerfile).toContain('mirrors.aliyun.com');
         expect(stagedDockerfile).toContain('https://registry.npmmirror.com');
+        expect(createInputs[0]?.startCmd).toBe(
+          'if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi',
+        );
         expect(createInputs[0]?.startCmd).toBe(CN_E2B_GEN2_START_CMD);
         expect(createInputs[0]?.readyCmd).toBe(CN_E2B_GEN2_READY_CMD);
         expect(createInputs[0]?.cpu).toBe(4);
