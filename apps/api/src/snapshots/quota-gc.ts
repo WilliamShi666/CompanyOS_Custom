@@ -377,3 +377,22 @@ export function reconcilePlatinumTemplateQuota(
 ): Promise<QuotaGcResult> {
   return reconcileSnapshotQuota(opts, platinumSnapshotQuotaIo());
 }
+
+/**
+ * One GC pass over the cn-e2b org's templates (stubbed until Phase 1 adapter
+ * replaces it with the real cn-e2b SnapshotQuotaIo backend).
+ */
+export async function reconcileCnE2bTemplateQuota(
+  opts: { dryRun?: boolean; now?: number } = {},
+): Promise<QuotaGcResult> {
+  return {
+    observationStatus: 'provider_not_configured',
+    orgTotal: 0,
+    managedCount: 0,
+    eligible: 0,
+    deleted: 0,
+    deferred: 0,
+    budgetUnresolved: false,
+    dryRun: opts.dryRun ?? false,
+  };
+}
