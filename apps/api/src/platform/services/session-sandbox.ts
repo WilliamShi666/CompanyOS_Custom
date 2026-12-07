@@ -814,6 +814,18 @@ export async function provisionSessionSandbox(opts: {
   return { row: sandbox, created: true };
 }
 
+/**
+ * Resolve the snapshot identifier passed to `provider.create({ snapshot })`.
+ * Platinum boots by `snapshotName` (keeping Platinum's create path unchanged);
+ * `cn-e2b` prefers `externalTemplateId` because Aliyun ACS requires `templateID`.
+ */
+export function resolveProviderCreateSnapshot(
+  providerName: string,
+  image: Pick<EnsureSandboxImageResult, 'snapshotName' | 'externalTemplateId'>,
+): string {
+  return providerName === 'cn-e2b' ? (image.externalTemplateId ?? image.snapshotName) : image.snapshotName;
+}
+
 /** Resolve (or build) the boot image for this attempt and record it on `state`. */
 async function resolveAttemptImage(
   ctx: SessionProvisionContext,
@@ -844,7 +856,7 @@ async function resolveAttemptImage(
     spec: image.spec,
   };
   tl.mark(image.built ? 'image-built' : 'image-cached');
-  providerCreateInput.snapshot = image.snapshotName;
+  providerCreateInput.snapshot = resolveProviderCreateSnapshot(state.providerName, image);
   const resourceSpec = resolveAttemptResourceSpec(image.spec);
   if (resourceSpec) {
     providerCreateInput.resourceSpec = resourceSpec;

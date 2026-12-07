@@ -242,7 +242,10 @@ export async function ensureMyKortixSandboxImage(
       (await provider.getSnapshotState(snapshotName).catch(() => 'unknown' as const)) === 'active' &&
       (!opts.projectId ||
         (await regionResident(opts.projectId, opts.provider, snapshotName, MY_KORTIX_BOOT_REGION_WAIT_MS)));
-    if (ready) return myKortixImageResult(snapshotName, contentHash, false);
+    if (ready) {
+      const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, snapshotName);
+      return myKortixImageResult(snapshotName, contentHash, false, externalTemplateId);
+    }
     const fallback = await findServableMyKortixFallback(provider, {
       currentName: snapshotName,
       projectId: opts.projectId,
@@ -262,7 +265,13 @@ export async function ensureMyKortixSandboxImage(
         snapshotName,
         fallback: fallback.snapshotName,
       });
-      return myKortixImageResult(fallback.snapshotName, fallback.contentHash ?? contentHash, false);
+      const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, fallback.snapshotName);
+      return myKortixImageResult(
+        fallback.snapshotName,
+        fallback.contentHash ?? contentHash,
+        false,
+        externalTemplateId,
+      );
     }
     logger.warn('[snapshots] meta: no ready image to serve; waiting for the build', { snapshotName });
   }
@@ -274,9 +283,12 @@ export async function ensureMyKortixSandboxImage(
     image = (async () => {
       let state = await provider.getSnapshotState(snapshotName);
       if (state === 'building') state = await waitForProviderBuild(provider, snapshotName);
-      if (state === 'active') return myKortixImageResult(snapshotName, contentHash, false);
+      if (state === 'active') {
+        const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, snapshotName);
+        return myKortixImageResult(snapshotName, contentHash, false, externalTemplateId);
+      }
       if (state === 'build_failed') await provider.deleteSnapshot(snapshotName);
-      await provider.buildSnapshot({
+      const built = await provider.buildSnapshot({
         snapshotName,
         userDockerfile: '# platform meta runtime',
         spec: { ...MY_KORTIX_RUNTIME_SPEC },
@@ -287,7 +299,7 @@ export async function ensureMyKortixSandboxImage(
       // Tidy only after the replacement is actually active, so a failed build
       // can never leave the environment with nothing to boot.
       await reapSupersededMyKortixSnapshots(provider, snapshotName);
-      return myKortixImageResult(snapshotName, contentHash, true);
+      return myKortixImageResult(snapshotName, contentHash, true, built?.externalTemplateId ?? null);
     })();
     myKortixImageBuilds.set(buildKey, image);
   }
@@ -309,7 +321,20 @@ export async function settleMyKortixImageBuilds(): Promise<void> {
   while (myKortixImageBuilds.size > 0) await Promise.allSettled([...myKortixImageBuilds.values()]);
 }
 
-function myKortixImageResult(snapshotName: string, contentHash: string, built: boolean): EnsureSandboxImageResult {
+async function resolveCnE2bExternalTemplateId(
+  provider: Pick<SandboxProviderAdapter, 'id' | 'getSnapshotExternalId'>,
+  snapshotName: string,
+): Promise<string | null | undefined> {
+  if (provider.id !== 'cn-e2b' || !provider.getSnapshotExternalId) return undefined;
+  return provider.getSnapshotExternalId(snapshotName).catch(() => null);
+}
+
+function myKortixImageResult(
+  snapshotName: string,
+  contentHash: string,
+  built: boolean,
+  externalTemplateId?: string | null,
+): EnsureSandboxImageResult {
   return {
     snapshotName,
     slug: MY_KORTIX_SANDBOX_SLUG,
@@ -317,6 +342,7 @@ function myKortixImageResult(snapshotName: string, contentHash: string, built: b
     built,
     isDefault: false,
     runtimeProfile: 'mykortix' as const,
+    ...(externalTemplateId !== undefined ? { externalTemplateId } : {}),
     spec: { ...MY_KORTIX_RUNTIME_SPEC },
   };
 }

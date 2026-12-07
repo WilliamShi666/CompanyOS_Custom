@@ -133,12 +133,7 @@ export class CnE2bSnapshotAdapter implements SandboxProviderAdapter {
     if (!this.isConfigured() && !client.isConfigured()) return 'missing';
 
     try {
-      const cfg = resolveCnE2bConfig();
-      const targetName =
-        snapshotName === cfg.defaultTemplate || snapshotName === cfg.myKortixTemplate
-          ? snapshotName
-          : snapshotName;
-      const tpl = await client.getTemplate(targetName);
+      const tpl = await client.getTemplate(snapshotName);
       if (!tpl) return 'missing';
       return normalizeExistingProviderState(tpl.status);
     } catch (err) {

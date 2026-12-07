@@ -82,12 +82,21 @@ export interface EnsureSandboxImageResult {
   built: boolean;
   isDefault: boolean;
   runtimeProfile?: 'standard' | 'mykortix';
+  externalTemplateId?: string | null;
   /**
    * The size this image was built with, which is the size the box boots with.
    * Compute metering bills from it. Absent only for a result constructed
    * outside this module.
    */
   spec?: SandboxImageSpec;
+}
+
+async function resolveCnE2bExternalTemplateId(
+  provider: Pick<SandboxProviderAdapter, 'id' | 'getSnapshotExternalId'>,
+  snapshotName: string,
+): Promise<string | null | undefined> {
+  if (provider.id !== 'cn-e2b' || !provider.getSnapshotExternalId) return undefined;
+  return provider.getSnapshotExternalId(snapshotName).catch(() => null);
 }
 
 function templateImageSpec(template: Pick<ResolvedTemplate, 'cpu' | 'memoryGb' | 'diskGb'>): SandboxImageSpec {
@@ -398,12 +407,14 @@ export async function ensureSandboxImage(
     template.contentHash === identity.contentHash &&
     template.providerSnapshotName === identity.snapshotName
   ) {
+    const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, identity.snapshotName);
     return {
       snapshotName: identity.snapshotName,
       slug: template.slug,
       contentHash: identity.contentHash,
       built: false,
       isDefault: !!template.isShared,
+      ...(externalTemplateId !== undefined ? { externalTemplateId } : {}),
       spec: templateImageSpec(template),
     };
   }
@@ -434,12 +445,14 @@ export async function ensureSandboxImage(
       provider: buildProvider,
       swapKey: identity.swapKey,
     });
+    const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, identity.snapshotName);
     return {
       snapshotName: identity.snapshotName,
       slug: template.slug,
       contentHash: identity.contentHash,
       built: false,
       isDefault: !!template.isShared,
+      ...(externalTemplateId !== undefined ? { externalTemplateId } : {}),
       spec: templateImageSpec(template),
     };
   }
@@ -484,12 +497,14 @@ export async function ensureSandboxImage(
         `booting last ready image ${servable.snapshotName} instead of waiting for the build ` +
         `(rebuild ${state === 'building' ? 'already in flight' : 'kicked in background'})`,
       );
+      const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, servable.snapshotName);
       return {
         snapshotName: servable.snapshotName,
         slug: template.slug,
         contentHash: servable.contentHash ?? identity.contentHash,
         built: false,
         isDefault: !!template.isShared,
+        ...(externalTemplateId !== undefined ? { externalTemplateId } : {}),
         spec: templateImageSpec(template),
       };
     }
@@ -513,12 +528,14 @@ export async function ensureSandboxImage(
         provider: buildProvider,
         swapKey: identity.swapKey,
       });
+      const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, identity.snapshotName);
       return {
         snapshotName: identity.snapshotName,
         slug: template.slug,
         contentHash: identity.contentHash,
         built: false,
         isDefault: !!template.isShared,
+        ...(externalTemplateId !== undefined ? { externalTemplateId } : {}),
         spec: templateImageSpec(template),
       };
     }
@@ -680,29 +697,32 @@ async function runInlineBuild(
     // rootfs (~seconds, ~one agent's worth of CAS chunks). Any miss/failure → a
     // normal buildSnapshot below — the swap is a pure optimization, never a gate.
     const swapped = await maybeSwapAgent(template, identity, provider, prevSnapshot);
-    if (!swapped) await provider.buildSnapshot({
-      snapshotName: identity.snapshotName,
-      image: template.image ?? undefined,
-      userDockerfile: identity.userDockerfile,
-      entrypoint: template.entrypoint ? [template.entrypoint] : undefined,
-      spec: {
-        cpu: template.cpu,
-        memoryGb: template.memoryGb,
-        diskGb: template.diskGb,
-      },
-      slug: template.slug,
-      isShared: !!template.isShared,
-      containerRuntime: template.containerRuntime,
-      // Built where its sessions boot, so they never wait for a copy.
-      region: identity.region,
-      // Cold-only, unified with Daytona: Platinum builds a cold rootfs template
-      // and cold-boots it (entrypoint re-runs → the runtime re-inits) on spawn
-      // AND on resume — the SAME path Daytona takes, no provider divergence.
-      // Stateful/warm capture used to resume opencode mid-state off a CH memory
-      // snapshot, which intermittently wedged it (virtio-net RX stall after
-      // restore → /global/event + /pty hang while /kortix/health still
-      // answered). A cold boot avoids that entirely.
-    });
+    const built = swapped
+      ? null
+      : await provider.buildSnapshot({
+          snapshotName: identity.snapshotName,
+          image: template.image ?? undefined,
+          userDockerfile: identity.userDockerfile,
+          entrypoint: template.entrypoint ? [template.entrypoint] : undefined,
+          spec: {
+            cpu: template.cpu,
+            memoryGb: template.memoryGb,
+            diskGb: template.diskGb,
+          },
+          slug: template.slug,
+          isShared: !!template.isShared,
+          containerRuntime: template.containerRuntime,
+          // Built where its sessions boot, so they never wait for a copy.
+          region: identity.region,
+          // Cold-only, unified with Daytona: Platinum builds a cold rootfs template
+          // and cold-boots it (entrypoint re-runs → the runtime re-inits) on spawn
+          // AND on resume — the SAME path Daytona takes, no provider divergence.
+          // Stateful/warm capture used to resume opencode mid-state off a CH memory
+          // snapshot, which intermittently wedged it (virtio-net RX stall after
+          // restore → /global/event + /pty hang while /kortix/health still
+          // answered). A cold boot avoids that entirely.
+        });
+    const externalTemplateId = built?.externalTemplateId ?? null;
     // Copy it to the project's session region before the row points at it
     // and the predecessor is reaped (a self-host 2026-10-17: the first session
     // after a rebuild waited 79 s on 7 creates while Platinum copied it).
@@ -715,6 +735,7 @@ async function runInlineBuild(
         contentHash: identity.contentHash,
         built: true,
         isDefault: !!template.isShared,
+        externalTemplateId,
         spec: templateImageSpec(template),
       };
     }
@@ -772,6 +793,7 @@ async function runInlineBuild(
       contentHash: identity.contentHash,
       built: true,
       isDefault: !!template.isShared,
+      externalTemplateId,
       spec: templateImageSpec(template),
     };
   } catch (err) {

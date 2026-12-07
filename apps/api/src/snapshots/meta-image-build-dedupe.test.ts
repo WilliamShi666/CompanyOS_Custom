@@ -90,6 +90,7 @@ test('a meta image reports the size it was built with, so metering bills that si
   const result = await ensureMyKortixSandboxImage({ source: 'session-start', provider: 'platinum' }, NO_FALLBACK);
   expect(builtSpec).toEqual({ cpu: 2, memoryGb: 4, diskGb: 20 });
   expect(result.spec).toEqual(builtSpec as typeof result.spec);
+  expect(result.externalTemplateId).toBe('tpl_test');
 });
 
 const PREVIOUS = myKortixSnapshotName('e'.repeat(64));

@@ -1,7 +1,14 @@
 // Verifies Platinum is switchable purely via env (ALLOWED_SANDBOX_PROVIDERS +
 // PLATINUM_API_KEY) — the factory selects it with no code change. Env is set
 // before importing config (config reads process.env at module load).
-import { test, expect } from 'bun:test';
+import { test, expect, mock } from 'bun:test';
+
+mock.module('../sandbox-ownership', () => ({
+  sandboxOwnershipMarker: async () => 'v2-owner-test',
+}));
+mock.module('../service-key', () => ({
+  serviceKeyForExternalId: async () => 'svc-key-test',
+}));
 
 process.env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
 process.env.PLATINUM_API_KEY = 'pt_test_key';
@@ -60,4 +67,57 @@ test('getProvider(platinum) throws without PLATINUM_API_KEY (fail-closed)', asyn
     process.env.PLATINUM_API_KEY = saved;
   }
   void m;
+});
+
+test('Platinum create() keeps opts.snapshot as the template name even when externalTemplateId exists', async () => {
+  const { resolveProviderCreateSnapshot } = await import('../services/session-sandbox');
+  const snapshotName = 'kortix-mykortix-dev-synhash01';
+  expect(
+    resolveProviderCreateSnapshot('platinum', {
+      snapshotName,
+      externalTemplateId: 'pt_tpl_syn_001',
+    }),
+  ).toBe(snapshotName);
+  expect(
+    resolveProviderCreateSnapshot('cn-e2b', {
+      snapshotName,
+      externalTemplateId: 'tpl-syn-mykortix-002',
+    }),
+  ).toBe('tpl-syn-mykortix-002');
+
+  const { PlatinumProvider } = await import('./platinum');
+  const prevFetch = globalThis.fetch;
+  const sentBodies: Array<Record<string, unknown>> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).includes('/v1/sandboxes')) {
+      sentBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          id: 'pt-sbx-syn-1',
+          state: 'running',
+          exposed: [{ port: 8000, url: 'https://pt-sbx-syn-1.platinum.dev', token: 'tok-syn' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const provider = new PlatinumProvider();
+    await provider.create({
+      accountId: 'acct-syn-1',
+      userId: 'user-syn-1',
+      name: 'session-syn-1',
+      snapshot: resolveProviderCreateSnapshot('platinum', {
+        snapshotName,
+        externalTemplateId: 'pt_tpl_syn_001',
+      }),
+      envVars: { KORTIX_TOKEN: 'tok-syn-1' },
+    });
+    expect(sentBodies).toHaveLength(1);
+    expect(sentBodies[0]?.template).toBe(snapshotName);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });
