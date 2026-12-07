@@ -218,6 +218,8 @@ const reaperConfigModule = mockConfigModule({
   KORTIX_SANDBOX_AUTOSTOP_MINUTES: 15,
   KORTIX_SANDBOX_TRIGGER_AUTOSTOP_MINUTES: 5,
   ALLOWED_SANDBOX_PROVIDERS: ['platinum', 'daytona'],
+  isProviderEnabled: (name: string) =>
+    (reaperConfig.ALLOWED_SANDBOX_PROVIDERS as string[]).includes(name),
 });
 const reaperConfig = reaperConfigModule.config as Record<string, unknown>;
 mock.module('../config', () => reaperConfigModule);
@@ -3279,6 +3281,36 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(r.skipped).toBe(1);
     expect(r.stopped).toBe(0);
     expect(pausedCompute).toEqual([]);
+  });
+
+  test('skips sandboxes belonging to disabled providers (e.g. cn-e2b when ALLOWED_SANDBOX_PROVIDERS=platinum)', async () => {
+    const prevProviders = reaperConfig.ALLOWED_SANDBOX_PROVIDERS;
+    reaperConfig.ALLOWED_SANDBOX_PROVIDERS = ['platinum'];
+    try {
+      candidates = [
+        candidate({
+          sandboxId: 'sb-cn',
+          provider: 'cn-e2b',
+          externalId: 'ext-cn',
+          deadlineAt: new Date(NOW.getTime() - HOUR),
+        }),
+      ];
+      statusByExternal['ext-cn'] = 'removed';
+
+      const r = await reapAndReconcileSandboxes(NOW);
+
+      expect(r.skipped).toBe(1);
+      expect(r.reconciled).toBe(0);
+      expect(r.stopped).toBe(0);
+      expect(r.errors).toBe(0);
+      expect(statusCalls).toEqual([]);
+      expect(stops).toEqual([]);
+      expect(pausedCompute).toEqual([]);
+      expect(endedCompute).toEqual([]);
+      expect(rowUpdates()).toEqual([]);
+    } finally {
+      reaperConfig.ALLOWED_SANDBOX_PROVIDERS = prevProviders;
+    }
   });
 });
 

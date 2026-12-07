@@ -33,6 +33,7 @@
  * billed while stopped" an invariant rather than a best-effort.
  */
 
+import { config } from '../../config';
 import { markComputeSessionAlive } from '../../billing/services/compute-metering';
 import { type SandboxProvider, type SandboxStatus, getProvider, isProviderName } from '../../platform/providers';
 import { invalidateSandbox } from '../../sandbox-proxy/backend';
@@ -358,6 +359,13 @@ async function reapOneSandbox(pass: ReapPass, row: ReapCandidate): Promise<void>
     // reconcile it locally as removed so its row and billing close.
     if (!isProviderName(row.provider)) {
       await reconcileNotRunningSandbox(pass, row, 'removed');
+      return;
+    }
+    // Provider scope: an instance that does not enable `row.provider`
+    // (e.g. ALLOWED_SANDBOX_PROVIDERS=platinum or missing provider key)
+    // must never probe, stop, or reconcile that provider's sandboxes.
+    if (!config.isProviderEnabled(row.provider)) {
+      pass.result.skipped += 1;
       return;
     }
     const provider = getProvider(row.provider);
@@ -1065,6 +1073,10 @@ async function reconcileNotRunningSandbox(
   row: ReapCandidate,
   providerStatus: SandboxStatus,
 ): Promise<void> {
+  if (isProviderName(row.provider) && !config.isProviderEnabled(row.provider)) {
+    pass.result.skipped += 1;
+    return;
+  }
   const { now, result } = pass;
   switch (decideReconcile(providerStatus)) {
     case 'none':
