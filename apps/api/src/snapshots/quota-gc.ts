@@ -41,6 +41,7 @@ import {
 import { db } from '../shared/db';
 import { escalateProviderAuthOutage } from '../shared/provider-auth';
 import { projectsView } from '../workspaces/rows';
+import { resolveCnE2bConfig } from '../platform/providers/cn-e2b-presets';
 import { AliyunSandboxOpenApiClient } from './providers/cn-e2b-aliyun-openapi';
 import { fetchAllTemplates, productionPlatinumClient, type PlatinumClient } from './providers/platinum-templates';
 import { templateInUseCount } from './providers/platinum-upload';
@@ -48,6 +49,7 @@ import {
   appDeploymentSnapshotName,
   DAYTONA_ORG_BUDGET,
   DEFAULT_PREFIX,
+  MYKORTIX_PREFIX,
   PPWARM_PREFIX,
   QUOTA_GC_MAX_PER_PASS,
   QUOTA_GC_MIN_IDLE_MS,
@@ -88,6 +90,8 @@ export interface SnapshotQuotaIo {
   isConfigured(): boolean;
   listSnapshots(): Promise<SnapshotLike[]>;
   loadReferencedSnapshotNames(now: number): Promise<Set<string>>;
+  /** Optional provider-configured template names/ids that must never be reaped. */
+  pinnedNames?: () => Promise<Set<string>>;
   deleteSnapshotById(snapshotId: string): Promise<boolean>;
 }
 
@@ -190,7 +194,13 @@ export function platinumSnapshotQuotaIo(
       // The idle rule needs the last use. A template created inside the idle
       // floor cannot have been idle that long, so only older ones are read.
       const idleCandidates = snapshots.filter((snapshot) => {
-        if (!isManaged(snapshot.name) || snapshot.name.startsWith(DEFAULT_PREFIX)) return false;
+        if (
+          !isManaged(snapshot.name) ||
+          snapshot.name.startsWith(DEFAULT_PREFIX) ||
+          snapshot.name.startsWith(MYKORTIX_PREFIX)
+        ) {
+          return false;
+        }
         if (snapshot.name.startsWith(PPWARM_PREFIX)) return false;
         const created = snapshot.createdAt ? Date.parse(snapshot.createdAt) : Number.NaN;
         return Number.isFinite(created) && now() - created > QUOTA_GC_MIN_IDLE_MS;
@@ -293,8 +303,10 @@ export async function reconcileSnapshotQuota(
   // last-known-good path). Never delete these.
   result.observationStatus = 'referenced_names_failed';
   let referenced: Set<string>;
+  let pinned: Set<string> | undefined;
   try {
     referenced = await io.loadReferencedSnapshotNames(now);
+    pinned = io.pinnedNames ? await io.pinnedNames() : undefined;
   } catch (err) {
     console.warn(
       '[snapshot-gc] referenced-name lookup failed — pass skipped:',
@@ -309,7 +321,7 @@ export async function reconcileSnapshotQuota(
 
   result.observationStatus = 'complete';
 
-  const plan = selectSnapshotsToReap({ all, referenced, now, budget });
+  const plan = selectSnapshotsToReap({ all, referenced, pinned, now, budget });
   result.orgTotal = plan.orgTotal;
   result.managedCount = plan.managedCount;
   result.eligible = plan.doomed.length + plan.deferred;
@@ -399,6 +411,12 @@ export function cnE2bSnapshotQuotaIo(
       }));
     },
     loadReferencedSnapshotNames,
+    pinnedNames: async () => {
+      const cfg = resolveCnE2bConfig();
+      return new Set(
+        [cfg.defaultTemplate, cfg.myKortixTemplate].filter((name) => name.length > 0),
+      );
+    },
     deleteSnapshotById: async (templateId) => {
       try {
         await client.deleteTemplate(templateId);

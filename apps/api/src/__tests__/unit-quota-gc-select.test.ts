@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   APP_DEPLOYMENT_PREFIX,
   DAYTONA_ORG_SNAPSHOT_LIMIT,
+  MYKORTIX_PREFIX,
   PPWARM_PREFIX,
   QUOTA_GC_KEEP_FRESHEST_DEFAULTS,
   QUOTA_GC_MAX_PER_PASS,
@@ -9,6 +10,7 @@ import {
   QUOTA_GC_ORG_HIGH_WATER,
   SCOPED_PPWARM_PREFIX,
   type SnapshotLike,
+  isManaged,
   selectSnapshotsToReap,
 } from '../snapshots/quota-gc-select';
 
@@ -342,5 +344,42 @@ describe('selectSnapshotsToReap — pinned-image guard', () => {
       now: NOW,
     });
     expect(guarded.doomed.map((d) => d.snapshot.name)).not.toContain(pinnedById.name);
+  });
+
+  it('recognizes kortix-mykortix-* as managed and reaps superseded ones beyond freshest N', () => {
+    expect(MYKORTIX_PREFIX).toBe('kortix-mykortix-');
+    expect(isManaged('kortix-mykortix-dev-0123456789abcdef')).toBe(true);
+
+    const images = Array.from({ length: 16 }, (_, i) =>
+      snap(`kortix-mykortix-dev-${i.toString(16).padStart(16, '0')}`, {
+        lastUsedAt: new Date(NOW - i * 60_000).toISOString(),
+      }),
+    );
+    const res = run(padToOrgSize(images, 90));
+    const doomed = names(res);
+
+    for (let i = 0; i < QUOTA_GC_KEEP_FRESHEST_DEFAULTS; i++) {
+      expect(doomed).not.toContain(`kortix-mykortix-dev-${i.toString(16).padStart(16, '0')}`);
+    }
+    expect(doomed).toContain('kortix-mykortix-dev-000000000000000c');
+    expect(doomed).toContain('kortix-mykortix-dev-000000000000000f');
+  });
+
+  it('never reaps explicitly pinned templates passed via `pinned`', () => {
+    const images = Array.from({ length: 15 }, (_, i) =>
+      snap(`kortix-mykortix-dev-${i.toString(16).padStart(16, '0')}`, {
+        lastUsedAt: new Date(NOW - i * 60_000).toISOString(),
+      }),
+    );
+    const pinnedName = 'kortix-mykortix-dev-000000000000000e';
+    const res = selectSnapshotsToReap({
+      all: padToOrgSize(images, 90),
+      referenced: new Set(),
+      pinned: new Set([pinnedName]),
+      now: NOW,
+    });
+    const doomed = res.doomed.map((d) => d.snapshot.name);
+    expect(doomed).not.toContain(pinnedName);
+    expect(doomed).toContain('kortix-mykortix-dev-000000000000000d');
   });
 });

@@ -99,6 +99,8 @@ export const QUOTA_GC_MIN_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 export const QUOTA_GC_MAX_PER_PASS = 15;
 
 export const DEFAULT_PREFIX = 'kortix-default-';
+/** Content-addressed My Kortix runtime image (`myKortixSnapshotName` in `runtime-images.ts`). */
+export const MYKORTIX_PREFIX = 'kortix-mykortix-';
 /**
  * `kortix-app-<deploymentId-no-dashes>` — one per App deployment build
  * (`deployment-worker.ts`). It was never in `MANAGED_PREFIXES`, so quota-gc
@@ -154,6 +156,7 @@ export const APP_IMAGE_PREFIX = 'kortix-appimg-';
 /** Namespaces we own and may reap. Anything else (stock/bench images) is untouched. */
 export const MANAGED_PREFIXES = [
   DEFAULT_PREFIX,
+  MYKORTIX_PREFIX,
   'kortix-tpl-',
   'kortix-wproj-',
   PPWARM_PREFIX,
@@ -196,6 +199,12 @@ export interface SelectInput {
    * table); defaults to empty so pure-unit callers keep the prior behavior.
    */
   pinnedImages?: ReadonlySet<string>;
+  /**
+   * Provider-configured pinned names/ids (e.g. cn-e2b explicit `CN_SANDBOX_TEMPLATE`
+   * and `CN_SANDBOX_MYKORTIX_TEMPLATE` that do not live in `sandbox_templates`).
+   * Never reaped.
+   */
+  pinned?: ReadonlySet<string>;
   now: number;
   /** The provider's org cap. Defaults to Daytona's. */
   budget?: OrgImageBudget;
@@ -253,6 +262,7 @@ function byFreshestFirst(a: SnapshotLike, b: SnapshotLike): number {
 export function selectSnapshotsToReap(input: SelectInput): SelectResult {
   const { all, referenced, now } = input;
   const pinned = input.pinnedImages ?? new Set<string>();
+  const configuredPinned = input.pinned ?? new Set<string>();
   const budget = input.budget ?? DAYTONA_ORG_BUDGET;
 
   const orgTotal = all.length;
@@ -278,7 +288,9 @@ export function selectSnapshotsToReap(input: SelectInput): SelectResult {
       !referenced.has(s.id) &&
       !IN_FLIGHT_STATES.has(s.state) &&
       !pinned.has(s.name) &&
-      !pinned.has(s.id),
+      !pinned.has(s.id) &&
+      !configuredPinned.has(s.name) &&
+      !configuredPinned.has(s.id),
   );
 
   const candidates: ReapCandidate[] = [];
@@ -308,11 +320,16 @@ export function selectSnapshotsToReap(input: SelectInput): SelectResult {
     claim(s, 'retired per-project warm image');
   }
 
-  // 4. Superseded platform defaults — keep only the freshest N. Not idle-gated
-  //    (see the header): a superseded default's lastUsedAt is fresh by construction.
+  // 4. Superseded platform defaults and My Kortix images — keep only the freshest N
+  //    in each namespace. Not idle-gated (see the header): a superseded
+  //    content-addressed image's lastUsedAt is fresh by construction.
   const defaults = pool.filter((s) => s.name.startsWith(DEFAULT_PREFIX)).sort(byFreshestFirst);
   for (const s of defaults.slice(QUOTA_GC_KEEP_FRESHEST_DEFAULTS)) {
     claim(s, 'superseded default (beyond freshest N)');
+  }
+  const myKortix = pool.filter((s) => s.name.startsWith(MYKORTIX_PREFIX)).sort(byFreshestFirst);
+  for (const s of myKortix.slice(QUOTA_GC_KEEP_FRESHEST_DEFAULTS)) {
+    claim(s, 'superseded my-kortix image (beyond freshest N)');
   }
 
   // 5. Everything else we own (user templates `kortix-tpl-`, legacy
@@ -322,7 +339,13 @@ export function selectSnapshotsToReap(input: SelectInput): SelectResult {
   //    see (see `APP_DEPLOYMENT_PREFIX`'s header) — so they get the benefit
   //    of the doubt that a content-addressed default does not.
   for (const s of pool) {
-    if (s.name.startsWith(DEFAULT_PREFIX) || isPpwarmNamespaceName(s.name)) continue;
+    if (
+      s.name.startsWith(DEFAULT_PREFIX) ||
+      s.name.startsWith(MYKORTIX_PREFIX) ||
+      isPpwarmNamespaceName(s.name)
+    ) {
+      continue;
+    }
     const t = lastTouch(s);
     if (!Number.isFinite(t)) continue;
     if (now - t > QUOTA_GC_MIN_IDLE_MS) {
