@@ -19,6 +19,8 @@ export interface CreateAliyunTemplateInput {
 export interface AliyunTemplateRecord {
   templateId: string;
   name: string;
+  names: string[];
+  aliases: string[];
   status: string;
   createdAt?: string;
   lastUsedAt?: string;
@@ -332,6 +334,9 @@ export class AliyunSandboxOpenApiClient {
         templateID?: string;
         templateId?: string;
         name?: string;
+        alias?: string;
+        names?: unknown[];
+        aliases?: unknown[];
         status?: { state?: string; reason?: { message?: string } } | string;
         buildStatus?: string;
         createdAt?: string;
@@ -351,9 +356,16 @@ export class AliyunSandboxOpenApiClient {
           typeof statusObj === 'object' && statusObj?.reason?.message
             ? statusObj.reason.message
             : undefined;
+        const names = Array.isArray(res.data.names) ? res.data.names.map(String) : [];
+        const aliases = Array.isArray(res.data.aliases) ? res.data.aliases.map(String) : [];
+        const name = String(
+          res.data.name ?? res.data.alias ?? aliases[0] ?? names[0] ?? templateIdOrName,
+        ).trim();
         return {
           templateId: (res.data.templateID ?? res.data.templateId ?? templateIdOrName).trim(),
-          name: (res.data.name ?? templateIdOrName).trim(),
+          name: name || templateIdOrName,
+          names,
+          aliases,
           status,
           createdAt: res.data.createdAt,
           lastUsedAt: res.data.lastUsedAt,
@@ -364,17 +376,13 @@ export class AliyunSandboxOpenApiClient {
       if (res.status === 404) {
         // Callers often pass template name/alias instead of templateID.
         const listed = await this.listTemplates();
-        return (
-          listed.find((t) => t.templateId === templateIdOrName || t.name === templateIdOrName) ?? null
-        );
+        return listed.find((t) => matchesTemplateIdentifier(t, templateIdOrName)) ?? null;
       }
     }
 
     if (this.isDataPlaneConfigured()) {
       const listed = await this.listTemplates();
-      return (
-        listed.find((t) => t.templateId === templateIdOrName || t.name === templateIdOrName) ?? null
-      );
+      return listed.find((t) => matchesTemplateIdentifier(t, templateIdOrName)) ?? null;
     }
 
     return null;
@@ -424,7 +432,9 @@ export class AliyunSandboxOpenApiClient {
         { query: { teamID: this.teamId }, timeoutMs: 15_000 },
       );
       if (res.status === 404) {
-        const byName = (await this.listTemplates()).find((t) => t.name === templateIdOrName);
+        const byName = (await this.listTemplates()).find((t) =>
+          matchesTemplateIdentifier(t, templateIdOrName),
+        );
         if (!byName) return;
         targetId = byName.templateId;
         await this.openApiRequest<unknown>(
@@ -451,10 +461,20 @@ export class AliyunSandboxOpenApiClient {
   }
 }
 
+function matchesTemplateIdentifier(t: AliyunTemplateRecord, templateIdOrName: string): boolean {
+  return (
+    t.templateId === templateIdOrName ||
+    t.name === templateIdOrName ||
+    t.names.includes(templateIdOrName) ||
+    t.aliases.includes(templateIdOrName)
+  );
+}
+
 function normalizeTemplateItem(item: Record<string, unknown>): AliyunTemplateRecord | null {
   const templateId = String(item.templateID ?? item.templateId ?? item.id ?? '').trim();
+  const names = Array.isArray(item.names) ? item.names.map(String) : [];
   const aliases = Array.isArray(item.aliases) ? item.aliases.map(String) : [];
-  const name = String(item.name ?? item.alias ?? aliases[0] ?? templateId).trim();
+  const name = String(item.name ?? item.alias ?? aliases[0] ?? names[0] ?? templateId).trim();
   if (!templateId && !name) return null;
   const statusObj = item.status as { state?: unknown; reason?: { message?: unknown } } | string | undefined;
   const status =
@@ -468,6 +488,8 @@ function normalizeTemplateItem(item: Record<string, unknown>): AliyunTemplateRec
   return {
     templateId: templateId || name,
     name: name || templateId,
+    names,
+    aliases,
     status,
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
     lastUsedAt: typeof item.lastUsedAt === 'string' ? item.lastUsedAt : undefined,

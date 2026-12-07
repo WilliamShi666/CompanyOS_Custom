@@ -141,4 +141,89 @@ describe('AliyunSandboxOpenApiClient & ACS3-HMAC-SHA256 signing', () => {
     expect((caught as Error).message).not.toContain('acr-secret-password');
     expect((caught as Error).message).not.toContain('ak-super-secret-value');
   });
+
+  test('getTemplate resolves templateId from aliases[] when GET /templates/{name} returns 404', async () => {
+    const client = new AliyunSandboxOpenApiClient({
+      accessKeyId: 'ak-test-id',
+      accessKeySecret: 'ak-test-secret',
+      region: 'cn-hangzhou',
+      teamId: 'team-test-1',
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const action = headers['x-acs-action'] ?? '';
+        if (action === 'GetTemplate') {
+          return new Response(JSON.stringify({ code: 404, message: 'template not found' }), { status: 404 });
+        }
+        if (action === 'ListTemplates') {
+          return new Response(
+            JSON.stringify({
+              templates: [
+                {
+                  templateID: 'tpl-syn-alias-001',
+                  aliases: ['kortix-cn-e2b-dev', 'kortix-cn-e2b-alt'],
+                  buildStatus: null,
+                  cpuCount: 4,
+                  memoryMB: 8192,
+                  diskSizeMB: null,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    const gotPrimary = await client.getTemplate('kortix-cn-e2b-dev');
+    expect(gotPrimary?.templateId).toBe('tpl-syn-alias-001');
+    expect(gotPrimary?.aliases).toEqual(['kortix-cn-e2b-dev', 'kortix-cn-e2b-alt']);
+
+    const gotSecondary = await client.getTemplate('kortix-cn-e2b-alt');
+    expect(gotSecondary?.templateId).toBe('tpl-syn-alias-001');
+  });
+
+  test('getTemplate resolves templateId from names[] when aliases and name are absent (hash template lookup)', async () => {
+    const hashName = 'kortix-mykortix-dev-synhash00000001';
+    const secondaryName = 'kortix-mykortix-dev-synhash00000002';
+    const client = new AliyunSandboxOpenApiClient({
+      accessKeyId: 'ak-test-id',
+      accessKeySecret: 'ak-test-secret',
+      region: 'cn-hangzhou',
+      teamId: 'team-test-1',
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const action = headers['x-acs-action'] ?? '';
+        if (action === 'GetTemplate') {
+          return new Response(JSON.stringify({ code: 404, message: 'template not found' }), { status: 404 });
+        }
+        if (action === 'ListTemplates') {
+          return new Response(
+            JSON.stringify({
+              templates: [
+                {
+                  templateID: 'tpl-syn-mykortix-002',
+                  names: [hashName, secondaryName],
+                  buildStatus: null,
+                  cpuCount: 4,
+                  memoryMB: 8192,
+                  diskSizeMB: null,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    const gotFirst = await client.getTemplate(hashName);
+    expect(gotFirst?.templateId).toBe('tpl-syn-mykortix-002');
+    expect(gotFirst?.name).toBe(hashName);
+    expect(gotFirst?.names).toEqual([hashName, secondaryName]);
+
+    const gotSecond = await client.getTemplate(secondaryName);
+    expect(gotSecond?.templateId).toBe('tpl-syn-mykortix-002');
+  });
 });
