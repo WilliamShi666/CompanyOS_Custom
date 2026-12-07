@@ -262,10 +262,12 @@ describe('a revocation whose detach fails', () => {
     // Not pending: the record is what the box was given, and is honored as such.
     expect((await asBox(FENCED, `/files?path=${research}`)).status).toBe(200);
     await db.insert(driveMountRevocations).values({ sandboxId: FENCED, notBefore: new Date(Date.now() + 60_000) }).onConflictDoNothing();
-    expect((await asBox(FENCED, `/files?path=${research}`)).status).toBe(404);
-    expect(
-      (await asBox(FENCED, `/files/content?path=${encodeURIComponent('/Research/a.md')}`, { method: 'PUT', body: 'x' })).status,
-    ).toBe(404);
+    const revokedRead = await asBox(FENCED, `/files?path=${research}`);
+    expect(revokedRead.status).toBe(403);
+    expect(await revokedRead.json()).toMatchObject({ code: 'path_outside_mount' });
+    const revokedWrite = await asBox(FENCED, `/files/content?path=${encodeURIComponent('/Research/a.md')}`, { method: 'PUT', body: 'x' });
+    expect(revokedWrite.status).toBe(403);
+    expect(await revokedWrite.json()).toMatchObject({ code: 'path_outside_mount' });
     expect((await asBox(FENCED, `/files?path=${encodeURIComponent(AGENT_DRIVE)}`)).status).toBe(200);
     const answer = await app.request(`/v1/projects/${PROJECT}/sessions/${FENCED}/drive-sync/mounts`, {
       headers: { Authorization: `Bearer ${sessionTokens[FENCED]}` },

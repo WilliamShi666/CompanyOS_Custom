@@ -106,6 +106,7 @@ export class MountSync {
   private lastListAt = 0
   private remoteFiles = new Map<string, RemoteEntry>()
   private remoteDirs = new Set<string>()
+  private remoteOutsideMount = false
   private running: Promise<CycleStats> | null = null
 
   constructor(opts: MountSyncOptions) {
@@ -165,11 +166,30 @@ export class MountSync {
     await rename(tmp, this.opts.statePath)
   }
 
-  private async refreshRemote(force: boolean): Promise<void> {
+  private async refreshRemote(force: boolean): Promise<'ok' | 'outside_mount'> {
     const head = await this.opts.remote.head()
     const stale = Date.now() - this.lastListAt >= this.opts.relistMs
-    if (!force && !stale && head === this.lastHead) return
-    const entries = head === null ? [] : await this.opts.remote.list(this.opts.remoteDir || '/')
+    if (!force && !stale && head === this.lastHead) {
+      return this.remoteOutsideMount ? 'outside_mount' : 'ok'
+    }
+    let entries: RemoteEntry[]
+    try {
+      entries = head === null ? [] : await this.opts.remote.list(this.opts.remoteDir || '/')
+    } catch (err) {
+      if (err instanceof DriveSyncRefused && err.code === 'path_outside_mount') {
+        this.remoteOutsideMount = true
+        this.lastHead = head
+        this.lastListAt = Date.now()
+        logger.warn('[drive-sync] skipped remote path outside mount', {
+          path: this.opts.remoteDir || '/',
+          status: err.status,
+          code: err.code,
+        })
+        return 'outside_mount'
+      }
+      throw err
+    }
+    this.remoteOutsideMount = false
     const files = new Map<string, RemoteEntry>()
     const dirs = new Set<string>()
     const prefix = `${this.opts.remoteDir}/`
@@ -184,6 +204,7 @@ export class MountSync {
     this.remoteDirs = dirs
     this.lastHead = head
     this.lastListAt = Date.now()
+    return 'ok'
   }
 
   private async scanLocal(): Promise<Map<string, LocalFile>> {
@@ -306,7 +327,10 @@ export class MountSync {
     const stats = emptyStats()
     await this.loadManifest()
     await mkdir(this.opts.localDir, { recursive: true })
-    await this.refreshRemote(false)
+    if ((await this.refreshRemote(false)) === 'outside_mount') {
+      stats.refused++
+      return stats
+    }
     const local = await this.scanLocal()
     const remote = this.remoteFiles
     const settled = (l: LocalFile) => flush || Date.now() - l.mtimeMs >= this.opts.settleMs

@@ -82,11 +82,20 @@ export function createHttpDriveSyncApi(opts: {
     })
     if (res.ok || okStatuses.includes(res.status)) return res
     const text = await res.text().catch(() => '')
-    if (res.status === 409 && text.includes('remote_changed')) {
+    let code: string | undefined
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as { code?: unknown }
+        if (typeof parsed?.code === 'string') code = parsed.code
+      } catch {
+        // Non-JSON body; leave code undefined.
+      }
+    }
+    if (res.status === 409 && (code === 'remote_changed' || text.includes('remote_changed'))) {
       throw new RemoteChanged(new URL(`${base}${path}`).searchParams.get('path') ?? path)
     }
     if (res.status === 403 || res.status === 404 || res.status === 413 || res.status === 400) {
-      throw new DriveSyncRefused(res.status, `${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`)
+      throw new DriveSyncRefused(res.status, `${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`, code)
     }
     throw new Error(`${init.method ?? 'GET'} ${path}: ${res.status} ${text.slice(0, 200)}`)
   }

@@ -68,6 +68,19 @@ describe('requestDeadline exemptions', () => {
       expect(requestDeadlineMs(ctx(path, method))).not.toBeNull();
     }
   });
+
+  test('exempts /v1/drives and DELETE /v1/drives/<id>/files without exempting /v1/drives-other', () => {
+    for (const [path, method] of [
+      ['/v1/drives', 'GET'],
+      ['/v1/drives/00000000-0000-4000-a000-000000000001/files', 'DELETE'],
+      ['/v1/drives/00000000-0000-4000-a000-000000000001/files/content', 'PUT'],
+    ] as const) {
+      expect(isExempt(ctx(path, method))).toBe(true);
+      expect(requestDeadlineMs(ctx(path, method))).toBeNull();
+    }
+    expect(isExempt(ctx('/v1/drives-other', 'GET'))).toBe(false);
+    expect(requestDeadlineMs(ctx('/v1/drives-other', 'GET'))).not.toBeNull();
+  });
 });
 
 /**

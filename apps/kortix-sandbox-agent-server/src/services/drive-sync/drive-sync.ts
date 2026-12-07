@@ -5,7 +5,7 @@ import type { Config } from '@/lib/config/config'
 import { logger } from '@/lib/log/logger'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { MountSync } from './engine'
-import { type DriveSyncApi, type SyncMountInfo, createHttpDriveSyncApi } from './remote'
+import { type DriveSyncApi, DriveSyncRefused, type SyncMountInfo, createHttpDriveSyncApi } from './remote'
 
 /**
  * Kortix Drive in a box that is not on Platinum: the daemon copies each drive
@@ -140,6 +140,14 @@ export class DriveSyncService {
     await Promise.all(
       [...this.mounts.values()].map((m) =>
         m.sync.cycle(opts).catch((err) => {
+          if (err instanceof DriveSyncRefused && err.code === 'path_outside_mount') {
+            logger.warn('[drive-sync] skipped path outside mount', {
+              mountPath: m.info.mountPath,
+              status: err.status,
+              code: err.code,
+            })
+            return
+          }
           logger.warn('[drive-sync] cycle failed', { mountPath: m.info.mountPath, error: err instanceof Error ? err.message : String(err) })
         }),
       ),

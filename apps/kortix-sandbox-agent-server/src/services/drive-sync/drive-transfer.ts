@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { open, rename, rm } from 'node:fs/promises'
-/** A refusal from the API that retrying will not fix (403/404/413). */
+/** A refusal from the API that retrying will not fix (400/403/404/413). */
 export class DriveSyncRefused extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message)
     this.name = 'DriveSyncRefused'

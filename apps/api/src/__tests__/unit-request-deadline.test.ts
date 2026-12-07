@@ -50,6 +50,9 @@ function makeApp() {
   app.post('/v1/projects/x/oauth/openai/start', slow); // exempt fragment (OAuth device flow — start can be slow on a cold replica)
   app.post('/v1/projects', slow); // exempt method+path (provision)
   app.get('/v1/projects', slow); // bounded — only POST is exempt
+  app.get('/v1/drives', slow); // exempt prefix (Defect 9)
+  app.delete('/v1/drives/:id/files', slow); // exempt prefix (Defect 9)
+  app.get('/v1/drives-other', slow); // bounded — prefix check requires '/' boundary
   app.get('/v1/projects/x/fast', (c) => c.json({ ok: true })); // bounded, fast
   return app;
 }
@@ -129,6 +132,15 @@ describe('requestDeadline', () => {
     expect(post.status).toBe(200);
     const get = await makeApp().request('/v1/projects');
     expect(get.status).toBe(503);
+  });
+
+  it('exempts /v1/drives and DELETE /v1/drives/<id>/files while keeping /v1/drives-other bounded', async () => {
+    const app = makeApp();
+    expect((await app.request('/v1/drives', { method: 'GET' })).status).toBe(200);
+    expect(
+      (await app.request('/v1/drives/00000000-0000-4000-a000-000000000001/files', { method: 'DELETE' })).status,
+    ).toBe(200);
+    expect((await app.request('/v1/drives-other', { method: 'GET' })).status).toBe(503);
   });
 });
 

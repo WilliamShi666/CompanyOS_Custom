@@ -104,14 +104,18 @@ async function driveFor(
   const driveId = param(c, 'driveId');
   const path = normalizeDrivePath(rawPath);
   if (!path) return refuse(c, 400, 'Invalid path');
-  if (!isUuid(driveId) || !syncMountAllows(scope.mounts, driveId, path, 'read')) {
+  if (!isUuid(driveId)) return refuse(c, 400, 'Invalid drive id');
+  const drive = await getDrive(driveId);
+  if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
+  if (!scope.mounts.some((m) => m.driveId === driveId)) {
     return refuse(c, 404, 'Drive not found');
+  }
+  if (!syncMountAllows(scope.mounts, driveId, path, 'read')) {
+    return c.json({ error: "Path is outside this session's mount", code: 'path_outside_mount' }, 403);
   }
   if (need === 'write' && !syncMountAllows(scope.mounts, driveId, path, 'write')) {
     return refuse(c, 403, 'This drive is read-only in this session');
   }
-  const drive = await getDrive(driveId);
-  if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
   return { drive, path };
 }
 
@@ -197,13 +201,19 @@ async function planFor(c: Ctx): Promise<{ scope: SyncScope; drive: DriveRow; pla
   if (!scope.synced || !isUuid(driveId) || !plan || plan.driveId !== driveId) {
     return refuse(c, 404, 'Upload not found');
   }
+  const drive = await getDrive(driveId);
+  if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
+  if (!scope.mounts.some((m) => m.driveId === driveId)) {
+    return refuse(c, 404, 'Drive not found');
+  }
   for (const path of plan.paths) {
+    if (!syncMountAllows(scope.mounts, driveId, path, 'read')) {
+      return c.json({ error: "Path is outside this session's mount", code: 'path_outside_mount' }, 403);
+    }
     if (!syncMountAllows(scope.mounts, driveId, path, 'write')) {
       return refuse(c, 403, 'This drive is read-only in this session');
     }
   }
-  const drive = await getDrive(driveId);
-  if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
   return { scope, drive, plan };
 }
 

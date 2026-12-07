@@ -484,4 +484,109 @@ describe('HTTP transfer characterization', () => {
     expect(existsSync(`${dest}.part`)).toBe(false)
     expect(fake.calls).toHaveLength(1)
   })
+
+  test('skips 403 path_outside_mount cleanly without failing the sync cycle, deleting local files, or blocking sibling mounts', async () => {
+    const OTHER = 'aaaaaaaa-0000-0000-0000-000000000002'
+    // Fake a server whose /mounts reports subdir '/Users' while the mount's
+    // actual enforcement only allows '/Users/cn-e2b-test' -> GET /files?path=/Users
+    // returns 403 { code: 'path_outside_mount' }.
+    let listRequests = 0
+    let statOrWriteRequests = 0
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url)
+        const prefix = `/v1/workspaces/${fake.projectId}/sessions/${fake.sessionId}/drive-sync`
+        const route = url.pathname.slice(prefix.length)
+        if (route === '/mounts') {
+          return Response.json({
+            ready: true,
+            mounts: [
+              { driveId: DRIVE, name: 'OutOfScope', mountPath: '/drives/outside', readOnly: false, subdir: '/Users' },
+              { driveId: OTHER, name: 'Valid', mountPath: '/drives/valid', readOnly: false, subdir: '/Valid' },
+            ],
+            notes: null,
+          })
+        }
+        if (route === `/${DRIVE}/head`) return Response.json({ head: 'c1' })
+        if (route === `/${DRIVE}/files`) {
+          listRequests++
+          return Response.json({ error: "Path is outside this session's mount", code: 'path_outside_mount' }, { status: 403 })
+        }
+        if (route.startsWith(`/${DRIVE}/files/`)) {
+          statOrWriteRequests++
+          return Response.json({ error: "Path is outside this session's mount", code: 'path_outside_mount' }, { status: 403 })
+        }
+        if (route === `/${OTHER}/head`) return Response.json({ head: 'c1' })
+        if (route === `/${OTHER}/files`) {
+          return Response.json({
+            entries: [{ path: '/Valid/ok.txt', type: 'file', size: 2, mtime: 1000 }],
+            next_cursor: null,
+          })
+        }
+        if (route === `/${OTHER}/files/content`) return new Response('ok')
+        return Response.json({ error: 'not found' }, { status: 404 })
+      },
+    })
+
+    try {
+      const httpApi = createHttpDriveSyncApi({
+        apiUrl: `${server.url}/v1`,
+        projectId: fake.projectId,
+        sessionId: fake.sessionId,
+        token: fake.token,
+      })
+
+      // Direct MountSync: preserves manifest-tracked local file across Cycle 1 and Cycle 2 (flush: true, settleMs: 0)
+      // without deleting it or retry-looping list/stat/upload on unchanged head.
+      const localOutside = join(dir, 'outside')
+      mkdirSync(localOutside, { recursive: true })
+      const keepFile = join(localOutside, 'keep.txt')
+      writeFileSync(keepFile, 'local-data')
+      const keepStat = statSync(keepFile)
+      const outsideStatePath = join(dir, '.state-outside.json')
+      writeFileSync(
+        outsideStatePath,
+        JSON.stringify({
+          v: 1,
+          files: {
+            'keep.txt': {
+              rv: `${keepStat.size}:${Math.trunc(keepStat.mtimeMs)}`,
+              ls: keepStat.size,
+              lm: Math.trunc(keepStat.mtimeMs),
+            },
+          },
+        }),
+      )
+      const outsideSync = new MountSync({
+        remote: httpApi.drive(DRIVE),
+        localDir: localOutside,
+        remoteDir: '/Users',
+        readOnly: false,
+        statePath: outsideStatePath,
+        settleMs: 0,
+      })
+      const first = await outsideSync.cycle()
+      expect(first.refused).toBe(1)
+      expect(readFileSync(keepFile, 'utf8')).toBe('local-data')
+      const second = await outsideSync.cycle({ flush: true })
+      expect(second.refused).toBe(1)
+      expect(readFileSync(keepFile, 'utf8')).toBe('local-data')
+      expect(listRequests).toBe(1)
+      expect(statOrWriteRequests).toBe(0)
+
+      // DriveSyncService: does not fail the cycle and still syncs the valid sibling mount.
+      const svc = new DriveSyncService({
+        api: httpApi,
+        root: join(dir, 'svc-root'),
+        stateDir: join(dir, '.svc-state'),
+        settleMs: 0,
+      })
+      expect(await svc.refreshMounts()).toBe(true)
+      await svc.syncOnce()
+      expect(readFileSync(join(dir, 'svc-root', 'valid', 'ok.txt'), 'utf8')).toBe('ok')
+    } finally {
+      server.stop(true)
+    }
+  })
 })
