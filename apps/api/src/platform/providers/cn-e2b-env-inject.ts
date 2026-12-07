@@ -75,6 +75,9 @@ export function buildCnE2bBootEnv(input: {
   sandboxId: string;
 }): Record<string, string> {
   const origin = sandboxOrigin();
+  const allowedHostsFromCaller = Boolean(
+    (input.envVars.KORTIX_DESKTOP_ALLOWED_HOSTS ?? '').trim(),
+  );
   return {
     ...input.envVars,
     // Value already computed by the API for this session; re-derive only when
@@ -88,9 +91,18 @@ export function buildCnE2bBootEnv(input: {
     KORTIX_SANDBOX_ID: input.sandboxId,
     KORTIX_SANDBOX_PROVIDER: 'cn-e2b',
     KORTIX_WORKLOAD_TYPE: 'session',
-    ...(config.CN_SANDBOX_DOMAIN
-      ? { KORTIX_DESKTOP_ALLOWED_HOSTS: config.CN_SANDBOX_DOMAIN }
-      : {}),
+    // NEVER re-derive this from `CN_SANDBOX_DOMAIN` when the caller already
+    // supplied one. `envVars` carries the full allowlist the API computed
+    // (`mergeDesktopAllowedHosts`: `.aec.local,.daytonaproxy01.net,.<domain>`,
+    // leading dots included), and `entrypoint.sh` passes it to voxl verbatim.
+    // Overwriting it with the bare domain (no leading dot, no defaults) makes
+    // voxl refuse every preview host with
+    //   voxl doesn't answer for the host "6901-<sandbox_id>...."
+    // so the desktop 403s for a real user while the box reports healthy.
+    // Measured on cn-hangzhou, 2026-12-07.
+    ...(allowedHostsFromCaller || !config.CN_SANDBOX_DOMAIN
+      ? {}
+      : { KORTIX_DESKTOP_ALLOWED_HOSTS: `.${config.CN_SANDBOX_DOMAIN}` }),
   };
 }
 
@@ -101,13 +113,18 @@ function shellQuote(value: string): string {
 /**
  * Restart the template entrypoint with `envVars` in its process environment.
  *
- * Two facts make this the right shape:
+ * Three facts make this the right shape:
  *   - the entrypoint reads the environment of the process that starts it, so
  *     the variables must be present BEFORE it execs (an `export` after exec is
  *     too late);
  *   - `pkill -f kortix-agent` would also match the `bash -lc` running this
  *     script, so the kill targets the exact process name and the entrypoint's
- *     own argv instead.
+ *     own argv instead;
+ *   - the desktop is NOT started by the entrypoint. The template startCommand
+ *     (or systemd) started it at boot, so it holds the pre-inject environment
+ *     and voxl keeps its original `--allowed-hosts`. It must be restarted too,
+ *     or the box 403s every preview host while the daemon looks healthy
+ *     (measured 2026-12-07).
  */
 export function buildInjectScript(envVars: Record<string, string>): string {
   const assigns = Object.entries(envVars)
@@ -121,6 +138,13 @@ export function buildInjectScript(envVars: Record<string, string>): string {
     'sleep 2',
     `setsid -f env ${assigns} /usr/local/bin/kortix-entrypoint` +
       ' >/var/log/kortix-entrypoint.log 2>&1 </dev/null',
+    // Restart the desktop so voxl re-reads KORTIX_DESKTOP_ALLOWED_HOSTS. The
+    // entrypoint starts it on a fresh boot, but a restart re-runs only the
+    // daemon takeover, so an already-running desktop keeps the stale argv.
+    'if [ -e /usr/local/bin/kortix-desktop ]; then',
+    '  /usr/local/bin/kortix-desktop stop >/dev/null 2>&1',
+    `  ( env ${assigns} /usr/local/bin/kortix-desktop start >/dev/null 2>&1 ) &`,
+    'fi',
     // Wait for the daemon to answer, bounded: a box that never comes up must
     // not hold the create call open.
     'for _i in $(seq 1 30); do',
