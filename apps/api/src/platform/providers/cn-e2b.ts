@@ -576,6 +576,12 @@ export class CnE2bProvider implements SandboxProvider {
       timeout: timeoutSeconds,
       metadata,
       envVars,
+      // Measured on cn-hangzhou (2026-12-07): POST /sandboxes returns 201 but
+      // ignores cpuCount, memoryMB, and diskSizeMB and boots the template-baked
+      // spec (requested 2C/4096MB/30720MB -> actual 4C/8192MB/15360MB). Kept in
+      // the wire body at zero cost so Aliyun support activates automatically if
+      // added later. Follow-up: build one template per resource tier when
+      // per-app sizing is required.
       ...(opts.resourceSpec
         ? {
             cpuCount: opts.resourceSpec.cpuCores,

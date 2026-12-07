@@ -1,8 +1,8 @@
 ---
 title: Phase 1 Acceptance Criteria — cn-e2b Adapter, Gen-2 Templates & All 7 PoC Constraints
 phase: 1
-status: stage-0-spec (synced post-live-PoC)
-baseline: dev @ 09b39d6ac0 (worktree cn-sandbox @ e02a248c98)
+status: stage-0-spec (synced post-live-PoC & post-live-verification)
+baseline: dev @ 6aa122ac53
 owner: qa-spec
 updated: 2026-12-07
 ---
@@ -113,7 +113,7 @@ pnpm --filter @kortix/ui test \
 
 **Live black-box assertions (against `cn-hangzhou` through local `apps/api` `sandbox-proxy`)**:
 - [x] **WS `6901` Tier B proactive rotation — LIVE-VERIFIED (`2026-12-06`..`2026-12-07`, `poc-aliyun-hangzhou.md` §7)**: Ran 130 s WS echo on `6901` through real `CnE2bProvider.resolveIngress` + `previewWsHandlers`; observed 2 proactive `4090 upstream-rotate` closes at `48.2 s` and `96.4 s`, client re-dialed each time, `25/25` messages echoed, `0` `1006` disconnects. (Full `voxl:6901` H.264 canvas frame preservation through full API route remains verified in Phase 3 browser E2E.)
-- [ ] **PTY `:8000` (`/kortix/pty/<id>/connect`, Tier A)**: Open interactive shell on the live gateway, set `TEST_VAR=alive_across_rotation`, stay connected for **>= 70s**, run `echo $TEST_VAR` at `t=68s`. Output prints `alive_across_rotation` across the `48s` handover with zero `Connection closed (1006)` banner. *(Not yet run on live gateway in §7; pending full custom-image E2E.)*
+- [x] **PTY `:8000` (`/kortix/pty/<id>/connect`, Tier A) — LIVE-VERIFIED on `cn-hangzhou` (`2026-12-07`)**: `open 117ms; t=65999ms readyState=1 (OPEN); T0_alive & T70_alive both received (same shell PID across 58s hard cut); 0 1006`.
 - [ ] **Chrome CDP bridge (`:8000` `/kortix/chrome/bridge` -> `127.0.0.1:9333`, Tier B)**: Keep CDP bridge WS active across **>= 70s** (`4090` silent reconnect preserves in-box `127.0.0.1:9333` listener) and run a CDP ping/command after `t=65s`. Command succeeds with zero manual re-pair.
 
 ### Constraint C2 — `content-disposition: attachment` Stripped on HTML Preview (`:3211`)
@@ -126,7 +126,7 @@ pnpm --filter @kortix/ui test \
 **Live black-box assertions — LIVE-VERIFIED (`2026-12-06`..`2026-12-07`, `poc-aliyun-hangzhou.md` §7)**:
 - [x] Real HTML (`text/html; charset=utf-8`, `<h1>cn-e2b-ok</h1>`) served on sandbox port `3211`: confirmed ACS gateway injects `content-disposition: attachment` alongside `content-type: text/html; charset=utf-8`.
 - [x] `clientResponseHeaders(..., { stripAttachmentDisposition: true })` strips `content-disposition: attachment` while preserving `content-type: text/html; charset=utf-8`; without the option, the header remains untouched (Platinum zero-regression).
-- [ ] Repeat end-to-end through full `apps/api` preview origin (`curl -sI` and browser iframe render) in Phase 3 browser E2E.
+- [x] **End-to-end preview origin HTML render — LIVE-VERIFIED on `cn-hangzhou` (`2026-12-07`)**: `GET :3211/` returned `content-disposition: absent`, `content-type` preserved, inline HTML render.
 
 ### Constraint C3 — `allowPublicTraffic: false` Private Preview Enforcement
 
@@ -184,6 +184,7 @@ pnpm --filter @kortix/ui test \
 
 **Live Gen-2 template assertions**:
 - [x] **P-1 Custom ACR non-official image `systemd` + `envd:49983` auto-injection — LIVE-VERIFIED (`2026-12-07`, `poc-aliyun-hangzhou.md` §7)**: Built plain Debian 12 custom image from Personal ACR (`poc_custom_plain`, ready in `< 75 s`, created sandbox in `1568 ms`). Confirmed PID 1 is `/usr/sbin/init` (`systemd`), `/usr/bin/envd` is platform-injected and listens on `49983`, default user is `root`, and shell exec + file read/write work.
+- [x] **`cn-e2b-env-inject.ts` desktop allowlist & restart (`6aa122ac53`) — LIVE-VERIFIED on `cn-hangzhou` (`2026-12-07`)**: Bug A (preserve full `KORTIX_DESKTOP_ALLOWED_HOSTS` allowlist in `buildCnE2bBootEnv`) + Bug B (stop and restart `kortix-desktop` with injected env in `buildInjectScript`) flipped `GET /p/<ext>/6901/` from `403` to `200`, with `voxl` argv containing `.cn-hangzhou.sandbox.aliyuncs.com`.
 - [ ] Build or register full CompanyOS Ubuntu 24.04 Gen-2 template (and `kortix-mykortix` template) via `AliyunSandboxOpenApiClient` (`CreateTemplate`) or console from ACR image (`linux/amd64`), with root/non-root `startCmd` (`if [ "$(id -u)" -eq 0 ]; then /usr/local/bin/kortix-entrypoint --cn-e2b-background; else sudo -n -E /usr/local/bin/kortix-entrypoint --cn-e2b-background; fi`) and ready command `curl -sf http://127.0.0.1:8000/kortix/health`.
 - [ ] Template `buildStatus` reaches `ready` within the 5-minute readiness window.
 - [ ] Boot sandbox from the built CompanyOS template -> verify inside sandbox via `exec()`:
@@ -192,7 +193,7 @@ pnpm --filter @kortix/ui test \
   - `kortix-agent` is listening on `8000` and `/kortix/health` returns `200` with `hasDesktop: true`.
   - `voxl` is listening on `6901` with `--allowed-hosts` containing `.cn-hangzhou.sandbox.aliyuncs.com`.
   - `/dev/shm/kortix/agent-env.sh` is writable (`SHM_WRITABLE`) and process groups (`-pgid`) work for external Harnesses.
-  - Allocated resources match `>= 4 vCPU / 8 GiB RAM / 20 GiB disk`.
+  - Allocated resources match `>= 4 vCPU / 8 GiB RAM / 20 GiB disk`. *(Note — Defect 7, live-confirmed on `cn-hangzhou` `2026-12-07`: `POST /sandboxes` returns `201` while ignoring `cpuCount`/`memoryMB`/`diskSizeMB` — requested `cpuCount=2, memoryMB=4096, diskSizeMB=30720` booted template-baked `cpuCount=4, memoryMB=8192, diskSizeMB=15360`. Per-app sizing follow-up: build one template per resource spec.)*
 
 ### Constraint C7 — Open PoC Items Closure, Locked Desktop Decision & Zero-Leak Cleanup
 
@@ -201,10 +202,12 @@ Track every item from `poc-aliyun-hangzhou.md` §7:
 - [x] **P-1 (`poc_custom_plain` non-official `envd` injection) — CLOSED / LIVE-VERIFIED (`2026-12-07`)**: Platform auto-injects `/usr/bin/envd` on `49983` with PID 1 `systemd` into non-official ACR images; default user is `root` (handled by root/non-root `startCmd` in C6).
 - [x] **P-2 (`desktop` market template `6901`) — CLOSED / DECISION LOCKED (`2026-12-07`)**: Verified official Desktop market image serves `x11vnc + noVNC` on port `6080` only after `stream.start` (not `6901`) and lacks `kortix-agent:8000` and the 6 Harnesses. **Locked decision**: keep `voxl` on port `6901` inside our self-built CompanyOS Ubuntu 24.04 `apps/sandbox` image; do NOT use the official Desktop `6080` `noVNC` image.
 - [x] **P-4 (HTML body `content-disposition`) — CLOSED / LIVE-VERIFIED (`2026-12-06`..`2026-12-07`)**: Confirmed ACS injects `content-disposition: attachment` on real `text/html` from `:3211` and `clientResponseHeaders` strips it cleanly (see C2).
+- [x] **Live Tier A PTY seamless dual-socket swap — CLOSED / LIVE-VERIFIED (`2026-12-07`)**: Verified on `cn-hangzhou` (`open 117ms; t=65999ms readyState=1 (OPEN); T0_alive & T70_alive both received (same shell PID across 58s hard cut); 0 1006`, see C1).
+- [x] **Defect 7 (`resourceSpec` on `POST /sandboxes`) — CLOSED / LIVE-CONFIRMED IGNORED (`2026-12-07`)**: `POST /sandboxes` returns `201` but ignores `cpuCount`/`memoryMB`/`diskSizeMB` (requested `2C/4096MB/30720MB` -> actual `4C/8192MB/15360MB`). Fields stay forwarded in `create()` with a comment; per-app sizing requires one template per spec (tracked below).
 - [x] **Cleanup (`2026-12-07`) — LIVE-VERIFIED**: All PoC sandboxes killed (`GET {CN_SANDBOX_API_URL}/sandboxes` returned `200 []`), temporary console templates (`poc_console_base`, `poc_custom_plain`, generated Desktop template) deleted, test ACR image version `1` deleted, and zero secrets (`CN_SANDBOX_API_KEY`, `envdAccessToken`, `trafficAccessToken`, `mcpToken`, `CN_SANDBOX_ACR_PASSWORD`) leaked in tracked files.
 - [ ] **Remaining open items (tracked for production readiness / follow-up)**:
   1. **ACR Enterprise in `cn-hangzhou`**: Currently only a Personal edition ACR instance exists (`poc-aliyun-hangzhou.md` §7); production builds require an ACR Enterprise instance with effective VPC binding (and rotating/securing the temporary ACR fixed password).
-  2. **Live Tier A PTY seamless swap**: Run live `48 s` PTY dual-socket swap against the real ACS gateway (C1 verified Tier B `6901` 130 s live; Tier A PTY passed hermetic tests only).
+  2. **Per-spec templates for `resourceSpec` (Defect 7 follow-up)**: Because Aliyun `POST /sandboxes` ignores `cpuCount`/`memoryMB`/`diskSizeMB` on `201`, build one template per resource tier when per-app sizing is required.
   3. **SDK `files.write/read` on custom-image sandbox**: Confirm E2B SDK file RPC works alongside shell exec on custom ACR image.
   4. **Other presets (`tencent-ags`, `ppio`, etc.)**: Verify top-level `autoPause`/`autoResume` wire format when targeting non-Aliyun presets.
   5. **58.0 s WS limit configurability**: Confirm on a future day whether any template/gateway setting changes the 58.0 s cut (proactive `48 s` rotation remains mandatory regardless).

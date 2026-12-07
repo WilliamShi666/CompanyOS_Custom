@@ -502,7 +502,7 @@ describe('CnE2bProvider', () => {
     expect(abortPolls).toBe(1);
   });
 
-  test('create() sends cpuCount, memoryMB, and diskSizeMB when resourceSpec is set and omits them otherwise', async () => {
+  test('create() wire-serializes cpuCount, memoryMB, and diskSizeMB when resourceSpec is set and omits them otherwise (Aliyun ignores them on 201)', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     const provider = new CnE2bProvider({
       resolveConfig: () => makeConfig(),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildCnE2bBootEnv } from './cn-e2b-env-inject';
+import { buildCnE2bBootEnv, buildInjectScript } from './cn-e2b-env-inject';
 
 /**
  * `KORTIX_DESKTOP_ALLOWED_HOSTS` must reach the sandbox exactly as the API
@@ -51,5 +51,30 @@ describe('buildCnE2bBootEnv desktop allowlist', () => {
     expect(env.KORTIX_SESSION_ID).toBe('sess-1');
     expect(env.KORTIX_SANDBOX_ID).toBe('sbx-1');
     expect(env.KORTIX_SANDBOX_PROVIDER).toBe('cn-e2b');
+  });
+});
+
+/**
+ * `buildInjectScript` must restart `kortix-desktop` with the injected
+ * environment so `voxl` re-reads `KORTIX_DESKTOP_ALLOWED_HOSTS` instead of
+ * keeping the pre-inject boot arguments.
+ */
+describe('buildInjectScript desktop restart and shell quoting', () => {
+  test('stops kortix-desktop, restarts it with env carrying KORTIX_DESKTOP_ALLOWED_HOSTS, and quotes single quotes', () => {
+    const computed = '.aec.local,.daytonaproxy01.net,.cn-hangzhou.sandbox.aliyuncs.com';
+    const script = buildInjectScript({
+      KORTIX_TOKEN: 'tok-1',
+      KORTIX_DESKTOP_ALLOWED_HOSTS: computed,
+      KORTIX_NOTE: "it's quoted",
+    });
+
+    const stopIdx = script.indexOf('/usr/local/bin/kortix-desktop stop');
+    const startLineMatch = script.match(
+      /env [^\n]*KORTIX_DESKTOP_ALLOWED_HOSTS='\.aec\.local,\.daytonaproxy01\.net,\.cn-hangzhou\.sandbox\.aliyuncs\.com'[^\n]* \/usr\/local\/bin\/kortix-desktop start/,
+    );
+    expect(stopIdx).toBeGreaterThan(-1);
+    expect(startLineMatch).not.toBeNull();
+    expect(startLineMatch!.index!).toBeGreaterThan(stopIdx);
+    expect(script).toContain(`KORTIX_NOTE='it'\\''s quoted'`);
   });
 });
