@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { resolveCnE2bConfig, type CnE2bPresetEnvOverrides } from './cn-e2b-presets';
 import { CnE2bProvider, parseConnectProcessFrames } from './cn-e2b';
 import { SandboxTemplateNotFoundError, SnapshotStillBuildingError } from './contract';
@@ -29,6 +29,9 @@ function encodeFrame(msg: unknown): Uint8Array {
 }
 
 describe('CnE2bProvider', () => {
+  afterEach(() => {
+    setSystemTime();
+  });
   test('declares ACS Express capabilities (48s rotate, 58s max, strip attachment, autoResume)', () => {
     const provider = new CnE2bProvider({ resolveConfig: () => makeConfig() });
     expect(provider.name).toBe('cn-e2b');
@@ -394,5 +397,154 @@ describe('CnE2bProvider', () => {
     } finally {
       (config as { INTERNAL_KORTIX_ENV: string }).INTERNAL_KORTIX_ENV = prevEnv;
     }
+  });
+
+  test('stop() waits past 15s (up to 120s) when pause takes 35s and tolerates pause timeout', async () => {
+    setSystemTime(new Date('2026-12-07T00:00:00Z'));
+    const startMs = Date.now();
+    let polls = 0;
+
+    const providerSlowPause = new CnE2bProvider({
+      resolveConfig: () => makeConfig(),
+      pollIntervalMs: 1,
+      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? 'GET';
+        if (u.endsWith('/pause') && method === 'POST') {
+          setSystemTime(new Date(startMs + 35_000));
+          return new Response(null, { status: 204 });
+        }
+        if (u.endsWith('/sandboxes/sbx-slow-stop') && method === 'GET') {
+          polls += 1;
+          setSystemTime(new Date(Date.now() + 5_000));
+          const state = Date.now() - startMs >= 45_000 ? 'paused' : 'pausing';
+          return new Response(JSON.stringify({ sandboxID: 'sbx-slow-stop', state }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    await providerSlowPause.stop('sbx-slow-stop');
+    expect(polls).toBeGreaterThanOrEqual(2);
+
+    setSystemTime(new Date('2026-12-07T01:00:00Z'));
+    const timeoutStartMs = Date.now();
+    let timeoutPolls = 0;
+    const providerPauseTimeout = new CnE2bProvider({
+      resolveConfig: () => makeConfig(),
+      pollIntervalMs: 1,
+      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? 'GET';
+        if (u.endsWith('/pause') && method === 'POST') {
+          setSystemTime(new Date(timeoutStartMs + 35_000));
+          throw new DOMException('The operation timed out.', 'TimeoutError');
+        }
+        if (u.endsWith('/sandboxes/sbx-timeout-stop') && method === 'GET') {
+          timeoutPolls += 1;
+          setSystemTime(new Date(Date.now() + 5_000));
+          const state = timeoutPolls >= 2 ? 'paused' : 'pausing';
+          return new Response(JSON.stringify({ sandboxID: 'sbx-timeout-stop', state }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    await providerPauseTimeout.stop('sbx-timeout-stop');
+    expect(timeoutPolls).toBe(2);
+  });
+
+  test('start() treats resume TimeoutError/AbortError as submitted and polls to running', async () => {
+    setSystemTime(new Date('2026-12-07T02:00:00Z'));
+    let polls = 0;
+    const providerTimeout = new CnE2bProvider({
+      resolveConfig: () => makeConfig(),
+      pollIntervalMs: 1,
+      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? 'GET';
+        if (u.endsWith('/resume') && method === 'POST') {
+          setSystemTime(new Date(Date.now() + 5_000));
+          throw new DOMException('The operation timed out.', 'TimeoutError');
+        }
+        if (u.endsWith('/sandboxes/sbx-resume-timeout') && method === 'GET') {
+          polls += 1;
+          setSystemTime(new Date(Date.now() + 2_000));
+          const state = polls >= 2 ? 'running' : 'starting';
+          return new Response(JSON.stringify({ sandboxID: 'sbx-resume-timeout', state }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    await providerTimeout.start('sbx-resume-timeout');
+    expect(polls).toBe(2);
+
+    let abortPolls = 0;
+    const providerAbort = new CnE2bProvider({
+      resolveConfig: () => makeConfig(),
+      pollIntervalMs: 1,
+      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? 'GET';
+        if (u.endsWith('/resume') && method === 'POST') {
+          throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+        if (u.endsWith('/sandboxes/sbx-resume-abort') && method === 'GET') {
+          abortPolls += 1;
+          return new Response(JSON.stringify({ sandboxID: 'sbx-resume-abort', state: 'running' }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch,
+    });
+
+    await providerAbort.start('sbx-resume-abort');
+    expect(abortPolls).toBe(1);
+  });
+
+  test('create() sends cpuCount, memoryMB, and diskSizeMB when resourceSpec is set and omits them otherwise', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const provider = new CnE2bProvider({
+      resolveConfig: () => makeConfig(),
+      ownershipMarker: async () => 'v2-owner-hash',
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({
+            sandboxID: 'sbx-spec-1',
+            templateID: 'tpl-default-1',
+            envdAccessToken: 'envd_tok_spec',
+          }),
+          { status: 201 },
+        );
+      }) as typeof fetch,
+    });
+
+    await provider.create({
+      accountId: 'acct-1',
+      userId: 'user-1',
+      name: 'app-1',
+      envVars: { KORTIX_TOKEN: 'tok' },
+      resourceSpec: { cpuCores: 4, memoryGb: 8, diskGb: 20 },
+    });
+
+    await provider.create({
+      accountId: 'acct-1',
+      userId: 'user-1',
+      name: 'session-default',
+      envVars: { KORTIX_TOKEN: 'tok' },
+    });
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.cpuCount).toBe(4);
+    expect(bodies[0]?.memoryMB).toBe(8192);
+    expect(bodies[0]?.diskSizeMB).toBe(20480);
+
+    expect(bodies[1]?.cpuCount).toBeUndefined();
+    expect(bodies[1]?.memoryMB).toBeUndefined();
+    expect(bodies[1]?.diskSizeMB).toBeUndefined();
+    expect('cpuCount' in (bodies[1] ?? {})).toBe(false);
+    expect('memoryMB' in (bodies[1] ?? {})).toBe(false);
+    expect('diskSizeMB' in (bodies[1] ?? {})).toBe(false);
   });
 });

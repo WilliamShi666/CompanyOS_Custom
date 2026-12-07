@@ -935,6 +935,12 @@ const envSchema = z.object({
   CN_SANDBOX_TEMPLATE_QUOTA: optInt(100),
   CN_SANDBOX_PRIVATE_TRAFFIC: optBoolTrue,
   CN_SANDBOX_AUTO_RESUME: optBoolTrue,
+  /**
+   * EXPERIMENTAL, default off. Restart the template entrypoint with the session
+   * environment after create, because Aliyun Express drops `envVars` on
+   * `POST /sandboxes`. See `platform/providers/cn-e2b-env-inject.ts`.
+   */
+  CN_SANDBOX_ENV_INJECT: optBoolFalse,
   CN_SANDBOX_WS_ROTATE_MS: optInt(48_000),
   CN_SANDBOX_DEFAULT_CPU: optInt(4),
   CN_SANDBOX_DEFAULT_MEMORY_GB: optInt(8),
@@ -1853,6 +1859,7 @@ export const config = {
   CN_SANDBOX_TEMPLATE_QUOTA: env.CN_SANDBOX_TEMPLATE_QUOTA,
   CN_SANDBOX_PRIVATE_TRAFFIC: env.CN_SANDBOX_PRIVATE_TRAFFIC,
   CN_SANDBOX_AUTO_RESUME: env.CN_SANDBOX_AUTO_RESUME,
+  CN_SANDBOX_ENV_INJECT: env.CN_SANDBOX_ENV_INJECT,
   CN_SANDBOX_WS_ROTATE_MS: env.CN_SANDBOX_WS_ROTATE_MS,
   CN_SANDBOX_DEFAULT_CPU: env.CN_SANDBOX_DEFAULT_CPU,
   CN_SANDBOX_DEFAULT_MEMORY_GB: env.CN_SANDBOX_DEFAULT_MEMORY_GB,

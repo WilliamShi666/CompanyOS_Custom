@@ -10,6 +10,11 @@ import { sandboxOwnershipMarker } from '../sandbox-ownership';
 import { RESIDENTIAL_PROXY_NOT_OFFERED_MESSAGE } from '../services/sandbox-provisioning-error';
 import { serviceKeyForExternalId } from '../service-key';
 import {
+  buildCnE2bBootEnv,
+  cnE2bEnvInjectEnabled,
+  injectCnE2bSandboxEnv,
+} from './cn-e2b-env-inject';
+import {
   mergeDesktopAllowedHosts,
   resolveCnE2bConfig,
   type ResolvedCnE2bConfig,
@@ -256,6 +261,15 @@ function providerBoxBelongsToThisInstance(stamped: unknown): boolean {
   return typeof stamped === 'string' && stamped === mine;
 }
 
+function isRequestTimeoutOrAbortError(err: unknown): boolean {
+  const check = (value: unknown): boolean => {
+    if (!(value instanceof Error)) return false;
+    if (value.name === 'TimeoutError' || value.name === 'AbortError') return true;
+    return /timed out|timeouterror|aborterror|was aborted/i.test(value.message);
+  };
+  return check(err) || (err instanceof Error && check(err.cause));
+}
+
 export class CnE2bProvider implements SandboxProvider {
   readonly name: ProviderName = 'cn-e2b';
   readonly provisioning: ProvisioningTraits = {
@@ -283,7 +297,7 @@ export class CnE2bProvider implements SandboxProvider {
     this.loadMetadataFn = deps.loadSandboxMetadata ?? defaultLoadSandboxMetadata;
     this.pollIntervalMs = deps.pollIntervalMs ?? 250;
     this.startTimeoutMs = deps.startTimeoutMs ?? 30_000;
-    this.stopTimeoutMs = deps.stopTimeoutMs ?? 15_000;
+    this.stopTimeoutMs = deps.stopTimeoutMs ?? 120_000;
     this.retryDelayMs = deps.retryDelayMs ?? ((attempt) => 150 * attempt);
   }
 
@@ -392,7 +406,9 @@ export class CnE2bProvider implements SandboxProvider {
           continue;
         }
         const raw = err instanceof Error ? err.message : String(err);
-        throw new Error(`[cn-e2b] ${init.method ?? 'GET'} ${path} failed: ${this.redact(raw, cfg)}`);
+        throw new Error(`[cn-e2b] ${init.method ?? 'GET'} ${path} failed: ${this.redact(raw, cfg)}`, {
+          cause: err,
+        });
       }
     }
 
@@ -410,6 +426,25 @@ export class CnE2bProvider implements SandboxProvider {
       { method: 'GET', timeoutMs, retryTransient: true },
     );
     return { status: res.status, sandbox: res.data, text: res.text };
+  }
+
+  /**
+   * The project a sandbox row belongs to, for the env-inject experiment. Read
+   * from our own row: the create opts carry the sandbox id, never the project.
+   * A lookup failure leaves the variable out rather than failing the create.
+   */
+  private async sessionProjectId(sandboxId: string | undefined): Promise<string | null> {
+    if (!sandboxId) return null;
+    try {
+      const [row] = await db
+        .select({ projectId: sessionSandboxes.projectId })
+        .from(sessionSandboxes)
+        .where(eq(sessionSandboxes.sandboxId, sandboxId))
+        .limit(1);
+      return row?.projectId ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async resolveSandboxAuth(
@@ -541,6 +576,13 @@ export class CnE2bProvider implements SandboxProvider {
       timeout: timeoutSeconds,
       metadata,
       envVars,
+      ...(opts.resourceSpec
+        ? {
+            cpuCount: opts.resourceSpec.cpuCores,
+            memoryMB: Math.round(opts.resourceSpec.memoryGb * 1024),
+            diskSizeMB: Math.round(opts.resourceSpec.diskGb * 1024),
+          }
+        : {}),
       ...(cfg.privateTraffic ? { network: { allowPublicTraffic: false } } : {}),
       // The gateway reads top-level `autoPause` and `autoResume: { enabled }`
       // (the e2b SDK wire shape). A nested `lifecycle` object returns 201 but
@@ -599,6 +641,30 @@ export class CnE2bProvider implements SandboxProvider {
       envdAccessToken,
     });
 
+    // EXPERIMENTAL, default off (CN_SANDBOX_ENV_INJECT=1). The provider drops
+    // `envVars`, so the daemon would boot with no session identity and pi would
+    // never start. See `cn-e2b-env-inject.ts`; Platinum never runs this.
+    // Gated up front so a flag-off create pays nothing: no extra query, no exec.
+    const envInject = cnE2bEnvInjectEnabled()
+      ? await injectCnE2bSandboxEnv({
+          externalId,
+          envVars: buildCnE2bBootEnv({
+            envVars,
+            projectId: await this.sessionProjectId(opts.sandboxId),
+            sessionId: opts.sandboxId ?? null,
+            sandboxId: opts.sandboxId ?? externalId,
+          }),
+          exec: (id, command, execOpts) => this.exec(id, command, execOpts),
+        })
+      : { injected: false as const, reason: 'disabled' };
+    if (cnE2bEnvInjectEnabled()) {
+      if (envInject.injected) {
+        console.log('[cn-e2b] env inject: daemon restarted with the session environment');
+      } else {
+        console.warn(`[cn-e2b] env inject failed: ${envInject.reason ?? 'unknown'}`);
+      }
+    }
+
     return {
       externalId,
       baseUrl: `${sandboxApiBase}/v1/p/${externalId}/${ingressPort}`,
@@ -608,6 +674,7 @@ export class CnE2bProvider implements SandboxProvider {
         cnE2bPreset: cfg.preset,
         cnE2bDomain: domain,
         cnE2bTrafficAccessToken: trafficAccessToken,
+        cnE2bEnvInject: envInject.injected ? 'ok' : (cnE2bEnvInjectEnabled() ? 'failed' : 'off'),
         cnE2bEnvdAccessToken: envdAccessToken,
         cnE2bTemplateId: body?.templateID ?? templateID,
         version: SANDBOX_VERSION,
@@ -647,54 +714,66 @@ export class CnE2bProvider implements SandboxProvider {
     );
     const encodedId = encodeURIComponent(externalId);
 
-    let res = await this.requestJson<E2bSandboxRecord>(cfg, `/sandboxes/${encodedId}/resume`, {
-      method: 'POST',
-      body: { timeout: backstopSec },
-      timeoutMs: 30_000,
-    });
-    if (res.status === 404 || res.status === 405) {
+    let res: { status: number; data: E2bSandboxRecord | null; text: string } | null = null;
+    try {
+      res = await this.requestJson<E2bSandboxRecord>(cfg, `/sandboxes/${encodedId}/resume`, {
+        method: 'POST',
+        body: { timeout: backstopSec },
+        timeoutMs: 5_000,
+      });
+    } catch (err) {
+      if (!isRequestTimeoutOrAbortError(err)) throw err;
+    }
+    if (res && (res.status === 404 || res.status === 405)) {
       const currentState = await this.getStatus(externalId);
       if (currentState === 'removed') {
         throw new CnE2bHttpError(404, `[cn-e2b] sandbox ${externalId} not found`);
       }
-      res = await this.requestJson<E2bSandboxRecord>(cfg, `/v2/sandboxes/${encodedId}/connect`, {
-        method: 'POST',
-        body: { timeout: backstopSec },
-        timeoutMs: 30_000,
-      });
+      try {
+        res = await this.requestJson<E2bSandboxRecord>(cfg, `/v2/sandboxes/${encodedId}/connect`, {
+          method: 'POST',
+          body: { timeout: backstopSec },
+          timeoutMs: 5_000,
+        });
+      } catch (err) {
+        if (!isRequestTimeoutOrAbortError(err)) throw err;
+        res = null;
+      }
     }
 
-    if (res.status === 404) {
-      throw new CnE2bHttpError(404, `[cn-e2b] sandbox ${externalId} not found`);
-    }
-    if (res.status === 409) {
-      const current = await this.getStatus(externalId);
-      if (current === 'running') return;
-    } else if (res.status < 200 || res.status >= 300) {
-      throw new CnE2bHttpError(
-        res.status,
-        `[cn-e2b] start failed (${res.status}): ${this.redact(res.text, cfg).slice(0, 300)}`,
-        this.redact(res.text, cfg),
-      );
-    }
+    if (res) {
+      if (res.status === 404) {
+        throw new CnE2bHttpError(404, `[cn-e2b] sandbox ${externalId} not found`);
+      }
+      if (res.status === 409) {
+        const current = await this.getStatus(externalId);
+        if (current === 'running') return;
+      } else if (res.status < 200 || res.status >= 300) {
+        throw new CnE2bHttpError(
+          res.status,
+          `[cn-e2b] start failed (${res.status}): ${this.redact(res.text, cfg).slice(0, 300)}`,
+          this.redact(res.text, cfg),
+        );
+      }
 
-    if (res.data) {
-      const prev = this.tokenCache.get(externalId);
-      const nextTraffic =
-        typeof res.data.trafficAccessToken === 'string' && res.data.trafficAccessToken
-          ? res.data.trafficAccessToken
-          : (prev?.trafficAccessToken ?? null);
-      const nextEnvd =
-        typeof res.data.envdAccessToken === 'string' && res.data.envdAccessToken
-          ? res.data.envdAccessToken
-          : (prev?.envdAccessToken ?? null);
-      const nextDomain = (res.data.domain ?? '').trim() || prev?.domain || cfg.domain;
-      this.cacheSandboxAuth(externalId, {
-        domain: nextDomain,
-        trafficAccessToken: nextTraffic,
-        envdAccessToken: nextEnvd,
-      });
-      if (normalizeE2bState(res.data.state) === 'running') return;
+      if (res.data) {
+        const prev = this.tokenCache.get(externalId);
+        const nextTraffic =
+          typeof res.data.trafficAccessToken === 'string' && res.data.trafficAccessToken
+            ? res.data.trafficAccessToken
+            : (prev?.trafficAccessToken ?? null);
+        const nextEnvd =
+          typeof res.data.envdAccessToken === 'string' && res.data.envdAccessToken
+            ? res.data.envdAccessToken
+            : (prev?.envdAccessToken ?? null);
+        const nextDomain = (res.data.domain ?? '').trim() || prev?.domain || cfg.domain;
+        this.cacheSandboxAuth(externalId, {
+          domain: nextDomain,
+          trafficAccessToken: nextTraffic,
+          envdAccessToken: nextEnvd,
+        });
+        if (normalizeE2bState(res.data.state) === 'running') return;
+      }
     }
 
     const startedAt = Date.now();
@@ -725,21 +804,28 @@ export class CnE2bProvider implements SandboxProvider {
     const cfg = this.cfg;
     this.assertApiConfigured(cfg);
     const encodedId = encodeURIComponent(externalId);
-    const res = await this.requestJson<unknown>(cfg, `/sandboxes/${encodedId}/pause`, {
-      method: 'POST',
-      body: {},
-      timeoutMs: 30_000,
-    });
-    if (res.status === 404) return;
-    if (res.status === 409) {
-      const status = await this.getStatus(externalId);
-      if (status === 'stopped' || status === 'removed') return;
-    } else if (res.status < 200 || res.status >= 300) {
-      throw new CnE2bHttpError(
-        res.status,
-        `[cn-e2b] stop failed (${res.status}): ${this.redact(res.text, cfg).slice(0, 300)}`,
-        this.redact(res.text, cfg),
-      );
+    let res: { status: number; data: unknown; text: string } | null = null;
+    try {
+      res = await this.requestJson<unknown>(cfg, `/sandboxes/${encodedId}/pause`, {
+        method: 'POST',
+        body: {},
+        timeoutMs: Math.min(this.stopTimeoutMs, 60_000),
+      });
+    } catch (err) {
+      if (!isRequestTimeoutOrAbortError(err)) throw err;
+    }
+    if (res) {
+      if (res.status === 404) return;
+      if (res.status === 409) {
+        const status = await this.getStatus(externalId);
+        if (status === 'stopped' || status === 'removed') return;
+      } else if (res.status < 200 || res.status >= 300) {
+        throw new CnE2bHttpError(
+          res.status,
+          `[cn-e2b] stop failed (${res.status}): ${this.redact(res.text, cfg).slice(0, 300)}`,
+          this.redact(res.text, cfg),
+        );
+      }
     }
 
     const deadline = Date.now() + this.stopTimeoutMs;
