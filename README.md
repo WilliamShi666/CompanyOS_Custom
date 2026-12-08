@@ -1,33 +1,27 @@
 <div align="center">
 
+<p><a href="README.md">English</a> &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a></p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/brandkit/Logo/Logomark/SVG/Logomark%20White.svg">
   <img src="apps/web/public/brandkit/Logo/Logomark/SVG/Logomark%20Black.svg" alt="Kortix" width="240" />
 </picture>
 
-# Kortix CompanyOS
+# Kortix CompanyOS — Custom Edition
 
-**The open-source CompanyOS: the operating system for the AI-native company.**
+**An additive, upstream-synced extension of [`kortix-ai/CompanyOS`](https://github.com/kortix-ai/CompanyOS): the open-source operating system for the AI-native company.**
 
-Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
+Open Source &nbsp;·&nbsp; Dual-Cloud Sandboxes &nbsp;·&nbsp; 6 Agent Harnesses &nbsp;·&nbsp; China Enterprise Channels &nbsp;·&nbsp; Sovereign
 
-Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
-git repo you own.
+Built directly on top of upstream [`kortix-ai/CompanyOS`](https://github.com/kortix-ai/CompanyOS) (`dev` branch) with full upstream git history and Elastic License 2.0 (`LICENSE`) preserved intact. Every custom capability is strictly additive — the default **Platinum** compute and volume architecture remains 100% untouched alongside new **Alibaba Cloud (`cn-e2b`)** sandboxes, **OSS/S3 + PostgreSQL** Drives & Memory, a **6-harness agent matrix**, and native **Feishu / DingTalk / WeCom** channels.
 
-Build custom agents on pi and ship them from that repo. Schedules, webhooks, your tools' events
-and your team's messages start them. My Kortix routes the work, and swarms of agents run it in
-parallel, each on its own cloud computer with state that persists.
-
-Agents connect to 3,000+ apps, build and host the apps your company needs, and land every change
-through a review your team approves. Share agents and context across your whole team.
-Open source, any model, on your infrastructure or ours.
-
-[![GitHub stars](https://img.shields.io/github/stars/kortix-ai/CompanyOS?style=flat&color=111111&label=Stars)](https://github.com/kortix-ai/CompanyOS/stargazers)
-[![Release](https://img.shields.io/github/v/release/kortix-ai/CompanyOS?style=flat&color=111111&label=Release)](https://github.com/kortix-ai/CompanyOS/releases/latest)
+[![Custom Repo Stars](https://img.shields.io/github/stars/WilliamShi666/CompanyOS_Custom?style=flat&color=111111&label=Stars)](https://github.com/WilliamShi666/CompanyOS_Custom/stargazers)
+[![Upstream kortix-ai/CompanyOS](https://img.shields.io/badge/Upstream-kortix--ai%2FCompanyOS-111111.svg)](https://github.com/kortix-ai/CompanyOS)
+[![License: ELv2](https://img.shields.io/badge/License-ELv2-111111.svg)](LICENSE)
 [![Guide](https://img.shields.io/badge/Guide-kortix.com%2Fdocs-111111.svg)](https://kortix.com/docs/guide)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-111111.svg)](#contributing)
 
-[Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [Cloud](https://kortix.com/auth) · [AI Transformation](https://kortix.com/services) · [Manifesto](MANIFESTO.md)
+[Upstream Repo](https://github.com/kortix-ai/CompanyOS) · [Website](https://kortix.com) · [Guide](https://kortix.com/docs/guide) · [Manifesto](MANIFESTO.md) · [License](LICENSE)
 
 <br />
 
@@ -37,141 +31,129 @@ Open source, any model, on your infrastructure or ours.
 
 ---
 
-## A new kind of system
+## Additive Custom Extensions
 
-An agent today is one chat session on one machine. It waits for a person to type. It blocks while a
-long job runs. Every task it takes on shares one context. It stops when the laptop sleeps. A person
-can follow only a few such sessions at once, so human attention runs out long before the model does.
+This repository tracks upstream [`kortix-ai/CompanyOS`](https://github.com/kortix-ai/CompanyOS) on `dev` without breaking or removing any upstream capability. Platinum remains the unchanged default backend, while four major additive extensions expand agent harness choice, cloud compute and storage portability, and China enterprise connectivity.
 
-Kortix CompanyOS takes the session out of the person's hands. It is a **cloud-native agent harness**: you
-write custom agents on pi, an open-source agent harness, and Kortix deploys them to the cloud and
-supplies everything around the agent loop that one session cannot.
+### 1. Multi-Harness Agent Matrix (6 Harnesses + Full Parity)
 
-| | |
-| --- | --- |
-| **Always on** | Compute and state are separate. Every session runs on its own cloud computer. The computer sleeps 15 to 20 minutes after the last turn and wakes on the next message or event, with its full history. State lives in the repo, in Drive, in the session's `/workspace` and in the session's record. |
-| **Event-driven** | Triggers start agents from schedules, signed webhooks, connector events, App events and merged change requests. A filter in code drops noise before any model runs. A session subscribes to the events of its own work, and an agent sets its own check-in before it stops. |
-| **One agent to talk to** | You talk to **My Kortix**. It answers at once, hands writing, research, code and app work to the agent made for it in a session of its own, and tells you the result. Nothing it hands off blocks the conversation. A follow-up goes to the same agent, with everything that agent already knows. |
-| **Swarms** | A session hands work off in the background, runs a workflow that coordinates many agents, and messages other sessions. Every child reports back by itself. Thousands of agents run in parallel on one config. |
-| **Long horizon** | When a context fills, the agent continues in a fresh one and searches the session's full record for the exact lines it needs. Nothing is summarized. A job outlives one turn and one context window. |
-| **Scales out** | Compute is disposable and state persists, so capacity grows by adding computers, not by growing one. Each new session gets its own computer. A sleeping computer uses no compute. |
+Run six agent harnesses side by side inside the same cloud-native CompanyOS workflow, with uniform permissions, delegation, and auditability:
 
-```
-  You, in the web app             Slack · Teams · email        Events
-        │                         threads                      schedules · webhooks
-        ▼                              │                       app + connector events
- ┌─────────────┐                       │                       change requests · loops
- │  My Kortix  │ answers at once,      │                              │
- │             │ never blocks          │                       ┌──────┴──────┐
- └──────┬──────┘                       │                       │  Triggers   │ filter in code,
-        │ hands off in the background  │                       └──────┬──────┘ then start or wake
-        ▼                              ▼                              ▼
- ┌────────────────────────────────────────────────────────────────────────┐
- │ Agent sessions: custom pi agents, each on its own cloud computer       │
- │ hand-offs · workflows · messages between sessions · reports back       │
- └────────────────────────────────────────────────────────────────────────┘
-                                     │
-                                     │ sleeps when idle, wakes with its full history
-                                     ▼
-   State that persists: git repo · Drive · /workspace · session record
-   What lands on main goes through a change request a person approves
-```
+| Harness | Role & Strengths | Key Parity Capabilities |
+| --- | --- | --- |
+| **`PI` (Roys Alpha)** | Full built-in Kortix cloud harness and default My Kortix orchestrator | Native tool loop, skills, loops, outcomes, and multi-agent swarms |
+| **`PI Minimal`** | Lightweight in-process PI runtime for streamlined tasks | Full session, file output, and tool parity with lower overhead |
+| **`Claude Code`** | Anthropic's coding harness inside isolated cloud sandboxes | Managed skills projection, external commands, and turn guards |
+| **`Codex`** | OpenAI's coding harness inside isolated cloud sandboxes | Unified external prompt, workspace file outputs, and turn streams |
+| **`DeepSeek Harness`** | DeepSeek ACP v1 coding harness (`dsh`) with plugin controls | Cordis profile alignment, SSE buffering, and model matrix routing |
+| **`Hermes`** | ACP/MCP-enabled autonomous agent harness (`hermes-agent[acp,mcp]`) | Native Kortix MCP tool mounting and cloud delegation workflows |
 
-Connect your company's tools once, and every agent and every teammate works with them, with the
-same skills and the same company memory. Your agents, skills, memory and connectors live in **one
-git repo you own**: your whole company as code. Any model, your own keys, on Kortix Cloud, in your
-VPC or on your own on-prem network.
+- **Unified cloud workflow & delegation parity**: My Kortix delegates seamlessly to any of the six harnesses in isolated child sessions, with child-session cards, `kortix_question` MCP interaction, and mid-session harness switching.
+- **`HarnessMcpBridge`**: Persistent Streamable HTTP MCP bridge keeping external harnesses connected to the cloud team bridge (`send_message`, `session_tasks`, `agent_teams`) across runtime restarts while keeping real API keys isolated inside `llm-proxy:4319` and `egress-shim:4321`.
+- **Cross-harness search & UI polish**: PostgreSQL full-text search across all harnesses governed by 3-tier RBAC, unified composer underbar layout, Task DAG UI, and official brand harness icons across workspace surfaces and delegated colleague views.
+
+### 2. Dual Cloud Sandbox & Storage Architecture (`Platinum` + `cn-e2b`)
+
+Choose the compute and storage stack that fits each deployment or project — or run both side by side in a single CompanyOS instance via `ALLOWED_SANDBOX_PROVIDERS` and project-level routing:
+
+| Execution Path | Compute Sandboxes | Drives & My Kortix Memory | Typical Deployment |
+| --- | --- | --- | --- |
+| **Platinum Path (Default, Unchanged)** | **Platinum** microVM compute (`PlatinumProvider` + `PlatinumAdapter`) | **Platinum Volumes** (`PlatinumDriveStorageBackend`) | Kortix Cloud, global VPCs, or white-label deployments |
+| **Alibaba Cloud Path (`cn-e2b`, Additive)** | **Alibaba Cloud Agent Sandbox Express (`cn-hangzhou`)** and E2B-compatible cloud presets (`tencent-ags`, `ppio`, `huawei-agentsphere`, `baidu-ax`, `ucloud`, `cubesandbox`, `custom`) | **Alibaba Cloud OSS / S3-compatible object storage + PostgreSQL** (`ObjectDriveStorageBackend` + `KORTIX_DRIVE_SYNC=1`) | China mainland VPCs, self-hosted domestic clouds, and hybrid multi-region teams |
+
+- **Zero regression on Platinum**: All Platinum compute, volume, snapshot, and cache paths remain 100% intact. Storage backend selection is controlled cleanly via `KORTIX_DRIVE_STORAGE_BACKEND=auto|platinum|object`.
+- **Production-hardened `cn-e2b` runtime**:
+  - **Tier A/B 48s proactive WebSocket rotation** (`CN_SANDBOX_WS_ROTATE_MS=48000`) with silent client reconnect prevents silent drops against the 58s cloud gateway idle cutoff for both `voxl:6901` live desktop streaming and `:8000` PTY terminals.
+  - **`:3211` HTML preview & private ingress**: Proper preview header handling and `allowPublicTraffic: false` (`CN_SANDBOX_PRIVATE_TRAFFIC=true`) keep sandbox ingress private behind `apps/api/src/sandbox-proxy/`.
+  - **Lifecycle & Gen-2 image builds**: Top-level `autoPause`/`autoResume` (`CN_SANDBOX_AUTO_RESUME=true`), Aliyun OpenAPI template lookup & quota GC, and `CN_MIRROR=1` Gen-2 sandbox builds using domestic APT, npm, PyPI, and Docker registry mirrors.
+
+### 3. China Enterprise Ecosystem & Bidirectional Channels
+
+- **Native bidirectional enterprise channels**: Full-stack integrations for **Feishu**, **DingTalk Stream**, and **WeCom** (HTTP AES-CBC) across shared schemas, SDK, web UI, and API — allowing teams to trigger sessions, chat with agents, and receive replies directly inside their daily messaging tools.
+- **Protocol & authentication extensions**: **MCP Legacy SSE** transport support alongside Streamable HTTP, declarative `token_exchange`, vendor-specific **OAuth2 dialects**, and dual-mode shared/BYOK connector credentials.
+- **Curated China enterprise MCP suites**: Dedicated China Ecosystem catalog section with guided setup modals, `instance_url` private-deployment support, and curated MCP suites spanning R&D, ERP, finance, CRM, contracts, HR, and e-commerce.
+
+### 4. Full Upstream Commit History
+
+- Preserves the complete **24,945+ commit history** synchronized with upstream `kortix-ai/CompanyOS` `dev` (latest upstream merge base `0caa3c1a93`).
+- Every architectural phase, security hardening fix, and upstream sync merge commit stays transparently inspectable in git history for code reviewers and downstream adopters.
 
 ---
 
-## Kortix, end to end
+## A new kind of system
 
-One system, from the message that starts the work to the change that lands it.
+An agent today is one chat session on one machine. It waits for a person to type. It blocks while a long job runs. Every task it takes on shares one context. It stops when the laptop sleeps. A person can follow only a few such sessions at once, so human attention runs out long before the model does.
 
-| Layer | What it does | Guide |
-| --- | --- | --- |
-| **Reach** | People work from the web, desktop and mobile apps, the terminal, Slack, Microsoft Teams and email, and from other AI tools through MCP. All of them read the same projects and sessions. | [Everywhere](https://kortix.com/docs/guide#everywhere) |
-| **Triggers** | Schedules, signed webhooks, connector events, App events and merged change requests start agents with nobody at the keyboard. A filter in code drops noise first. A loop wakes a session later, once or on repeat. | [Triggers](https://kortix.com/docs/guide#triggers) |
-| **My Kortix** | The one agent you talk to. It hands each task to the agent made for it, runs the work in the background and reports the result. | [The built-in agent](https://kortix.com/docs/guide#the-built-in-agent) |
-| **Agents** | Custom pi agents: a prompt, a model, permissions, and the skills, tools, commands and pi extensions they may use. An agent proposes changes to its own skills, and a person approves them. | [Agents](https://kortix.com/docs/guide#agents), [Skills](https://kortix.com/docs/guide#skills) |
-| **Swarms** | Background hand-offs, workflows that run many agents at once, and messages between sessions. Thousands of agents run in parallel on one config. | [Several agents at once](https://kortix.com/docs/guide#several-agents-at-once) |
-| **Outcomes** | A goal with a definition of done. An agent works it, wake after wake, until a separate verifier session confirms it is done. | [Outcomes](https://kortix.com/docs/guide#outcomes) |
-| **Computers** | Every session gets its own isolated cloud computer: a terminal, a browser, a desktop you can watch live, the tools its sandbox template installs. It sleeps when idle and wakes with its full history. Connect your own computer for work that must run on it. | [Computers](https://kortix.com/docs/guide#computers) |
-| **Memory and state** | The git repo holds the company's agents, skills and rules. Drive holds shared folders and company memory. `/workspace` keeps a session's files. When a context fills, the agent searches the session's full record word for word. | [Drive](https://kortix.com/docs/guide#drive) |
-| **Connectors** | 3,000+ apps, plus MCP, OpenAPI, GraphQL and raw HTTP. Allow, Ask or Block per tool. Credentials stay on the server and never enter the machine. | [Connectors](https://kortix.com/docs/guide#connectors) |
-| **Apps** | Agents build and host sites, internal tools and backends at a stable URL, behind Kortix sign-in. Always-on or on-demand machines, up to 20 per group, persistent volumes, snapshots, releases and rollback. | [Apps](https://kortix.com/docs/guide#apps) |
-| **Models** | Kortix-managed models, your own provider keys, a ChatGPT subscription or a Claude subscription. Every request goes through the Kortix LLM gateway with budgets and access rules. | [Models](https://kortix.com/docs/guide#models) |
-| **Team and control** | Roles, groups and per-resource permissions. Change requests a person approves, approval rules, an audit log, SAML 2.0 SSO and SCIM 2.0, secrets encrypted with a key per project. | [Teams](https://kortix.com/docs/guide#teams), [Security](https://kortix.com/docs/guide#security) |
-| **Build on it** | The `kortix` CLI, the REST API, `@kortix/sdk`, its React hooks, `@kortix/ui` and generative UI. | [Developers](https://kortix.com/docs/developers) |
-| **Run it anywhere** | Kortix Cloud, your VPC or your own on-prem network, from the same images. | [Self-host](https://kortix.com/docs/developers#self-hosting) |
+Kortix CompanyOS takes the session out of the person's hands. It is a **cloud-native agent harness**: you deploy custom agents across isolated cloud computers, and CompanyOS supplies everything around the agent loop that a single local session cannot.
+
+| | |
+| --- | --- |
+| **Always on** | Compute and state are separate. Every session runs on its own cloud computer. The computer sleeps when idle and wakes on the next message or event with its full history. State persists in the git repo, in Drive, in `/workspace`, and in the session record. |
+| **Event-driven** | Triggers start agents from schedules, signed webhooks, connector events, App events, and merged change requests. A filter in code drops noise before any model runs. |
+| **One agent to talk to** | You talk to **My Kortix**. It answers at once, delegates writing, research, code, and app work to the specialist agent and harness made for it in its own session, and reports the result without blocking the conversation. |
+| **Swarms** | A session delegates work in the background, runs workflows coordinating many agents, and exchanges messages between sessions. Every child reports back autonomously. |
+| **Long horizon** | When a context window fills, the agent continues in a fresh context and searches the session's full record word for word. Nothing is silently dropped. |
+| **Scales out** | Compute is disposable and state persists, so capacity grows by adding cloud computers across Platinum or `cn-e2b` rather than scaling one machine. |
+
+```text
+  Web · Desktop · Mobile        Slack · Teams · Email          Events
+  Feishu · DingTalk · WeCom     threads & direct chats         schedules · webhooks
+              │                           │                    app + connector events
+              ▼                           │                    change requests · loops
+       ┌─────────────┐                    │                           │
+       │  My Kortix  │ answers at once,   │                    ┌──────┴──────┐
+       │             │ never blocks       │                    │  Triggers   │ filter in code,
+       └──────┬──────┘                    │                    └──────┬──────┘ start or wake
+              │ delegates in background   │                           │
+              ▼                           ▼                           ▼
+ ┌──────────────────────────────────────────────────────────────────────────────────┐
+ │  Agent sessions: PI · PI Minimal · Claude Code · Codex · DeepSeek · Hermes       │
+ │  Each session runs on its own cloud computer (Platinum or cn-e2b Alibaba Cloud)  │
+ └──────────────────────────────────────────────────────────────────────────────────┘
+                                          │
+                                          │ sleeps when idle, wakes with full history
+                                          ▼
+  Persistent state: git repo · Drive (Platinum Volumes or OSS/S3 + PG) · session log
+  Every change reaching main goes through a human-approved change request
+```
 
 ---
 
 ## What is a CompanyOS?
 
-An operating system is the layer everything on a computer runs on. A CompanyOS is that layer for
-a company: the place its AI agents do the work, and the rules they work under.
+An operating system is the layer everything on a computer runs on. A CompanyOS is that layer for a company: the environment where AI agents execute work, and the permissions and governance they operate under.
 
 | A computer's OS | Kortix CompanyOS |
 | --- | --- |
-| Shell | **My Kortix**: the one agent you talk to. It routes the work. |
-| Programs | **Agents**: custom pi agents, each with a job, a model and a set of permissions |
-| Libraries | **Skills**: written playbooks every agent shares |
-| File system | **Drive**: shared folders, with company memory as Markdown files |
-| Drivers | **Connectors**: 3,000+ apps, plus MCP, OpenAPI and raw HTTP |
-| Processes | **Sessions**: each one on its own cloud computer that sleeps when idle |
-| Interrupts and scheduler | **Triggers**: schedules, webhooks and app events, 24/7 |
-| Users and permissions | **Roles, groups and approvals**: a person approves what reaches `main` |
+| Shell | **My Kortix**: the one agent you talk to; routes work across specialist agents |
+| Programs | **Agents**: custom agents running on `PI`, `PI Minimal`, `Claude Code`, `Codex`, `DeepSeek Harness`, or `Hermes` |
+| Libraries | **Skills**: versioned playbooks shared across agents and harnesses |
+| File system | **Drive**: shared folders and company memory on Platinum Volumes or OSS/S3 + PostgreSQL |
+| Drivers | **Connectors**: 3,000+ apps, curated China enterprise MCP suites, OpenAPI, GraphQL, and raw HTTP |
+| Processes | **Sessions**: isolated cloud computers on Platinum or `cn-e2b` that sleep when idle |
+| Interrupts & scheduler | **Triggers**: schedules, webhooks, app events, and enterprise channel messages, 24/7 |
+| Users & permissions | **Roles, groups, and approvals**: RBAC and human-approved change requests for `main` |
 
-`kortix.yaml` declares all of it, and every agent, skill and rule is a file in one repo you own.
-That is your company as code.
-
----
-
-## Three things make it yours
-
-| | |
-| --- | --- |
-| **Multiplayer AI**<br />One AI for the whole team. | Everyone works with the same agents, skills, memory and connectors, from the web app, Slack or Microsoft Teams. Roles, groups and per-resource permissions decide who may do what, and a person approves what reaches `main`. |
-| **Company as code**<br />Extensible to the core. | Every agent, skill, rule, connector and piece of context is a file in one git repo: versioned, reviewed and extended like software. The agents and the harness they run on are open source. 3,000+ apps, plus MCP, OpenAPI and raw HTTP. A CLI and a TypeScript SDK. |
-| **Sovereign and open**<br />Own your data and your infrastructure. | Open source: read it, fork it, audit it. Self-host in your VPC or on-prem. Any model provider with your own keys. Secrets encrypted at rest with a key per project. |
-
----
-
-## Give it an outcome. AI agents run it 24/7.
-
-```
-Outcome ──> Plan ──> Work ──> Verify ──> Learn ──┐
-   ^                                             │
-   └──────────── the next run starts there ──────┘
-```
-
-1. **Outcome.** You state it once, in plain words, with the rules that matter.
-2. **Plan.** An agent owns it end to end, breaks it into work and wakes itself on a schedule.
-3. **Work.** Agents run on their own cloud computers at any hour, started by schedules, webhooks and your tools.
-4. **Verify.** A separate agent checks the result, and changes land through a change request you approve.
-5. **Learn.** What the agents learned goes back into company memory and skills. Every run makes the next one better.
-
-Thousands of agents can run in parallel on one config. [How outcomes work →](https://kortix.com/docs/guide#outcomes)
+`kortix.yaml` declares the whole system, and every agent, skill, and rule lives as files in one git repository you own.
 
 ---
 
 ## Quickstart
 
-Three commands. Build your company like a codebase, then bring it live.
+Three commands to initialize a company repository and bring it live:
 
 ```bash
 # 1 · Install the CLI
 curl -fsSL https://kortix.com/install | bash
 
-# 2 · Scaffold a project: kortix.yaml plus your agents, skills and runtime config
+# 2 · Scaffold a project: kortix.yaml plus agents, skills, and runtime config
 kortix init
 
-# 3 · Ship it: push the repo and bring the whole thing live in the cloud
+# 3 · Ship it: push the repo and bring the whole system live
 kortix ship
 ```
 
-From here:
+Run sessions and review proposals from the terminal:
 
 ```bash
 kortix sessions new --prompt "Summarize this week's commits and open a change request"
@@ -179,30 +161,13 @@ kortix cr ls          # review what an agent proposes, merge to keep it
 kortix chat           # talk to a session's agent from your terminal
 ```
 
-No setup: sign up at **[kortix.com](https://kortix.com)**, create a project and start a session.
-The **[Guide](https://kortix.com/docs/guide)** walks you through Kortix CompanyOS from A to Z.
-
----
-
-## What runs on Kortix CompanyOS
-
-- **SciencePal**, the AI research assistant of the Hong Kong Institute of AI for Science at City University of Hong Kong, built from Kortix's open-source code.
-- **[Platinum](https://www.platinum.dev)**, a microVM sandbox cloud for AI agents, built and tested by agents on Kortix.
-- **Kortix itself**: an intake agent triages every issue and worker agents fix it on their own machines.
-- **An AI-run hedge fund desk**, our own, on real public SEC data with simulated capital.
-- **A US telecommunications infrastructure company** whose agents design fiber routes, self-hosted in its own cloud.
-- **An international executive search firm**, rebuilt around agents.
-- **WRITER**, the enterprise AI platform, built from Kortix's open-source code.
-- **Wring**, autonomous AWS cost optimization.
-
-[See the case studies →](https://kortix.com/#case-studies)
+Prefer zero setup? Try upstream cloud at **[kortix.com](https://kortix.com)** or read the **[Guide](https://kortix.com/docs/guide)**.
 
 ---
 
 ## Self-host
 
-Kortix CompanyOS is self-hosting native: one Docker Compose stack in your cloud account, your VPC or on your
-own servers, from the same images the managed cloud runs.
+Kortix CompanyOS is self-hosting native: one Docker Compose stack in your cloud account, VPC, or on-prem servers.
 
 ```bash
 curl -fsSL https://kortix.com/install | bash
@@ -210,39 +175,51 @@ kortix self-host start
 kortix hosts use selfhost  # ↔  kortix hosts use cloud
 ```
 
-The first run asks six things and no model key. You connect GitHub and add model keys in the app
-afterwards. Agent sandboxes run on the provider you configure (Platinum by default), and the stack
-pulls its images from Docker Hub, so this is a self-hosted install, not a disconnected one.
-[Self-hosting guide →](https://kortix.com/docs/host)
+### Selecting Your Sandbox & Storage Backend
+
+**Option A — Platinum (Default, Unchanged)**
+
+Use Platinum compute and Platinum Volumes out of the box, matching upstream `kortix-ai/CompanyOS`:
+
+```bash
+ALLOWED_SANDBOX_PROVIDERS=platinum
+KORTIX_DRIVE_STORAGE_BACKEND=auto   # resolves to platinum when Platinum is configured
+```
+
+**Option B — Alibaba Cloud (`cn-e2b`) + OSS / S3 + PostgreSQL**
+
+Run on Alibaba Cloud Agent Sandbox Express (`cn-hangzhou`) — or switch `CN_SANDBOX_PRESET` to `tencent-ags`, `ppio`, `huawei-agentsphere`, `baidu-ax`, `ucloud`, `cubesandbox`, or `custom` — paired with OSS/S3-compatible object storage and PostgreSQL for Drives and My Kortix Memory:
+
+```bash
+ALLOWED_SANDBOX_PROVIDERS=cn-e2b           # or platinum,cn-e2b for hybrid routing
+CN_SANDBOX_PRESET=aliyun-acs               # default: cn-hangzhou
+CN_SANDBOX_API_KEY=<your-sandbox-api-key>
+CN_SANDBOX_PRIVATE_TRAFFIC=true            # sends allowPublicTraffic: false
+CN_SANDBOX_AUTO_RESUME=true                # sends top-level autoPause / autoResume
+CN_SANDBOX_WS_ROTATE_MS=48000              # proactive WS rotation before 58s cutoff
+
+KORTIX_DRIVE_STORAGE_BACKEND=object        # ObjectDriveStorageBackend + KORTIX_DRIVE_SYNC=1
+KORTIX_DRIVE_S3_BUCKET=<your-oss-bucket>
+KORTIX_DRIVE_S3_REGION=cn-hangzhou
+KORTIX_DRIVE_S3_ENDPOINT=https://oss-cn-hangzhou.aliyuncs.com
+KORTIX_DRIVE_S3_ACCESS_KEY_ID=<your-access-key-id>
+KORTIX_DRIVE_S3_SECRET_ACCESS_KEY=<your-access-key-secret>
+```
+
+When building Gen-2 sandbox images inside China mainland, pass `--build-arg CN_MIRROR=1` to accelerate APT, npm, PyPI, and base-image downloads. See the **[Self-hosting guide](https://kortix.com/docs/host)** for full infrastructure prerequisites.
 
 ---
 
 ## Security
 
-One isolated machine per session · per-resource permissions for people and agents · roles, groups
-and an audit trail · SAML 2.0 single sign-on and SCIM 2.0 · connector credentials held server-side
-· secrets encrypted at rest with a key per project · merge deny-by-default for agents · approval
-rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type I verified.**
-[Security →](https://kortix.com/security)
+One isolated cloud computer per session · private sandbox ingress (`allowPublicTraffic: false`) behind `sandbox-proxy` · per-resource RBAC for people and agents · roles, groups, and audit logs · SAML 2.0 SSO and SCIM 2.0 · server-side connector credentials and isolated `llm-proxy` / `egress-shim` boundaries for external harnesses · secrets encrypted at rest with a key per project · merge deny-by-default for agents · approval rules you control · deployable on Kortix Cloud, your VPC, or on-prem. **[Security →](https://kortix.com/security)**
 
 ---
 
-## AI Transformation, done for you
+## License & White-label
 
-Don't want to build it yourself? Our team maps your company, unifies your data, automates the work
-with agents, builds your custom apps and trains your team, all on Kortix CompanyOS, in a repo you own.
-**[kortix.com/services](https://kortix.com/services)**
-
----
-
-## White-label
-
-Kortix stays open source. A free white-label license lets you run it under your own name and logo,
-in your own structure, and as a hosted service for your customers. It requires
-[Platinum](https://www.platinum.dev) as your exclusive compute provider for everything it offers.
-Sign online and you are licensed on the spot. The agreement sets every term:
-**[WHITE-LABEL-LICENSE.md](WHITE-LABEL-LICENSE.md)**. Custom terms:
-[marko@kortix.ai](mailto:marko@kortix.ai).
+- **Source license**: This repository preserves upstream [`kortix-ai/CompanyOS`](https://github.com/kortix-ai/CompanyOS)'s **Elastic License 2.0 (ELv2)** — see **[LICENSE](LICENSE)** for full terms and attribution.
+- **White-label program**: Upstream Kortix offers a free white-label license for hosted third-party services that use **[Platinum](https://www.platinum.dev)** as their exclusive compute provider — see **[WHITE-LABEL-LICENSE.md](WHITE-LABEL-LICENSE.md)** for exact terms. Internal self-hosted deployments on either Platinum or `cn-e2b` operate under ELv2; commercial hosted multi-tenant offerings using non-Platinum compute require a separate commercial agreement with Kortix.
 
 ---
 
@@ -258,18 +235,15 @@ pnpm build          # build all packages
 pnpm nuke           # tear down the local Docker environment
 ```
 
-Apps live under `apps/` (`web`, `api`, `cli`, `desktop-electron`, `mobile`, `sandbox`). The Guide
-and the developer reference are in `apps/web/content/docs`. The whole platform ships under one
-version (root `VERSION`): API, frontend, CLI and desktop release together as `vX.Y.Z`.
+Apps live under `apps/` (`web`, `api`, `cli`, `desktop-electron`, `mobile`, `sandbox`). The Guide and developer reference live under `apps/web/content/docs`. The platform ships under one root `VERSION`.
 
-Local secrets, test lanes and the PR loop: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Issues and pull
-requests are welcome.
+See **[CONTRIBUTING.md](CONTRIBUTING.md)** for local secrets, test lanes, and the pull request workflow. Issues and pull requests are welcome.
 
 ---
 
 <div align="center">
 <br />
-<strong>We are building the Operating System for SuperIntelligence: for companies run by AI, owned end to end.</strong>
+<strong>Built on open-source <a href="https://github.com/kortix-ai/CompanyOS">Kortix CompanyOS</a> — dual-cloud, multi-harness, and enterprise-ready.</strong>
 <br /><br />
-<a href="https://kortix.com">kortix.com</a>
+<a href="https://github.com/WilliamShi666/CompanyOS_Custom">WilliamShi666/CompanyOS_Custom</a> &nbsp;·&nbsp; <a href="https://github.com/kortix-ai/CompanyOS">kortix-ai/CompanyOS</a> &nbsp;·&nbsp; <a href="https://kortix.com">kortix.com</a>
 </div>
