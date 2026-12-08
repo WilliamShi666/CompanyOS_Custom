@@ -231,8 +231,9 @@ mock.module('../../shared/db', () => {
 // whatever unrelated file imports the missing name next, attributed to no test.
 mock.module('../../platform/providers', () => ({
   ...realProviders,
-  tryGetProvider: (_name: string) =>
-    providerAvailable
+  // The real registry knows only Platinum: a removed provider has no client.
+  tryGetProvider: (name: string) =>
+    providerAvailable && name === 'platinum'
       ? {
           stop: async (externalId: string) => {
             stops.push(externalId);
@@ -391,8 +392,8 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
     // and nothing widened it.
     ownedAccountRows = [{ accountId: 'acct-2' }];
     sandboxRows = [
-      { sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' },
-      { sandboxId: 'sb-2', provider: 'daytona', externalId: 'ext-2' },
+      { sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' },
+      { sandboxId: 'sb-2', provider: 'platinum', externalId: 'ext-2' },
       { sandboxId: 'sb-3', provider: 'platinum', externalId: 'ext-3' },
       { sandboxId: 'sb-4', provider: 'platinum', externalId: 'ext-4' },
     ];
@@ -422,7 +423,7 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
   });
 
   test('a box with no external id is skipped entirely', async () => {
-    sandboxRows = [{ sandboxId: 'sb-1', provider: 'daytona', externalId: null }];
+    sandboxRows = [{ sandboxId: 'sb-1', provider: 'platinum', externalId: null }];
 
     await deleteAccountImmediately('acct-1');
 
@@ -433,8 +434,8 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
 
   test('a stop failure on one box still removes it and never blocks the others', async () => {
     sandboxRows = [
-      { sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' },
-      { sandboxId: 'sb-2', provider: 'daytona', externalId: 'ext-2' },
+      { sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' },
+      { sandboxId: 'sb-2', provider: 'platinum', externalId: 'ext-2' },
     ];
     stopErrorByExternal['ext-1'] = new Error('provider unavailable');
 
@@ -449,8 +450,8 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
 
   test('a remove failure on one box does not block the rest or the deletion', async () => {
     sandboxRows = [
-      { sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' },
-      { sandboxId: 'sb-2', provider: 'daytona', externalId: 'ext-2' },
+      { sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' },
+      { sandboxId: 'sb-2', provider: 'platinum', externalId: 'ext-2' },
     ];
     removeErrorByExternal['ext-1'] = new Error('provider 500');
 
@@ -465,7 +466,7 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
   test('a failed removed-reconcile falls back to the stopped reconcile', async () => {
     // The row must end terminal either way — an eternally `active` row keeps
     // billing and keeps the box eligible for a wake.
-    sandboxRows = [{ sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' }];
+    sandboxRows = [{ sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' }];
     removedReconcileErrorByExternal['ext-1'] = new Error('deadlock detected');
 
     const result = await deleteAccountImmediately('acct-1');
@@ -477,13 +478,30 @@ describe('deleteAccountImmediately — sandbox reclaim', () => {
 
   test('a provider with no configured client still settles the row', async () => {
     providerAvailable = false;
-    sandboxRows = [{ sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' }];
+    sandboxRows = [{ sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' }];
 
     const result = await deleteAccountImmediately('acct-1');
 
     expect(result.success).toBe(true);
     expect(stops).toEqual([]);
     expect(reconciledRemoved).toEqual(['ext-1']);
+  });
+
+  // A historical row on a removed provider (Daytona, since removed) has no
+  // client to call. It is settled like any other row, and the Platinum box
+  // beside it is still stopped and removed.
+  test('a row on a removed provider is settled without a provider call', async () => {
+    sandboxRows = [
+      { sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' },
+      { sandboxId: 'sb-2', provider: 'platinum', externalId: 'ext-2' },
+    ];
+
+    const result = await deleteAccountImmediately('acct-1');
+
+    expect(result.success).toBe(true);
+    expect(stops).toEqual(['ext-2']);
+    expect(removes).toEqual(['ext-2']);
+    expect(reconciledRemoved.sort()).toEqual(['ext-1', 'ext-2']);
   });
 
   test('a failure looking up the sandboxes does not block the deletion', async () => {
@@ -638,7 +656,7 @@ test('failed auth deletion leaves the pending request incomplete', async () => {
 describe("deleting an account that is not the requester's personal account", () => {
   test('a team account the requester owns: data deleted, login and other accounts kept', async () => {
     ownedAccountRows = [{ accountId: ME }, { accountId: 'acct-2' }];
-    sandboxRows = [{ sandboxId: 'sb-1', provider: 'daytona', externalId: 'ext-1' }];
+    sandboxRows = [{ sandboxId: 'sb-1', provider: 'platinum', externalId: 'ext-1' }];
 
     await deleteAccountImmediately('acct-1', ME);
 

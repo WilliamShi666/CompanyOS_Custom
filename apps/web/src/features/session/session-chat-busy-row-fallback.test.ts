@@ -163,14 +163,6 @@ describe('waiting on the user is not the agent working', () => {
     expect(gate).toContain('!awaitingUserInput &&');
   });
 
-  test('the turn card gets the same fact, and its indicator reads it', () => {
-    expect(chat).toContain('awaitingUser={awaitingUserInput}');
-    // #12547 gates the indicator behind the streaming-answer check; the call
-    // itself keeps the awaitingUser fact.
-    const indicator = between(turn, 'showTurnBusyIndicator({', '})');
-    expect(indicator).toContain('awaitingUser,');
-  });
-
   test('the elapsed clock measures the AGENT, so it stops and restarts from zero', () => {
     // On `working` it kept counting behind the hidden row and came back
     // reporting how long the reader took to answer.

@@ -6,7 +6,9 @@ import {
   resolveProjectSharedProviderSecrets,
   resolveSessionProviderSecrets,
 } from '../../secrets/account-resource';
+import { accountsHeldError } from '../../secrets/accounts-held-error';
 import { modelAccessAllows, modelAccessProvider } from '../model-access';
+import { isRestrictedManagedModelId } from '../restricted-models';
 import { toWireModel } from './effective';
 import {
   type AuthedPrincipal,
@@ -53,6 +55,7 @@ import {
   stripBedrockInferenceProfilePrefix,
 } from './descriptors';
 import { isAwsRegion } from './aws-region';
+import { accountDataBoundary } from '../../accounts/data-boundary-core';
 
 // Bedrock is the one native-transport BYOK provider whose credential is
 // multi-field (see packages/ui/src/internal/lib/llm-providers.ts's env-vars-per-provider
@@ -190,6 +193,8 @@ async function codexSharedCandidates(context: Context): Promise<UpstreamDescript
         ? 'The member who connected it must reconnect it, then retry.'
         : 'The members who connected them must reconnect them, then retry.');
   }
+  const held = accountsHeldError('All ChatGPT connections shared with this project', shared);
+  if (held) return held;
   if (shared.coolingDown) return chatGptAccountsResting('All ChatGPT connections shared with this project',
     shared.retryAfterSeconds, 'Retry after the cooldown, or connect another ChatGPT account.');
   // A gateway API key is a workspace key: anyone who manages the workspace
@@ -230,12 +235,12 @@ async function resolveCodexCandidates(context: Context): Promise<UpstreamDescrip
     'Connect Codex to use this model.', 'Connect your ChatGPT/Codex account in project settings, then retry.');
   const pool = await selectedPool(context, 'codex', 'CODEX_AUTH_JSON');
   if (pool?.configured) {
-    if (!pool.secrets.length) throw pool.coolingDown
+    if (!pool.secrets.length) throw accountsHeldError('All selected ChatGPT connections', pool) ?? (pool.coolingDown
       ? chatGptAccountsResting('All selected ChatGPT connections', pool.retryAfterSeconds,
         'Select a granted ChatGPT connection in session settings.')
       : new GatewayResolutionError('provider_not_connected',
         'No usable ChatGPT connection is selected for this session.',
-        'Select a granted ChatGPT connection in session settings.');
+        'Select a granted ChatGPT connection in session settings.'));
     const { candidates, failed } = await codexAccountCandidates(context, pool.secrets);
     if (candidates.length) return candidates;
     if (!failed.length) {
@@ -253,9 +258,12 @@ async function resolveCodexCandidates(context: Context): Promise<UpstreamDescrip
         // Resting after a rate or usage limit: a shared account may serve,
       // else the routed model is unavailable and the project's chain takes
       // over, instead of every request being refused by ChatGPT again.
-      if (personal.restingSeconds) {
+      // Paused, or at the usage limit set on it: the same, with the person's own words.
+      if (personal.restingSeconds || personal.heldBy) {
         const shared = await codexSharedCandidates(context);
         if (Array.isArray(shared)) return shared;
+        const held = accountsHeldError('Your ChatGPT connections', { heldBy: personal.heldBy, retryAfterSeconds: personal.restingSeconds });
+        if (held) throw held;
         throw chatGptAccountsResting('Your ChatGPT connections', personal.restingSeconds,
           'Retry after the cooldown, or connect another ChatGPT account.');
       }
@@ -346,6 +354,7 @@ async function byokDescriptors(context: Context, provider: string,
       provider, kind: byok.kind, npm: byok.npm, baseUrl,
       ...(headers ? { headers } : {}),
       ...(bedrockRegion ? { region: bedrockRegion } : {}),
+      ...(principal.dataBoundary ? { dataBoundary: principal.dataBoundary } : {}),
       apiKey: value, credentialRef: identifier,
       ...(pooled ? { poolSecretId: identifier } : {}),
       billingMode: 'none', markup: 0, resolvedModel: invokeModelId,
@@ -406,7 +415,7 @@ async function resolveByokCandidates(context: Context, provider: string,
   const pool = await selectedPool(context, provider, byok.envVar);
   if (pool?.configured) {
     const keys = readableAccountKeys(pool.secrets);
-    if (!keys.length) throw new GatewayResolutionError(
+    if (!keys.length) throw accountsHeldError(`All selected ${provider} keys`, pool) ?? new GatewayResolutionError(
       pool.coolingDown ? 'provider_pool_rate_limited' : 'provider_not_connected',
       pool.coolingDown ? `All selected ${provider} keys are cooling down after rate limits.` :
         `No usable ${provider} key is selected for this session.`,
@@ -421,6 +430,8 @@ async function resolveByokCandidates(context: Context, provider: string,
   // Never append a Kortix-managed fallback to BYOK keys: a failed BYOK key must
   // fail as BYOK, not silently become a Kortix credit charge.
   if (shared.keys.length) return byokDescriptors(context, provider, byok, shared.keys, shared.store === 'named');
+  const held = accountsHeldError(`All ${provider} keys this request may use`, shared);
+  if (held) throw held;
   if (shared.coolingDown) throw new GatewayResolutionError('provider_pool_rate_limited',
     `All ${provider} keys this request may use are cooling down after rate limits.`,
     'Retry after the provider cooldown, or add another key in Models.', shared.retryAfterSeconds);
@@ -612,10 +623,16 @@ async function resolveFirstClassCandidates(
  * A managed audio model (the gateway's `/audio/*` routes) takes the same gates.
  */
 async function resolveManagedCandidates(principal: AuthedPrincipal, effectiveModel: string,
-  access: Awaited<ReturnType<typeof getProjectModelAccess>>): Promise<UpstreamDescriptor[]> {
+  access: Awaited<ReturnType<typeof getProjectModelAccess>>, restrictedModels: readonly string[]): Promise<UpstreamDescriptor[]> {
   const managed = getRuntimeManagedModel(effectiveModel)
     ?? (isManagedAudioModelId(effectiveModel) ? { id: effectiveModel } : undefined);
   if (!managed || !config.KORTIX_MANAGED_PROVIDER_ENABLED) return [];
+  // Restricted (restricted-models.ts): a project an operator did not turn it on
+  // for is answered as for a model that does not exist, before any plan gate.
+  if (isRestrictedManagedModelId(effectiveModel) && !restrictedModels.includes(effectiveModel)) {
+    throw new GatewayResolutionError('model_not_found', `"${effectiveModel}" is not a recognized model.`,
+      'Check the model id, or choose a different model.');
+  }
   if (access.disabledProviders.includes('kortix')) throw new GatewayResolutionError('provider_disabled',
     'Kortix Managed Models are disabled for this project.',
     'Choose a model from an enabled provider, or enable Kortix Managed Models in Models.');
@@ -707,6 +724,19 @@ async function resolveUnprefixedNonManagedCandidates(
 }
 
 /**
+ * The principal with its account's data boundary. Authentication attaches it
+ * (hooks.ts withResolvedTier); a principal built anywhere else (the
+ * playground, the routing preview, a key check) has none, and an unread
+ * boundary must never read as "none". The boundary refuses no model: it goes
+ * on a Bedrock descriptor, so an `eu-*` key never falls back to a `global.`
+ * profile (dispatch.ts bedrockProfilePrefixes).
+ */
+async function withDataBoundary(principal: AuthedPrincipal): Promise<AuthedPrincipal> {
+  if (principal.dataBoundary !== undefined) return principal;
+  return { ...principal, dataBoundary: await accountDataBoundary(principal.accountId) };
+}
+
+/**
  * `resolveCandidates` throws a `GatewayResolutionError` (never returns an
  * empty array) whenever it can pin down WHY there's no upstream — the
  * generic-return-[] shape can't carry a reason, and handler.ts's dispatch
@@ -717,10 +747,11 @@ async function resolveUnprefixedNonManagedCandidates(
  * fits-all "No upstream configured for model X".
  */
 export async function resolveCandidates(
-  principal: AuthedPrincipal,
+  caller: AuthedPrincipal,
   model: string,
   options?: { providerSecretPools?: Record<string, string[]>; probe?: boolean },
 ): Promise<UpstreamDescriptor[]> {
+  const principal = await withDataBoundary(caller);
   const effectiveModel = toWireModel(model);
   // Whose PERSONAL keys apply (spec 2026-09-22 §2.3): absent = the token user
   // (legacy); null = none (agent-principal session with no on-behalf-of human).
@@ -767,7 +798,7 @@ export async function resolveCandidates(
       byokMiss = resolved;
     }
   }
-  const candidates = await resolveManagedCandidates(principal, effectiveModel, access);
+  const candidates = await resolveManagedCandidates(principal, effectiveModel, access, resolution?.restrictedModels ?? []);
   if (candidates.length) return candidates;
 
   // External runtimes such as Claude Code CLI send bare model IDs (e.g.
@@ -776,8 +807,7 @@ export async function resolveCandidates(
   // serves that bare model ID.
   if (
     !provider &&
-    (!config.KORTIX_MANAGED_PROVIDER_ENABLED || managedLineup().length === 0) &&
-    !isRetiredManagedModelId(effectiveModel)
+    (!config.KORTIX_MANAGED_PROVIDER_ENABLED || managedLineup().length === 0)
   ) {
     const fallbackCandidates = await resolveUnprefixedNonManagedCandidates(
       context,

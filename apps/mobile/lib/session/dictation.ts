@@ -7,8 +7,12 @@
  * after what was typed.
  */
 
-/** Bars in the listening waveform, newest on the right. */
-export const DICTATION_BAR_COUNT = 28;
+/**
+ * Bars of history in the listening waveform, newest on the right. Enough to
+ * fill the row between Cancel and Done on the widest phone or tablet layout
+ * (6 pt a bar); the waveform clips the oldest ones that do not fit.
+ */
+export const DICTATION_BAR_COUNT = 96;
 
 /** The longest clip, in seconds, when the server does not say (GET …/dictation `max_seconds`). */
 export const DICTATION_MAX_SECONDS = 600;

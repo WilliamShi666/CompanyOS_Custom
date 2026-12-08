@@ -37,6 +37,9 @@ const CUSTOMER_STATE_PATTERNS: ReadonlyArray<RegExp> = [
   // Manifest/config the owner controls:
   // 'workspace mode "read" requires restricted workspace artifacts'
   /workspace mode ".*" requires/i,
+  // A withdrawn agent grant, re-checked at delivery (`delivery-agent-grant.ts`):
+  // "You don't have access to the reviewer agent — pick one of: kortix."
+  /you don't have access to (the .+ agent|any agent)/i,
 ];
 
 export type DeadLetterCause = 'customer_state' | 'platform';

@@ -270,6 +270,7 @@ export function SettingsRail({
   mobilePane,
   railProps,
   identity,
+  nav,
   closeButton,
   onPick,
 }: {
@@ -277,6 +278,11 @@ export function SettingsRail({
   mobilePane: boolean;
   railProps: React.ComponentProps<typeof RailNav>;
   identity?: ProfileIdentity;
+  /**
+   * The desktop app's window toolbar (sidebar toggle, Back, Forward). Given,
+   * it takes the header band in place of the signed-in person.
+   */
+  nav?: React.ReactNode;
   closeButton: React.ReactNode;
   onPick: () => void;
 }) {
@@ -302,7 +308,14 @@ export function SettingsRail({
        (`workspace-settings-sidebar-nav.tsx`), for the person: the header band,
        a Back row, the search field, then the groups. */
     <aside className="flex min-h-0 flex-col border-r bg-inherit">
-      <IdentityHeader identity={identity} />
+      {nav ? (
+        // `-mr-3.25` puts the Forward caret on the search field's right edge.
+        <div className="kx-titlebar-row kx-titlebar-band-height kx-overlay-sidebar-titlebar flex h-11 shrink-0 items-center justify-end px-2">
+          <div className="-mr-3.25">{nav}</div>
+        </div>
+      ) : (
+        <IdentityHeader identity={identity} />
+      )}
       <div className="shrink-0 px-2 pb-2">
         <ModalClose asChild>
           <button type="button" className={ROW_CLASS}>

@@ -7,11 +7,12 @@
  */
 import { EVAL_LIMITS, EvalJobConfigSchema, isEvalBuiltinAgent, type EvalJobConfig, type EvalTaskSource } from '@kortix/api-contract';
 import { normalizeEvalConfig, readEvalSuites, type EvalConfigIssue, type EvalSuiteDeclaration } from '@kortix/manifest-schema';
-import { parse as parseYaml } from 'yaml';
-import { isRepoFileNotFoundError, readRepoFile, type GitBackedProject } from '../git';
+import { parseYamlText } from '@kortix/manifest-schema';
+import { isRepoFileNotFoundError, type GitBackedProject } from '../git';
+import { configReaderAt } from '../config-source';
 import type { HarborTask } from './harbor-task';
 import { hubDatasetTasks, isHubName, parseHubPackage, resolveHubDataset, resolveHubTask, type HubPackage } from './hub';
-import { discoverTasks, filterTasks, gitTree, hubTree, loadTask, packageRef, projectTree, registryTaskRefs, resolveGitRef, builtinDatasetSource, isBuiltinDataset, type DiscoveredTask, type EvalTaskRef } from './task-source';
+import { discoverTasks, filterTasks, gitTree, hubTree, loadTask, packageRef, projectTree, registryTaskRefs, resolveGitRef, builtinDatasetSource, isBuiltinDataset, volumePathRefused, type DiscoveredTask, type EvalTaskRef } from './task-source';
 import { EvalTrialError } from './scoring';
 
 /** A request the caller must fix: 422 `eval_invalid` with these lines. */
@@ -24,11 +25,13 @@ export class EvalConfigError extends Error {
 
 const line = (issue: EvalConfigIssue, prefix = ''): string => `${prefix}${issue.path ? `${issue.path}: ` : ''}${issue.message}`;
 
+/** `path` at `commit`: git at a git commit, the config volume at a volume version id (`configReaderAt`). */
 async function readOptionalFile(project: GitBackedProject, path: string, commit: string): Promise<string | null> {
   try {
-    return await readRepoFile(project, path, commit);
+    return await (await configReaderAt(project, commit, { gitAuth: 'none' })).readFile(path);
   } catch (err) {
-    if (isRepoFileNotFoundError(err)) return null;
+    // A path Platinum's path rule refuses is not on the config volume: absent, as git answers it.
+    if (isRepoFileNotFoundError(err) || volumePathRefused(err)) return null;
     throw err;
   }
 }
@@ -41,15 +44,19 @@ interface ManifestEvals {
   declared: string[];
 }
 
+/** The files `readManifestEvals` reads the `evals` section from, in order: the first that exists wins. */
+export function manifestEvalCandidates(project: Pick<GitBackedProject, 'manifestPath'>): string[] {
+  return [project.manifestPath, 'kortix.yaml', 'kortix.yml'].filter((path, i, all) => path && all.indexOf(path) === i);
+}
+
 /** The `evals` section and the agent names of the manifest at a commit. */
 export async function readManifestEvals(project: GitBackedProject, commit: string): Promise<ManifestEvals> {
-  const candidates = [project.manifestPath, 'kortix.yaml', 'kortix.yml'].filter((path, i, all) => path && all.indexOf(path) === i);
-  for (const path of candidates) {
+  for (const path of manifestEvalCandidates(project)) {
     const raw = await readOptionalFile(project, path, commit);
     if (raw === null) continue;
     let parsed: unknown;
     try {
-      parsed = parseYaml(raw);
+      parsed = parseYamlText(raw);
     } catch {
       throw new EvalConfigError([`${path} is not valid YAML at ${commit.slice(0, 7)}.`]);
     }
@@ -85,7 +92,7 @@ export async function resolveSuite(project: GitBackedProject, commit: string, su
     else {
       let parsed: unknown = null;
       try {
-        parsed = suite.configPath.endsWith('.json') ? JSON.parse(raw) : parseYaml(raw);
+        parsed = suite.configPath.endsWith('.json') ? JSON.parse(raw) : parseYamlText(raw);
       } catch {
         errors.push(`config: ${suite.configPath} is not valid ${suite.configPath.endsWith('.json') ? 'JSON' : 'YAML'}.`);
       }

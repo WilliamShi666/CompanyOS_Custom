@@ -30,7 +30,7 @@ import { parseReadOutput } from '@kortix/sdk';
 import { useOcFileOpen } from '../../internal/files/use-oc-file-open';
 import { cn } from '../../lib/utils';
 import { fileIconFor, getFilename, getFileType, getTypeLabel } from '../../internal/lib/utils/file-utils';
-import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../internal/stores/file-preview-store';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { memo } from 'react';
 import { toolKind } from '@kortix/sdk';
@@ -205,7 +205,7 @@ function ActivityFileChipStepImpl({
   bare?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
   // Called before every early return below — hook order is not negotiable.
   // This is the same door `read-tool.tsx` uses, and it reads the SHARED query
   // cache rather than issuing its own request; a chip row also replaces the N
@@ -386,9 +386,7 @@ function ActivityFileChipStepImpl({
 }
 
 /**
- * A chip is a path and a click. Both are stable — `openPreview` is a zustand
- * action, which zustand guarantees is the same function for the store's life —
- * so a settled chip never re-renders, however often the burst above it does.
+ * A chip re-renders only when its path or session-scoped opener changes.
  */
 const FileChip = memo(FileChipImpl);
 FileChip.displayName = 'FileChip';

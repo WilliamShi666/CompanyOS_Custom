@@ -24,7 +24,7 @@ function row(
     projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     branchName: sessionId,
     baseRef: 'main',
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     sandboxId: sessionId,
     sandboxUrl: null,
     runtimeSessionId: null,
@@ -42,6 +42,7 @@ function row(
     initiatorId: null,
     spaceId: null,
     groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,
@@ -668,4 +669,17 @@ describe('selectSessionRowsForViewer — agent principal (spec §2)', () => {
     });
     expect(selected.items.map((item) => item.row.sessionId)).toEqual(['agent-own', 'launcher-private']);
   });
+});
+
+
+test('session.list enumerates unrelated live rows without granting content access', () => {
+  const selected = selectSessionRowsForViewer({
+    rows: [row('own'), row('unrelated', { createdBy: OTHER_ID }), row('deleted', { createdBy: OTHER_ID, metadata: { deletedAt: '2026-11-26T10:00:00Z' } })],
+    scope: 'visible', canManageProject: false, subject,
+    callerSessionId: 'own', boundCredentialSessionId: 'own', agentPrincipal: true,
+    grantsBySession: new Map(), runtimeStatusBySession: new Map(), hiddenSpaceIds: new Set(),
+    canListSessions: true,
+  });
+  expect(selected.items.map(({ row }) => row.sessionId)).toEqual(['own', 'unrelated']);
+  expect(selected.items.find(({ row }) => row.sessionId === 'unrelated')?.canAccess).toBe(false);
 });

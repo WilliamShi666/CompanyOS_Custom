@@ -8,7 +8,6 @@ const base = '/workspaces/p1/admin';
 const section = (key: string, label: string): SettingsSearchSection => ({ key, label, href: `${base}/${key}` });
 const ALL: SettingsSearchSection[] = [
   section('general', 'General'),
-  section('security', 'Security'),
   section('api-keys', 'API keys'),
   section('models', 'Models'),
   section('connectors', 'Connectors'),

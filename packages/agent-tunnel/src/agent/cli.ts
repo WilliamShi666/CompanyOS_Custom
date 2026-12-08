@@ -47,6 +47,7 @@ import {
 } from './service-control';
 import { watchForRestart } from './self-restart';
 import { readAgentState, writeAgentState } from './state-file';
+import { ComputerLinks, readComputerLinks } from './computer-link/links';
 import { blankLine, c, clearScreen, field, glyph, stripAnsi } from './terminal';
 import { agentTunnelVersion } from './version';
 
@@ -112,13 +113,18 @@ function startAgent(config: TunnelConfig, options: { service?: boolean } = {}): 
   const restart = options.service
     ? watchForRestart((reason) => {
         process.stdout.write(`[agent-tunnel] restarting: ${reason}\n`);
+        computerLinks.closeAll('agent restarting');
         agent?.disconnect();
         process.exit(0);
       })
     : null;
-  const registry = createEnabledCapabilityRegistry(config, undefined, {
-    onPermissionMissing: restart?.permissionMissing,
-  });
+  const computerLinks = new ComputerLinks({ config });
+  const registry = createEnabledCapabilityRegistry(
+    config,
+    undefined,
+    { onPermissionMissing: restart?.permissionMissing },
+    computerLinks,
+  );
   const desktopReason = registry.unavailable.get('desktop');
   if (desktopReason) console.error(`[agent-tunnel] Computer Use is approved but unavailable: ${desktopReason}`);
 
@@ -141,7 +147,14 @@ function startAgent(config: TunnelConfig, options: { service?: boolean } = {}): 
     registry,
     // The agent passes the credential it uses NOW: a re-pair picked up by a
     // `rejected` service has a new tunnelId, and state.json must name it.
-    { onStatus: (status, current) => writeAgentState(status, current) },
+    {
+      onStatus: (status, current) => {
+        writeAgentState(status, current);
+        computerLinks.useConfig(current);
+      },
+      onWake: () => computerLinks.wake(),
+      onPermissionsChanged: (granted, fileGrants) => computerLinks.revalidate(granted, fileGrants),
+    },
     {
       persistent: options.service === true,
       reloadConfig: () => loadConfig({ apiUrl: config.apiUrl }),
@@ -151,6 +164,7 @@ function startAgent(config: TunnelConfig, options: { service?: boolean } = {}): 
   // before a handler exists kills the process with the state left `connecting`.
   const shutdown = () => {
     if (!options.service) console.log(`\n${c.dim}  Shutting down…${c.reset}`);
+    computerLinks.closeAll();
     agent?.disconnect();
     process.exit(0);
   };
@@ -441,6 +455,8 @@ function commandStatus(flags: Flags): void {
       service,
       state: readAgentState(),
       access: accessView(),
+      // The sessions linked to this computer's files now (the running agent writes them).
+      links: readComputerLinks(),
       lastActivity: lastServiceActivity(),
     }, null, 2));
     return;

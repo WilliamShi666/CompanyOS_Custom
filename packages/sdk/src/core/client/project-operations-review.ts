@@ -81,6 +81,42 @@ export function bindProjectOperationsReview(projectId: string) {
     },
 
     /**
+     * Bots (`kortix_bot` flag): the point of contact people chat with. `chat(botId)`
+     * gets or creates the Bot's one shared chat; open its `session_id` as a session.
+     */
+    bots: {
+      /** The Bots the caller can use; `{ archived: true }` adds archived ones the caller can configure. */
+      list: (options?: Parameters<typeof P.listBots>[1]) => P.listBots(projectId, options),
+      create: (input: P.BotCreateInput) => P.createBot(projectId, input),
+      get: (botId: string) => P.getBot(projectId, botId),
+      update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      archive: (botId: string) => P.archiveBot(projectId, botId),
+      unarchive: (botId: string) => P.unarchiveBot(projectId, botId),
+      /** The Bot's one chat: `{ session_id, generation, previous_session_ids, member_count }`. */
+      chat: (botId: string) => P.openBotChat(projectId, botId),
+      runs: (botId: string) => P.listBotRuns(projectId, botId),
+      /** What the Bot asks a person to do. */
+      inbox: {
+        list: (...a: DropFirst<Parameters<typeof P.listBotInbox>>) => P.listBotInbox(projectId, ...a),
+        /** `resolve(botId, itemId, { answer })`: the answer goes to the session that raised it. */
+        resolve: (...a: DropFirst<Parameters<typeof P.resolveBotInboxItem>>) => P.resolveBotInboxItem(projectId, ...a),
+      },
+      /** The Channels (spaces) the Bot is a member of. */
+      channels: {
+        list: (botId: string) => P.listBotChannels(projectId, botId),
+        add: (botId: string, spaceId: string) => P.addBotChannel(projectId, botId, spaceId),
+        remove: (botId: string, spaceId: string) => P.removeBotChannel(projectId, botId, spaceId),
+      },
+      /** The people and groups a private Bot is shared with (`share` adds and removes). */
+      members: {
+        list: (botId: string) => P.listBotMembers(projectId, botId),
+        add: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) => P.addBotMember(projectId, botId, principalType, principalId),
+        remove: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) =>
+          P.removeBotMember(projectId, botId, principalType, principalId),
+      },
+    },
+
+    /**
      * Session groups (`session_groups` flag): named folders of the project's
      * sessions, shared by every member, in one order. List a group's sessions
      * with `sessions.listPage({ group })` (`'none'`: the sessions in no group).
@@ -94,6 +130,8 @@ export function bindProjectOperationsReview(projectId: string) {
       update: (groupId: string, input: Parameters<typeof P.updateWorkspaceSessionGroup>[2]) => P.updateWorkspaceSessionGroup(projectId, groupId, input),
       /** Who sees the group (and so its sessions): its creator only. */
       share: (groupId: string, input: Parameters<typeof P.setWorkspaceSessionGroupSharing>[2]) => P.setWorkspaceSessionGroupSharing(projectId, groupId, input),
+      /** Update the group's memory now from its sessions' new messages; `{ updated_pages, sessions, memory_updated_at }`. */
+      updateMemory: (groupId: string) => P.updateWorkspaceSessionGroupMemory(projectId, groupId),
       /** The whole ordered tab list after Sessions. */
       setTabs: (groupId: string, tabs: Parameters<typeof P.setWorkspaceSessionGroupTabs>[2]) => P.setWorkspaceSessionGroupTabs(projectId, groupId, tabs),
       /** Every group id, once, in the new order; an out-of-date list rejects with 409 `group_order_stale`. */

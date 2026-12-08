@@ -504,7 +504,7 @@ function DocxToolbar({
   const canZoomOut = zoomScale > ZOOM_OPTIONS[0];
 
   return (
-    <div className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+    <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
       <TooltipProvider>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <ToolbarTooltip label={tI18nComplete.raw('text3bba69274a7d')}>

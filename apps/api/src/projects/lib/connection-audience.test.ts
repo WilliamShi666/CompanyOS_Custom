@@ -32,4 +32,17 @@ describe('audienceReachOf', () => {
     const grants = [{ principalType: 'group', principalId: 'sales' }];
     expect(audienceReachOf(grants, null, new Set(['sales']))).toBe('out');
   });
+
+  test('a grant to the calling agent reaches every session of that agent, even when its person is named too', () => {
+    const grants = [
+      { principalType: 'user', principalId: 'user-1' },
+      { principalType: 'service_account', principalId: 'agent-1' },
+    ];
+    // The agent grant reaches shared sessions; the person's own grant only a
+    // private one. Both name the call, so the broader reach applies.
+    expect(audienceReachOf(grants, 'user-1', noGroups, 'agent-1')).toBe('agent');
+    expect(audienceReachOf(grants, 'user-2', noGroups, 'agent-1')).toBe('agent');
+    expect(audienceReachOf(grants, 'user-1', noGroups, 'agent-2')).toBe('in');
+    expect(audienceReachOf(grants, 'user-2', noGroups, 'agent-2')).toBe('out');
+  });
 });

@@ -12,7 +12,7 @@ obligations that keep the approval valid.
 
 | GCP project | Audience | Clients | Used by |
 | --- | --- | --- | --- |
-| `kortix-connectors` (#342665293767) | External. Goes through verification and CASA | "Kortix prod + staging" (one client, so the demo video shows one client ID; redirects `api.kortix.com` and `staging-api.kortix.com`) | prod, staging |
+| `kortix-connectors` | External. Goes through verification and CASA | "Kortix prod + staging" (one client, so the demo video shows one client ID; redirects `api.kortix.com` and `staging-api.kortix.com`) | prod, staging |
 | `kortix-connectors-dev` | Internal (kortix.ai accounts only). Never verified | "Kortix local", "Kortix dev" | local, dev |
 | `kortix` | Sign in with Google only. Branding verified, no data scopes | — | Kortix sign-in. Do not add data scopes here |
 
@@ -145,6 +145,18 @@ user, and remove both `GOOGLE_REVIEW_*` lines.
 
 Newest first. Add a line for every submission, Google email, CASA step and
 recertification.
+
+- 2026-12-06: CASA ASVS 3.3.1 (administrative interfaces use MFA): every
+  platform-admin action needs a browser session at `aal2` (TOTP verified in
+  this sign-in); anything less gets 403 `admin_mfa_required` (#13938). The
+  rule and its gates are in the compliance skill, "Staff access to a customer
+  account". Developer comment for the assessment: "Kortix platform-admin
+  interfaces require multi-factor authentication. The admin console, its API,
+  the maintenance switch, operator-only workspace settings, the shared sandbox
+  image build, cross-account plan changes and staff access to a customer
+  account (act-as) accept only a browser session that passed a TOTP second
+  factor in that sign-in. A password-only session or any API token gets HTTP
+  403 admin_mfa_required."
 
 - 2026-11-25: replied to Google's 2026-11-21 email in the same thread,
   answering all 7 checklist points, with the reviewer access (bypass link and

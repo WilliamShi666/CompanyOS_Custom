@@ -5,10 +5,10 @@ import * as React from 'react';
 
 import {
   asChildRender,
+  FLOATING_LAYER_ATTR,
   splitPosition,
   stateRender,
   type LegacyPositionProps,
-  FLOATING_LAYER_ATTR,
 } from '../lib/base-ui-compat';
 import { withPortalContainer } from '../lib/portal-container';
 import { cn } from '../lib/utils';
@@ -21,9 +21,24 @@ const tooltipState = (s: { open?: boolean }) => (s.open ? 'delayed-open' : 'clos
 /** The hover delay, set on `Tooltip` (per tooltip) or `TooltipProvider` (for a subtree). */
 const TooltipDelayContext = React.createContext<number | undefined>(undefined);
 
-// Radix's defaults, kept so an unconfigured tooltip opens as it did.
-const DEFAULT_DELAY = 700;
-const DEFAULT_SKIP_DELAY = 300;
+/** True under a `TooltipProvider`: its tooltips share one delay group. */
+const TooltipGroupContext = React.createContext(false);
+
+/**
+ * Milliseconds the pointer must rest on a trigger before the first tooltip opens.
+ * Base UI restarts this timer on every mouse move, so the felt delay is longer
+ * than the number: 300 read as about one second. 80 stays under the ~100 ms
+ * that reads as instant and still skips a pointer that sweeps past.
+ */
+export const TOOLTIP_OPEN_DELAY = 80;
+
+/** After a tooltip closes, other tooltips in its group open with no delay for this long. */
+export const TOOLTIP_SKIP_DELAY = 400;
+
+/** True when a `TooltipProvider` is above, so a new tooltip joins its group. */
+export function useInTooltipGroup(): boolean {
+  return React.useContext(TooltipGroupContext);
+}
 
 function TooltipProvider({
   delayDuration,
@@ -38,10 +53,14 @@ function TooltipProvider({
 }) {
   return (
     <TooltipPrimitive.Provider
-      delay={delayDuration ?? DEFAULT_DELAY}
-      timeout={skipDelayDuration ?? DEFAULT_SKIP_DELAY}
+      delay={delayDuration ?? TOOLTIP_OPEN_DELAY}
+      timeout={skipDelayDuration ?? TOOLTIP_SKIP_DELAY}
     >
-      <TooltipDelayContext.Provider value={delayDuration}>{children}</TooltipDelayContext.Provider>
+      <TooltipGroupContext.Provider value>
+        <TooltipDelayContext.Provider value={delayDuration}>
+          {children}
+        </TooltipDelayContext.Provider>
+      </TooltipGroupContext.Provider>
     </TooltipPrimitive.Provider>
   );
 }
@@ -88,7 +107,7 @@ const TooltipTrigger = React.forwardRef<
   return (
     <TooltipPrimitive.Trigger
       ref={ref}
-      delay={delay ?? DEFAULT_DELAY}
+      delay={delay ?? TOOLTIP_OPEN_DELAY}
       {...props}
       render={stateRender('button', tooltipState, slot.render)}
     >

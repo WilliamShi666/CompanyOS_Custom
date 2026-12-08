@@ -68,7 +68,7 @@ export function MessageSenderAbove({
   return (
     <div className="flex max-w-full flex-col items-end gap-1.5">
       <span className="sr-only">{t('sentBy', { name })}</span>
-      <Hint label={sender.email ?? name} side="top" delayDuration={300}>
+      <Hint label={sender.email ?? name} side="top">
         <span aria-hidden className="flex shrink-0">
           <ParticipantAvatar person={sender} size="sm" />
         </span>

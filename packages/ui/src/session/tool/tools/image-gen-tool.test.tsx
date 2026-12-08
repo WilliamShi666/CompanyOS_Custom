@@ -1,6 +1,6 @@
-import { toolCallBlock } from '@kortix/sdk';
+import { configureKortix, platformConfig, toolCallBlock } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act, type ReactElement } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
@@ -11,9 +11,11 @@ import { TooltipProvider } from '../../../primitives/tooltip';
 import * as uiProvider from '../../../providers/ui-provider';
 import { IntlTestProvider } from '../../../test-utils/intl';
 import * as sdkReact from '@kortix/sdk/react';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { fileCaptionKey, fileOwnerScope, useFilePreviewStore } from '../../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { ImageGenRunsContext, InTranscriptTurnContext, ReadOnlySessionContext, TurnLiveContext } from '../shared/infrastructure';
+import { SessionIdsProvider } from '../../../providers/session-ids';
+import { ToolNavigationContext } from '../shared/infrastructure-preview';
 import { ImageGenTool } from './image-gen-tool';
 
 // The file read, as the card sees it: still loading by default.
@@ -47,6 +49,7 @@ mock.module('../../models/chatgpt-connection-button', () => ({
 const VIEWER = 'user-viewer';
 let sessionRow: { visibility: string; created_by: string } = { visibility: 'private', created_by: VIEWER };
 let readOnly = false;
+let embedded = false;
 mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useProjectSession: () => ({ data: sessionRow }) }));
 mock.module('../../../providers/ui-provider', () => ({ ...uiProvider, useUiViewerId: () => VIEWER }));
 
@@ -61,6 +64,24 @@ function batch(images: [string, string, string][], failed: { prompt: string; err
   });
 }
 const FOX = '/workspace/output/images/fox.png';
+
+// The embedded child's computer, as the backend serves it: its session row
+// names its proxy, and its file at FOX holds the child's bytes.
+const childReads: string[] = [];
+/** The child's raw read: its bytes, or a readiness 503 while its computer is not ready. */
+let childReady = true;
+const previousConfig = platformConfig();
+beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
+  const url = String(input);
+  childReads.push(url);
+  if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
+  if (!childReady && url.includes('/p/child-box/8000/file/')) return new Response('Sandbox not ready', { status: 503 });
+  // A runaway reread loop stops here, so a test counts it instead of timing out.
+  if (childReads.filter((read) => read.includes('/file/raw')).length > 5) return new Response('read cap', { status: 503 });
+  if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES');
+  throw new Error(`Unexpected request: ${url}`);
+} }));
+afterAll(() => configureKortix(previousConfig));
 const THREE = ['A fox in a shuttle', 'An owl in a shuttle', 'A hare in a shuttle'];
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 /** The bento's rectangle: its tile count and its CSS aspect ratio (width over height). */
@@ -100,6 +121,8 @@ function card(state: Record<string, unknown>, turn?: { live: boolean }): ReactEl
     <IntlTestProvider locale="en" onError={() => {}}>
       <QueryClientProvider client={new QueryClient()}>
         <TooltipProvider>
+          <SessionIdsProvider projectId={embedded ? "proj_test" : undefined} sessionId={embedded ? "ses_child" : undefined}>
+          <ToolNavigationContext.Provider value={!embedded}>
           <ReadOnlySessionContext.Provider value={readOnly}>
           {turn ? (
             <InTranscriptTurnContext.Provider value>
@@ -111,6 +134,8 @@ function card(state: Record<string, unknown>, turn?: { live: boolean }): ReactEl
             <ImageGenTool call={call} />
           )}
           </ReadOnlySessionContext.Provider>
+          </ToolNavigationContext.Provider>
+          </SessionIdsProvider>
         </TooltipProvider>
       </QueryClientProvider>
     </IntlTestProvider>
@@ -151,6 +176,16 @@ async function inDom(state: Record<string, unknown>, run: (container: HTMLElemen
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+}
+
+/** The tile's image source once its bytes are in (the embedded child's read is async). */
+async function drawnSrc(container: HTMLElement): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const src = container.querySelector('img')?.getAttribute('src');
+    if (src) return src;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
+  throw new Error('The image never drew.');
 }
 
 describe('ImageGenTool', () => {
@@ -312,6 +347,108 @@ describe('ImageGenTool', () => {
       blob = { blobUrl: null, blob: null, isLoading: true, error: null };
       useKortixComputerStore.getState().setIsExpanded(false);
       useFilePreviewStore.setState({ isOpen: false, filePath: null, lineNumber: undefined, captions: {} });
+    }
+  });
+
+  test('an embedded child image opens its own file while tool navigation is disabled', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        await drawnSrc(container);
+        const tile = container.querySelector<HTMLButtonElement>('button[aria-label="Open full screen: a fox"]');
+        expect(tile).not.toBeNull();
+        if (!tile) throw new Error('Child image opener missing.');
+        await act(async () => tile.click());
+      });
+      expect(useFilePreviewStore.getState()).toMatchObject({ filePath: FOX, owner: { projectId: 'proj_test', sessionId: 'ses_child' } });
+      // The child's caption keys under the child, never the parent's caption at the same path.
+      const captions = useFilePreviewStore.getState().captions;
+      expect(captions[fileCaptionKey(FOX, fileOwnerScope({ projectId: 'proj_test', sessionId: 'ses_child' }))]).toMatchObject({ text: 'a fox' });
+      expect(captions[fileCaptionKey(FOX)]).toBeUndefined();
+    } finally {
+      embedded = false;
+      useFilePreviewStore.setState({ captions: {} });
+      useKortixComputerStore.setState(previous);
+      useFilePreviewStore.getState().closePreview();
+    }
+  });
+
+  test('an embedded child image draws its own bytes, never the active runtime file at the same path', async () => {
+    // The active (parent) computer has a different file at the same path.
+    blob = { blobUrl: null, blob: new Blob(['PARENT BYTES']), isLoading: false, error: null };
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    childReads.length = 0;
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+      });
+      expect(childReads.some((url) => url.includes('/p/child-box/8000/file/raw'))).toBe(true);
+    } finally {
+      embedded = false;
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('an embedded child image whose computer is not ready offers Try again, which draws its bytes', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    childReady = false;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        let retry: HTMLButtonElement | undefined;
+        for (let i = 0; i < 20 && !retry; i++) {
+          await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+          retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Try again');
+        }
+        expect(container.textContent).toContain('Image unavailable');
+        if (!retry) throw new Error('No Try again for a child computer that is not ready.');
+        childReady = true;
+        const button = retry;
+        await act(async () => button.click());
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+      });
+    } finally {
+      embedded = false;
+      childReady = true;
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('an embedded child image whose bytes differ from the output digest is read again once, not forever', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    childReads.length = 0;
+    // The file was rewritten after the tool hashed it: the output names older bytes.
+    const output = JSON.stringify({ action: 'generate', model: 'codex/gpt-image-2', provider: 'openai-codex', images: [{ path: FOX, size: '1024x1024', prompt: 'a fox', sha256: '0'.repeat(64) }] });
+    try {
+      await inDom({ status: 'completed', output }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+        for (let i = 0; i < 20; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+      });
+      expect(childReads.filter((url) => url.includes('/p/child-box/8000/file/raw')).length).toBe(2);
+    } finally {
+      embedded = false;
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('a main-session image still draws the active runtime file and reads no session source', async () => {
+    blob = { blobUrl: null, blob: new Blob(['ACTIVE BYTES']), isLoading: false, error: null };
+    childReads.length = 0;
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('ACTIVE BYTES');
+      });
+      expect(childReads).toEqual([]);
+    } finally {
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
     }
   });
 

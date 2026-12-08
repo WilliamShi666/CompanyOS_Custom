@@ -306,14 +306,15 @@ describe('permission-denial identity footer', () => {
     const out = await footerFor({ code: 'session_repository_access_denied' });
     expect(out).toContain('workspace repository access denied');
     expect(out).toContain('(not the cause)');
-    // Decided at session start from the agent grant and the starting person.
-    expect(out).toMatch(/project\.gitops\.read in kortix_permissions, then start a new session/);
+    // Decided again from the current kortix.yaml: a merged grant fixes the running session.
+    expect(out).toMatch(/merge project\.gitops\.read into the agent's kortix_permissions; this session uses it from its next call/);
+    expect(out).not.toMatch(/start a new session/);
   });
 
   test('an older server\'s bare workspace message gets the same remedy', async () => {
     const out = await footerFor(denialDetailFromBody({ error: true, message: 'session workspace does not allow repository access', status: 403 }));
     expect(out).toContain('workspace repository access denied');
-    expect(out).toMatch(/start a new session/);
+    expect(out).toMatch(/merge project\.gitops\.read/);
   });
 
   test('any other code names the code and never sends the agent to kortix.yaml', async () => {

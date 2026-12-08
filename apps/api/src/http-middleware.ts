@@ -258,6 +258,8 @@ app.use('*', async (c, next) => {
   const duration = Date.now() - start;
   const status = c.res.status;
   const path = c.req.path;
+  // What logs and error reports show: the path with credential segments redacted.
+  const loggedPath = redactUrlSecrets(path);
   const method = c.req.method;
 
   // Propagate userId/accountId to request context (set by auth middleware)
@@ -268,10 +270,10 @@ app.use('*', async (c, next) => {
 
   // Add breadcrumb to Sentry for request context on future errors
   addBreadcrumb(
-    `${c.req.method} ${c.req.path} ${status}`,
+    `${c.req.method} ${loggedPath} ${status}`,
     {
       method,
-      path,
+      path: loggedPath,
       status,
       duration,
       userAgent: c.req.header('user-agent')?.slice(0, 100),
@@ -314,7 +316,7 @@ app.use('*', async (c, next) => {
     // next p95 anomaly answers "DB stretch or app-side work" from this line
     // instead of a post-hoc reconstruction (KRTX-468).
     const serverTiming = requestTimingLogField(duration, status);
-    appLogger[level](`Request completed: ${method} ${path} ${status} ${duration}ms`, {
+    appLogger[level](`Request completed: ${method} ${loggedPath} ${status} ${duration}ms`, {
       status,
       duration,
       // Allowlisted, non-identifying only — see getDiagnosticFields. This is what

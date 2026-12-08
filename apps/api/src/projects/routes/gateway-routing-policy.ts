@@ -105,7 +105,7 @@ async function routingPolicyDocument(ctx: RoutingContext, canWrite: boolean) {
 
 const routingPolicyResponses = {
   200: json(z.any(), 'Project gateway routing policy'),
-  ...errors(400, 403, 404),
+  ...errors(400, 403, 404, 409),
 };
 
 export function registerGatewayRoutingPolicyRoutes(): void {
@@ -113,13 +113,16 @@ export function registerGatewayRoutingPolicyRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/gateway/routing-policy',
+      operationId: 'gateway.routing_policy.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Get the project model routing policy',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: routingPolicyResponses,
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -147,6 +150,9 @@ export function registerGatewayRoutingPolicyRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/gateway/routing-policy',
+      operationId: 'gateway.routing_policy.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Set the project model routing policy',
       ...auth,
@@ -156,7 +162,7 @@ export function registerGatewayRoutingPolicyRoutes(): void {
       },
       responses: routingPolicyResponses,
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -241,13 +247,16 @@ export function registerGatewayRoutingPolicyRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/gateway/routing-policy',
+      operationId: 'gateway.routing_policy.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Remove the project model routing policy',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: routingPolicyResponses,
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -277,6 +286,9 @@ export function registerGatewayRoutingPolicyRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/gateway/routing-policy/preview',
+      operationId: 'gateway.routing_policy.preview',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['gateway'],
       summary: 'Preview a model routing policy',
       ...auth,
@@ -295,7 +307,7 @@ export function registerGatewayRoutingPolicyRoutes(): void {
       },
       responses: routingPolicyResponses,
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);

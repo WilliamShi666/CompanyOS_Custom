@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
-import type {
-  AgentConfigBlock,
-  AgentConfigResponse,
-  AgentGrantSetV2,
-  ModelDefaultsResponse,
-  ProjectConfigSummary,
-  ProjectDetail,
+import {
+  isPrimaryAgent,
+  type AgentConfigBlock,
+  type AgentConfigResponse,
+  type AgentGrantSetV2,
+  type ModelDefaultsResponse,
+  type ProjectConfigSummary,
+  type ProjectDetail,
 } from '@kortix/sdk';
 import { splitHelp } from '../command-argv.ts';
 
@@ -188,13 +189,11 @@ function renderAgent(
   const pin = pins[agent.name];
   const model = agentModel(agent, pin);
   const modelText = model ? `${C.cyan}${model}${C.reset}` : `${C.dim}model default${C.reset}`;
-  // The web Agents card's badges: the default-agent star, the mode (omitted
-  // for the implicit primary) and disabled.
+  // The web Agents card's badges: the default-agent star, `primary` (shown up front) and disabled.
   const markers: string[] = [];
   if (agent.name === defaultAgent) markers.push('default agent');
   if (pin) markers.push('pin');
-  const mode = agent.mode?.toLowerCase();
-  if (mode && mode !== 'primary') markers.push(mode);
+  if (isPrimaryAgent(agent)) markers.push('primary');
   if (agent.enabled === false) markers.push('disabled');
   const tail = markers.length > 0 ? ` ${C.dim}· ${markers.join(' · ')}${C.reset}` : '';
   // A built-in agent has no file: say what it is instead of a path.
@@ -292,7 +291,9 @@ async function agentsLs(ctx: ProjectCtx, json: boolean): Promise<number> {
   const fallback = d.projectDefault ?? d.accountDefault ?? d.platformDefault ?? 'unavailable';
   process.stdout.write('\n');
   process.stdout.write(
-    `  ${C.dim}Default (workspace → account → platform): ${C.reset}${C.bold}${fallback}${C.reset}\n\n`,
+    `  ${C.dim}Default (workspace → account → platform): ${C.reset}${C.bold}${fallback}${C.reset}\n` +
+      // The platform default is Kortix's; a workspace default overrides it.
+      `  ${C.dim}Change it: ${C.reset}${C.cyan}kortix models default <model-id>${C.reset}\n\n`,
   );
   if (agents === null) {
     const entries = Object.entries(pins).sort((a, b) => a[0].localeCompare(b[0]));
@@ -621,13 +622,13 @@ function savedPromptFile(resp: { block: AgentConfigBlock }, sent: AgentConfigBlo
  *  in apps/api/src/projects/routes/agent-config.ts, a strict schema).
  *  `repository_access` and `workspace` are obsolete: the API accepts and drops them. */
 const AGENT_CONFIG_PUT_KEYS = new Set([
-  'enabled', 'tools', 'sandbox', 'connectors', 'connectors_required', 'connectors_personal',
+  'enabled', 'tools', 'environment', 'sandbox', 'connectors', 'connectors_required', 'connectors_personal',
   'secrets', 'skills', 'apps', 'kortix_permissions', 'subagents', 'commands', 'extensions',
   'codemode', 'kortix_cli', 'repository_access', 'workspace', 'file', 'behavior',
 ]);
 
 /** `a.b.c=value` → set `a.b.c`. The value is JSON when it parses, else a
- *  string, so `enabled=false` and `sandbox=node22` both do the obvious thing. */
+ *  string, so `enabled=false` and `environment=node22` both do the obvious thing. */
 function applySet(block: Record<string, unknown>, assignment: string): string | null {
   const eq = assignment.indexOf('=');
   if (eq <= 0) return `--set needs <key>=<value>, got "${assignment}"`;

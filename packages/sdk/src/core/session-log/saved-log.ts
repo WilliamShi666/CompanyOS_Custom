@@ -25,4 +25,4 @@ function fit(stored: StoredCopy<SessionLogPage>, maxChars: number): string | nul
   return null;
 }
 
-export const SESSION_LOG_COPY: CopyCodec<SessionLogPage> = { paintable, fit, capturedAt: () => 0 };
+export const SESSION_LOG_COPY: CopyCodec<SessionLogPage> = { paintable, fit };

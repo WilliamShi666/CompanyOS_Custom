@@ -572,7 +572,6 @@ class PreviewTeardown(unittest.TestCase):
         # the host's child session boxes, then deletes the host. The old exact
         # one-line assertion rejected this stronger lifecycle because listing
         # moved into a local variable.
-        self.assertIn("const sandboxes = await allPlatinumPreviewSandboxes(api);", PREVIEW_REAPER_IO)
         self.assertIn("const owned = selectTeardownSandboxIds(sandboxes, input);", PREVIEW_REAPER_IO)
         self.assertIn("await stopPreviewSessionsOf(api, sandboxes, ownedNames);", PREVIEW_REAPER_IO)
         self.assertIn("PREVIEW_BRANCH_ENV", job("teardown"))

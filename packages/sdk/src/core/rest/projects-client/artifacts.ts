@@ -1,6 +1,7 @@
 // Artifacts: paths in the project's Files volume
-// shared as a `doc` (a Markdown file people edit in place) or an `html` page
-// (a file, or a folder with index.html: decks, dashboards, mockups, tools).
+// shared as a `doc` (a Markdown file people edit in place), an `html` page
+// (a file, or a folder with index.html: dashboards, mockups, tools) or a
+// `file` (a real document: .pptx, .xlsx, .csv, .pdf, .docx).
 // The files are plain files in Files; their history is the Files commit log
 // (`listArtifactVersions`). `listArtifactTypes` has each format and a starter. Visibility: private (the creator and
 // `shared_with_user_ids`), project (every member), public (anyone with the
@@ -14,8 +15,21 @@ import { platformConfig } from '../../http/config';
 import type { SessionParticipants } from './sessions';
 import { unwrap } from './shared';
 
-/** `doc`: a document Kortix styles and people edit in place. `html`: any page or bundle, served as written. */
-export type ArtifactType = 'doc' | 'html';
+/**
+ * `doc`: a document Kortix styles and people edit in place. `html`: any page or
+ * bundle, served as written. `file`: a real document Kortix opens in its file
+ * viewer and people download as it is (.pptx, .xlsx, .csv, .pdf, .docx).
+ * Older servers know only `doc` and `html`.
+ */
+export type ArtifactType = 'doc' | 'html' | 'file';
+/**
+ * What an artifact is, for the gallery: a finer label than `type`. `doc` goes
+ * only with type `doc`; `slides` (a deck), `sheet` (a spreadsheet-like table),
+ * `pdf` and `page` (any other page) with `html`. A `file` artifact's kind is
+ * its entry's extension: .pptx `slides`, .xlsx/.csv `sheet`, .docx `doc`,
+ * .pdf `pdf`. The server answers 400 `kind_mismatch` otherwise.
+ */
+export type ArtifactKind = 'slides' | 'sheet' | 'doc' | 'pdf' | 'page';
 export type ArtifactVisibility = 'private' | 'project' | 'public';
 export type ArtifactListScope = 'all' | 'mine' | 'shared' | 'pinned';
 
@@ -34,6 +48,11 @@ export interface Artifact {
   title: string;
   description: string | null;
   type: ArtifactType;
+  /**
+   * The kind the publisher named, else derived by the server: `doc` for a doc,
+   * `pdf` for a .pdf entry, else `page`. Never null. Older servers omit it.
+   */
+  kind?: ArtifactKind;
   /** The shared path in Files: a folder, or a single file. */
   path: string;
   /** The page a reader opens: `index.md` / `index.html` in a folder, or the file's name. */
@@ -84,9 +103,13 @@ export interface ListArtifactsOptions {
   agents?: string[];
   /** Only artifacts with no space and no agent (project-wide). */
   unbound?: boolean;
+  /** Only artifacts this project session published (`created_by_session_id`). */
+  session_id?: string;
 }
 
 export interface ArtifactFile {
+  /** Content revision for live bundle refresh; older servers may omit it. */
+  revision?: string;
   path: string;
   size: number;
   content_type: string;
@@ -132,21 +155,39 @@ export interface PublishArtifactInput extends ArtifactBindingInput {
   description?: string | null;
   /** Default private. */
   visibility?: ArtifactVisibility;
-  /** path → file. `index.md` makes a doc, `index.html` a page. Stored in your folder in Files. */
+  /** What it is. Default: derived (`doc` for index.md, the extension for a file, else `page`). */
+  kind?: ArtifactKind;
+  /**
+   * The file a reader opens. Default: `index.md`, else `index.html`, else the
+   * one top-level document (.pptx, .xlsx, .csv, .pdf, .docx; a deck before its
+   * PDF copy). Two documents of one format answer 400 `ambiguous_entry`.
+   */
+  entry?: string;
+  /**
+   * path → file. `index.md` makes a doc, `index.html` a page, a .pptx/.xlsx/.csv/
+   * .pdf/.docx a file artifact; the other files ship beside it (a deck's PDF copy,
+   * images). Stored in your folder in Files.
+   */
   files: Record<string, ArtifactFileInput>;
 }
 
 export interface ShareArtifactPathInput extends ArtifactBindingInput {
-  /** A path in Files: a .md or .html file, or a folder with index.md or index.html. */
+  /**
+   * A path in Files: a .md, .html, .pptx, .xlsx, .csv, .pdf or .docx file, or a
+   * folder with index.md, index.html or one such document at its top.
+   */
   path: string;
   title?: string;
   description?: string | null;
   visibility?: ArtifactVisibility;
+  kind?: ArtifactKind;
 }
 
 export interface SaveArtifactInput {
   title?: string;
   description?: string | null;
+  /** Mark what it is now, e.g. `slides` once a page became a deck. Unset: unchanged. */
+  kind?: ArtifactKind;
   /** path → file, written into the artifact in Files. */
   files: Record<string, ArtifactFileInput>;
   /** The `entry_version` you edited; a newer save fails with 409 `version_conflict`. */
@@ -157,6 +198,8 @@ export interface UpdateArtifactInput extends ArtifactBindingInput {
   title?: string;
   description?: string | null;
   visibility?: ArtifactVisibility;
+  /** Unset: unchanged. */
+  kind?: ArtifactKind;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
 }
@@ -258,6 +301,25 @@ export async function readArtifactFile(
   return response.blob();
 }
 
+/**
+ * The URL of one file of an artifact, under its signed `view_url` (or
+ * `version.view_url`). Each path segment is encoded. `download: true` asks the
+ * server to send it as an attachment named after the file; a browser saves it
+ * instead of opening it.
+ */
+export function artifactFileUrl(viewUrl: string, path: string, options: { download?: boolean } = {}): string {
+  const mark = viewUrl.indexOf('?');
+  const head = mark === -1 ? viewUrl : viewUrl.slice(0, mark);
+  const query = mark === -1 ? '' : viewUrl.slice(mark + 1);
+  const root = head.endsWith('/') ? head : `${head}/`;
+  const encoded = path
+    .split('/')
+    .filter((segment) => segment !== '')
+    .map(encodeURIComponent)
+    .join('/');
+  const params = [query, options.download ? 'download=1' : ''].filter(Boolean).join('&');
+  return `${root}${encoded}${params ? `?${params}` : ''}`;
+}
 
 const ARTIFACT_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ARTIFACT_IN_PROJECT = new RegExp(`/(?:workspaces|projects)/(${ARTIFACT_UUID})/artifacts/(${ARTIFACT_UUID})/?$`, 'i');

@@ -54,7 +54,7 @@ status and a duration:
   slack       connect link when Slack is not connected; the bot joins
               --channels (a private channel becomes an /invite user_action)
   connectors  a sign-in link for each declared connector not connected
-  sandbox     build every sandbox.templates image and wait until it is ready
+  sandbox     build the image of every environment that has one and wait until it is ready
   doctor      kortix doctor --loops
 
 Every phase skips what is done: run it again after a person finished a

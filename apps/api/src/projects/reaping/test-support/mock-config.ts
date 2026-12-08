@@ -8,19 +8,24 @@ export function mockConfigModule(
     ...realConfig,
     config: {
       KORTIX_SANDBOX_AUTOSTOP_MINUTES: 15,
-      ALLOWED_SANDBOX_PROVIDERS: ['daytona'],
+      ALLOWED_SANDBOX_PROVIDERS: ['platinum'],
       isProviderEnabled: () => false,
       isPlatinumEnabled: () => false,
-      getDefaultProvider: () => 'daytona',
+      getDefaultProvider: () => 'platinum',
       ...overrides,
     },
     SANDBOX_VERSION: 'test',
-    KNOWN_PROVIDERS: ['platinum', 'daytona', 'cn-e2b'],
-    // Same arity as the real `(raw, fallback = ['platinum'])`. A zero-arg stub
+    KNOWN_PROVIDERS: ['platinum', 'cn-e2b'],
+    // Same arity and filtering as the real `(raw, fallback = ['platinum'])`:
+    // a removed provider entry (`daytona`, `e2b`) is ignored. A zero-arg stub
     // silently ignores both arguments, so a suite that comes to depend on the
     // fallback would pass here and behave differently against real config.
-    parseAllowedProviders: (raw: string, fallback: string[] = ['platinum']) =>
-      raw ? raw.split(',').map((p) => p.trim()).filter(Boolean) : fallback,
+    parseAllowedProviders: (raw: string, fallback: string[] = ['platinum']) => {
+      const valid = raw
+        ? raw.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p === 'platinum' || p === 'cn-e2b')
+        : [];
+      return valid.length > 0 ? [...new Set(valid)] : fallback;
+    },
     PLATFORM_FEE_MARKUP: 0.1,
     getToolCost: () => 0,
   };

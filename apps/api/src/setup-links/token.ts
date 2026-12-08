@@ -1,6 +1,6 @@
 /**
  * Setup-link tokens — the opaque, short-lived handle behind every agent-minted
- * "fill this in" link (a project secret, or a Pipedream Quick Connect).
+ * "fill this in" link (a project secret, or a connector sign-in).
  *
  * Design (see references/kortix/credentials-and-setup-links.md):
  *   • STATELESS. There is no `setup_requests` table. The token IS the request:
@@ -45,8 +45,10 @@ export interface SecretFieldSpec {
 import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
 
 /** `runtime`: an env var. `connector`: server-side for a connector.
- *  `browser`: a website login (`projects/lib/browser-logins.ts`). */
-export type SecretScope = 'runtime' | 'connector' | 'browser';
+ *  `browser`: a website login (`projects/lib/browser-logins.ts`).
+ *  `provider`: a model provider key for the LLM gateway, saved as a provider
+ *  key of the workspace (Models → Providers), never in a sandbox env. */
+export type SecretScope = 'runtime' | 'connector' | 'browser' | 'provider';
 
 interface BasePayload {
   exp: number;

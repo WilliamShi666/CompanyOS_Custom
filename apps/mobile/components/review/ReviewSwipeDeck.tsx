@@ -100,6 +100,8 @@ interface ReviewSwipeDeckProps {
   onSendBack: (item: ReviewItem) => void;
   /** Bottom inset: the pinned segment bar covers this much of the page. */
   bottomInset: number;
+  /** The empty deck's way to the finished items: the list on Done (the deck has no segment bar). */
+  onShowDone?: () => void;
 }
 
 interface CardHandle {
@@ -114,6 +116,7 @@ export function ReviewSwipeDeck({
   onOpen,
   onSendBack,
   bottomInset,
+  onShowDone,
 }: ReviewSwipeDeckProps) {
   const toast = useToast();
   const { colorScheme } = useColorScheme();
@@ -256,6 +259,12 @@ export function ReviewSwipeDeck({
       <View className="flex-1 items-center justify-center gap-1 px-6" style={{ paddingBottom: bottomInset }}>
         <Text className="font-roobert-medium text-lg text-foreground">You are all caught up</Text>
         <Text variant="muted">Nothing needs you right now</Text>
+        {/* Not while a verdict waits for Undo: switching lists would send it. */}
+        {onShowDone && staged.size === 0 ? (
+          <Button variant="secondary" size="sm" className="mt-4 rounded-full" onPress={onShowDone}>
+            <Text>Show done</Text>
+          </Button>
+        ) : null}
       </View>
     );
   }

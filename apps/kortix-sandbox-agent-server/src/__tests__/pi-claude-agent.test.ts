@@ -7,7 +7,8 @@ import { createAssistantMessageEventStream, type AssistantMessageEvent, type Mes
 import runtimeVersions from '../../../../packages/shared/src/runtime-versions.json' with { type: 'json' }
 import { claudeModelFor, processDied, relayFallbackStep } from '@/harness/pi/claude/provider'
 import { CLAUDE_AGENT_SDK_VERSION, CLAUDE_CODE_INTEGRITY, ensureClaudeExecutable, installedClaudeExecutable } from '@/harness/pi/claude/install'
-import { CLAUDE_GATEWAY_PLACEHOLDER_TOKEN, claudeEnv, claudeLoginKey, ClaudeLoginMissing } from '@/harness/pi/claude/sdk'
+import { CLAUDE_GATEWAY_PLACEHOLDER_TOKEN } from '@/lib/claude-gateway'
+import { claudeEnv, claudeLoginKey, ClaudeLoginMissing } from '@/harness/pi/claude/sdk'
 import { ClaudeReply } from '@/harness/pi/claude/stream'
 import { catchUp, checkpoints, collectResults, decide, groups, type SessionRecord } from '@/harness/pi/claude/sync'
 

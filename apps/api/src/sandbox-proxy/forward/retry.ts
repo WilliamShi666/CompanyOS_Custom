@@ -54,6 +54,7 @@ import { countProxyResponseBytes, proxyByteClass } from '../proxy-bytes';
 
 const RETRY_DELAYS_MS = PROXY_RETRY_DELAYS_MS;
 const MAX_RETRIES = RETRY_DELAYS_MS.length;
+const providerCredentialsRefreshed = new WeakSet<ForwardState>();
 
 /** The request-scoped values the attempts share but never change. */
 interface RetryPlan {
@@ -103,7 +104,6 @@ export async function forwardWithRetry(
     // at all (out of budget on the first pass) is the provider-edge case too — we
     // have no evidence about the box.
     lastAttemptHop: 'provider_ingress',
-    providerCredentialsRefreshed: false,
   };
   // A file upload is non-replayable for the same reason a prompt delivery is,
   // and the consequence is worse. The daemon NEVER overwrites: it writes with
@@ -311,6 +311,7 @@ async function forwardAttempt(
     userId,
     serviceKey,
     providerHeaders: ingress.headers,
+    adminMfaVerified: req.access.kind === 'principal' ? req.access.adminMfaVerified : undefined,
   });
 
   await placePromptWireId(req, state, previewUrl, authHeaders);
@@ -351,8 +352,8 @@ async function forwardAttempt(
 
 /**
  * The upstream statuses this proxy acts on instead of passing through: a
- * provider auth failure, a redirect, a rejected signed context, the daemon's
- * not-ready 503, a port-not-ready 502/503, and Daytona's stopped-box 400.
+ * redirect, a rejected signed context, the daemon's not-ready 503, a
+ * port-not-ready 502/503, and a definitive 400.
  * Returns the response to send, `'retry'` for another attempt, or null to
  * pass the upstream response through.
  */
@@ -371,14 +372,14 @@ async function handleUpstreamFailureStatus(
     port,
   });
 
-  // Provider-edge auth refusal (e.g. Daytona 307/401 or cn-e2b 403 token error):
+  // Provider-edge auth refusal (e.g. cn-e2b 403 token error):
   // drop every transport's cached link for this port and refresh once for reads.
   // Never replay a write here.
   if (classification?.kind === 'auth-failed') {
     await upstream.body?.cancel().catch(() => {});
     invalidatePreviewLink(sandboxId, port);
-    if (!state.providerCredentialsRefreshed && (method === 'GET' || method === 'HEAD') && attempt < MAX_RETRIES) {
-      state.providerCredentialsRefreshed = true;
+    if (!providerCredentialsRefreshed.has(state) && (method === 'GET' || method === 'HEAD') && attempt < MAX_RETRIES) {
+      providerCredentialsRefreshed.add(state);
       return 'retry';
     }
     await turn.abandon();
@@ -421,6 +422,9 @@ async function handleUpstreamFailureStatus(
     return jsonProxyError({ error: 'sandbox proxy authentication rejected' }, 502, origin);
   }
 
+  // A sandbox that isn't ready answers 503 (the daemon's not-ready answer, or
+  // the service temporarily unavailable) or 502 (the box runs but the port
+  // isn't listening yet). Retry so users don't see errors during the boot window.
   if (upstream.status === 503) {
     const bodyText = await upstream
       .clone()
@@ -562,6 +566,21 @@ async function handleUpstreamFailureStatus(
     }
   }
 
+  if (upstream.status === 400) {
+    const bodyText = await upstream.text();
+    // A definitive 400, never enqueued. Pass it through and let a same-key
+    // retry deliver.
+    await turn.abandon();
+    if (promptDedupeKey) releasePromptDelivery(promptDedupeKey);
+    const errHeaders = clientResponseHeaders(upstream.headers, origin, {
+      stripAttachmentDisposition,
+    });
+    return new Response(bodyText, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: errHeaders,
+    });
+  }
   return null;
 }
 
@@ -602,9 +621,7 @@ async function recoverFromAttemptError(
   // enqueue the message twice or write the file twice. Only retry when the
   // error PROVES nothing reached the box (the upstream refused the
   // connection). Any other error stops here and returns the friendly
-  // unreachable response below. (The Daytona "no IP / no runner" 400 branch —
-  // a rejection before the runtime — retries in the response path above, which
-  // is safe.)
+  // unreachable response below.
   if (
     state.promptDeliveryMayHaveReachedUpstream &&
     plan.nonReplayableWrite &&
@@ -630,8 +647,7 @@ async function recoverFromAttemptError(
   // it, so the give-up below flips the row to 'error' and later requests
   // fast-fail with a retryable `sandbox not ready` instead of every one of
   // them burning the full 50 s retry budget against a confirmed-dead box
-  // (KRTX-4751) — the same confirmed-dead class as Daytona's "no IP address
-  // found" 400 in the response path. A bare 409 (empty body, a CP
+  // (KRTX-4751). A bare 409 (empty body, a CP
   // mid-degradation) is NOT this class — only the typed, body-confirmed
   // signal counts.
   const isNotRunning = isProviderNotRunningError(req.record.provider, err);

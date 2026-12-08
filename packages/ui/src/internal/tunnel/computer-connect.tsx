@@ -33,6 +33,7 @@ import {
   type DesktopComputerStatus,
 } from '../lib/desktop';
 import { cn } from '../lib/utils';
+import { DeployCommand } from '../components/deploy-command';
 import { buildTunnelConnectCommand } from './tunnel-connect-command';
 
 /**
@@ -46,6 +47,16 @@ export const DESKTOP_STATUS_KEY = ['desktop-computer-status'] as const;
 
 /** Fired after this desktop pairs: the workspace menu opens computer setup. */
 export const COMPUTER_SETUP_EVENT = 'kortix:computer-setup';
+
+/** How long after a one-click connect the "Your computer" dialog opens as its confirmation. */
+const JUST_CONNECTED_MS = 2 * 60_000;
+// replica-local: one browser tab; set by this tab's own one-click connect.
+let connectedAt = 0;
+
+/** True for two minutes after this desktop connected in one click. */
+export function connectedJustNow(now: number = Date.now()): boolean {
+  return connectedAt > 0 && now - connectedAt < JUST_CONNECTED_MS;
+}
 
 /** Same key and fetcher as `ConnectionsList`, so both share one cache entry. */
 function connectionsQueryOptions(projectId: string) {
@@ -223,6 +234,7 @@ export function useConnectDesktopComputer(projectId: string) {
     },
     onSuccess: (result) => {
       if (!result.ok) return;
+      connectedAt = Date.now();
       successToast(t('connected'));
       // Setup comes next, on the spot: the "Your computer" dialog asks macOS
       // for every permission the approved access needs.
@@ -407,7 +419,7 @@ export function ComputerCapabilities({
             </span>
             <div className="min-w-0 flex-1 space-y-0.5">
               <p className="text-sm font-medium">{t(`capability.${key}`)}</p>
-              <p className="text-muted-foreground truncate text-xs">
+              <p className="text-muted-foreground text-xs text-pretty">
                 {servable ? t(`capability.${key}Description`) : t('capability.notAvailable')}
               </p>
             </div>
@@ -449,6 +461,52 @@ export function ComputerCapabilities({
   );
 }
 
+/** What a live machine's agent serves; undefined when it did not say (or is offline). */
+function registeredCapabilities(machine: TunnelConnection | undefined): string[] | undefined {
+  const registered = machine?.machineInfo?.registeredCapabilities;
+  return machine?.isLive && Array.isArray(registered) ? (registered as string[]) : undefined;
+}
+
+/**
+ * A command a person can paste into a private session to see their own files:
+ * `ls` of their Desktop on a Mac, of their home folder on Linux, at the path
+ * the computer reported (`machineInfo.homeDir`). Null when the computer did
+ * not report an absolute home, and on Windows (its paths are not mapped).
+ */
+export function computerPathExample(homeDir: unknown, platform: unknown): string | null {
+  if (typeof homeDir !== 'string' || !homeDir.startsWith('/') || platform === 'win32') return null;
+  // Trailing slashes trimmed by a scan, not /\/+$/: that regex backtracks on a run of '/'.
+  let end = homeDir.length;
+  while (end > 1 && homeDir[end - 1] === '/') end--;
+  const home = homeDir.slice(0, end);
+  const path = platform === 'darwin' ? `${home}/Desktop` : home;
+  return /^[\w/.@+-]+$/.test(path) ? `ls ${path}` : `ls '${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The second half of the connect confirmation: what to try in a private
+ * session. With the computer's home it is one command to copy; without it,
+ * one sentence.
+ */
+export function ComputerConnectedNote({
+  name,
+  machine,
+}: {
+  name: string;
+  machine: Pick<TunnelConnection, 'machineInfo'> | undefined;
+}) {
+  const t = useTranslations('computers');
+  const example = computerPathExample(machine?.machineInfo?.homeDir, machine?.machineInfo?.platform);
+  return (
+    <div className="space-y-2">
+      <p className="text-muted-foreground text-xs text-pretty">
+        {example ? t('ready.tryIt') : t('ready.pasteHint', { name })}
+      </p>
+      {example ? <DeployCommand code={example} /> : null}
+    </div>
+  );
+}
+
 /**
  * "Connect your computer": every way to pair a machine.
  *
@@ -470,8 +528,22 @@ export function ComputerConnectModal({
   onConnected?: (connection: Connection) => void;
 }) {
   const t = useTranslations('computers');
+  // The account that landed while the dialog was open: the dialog turns into
+  // its confirmation. Cleared when the dialog closes.
+  const [connected, setConnected] = useState<Connection | null>(null);
+  const machines = useTunnelConnections({ refetchInterval: false });
+  const machine = connected
+    ? machines.data?.find((candidate) => candidate.tunnelId === connected.tunnel_id)
+    : undefined;
+  const connectedName =
+    computerDisplayName(machine?.name ?? connected?.label, machine?.machineInfo) ||
+    t('localComputerTitle');
+  const setOpen = (next: boolean) => {
+    if (!next) setConnected(null);
+    onOpenChange(next);
+  };
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
+    <Modal open={open} onOpenChange={setOpen}>
       <ModalContent
         className="space-y-0 lg:max-w-3xl"
         closeClassName="max-sm:bg-background border-0 overflow-hidden"
@@ -494,16 +566,34 @@ export function ComputerConnectModal({
           <div className="flex min-w-0 flex-col gap-5 p-5 sm:col-span-3 lg:p-8">
             <header className="space-y-1.5 pr-10">
               <ModalTitle className="text-lg font-medium text-balance">
-                {t('connectTitle')}
+                {connected ? t('ready.title', { name: connectedName }) : t('connectTitle')}
               </ModalTitle>
-              <ModalDescription className="text-pretty">{t('connectDescription')}</ModalDescription>
+              <ModalDescription className="text-pretty">
+                {connected
+                  ? t('ready.description', { name: connectedName })
+                  : t('connectDescription')}
+              </ModalDescription>
             </header>
-            {open ? (
+            {open && connected ? (
+              <>
+                <ComputerCapabilities
+                  granted={machine ? (machine.approvedCapabilities ?? machine.capabilities) : undefined}
+                  available={registeredCapabilities(machine)}
+                />
+                <ComputerConnectedNote name={connectedName} machine={machine} />
+              </>
+            ) : open ? (
               <ComputerConnectOptions
                 projectId={projectId}
-                onConnected={(connection) => {
+                onConnected={(connection, here) => {
                   onConnected?.(connection);
-                  onOpenChange(false);
+                  // This desktop connected itself: the "Your computer" dialog
+                  // opens next with the same confirmation and macOS setup.
+                  if (here) onOpenChange(false);
+                  else {
+                    setConnected(connection);
+                    void machines.refetch();
+                  }
                 }}
               />
             ) : null}
@@ -519,7 +609,8 @@ function ComputerConnectOptions({
   onConnected,
 }: {
   projectId: string;
-  onConnected: (connection: Connection) => void;
+  /** `here`: this desktop connected itself in one click. */
+  onConnected: (connection: Connection, here: boolean) => void;
 }) {
   const t = useTranslations('computers');
   // Polls while open: pairing finishes on another page (the approval page) or
@@ -539,7 +630,7 @@ function ComputerConnectOptions({
     : undefined;
   const addedId = added?.connection_id;
   useEffect(() => {
-    if (added) onConnected(added);
+    if (added) onConnected(added, connectDesktop.isSuccess);
     // Once per new account; `added` is a fresh object on every poll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addedId]);

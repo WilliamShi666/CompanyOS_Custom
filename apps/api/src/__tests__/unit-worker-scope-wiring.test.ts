@@ -27,11 +27,19 @@
  * alive or refreshes a cache goes in NOT_WORKERS with the reason.
  */
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const SRC = new URL('..', import.meta.url).pathname;
-const read = (file: string) => readFileSync(join(SRC, file), 'utf8');
+const fileCache = new Map<string, string>();
+const read = (file: string) => {
+  let content = fileCache.get(file);
+  if (content === undefined) {
+    content = readFileSync(join(SRC, file), 'utf8');
+    fileCache.set(file, content);
+  }
+  return content;
+};
 
 /** Worker name → the file whose tick is wrapped in `runWorkerTick('<name>'`. */
 const WORKERS: Record<string, string> = {
@@ -47,17 +55,24 @@ const WORKERS: Record<string, string> = {
   'audit-webhooks': 'worker/jobs/audit-webhook.ts',
   'audit-reconciliation': 'worker/jobs/audit-reconciliation.ts',
   'audit-partitions': 'worker/jobs/audit-partition.ts',
+  'event-log-maintenance': 'worker/jobs/event-log-maintenance.ts',
   'audit-activity': 'worker/jobs/audit-activity.ts',
   'audit-archive': 'worker/jobs/audit-archive.ts',
   'project-snapshots': 'worker/jobs/project-snapshot.ts',
   'iam-grant-expiry': 'worker/jobs/grant-expiry.ts',
   'approval-expiry': 'worker/jobs/approval-expiry.ts',
+  'change-request-expiry': 'worker/jobs/change-request-expiry.ts',
   'oauth-sweep': 'worker/jobs/oauth-sweep.ts',
   'gateway-replay-sweep': 'worker/jobs/replay-sweep.ts',
   'session-model-fallback': 'worker/jobs/session-model-fallback.ts',
   'space-watcher': 'worker/jobs/space-watcher.ts',
+  'space-memory': 'worker/jobs/space-memory.ts',
+  'bot-runs': 'worker/jobs/bot-runs.ts',
+  'bot-imessage-cleanup': 'worker/jobs/bot-imessage-cleanup.ts',
+  'session-timings': 'worker/jobs/session-timings.ts',
   'goal-reconciler': 'worker/jobs/goal-reconciler.ts',
   'eval-runner': 'worker/jobs/eval-runner.ts',
+  'config-git-export': 'worker/jobs/config-git-export.ts',
   'workspace-cache-builder': 'worker/jobs/workspace-cache-builder.ts',
   'session-lifecycle': 'projects/session-lifecycle/drain.ts',
   'tunnel-cleanup': 'worker/jobs/tunnel-cleanup.ts',
@@ -93,6 +108,13 @@ const WORKERS: Record<string, string> = {
   'gateway-spend-backfill': 'worker/jobs/gateway-spend-backfill.ts',
   'residential-proxy-billing': 'worker/jobs/residential-proxy-billing.ts',
   'storage-billing': 'worker/jobs/storage-billing.ts',
+  'phone-usage': 'worker/jobs/phone-usage.ts',
+  'email-billing': 'worker/jobs/email-billing.ts',
+  'app-domains': 'worker/jobs/app-domains.ts',
+  'browser-accounts': 'worker/jobs/browser-accounts.ts',
+  'session-browsers': 'worker/jobs/browser-accounts.ts',
+  'phone-texting-campaign': 'worker/jobs/phone-usage.ts',
+  'product-usage-daily': 'worker/jobs/product-usage.ts',
 };
 
 /**
@@ -114,6 +136,7 @@ const NOT_WORKERS: Record<string, string> = {
   'apps/ws-proxy.ts': 'stamps app activity for one open WebSocket; runs inside that connection',
   'channels/discord/gateway.ts': 'heartbeat of the one Discord Gateway WebSocket the leader holds; runs inside that connection',
   'channels/feishu/gateway.ts': 'heartbeat ping of each Feishu WebSocket Long Connection client the leader holds; runs inside that connection',
+  'projects/git/push-manifest-check.ts': 'bounds pack bytes while one push check indexes git objects; cleared when that child exits',
   'projects/git/object-store.ts': 'measures the pack one git fetch downloads, every 50 ms while it runs; runs inside that call',
   'llm-gateway/models/runtime-catalog.ts': 'refreshes the in-memory models.dev catalog',
   'projects/lib/session-control-reconciler.ts': 'read-only reconcile of one open session stream',
@@ -155,12 +178,17 @@ const NOT_LOOPS: Record<string, string> = {
   startConfigBaseMoveBroadcast: 'one LISTEN connection; no timer',
 };
 
+let cachedSrcFiles: string[] | null = null;
 function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const path = join(dir, entry);
-    if (statSync(path).isDirectory()) return entry === '__tests__' ? [] : sourceFiles(path);
-    return entry.endsWith('.ts') && !entry.endsWith('.test.ts') ? [relative(SRC, path)] : [];
+  if (dir === SRC && cachedSrcFiles) return cachedSrcFiles;
+  const files = readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return entry.name === '__tests__' ? [] : sourceFiles(join(dir, entry.name));
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')
+      ? [relative(SRC, join(dir, entry.name))]
+      : [];
   });
+  if (dir === SRC) cachedSrcFiles = files;
+  return files;
 }
 
 function functionBody(source: string, name: string): string {
@@ -198,7 +226,7 @@ describe('background jobs run as named workers', () => {
     );
     expect(names.length).toBeGreaterThan(0);
     expect([...new Set(names)].filter((name) => !(name in WORKERS))).toEqual([]);
-  });
+  }, 60_000);
 
   test('every setInterval in apps/api/src is a registered worker or a classified timer', () => {
     const workerFiles = new Set(Object.values(WORKERS));

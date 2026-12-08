@@ -171,6 +171,11 @@ interface TunnelAgentHooks {
    * fix. The agent has already stopped retrying by this point.
    */
   onTerminalClose?: (info: { code: number; reason: TerminalCloseReason }) => void;
+  /** The computer woke from sleep (a clock jump). Computer links redial at once. */
+  onWake?: () => void;
+  /** The grants changed (a sync or a revocation). Tells whether a grant still holds. */
+  /** `fileGrants`: every active filesystem grant after the change. */
+  onPermissionsChanged?: (granted: (permissionId: string) => boolean, fileGrants: LocalPermission[]) => void;
 }
 
 type TerminalCloseReason = 'credential-rejected' | 'replaced';
@@ -453,6 +458,7 @@ export class TunnelAgent {
       const permissions = (msg.params?.permissions || []) as LocalPermission[];
       this.permissionGuard.syncPermissions(permissions);
       log(`${c.green}●${c.reset}`, `Synced ${c.reset}${c.white}${permissions.length}${c.dim} permissions`);
+      this.permissionsChanged();
       return;
     }
 
@@ -472,6 +478,7 @@ export class TunnelAgent {
       if (permissionId) {
         this.permissionGuard.revokePermission(permissionId);
         log(`${c.yellow}○${c.reset}`, `Permission revoked: ${permissionId.slice(0, 12)}…`);
+        this.permissionsChanged();
       }
       return;
     }
@@ -495,6 +502,15 @@ export class TunnelAgent {
       await this.handleRpcRequest(msg as JsonRpcRequest);
       return;
     }
+  }
+
+  private permissionsChanged(): void {
+    try {
+      this.hooks.onPermissionsChanged?.(
+        (permissionId) => this.permissionGuard.getPermission(permissionId) !== null,
+        this.permissionGuard.permissionsFor('filesystem'),
+      );
+    } catch {}
   }
 
   /**
@@ -827,6 +843,7 @@ export class TunnelAgent {
         // A wake is a fresh start: backoff built up before the sleep must not delay it.
         this.reconnectAttempts = 0;
         this.forceReconnect('clock jump');
+        try { this.hooks.onWake?.(); } catch {}
       }
       else if (this.status === 'online' && now - this.lastPingAt > (this.options.livenessTimeoutMs ?? LIVENESS_TIMEOUT_MS)) {
         this.forceReconnect('liveness timeout');

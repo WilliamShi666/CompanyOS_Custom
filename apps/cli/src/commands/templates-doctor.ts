@@ -83,7 +83,7 @@ export async function runTemplatesDoctor(template: TemplateInfo, opts: { repo: s
     }
   }
   if (template.needs_dev_sandbox && state.needs.sandbox_templates.length === 0) {
-    checks.push({ name: 'dev image', state: 'fail', detail: 'kortix.yaml declares no sandbox template', fix: 'add sandbox.templates + sandbox.default to kortix.yaml (setup guide step 5)' });
+    checks.push({ name: 'dev image', state: 'fail', detail: 'kortix.yaml declares no environment with an image', fix: 'add an environments entry with image or dockerfile, and default_environment, to kortix.yaml (setup guide step 5)' });
   }
 
   if (opts.json) {

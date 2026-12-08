@@ -303,6 +303,11 @@ export function ReviewPage({
               }}
               // No segment bar under the deck: only the home indicator.
               bottomInset={Math.max(insets.bottom, 12)}
+              onShowDone={() => {
+                // Off Needs you the page is the list, with its segment bar.
+                haptics.selection();
+                setSegment('done');
+              }}
             />
           ) : (
           <ScrollView

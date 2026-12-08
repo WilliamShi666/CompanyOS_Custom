@@ -3,6 +3,7 @@ import { json, errors, auth } from '../../openapi';
 import { userAccountNameRows } from '../../iam/membership-read';
 import { accountRolesForUser } from '../../iam/read-models';
 import { reportSignupWithoutWorkspace } from './signup-event';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { isNoWorkspaceError } from '../../shared/no-workspace';
 import {
   PatPolicyError,
@@ -161,6 +162,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/me',
+    operationId: 'me.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: 'Identity probe for CLI + dashboard nav',
     ...auth,
@@ -204,7 +208,7 @@ accountsRouter.openapi(
   // whether to report the `user_signed_up` event.
   let memberships = await loadMemberships();
   if (memberships.length === 0 && authType === 'supabase') {
-    reportSignupWithoutWorkspace(userId);
+    reportSignupWithoutWorkspace(userId, analyticsSource(c));
   }
   if (authType === 'supabase' && userEmail) {
     await autoClaimPendingInvites(userId, userEmail);
@@ -260,6 +264,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'get',
     path: '/me/tokens',
+    operationId: 'me.tokens.list',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['accounts'],
     summary: 'List your personal keys',
     ...auth,
@@ -284,6 +291,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'delete',
     path: '/me/tokens/self',
+    operationId: 'me.tokens.revoke_self',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'local',
     tags: ['accounts'],
     summary: 'Revoke the personal key this request authenticated with',
     ...auth,
@@ -309,6 +319,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'delete',
     path: '/me/tokens/{tokenId}',
+    operationId: 'me.tokens.delete',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['accounts'],
     summary: 'Revoke one of your personal keys, or delete a revoked one',
     ...auth,
@@ -345,6 +358,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'get',
     path,
+    operationId: path === '/tokens' ? 'accounts.tokens.list' : 'tokens.list',
+    'x-kortix-action': ACCOUNT_ACTIONS.TOKEN_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['accounts'],
     summary: path === '/tokens' ? 'List CLI PATs for the active account' : 'List CLI PATs of a workspace',
     ...auth,
@@ -410,6 +426,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'post',
     path,
+    operationId: path === '/tokens' ? 'accounts.tokens.create' : 'tokens.create',
+    'x-kortix-action': ACCOUNT_ACTIONS.TOKEN_CREATE,
+    'x-kortix-exposure': 'human',
     tags: ['accounts'],
     summary: path === '/tokens' ? 'Mint a key (deprecated: mint workspace keys under /v1/workspaces/{workspaceId}/tokens)' : 'Mint a workspace key (plaintext returned once)',
     ...(path === '/tokens'
@@ -465,6 +484,9 @@ accountsRouter.openapi(
   createRoute({
     method: 'delete',
     path,
+    operationId: path === '/tokens/{tokenId}' ? 'accounts.tokens.delete' : 'tokens.delete',
+    'x-kortix-action': ACCOUNT_ACTIONS.TOKEN_REVOKE,
+    'x-kortix-exposure': 'human',
     tags: ['accounts'],
     summary: 'Revoke a PAT, or explicitly delete a revoked personal key',
     ...auth,

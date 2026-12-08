@@ -20,7 +20,8 @@ import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
-import { loadProjectForUser, resolveUserIdentities } from '../projects/surface';
+import { loadProjectForUser, projectCapabilityAllowed, resolveUserIdentities } from '../projects/surface';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -41,12 +42,14 @@ import {
   type FolderGrant,
   type FolderLevel,
   type FolderSubject,
+  FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
   folderAccess,
   folderAccessAtLeast,
   folderVisible,
   grantableFolder,
+  grantCounts,
   grantReaches,
   grantsCovering,
   pathWithinFolder,
@@ -75,7 +78,10 @@ import {
   openConflictRows,
   readDriveVolume,
   removeFolderGrant,
-  sessionFilesRefusalFor,
+  type SessionFacts,
+  planSessionDrives,
+  projectPrivateChannelFolders,
+  sessionFilesScopeFor,
   setFolderGrant,
   toDriveJson,
   userEmails,
@@ -115,9 +121,6 @@ import { versionAuthor, versionKind } from './version-labels';
 export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
 /** A block of the block upload, as storage takes it. */
 const UPLOAD_BLOCK_BYTES = 1024 * 1024;
-/** The empty file that holds an otherwise empty folder in place. */
-const FOLDER_MARKER = '.keep';
-
 type DriveContext = Context<AppEnv>;
 
 const AccessSchema = z.enum(['none', 'read', 'write', 'manage']);
@@ -239,8 +242,14 @@ interface Caller {
   userId: string;
   subject: FolderSubject;
   grants: FolderGrant[];
-  personalFolder: string;
+  /** The caller's own folder; null for a session that reaches only its own folders. */
+  personalFolder: string | null;
+  /** Set for a session token outside its person's own private session (`sessionCallerOn`). */
+  session?: { principalId: string; agentName: string };
 }
+
+// replica-local: one entry per in-flight request, dropped with the request.
+const sessionScopes = new WeakMap<Request, { sessionId: string; session: SessionFacts }>();
 
 /**
  * The name each person's own folder lists under: their display name, else
@@ -267,14 +276,65 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const userId = callerId(c);
   const projectId = drive.projectId!;
   if (!(await mayUseProject(c, projectId, 'read'))) fail(404, 'Files not found');
+  const scoped = sessionScopes.get(c.req.raw);
+  if (scoped) return sessionCallerOn(drive, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
+  // The project folder follows the rights the repository routes ask of this credential.
+  const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
   return {
     drive,
-    ...(await driveSubjectFor(drive, userId, (action) => mayUseProject(c, projectId, action), bound, human, () =>
-      usableDriveAgents(actor ?? null, projectId),
+    ...(await driveSubjectFor(
+      drive,
+      userId,
+      (action) => mayUseProject(c, projectId, action),
+      bound,
+      human,
+      () => usableDriveAgents(actor ?? null, projectId),
+      projectRights,
     )),
+  };
+}
+
+/**
+ * A session outside its person's own private session (shared, chat,
+ * scheduled, triggered): exactly the folders it mounts, at the mount's level,
+ * with no slot limit (as `kortix search` reads them). Its person's folders and
+ * an admin's reach never count. Every stored grant stays in `grants`, reaching
+ * nobody here, so a move or delete still sees a shared folder and asks for
+ * `manage`, which a session never has.
+ */
+async function sessionCallerOn(drive: DriveRow, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
+  const projectId = drive.projectId!;
+  if (session.projectId !== projectId) fail(404, 'Files not found');
+  const [plan, grants, privateChannelFolders] = await Promise.all([
+    planSessionDrives({
+      accountId: drive.accountId,
+      projectId,
+      sessionId,
+      bootingUserId: null,
+      agentName: session.agentName,
+      slots: Number.MAX_SAFE_INTEGER,
+    }),
+    listFolderGrants(drive),
+    projectPrivateChannelFolders(projectId),
+  ]);
+  const principalId = `session:${sessionId}`;
+  const reach: FolderGrant[] = plan.mounts.map((m) => ({
+    path: m.path,
+    level: m.readOnly ? 'read' : 'write',
+    principalType: 'agent',
+    principalId,
+    source: 'system',
+  }));
+  return {
+    drive,
+    userId,
+    grants: [...grants, ...reach],
+    personalFolder: null,
+    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade },
+    session: { principalId, agentName: session.agentName },
   };
 }
 
@@ -306,6 +366,7 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */
 function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   const access = folderAccess(path, caller.grants, caller.subject);
+  if (caller.session) needInSession(caller.session.agentName, path, access, level, folderVisible(path, caller.grants, caller.subject));
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
     fail(403, level === 'manage' ? 'You cannot change who has access to this folder' : level === 'write' ? 'You can only view this folder' : 'You cannot open this folder');
@@ -315,14 +376,41 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
 }
 
 /**
+ * {@link need} for a session that reaches only its own folders. The message
+ * names the fix (add the folder to the agent) and is the same for every path
+ * the session does not reach, so it says nothing about what exists there.
+ */
+function needInSession(agentName: string, path: string, access: FolderAccess, level: FolderLevel, visible: boolean): void {
+  if (level === 'manage' && access !== 'manage') {
+    fail(403, 'A session cannot change who has access to a folder. Ask a project admin to change it in Drive.', 'session_cannot_share');
+  }
+  if (folderAccessAtLeast(access, level)) return;
+  if (access === 'none' && !visible) {
+    fail(
+      404,
+      `This session does not reach ${path}. A shared, chat or scheduled session reaches only the folders added to its agent "${agentName}" and its thread's folder. ` +
+        `A project admin adds the folder in Drive (Share → agent "${agentName}") or runs \`kortix drive share <folder> --agent ${agentName} [--write]\` in their own session.`,
+      'folder_not_granted_to_agent',
+    );
+  }
+  if (level === 'write' && access === 'read') {
+    fail(
+      403,
+      `This session can only read ${path}: agent "${agentName}" has read access. A project admin gives it write access in Drive or with \`kortix drive share <folder> --agent ${agentName} --write\`.`,
+      'folder_read_only_for_agent',
+    );
+  }
+}
+
+/**
  * The shared Drives the caller reaches through an agent they may use: the
  * top-most folders granted to one of those agents, outside their own folder.
  */
 function sharedDrivesOf(caller: Caller): Array<{ path: string; access: FolderAccess }> {
   const paths = new Set<string>();
-  for (const g of caller.grants) {
+  for (const g of countingGrants(caller)) {
     if (g.principalType !== 'agent' || !grantReaches(g, { agentIds: caller.subject.agentIds })) continue;
-    if (pathWithinFolder(g.path, caller.personalFolder)) continue;
+    if (caller.personalFolder && pathWithinFolder(g.path, caller.personalFolder)) continue;
     paths.add(g.path);
   }
   return [...paths]
@@ -336,6 +424,15 @@ function privateFolders(caller: Pick<Caller, 'subject'>): PrivateChannelFolders 
   return caller.subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
 }
 
+/**
+ * The caller's grants that count (`grantCounts`): for a reader that walks the
+ * grants itself instead of asking `folderAccess`. A move, a delete and an
+ * unshare still read every stored grant in `caller.grants`.
+ */
+function countingGrants(caller: Pick<Caller, 'grants' | 'subject'>): FolderGrant[] {
+  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade));
+}
+
 /** Folders that hold the tree together: never moved, deleted or renamed. */
 function structural(path: string, caller: Caller): boolean {
   return (
@@ -345,9 +442,14 @@ function structural(path: string, caller: Caller): boolean {
     reservedRootInUse(path, privateFolders(caller)) ||
     personalFolderOf(path) === path ||
     privateChannelFolderOf(path, privateFolders(caller)) === path ||
-    path === caller.personalFolder
+    path === caller.personalFolder ||
+    // The project folder the import made, and its memory and apps folders; what is in them follows its access.
+    (!!caller.subject.projectFolderMade && PROJECT_FOLDER_STRUCTURE.includes(path))
   );
 }
+
+/** The project folder holds no stored grant: who reaches it follows repository access (drives/project-folder.ts). */
+const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
 
 function drivePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
   const path = normalizeDrivePath(raw);
@@ -415,11 +517,11 @@ const sameVersion = (a: string, b: string) => bareVersion(a) === bareVersion(b);
 const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? '';
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
-/** The agents a project declares that start sessions (subagents never own one). Best effort. */
+/** The agents a project declares. Best effort. */
 async function projectAgentNames(projectId: string): Promise<string[]> {
   try {
     const { listProjectAgents } = await import('../channels/slack/selection');
-    return (await listProjectAgents(projectId)).filter((a) => a.mode !== 'subagent').map((a) => a.name);
+    return (await listProjectAgents(projectId)).map((a) => a.name);
   } catch (err) {
     logger.warn('[drives] reading the project agents failed:', { error: err instanceof Error ? err.message : String(err) });
     return [];
@@ -431,13 +533,15 @@ export const drivesApp = makeOpenApiApp<AppEnv>();
 drivesApp.use('*', combinedAuth);
 // A sandbox token names no person, so it has no folder access to act with.
 drivesApp.use('*', rejectSandboxTokens);
-// A session token acts as the person who started the session, and only in
-// their own private session (`sessionFilesRefusal`).
+// A session token acts as the person who started the session in their own
+// private session; in any other session it reaches only the folders the
+// session mounts (`sessionFilesScope`, `sessionCallerOn`).
 drivesApp.use('*', async (c, next) => {
   const sessionId = c.get('sessionId');
   if (c.get('authType') === 'pat' && sessionId) {
-    const refusal = await sessionFilesRefusalFor(sessionId, c.get('userId') ?? null);
-    if (refusal) fail(403, refusal);
+    const found = await sessionFilesScopeFor(sessionId, c.get('userId') ?? null);
+    if (!found) fail(403, 'Only a session a person started can use Files');
+    if (found.scope === 'session') sessionScopes.set(c.req.raw, { sessionId, session: found.session });
   }
   await next();
 });
@@ -447,6 +551,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/',
+    operationId: 'drives.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'The project’s Files',
     description: 'Creates the project’s drive and the caller’s own folder (`/Users/<name>`) on first use.',
@@ -546,6 +653,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/usage',
+    operationId: 'drives.usage.list',
+    'x-kortix-action': 'billing.read',
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Files storage of an account, per project',
     description:
@@ -601,6 +711,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/usage',
+    operationId: 'drives.usage.get',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'What the project’s Files hold, and their limits',
     description:
@@ -613,7 +726,7 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const drive = caller.drive;
     const limits = await driveLimitsFor(drive.accountId);
-    const candidates = [...new Set([caller.personalFolder, ...caller.grants.map((g) => g.path)])].filter(
+    const candidates = [...new Set([caller.personalFolder, ...countingGrants(caller).map((g) => g.path)])].filter(
       (p): p is string => !!p && p !== '/' && p !== USERS_DIR && folderAccess(p, caller.grants, caller.subject) !== 'none',
     );
     const [usage, account, sizes] = await Promise.all([
@@ -652,6 +765,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/files',
+    operationId: 'drives.files.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List a folder',
     description: 'Only what the caller may see. Folders shared with the caller appear even before anything was written to them.',
@@ -662,6 +778,8 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const { drive, grants, subject } = caller;
+    // A folder that exists only as a grant, and the shared badge, follow the grants that count.
+    const counting = countingGrants(caller);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
     // A folder on the way to one the caller may read opens for traversal even
     // without access of its own (`/Users` for someone with a share in another
@@ -675,7 +793,7 @@ drivesApp.openapi(
         (volume) =>
           listVolumeFiles(volume, path, false).catch((err) => {
             // A person's own folder, or a shared one, before its first write.
-            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, grants)) {
+            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, counting)) {
               return [];
             }
             throw err;
@@ -693,14 +811,14 @@ drivesApp.openapi(
     // Agent Drive before its first write): shown, so the tree can be walked to them.
     const seen = new Set(entries.map((e) => e.path));
     const virtual = new Set<string>();
-    for (const g of grants) {
+    for (const g of counting) {
       if (!pathWithinFolder(g.path, path) || g.path === path) continue;
       const child = `${path === '/' ? '' : path}/${g.path.slice(path === '/' ? 1 : path.length + 1).split('/')[0]}`;
       if (!seen.has(child)) virtual.add(child);
     }
     if (path === '/' && !seen.has(USERS_DIR)) virtual.add(USERS_DIR);
     for (const v of virtual) entries.push({ path: v, name: baseName(v), type: 'dir', size: 0, mtime: 0 });
-    const sharedPaths = new Set(grants.filter((g) => g.source !== 'system').map((g) => g.path));
+    const sharedPaths = new Set(counting.filter((g) => g.source !== 'system').map((g) => g.path));
     // A person's own folder is named by their handle (`/Users/ana.lima`); it lists under their name.
     const personNames = path === USERS_DIR ? await personalFolderNames(grants, entries.map((e) => e.path)) : null;
     // A private channel's folder is named by its id (`/Channels/<space_id>`); it lists under `#<slug>`.
@@ -730,6 +848,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/files/content',
+    operationId: 'drives.files.content.get',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Download a file',
     description: 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`.',
@@ -771,6 +892,9 @@ drivesApp.openapi(
   createRoute({
     method: 'put',
     path: '/{driveId}/files/content',
+    operationId: 'drives.files.content.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Upload a file',
     description: `Raw request body, at most ${MAX_DRIVE_UPLOAD_BYTES} bytes (413 \`payload_too_large\`). Replaces an existing file at the path. With \`If-Match\` (the ETag the file was downloaded with), a file changed since then is refused with 409 \`file_changed\`. A file that does not fit the Files limits (\`GET …/usage\`) is refused before its bytes are read: 403 \`storage_limit_exceeded\` (\`limit\`: \`project_bytes\` or \`account_bytes\`, with \`max\`, \`used\`, \`requested\`), 413 \`file_too_large\` (\`limit: file_bytes\`); a write into a folder sessions mount that would take it past the folder-mount cap answers 422 \`sub_path_too_large\`; busy storage answers 429 with \`Retry-After\`.`,
@@ -852,6 +976,9 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/files/upload',
+    operationId: 'drives.files.uploads.create',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Start a block upload',
     description:
@@ -916,6 +1043,9 @@ drivesApp.openapi(
   createRoute({
     method: 'put',
     path: '/{driveId}/files/upload/{uploadId}/blocks/{sha}',
+    operationId: 'drives.files.uploads.blocks.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Send one block of a block upload',
     description: 'Raw request body, at most 1 MiB; its sha256 must equal `sha`. Safe to send again.',
@@ -943,6 +1073,9 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/files/upload/{uploadId}/commit',
+    operationId: 'drives.files.uploads.commit',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Commit a block upload',
     description: 'Lands the whole file at once, once every block storage lacked was sent. Safe to send again: a commit that landed answers the same.',
@@ -975,6 +1108,9 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/files/mkdir',
+    operationId: 'drives.files.mkdir',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Create a folder',
     description: 'A new top-level folder needs a project admin; inside a folder, write access to it.',
@@ -1004,9 +1140,14 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/files/move',
+    operationId: 'drives.files.move',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Move or rename a file or folder',
-    description: 'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it.',
+    description:
+      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, so a shared folder never moves into the project folder (`/Project`): 409 `project_folder_not_shareable`. ' +
+      '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).',
     ...auth,
     request: {
       params: DriveParams,
@@ -1034,6 +1175,14 @@ drivesApp.openapi(
     }
     // Moving a shared folder changes who can reach it: only someone who may change its sharing.
     if (caller.grants.some((g) => g.source !== 'system' && pathWithinFolder(g.path, from))) need(caller, from, 'manage');
+    // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
+    if (caller.grants.some((g) => g.grantId && pathWithinFolder(g.path, from)) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+      fail(
+        409,
+        `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
+        PROJECT_FOLDER_NOT_SHAREABLE,
+      );
+    }
     const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound));
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) });
@@ -1045,9 +1194,14 @@ drivesApp.openapi(
   createRoute({
     method: 'delete',
     path: '/{driveId}/files',
+    operationId: 'drives.files.delete',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Delete a file or folder',
-    description: 'A folder with contents needs `recursive=true`. Its sharing goes with it.',
+    description:
+      'A folder with contents needs `recursive=true`. Its sharing goes with it. ' +
+      '`/Project`, `/Project/Memory` and `/Project/Apps` are never deleted once the project folder import made them (400); what is in them is.',
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string(), recursive: z.string().optional() }) },
     responses: {
@@ -1105,9 +1259,14 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/access',
+    operationId: 'drives.access.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Who has access to a folder',
-    description: 'The grants on the folder and the ones it inherits from folders above it.',
+    description:
+      'The grants on the folder and the ones it inherits from folders above it. ' +
+      '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on.',
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string() }) },
     responses: {
@@ -1122,12 +1281,14 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
     const access = path === '/' ? folderAccess('/', caller.grants, caller.subject) : need(caller, path, 'read');
-    const covering = grantsCovering(path, caller.grants, privateFolders(caller));
+    const covering = grantsCovering(path, caller.grants, privateFolders(caller)).filter((g) => g.principalId !== caller.session?.principalId);
     const labels = await grantLabels(caller.drive, covering);
+    // The project folder is never shared (`PUT` answers `project_folder_not_shareable`); read only for a path in it.
+    const grantable = grantableFolder(path, privateFolders(caller)) && !(await projectFolderOwnsPath(caller.drive.projectId!, path));
     return c.json({
       path,
       access,
-      grantable: grantableFolder(path, privateFolders(caller)),
+      grantable,
       grants: covering.map((g) => ({
         grantId: g.grantId!,
         path: g.path,
@@ -1147,6 +1308,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/admin-reads',
+    operationId: 'drives.admin_reads.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Admins who opened a person\'s own folder',
     description:
@@ -1197,11 +1361,15 @@ drivesApp.openapi(
   createRoute({
     method: 'put',
     path: '/{driveId}/access',
+    operationId: 'drives.access.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Share a folder',
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. 403 `feature_disabled` while `shared_drives` is off. ' +
-      'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project.',
+      'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project. ' +
+      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on: its access follows repository access.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: {
@@ -1214,6 +1382,14 @@ drivesApp.openapi(
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
     const path = drivePath(body.path, { allowRoot: false });
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
+    // Read only for a path in the project folder: sharing elsewhere runs no new query.
+    if (await projectFolderOwnsPath(caller.drive.projectId!, path)) {
+      fail(
+        400,
+        `Kortix manages who reaches ${PROJECT_FOLDER_DIR}: it follows repository access, so no folder in it is shared. Share a folder outside it.`,
+        PROJECT_FOLDER_NOT_SHAREABLE,
+      );
+    }
     need(caller, path, 'manage');
     const { drive } = caller;
     if (!(await sharedDrivesOn(drive.projectId!))) return c.json(featureDisabledBody('shared_drives'), 403);
@@ -1243,6 +1419,9 @@ drivesApp.openapi(
   createRoute({
     method: 'delete',
     path: '/{driveId}/access/{grantId}',
+    operationId: 'drives.access.delete',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Stop sharing a folder with someone',
     description: 'Running sessions that no longer reach the folder lose it at once; later ones never mount it.',
@@ -1306,6 +1485,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     own: null,
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
+    projectFolderMade: caller.subject.projectFolderMade,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>
@@ -1336,6 +1516,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/mounts',
+    operationId: 'drives.mounts.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'The folders every session mounts',
     description:
@@ -1351,6 +1534,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/agents/{agentName}/mounts',
+    operationId: 'drives.agents.mounts.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'The folders an agent mounts',
     description:
@@ -1369,6 +1555,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/principals',
+    operationId: 'drives.principals.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Who a folder can be shared with',
     description: 'The account’s people and teams the caller may see, and the project’s agents.',
@@ -1412,6 +1601,9 @@ drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/conflicts',
+    operationId: 'drives.conflicts.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List open conflict copies',
     description:
@@ -1441,6 +1633,9 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/conflicts/{conflictId}/dismiss',
+    operationId: 'drives.conflicts.dismiss',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Dismiss a conflict notice',
     description: 'Hides the notice and keeps the copy.',
@@ -1496,11 +1691,46 @@ async function refuseRestoreAcrossPrivateChannels(caller: Caller, versionId: str
   }
 }
 
+/**
+ * A restore rewrites the project folder with the rest of Files: once the
+ * import made it (drives/project-folder.ts), only a caller who may write it
+ * restores (403 `restore_crosses_project_folder`). With `config_volume` off
+ * nobody writes it, so nobody restores until the flag is on again.
+ */
+function refuseRestoreAcrossProjectFolder(caller: Caller): void {
+  if (!caller.subject.projectFolderMade) return;
+  if (folderAccessAtLeast(folderAccess(PROJECT_FOLDER_DIR, caller.grants, caller.subject), 'write')) return;
+  fail(
+    403,
+    `Restoring Files would rewrite ${PROJECT_FOLDER_DIR}, which you cannot write: it follows repository access. Ask someone who may push the workspace's repository.`,
+    'restore_crosses_project_folder',
+  );
+}
+
+/**
+ * A restore rewrites every person's own folder too (`/Users/<name>`). Those
+ * are private from admins unless the account's owner turned on oversight
+ * (`subject.adminPeople`), so without it an admin may restore only a Drive
+ * that holds no other person's folder (403 `restore_crosses_people_folders`).
+ */
+function refuseRestoreAcrossPeopleFolders(caller: Caller): void {
+  if (caller.subject.adminPeople) return;
+  const othersFolder = caller.grants.some(
+    (g) => g.source === 'system' && g.principalType === 'user' && personalFolderOf(g.path) === g.path && g.path !== caller.personalFolder,
+  );
+  if (othersFolder) {
+    fail(403, "Restoring Files would rewrite other people's own folders. A workspace owner can let admins open them in Workspace settings → General.", 'restore_crosses_people_folders');
+  }
+}
+
 // GET /v1/drives/:driveId/versions
 drivesApp.openapi(
   createRoute({
     method: 'get',
     path: '/{driveId}/versions',
+    operationId: 'drives.versions.list',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List the project’s Files versions, newest first',
     description: 'Project admins only: a version is the whole drive.',
@@ -1532,11 +1762,16 @@ drivesApp.openapi(
   createRoute({
     method: 'post',
     path: '/{driveId}/restore',
+    operationId: 'drives.restore',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Restore the project’s Files to a version',
     description:
       'Project admins only. Adds a new version whose files equal the chosen one. Later versions stay in the history. ' +
-      'With a private channel in the project: an admin outside one gets 403 and a version older than a private channel’s last change gets 409, both `restore_crosses_private_channel`.',
+      'With a private channel in the project: an admin outside one gets 403 and a version older than a private channel’s last change gets 409, both `restore_crosses_private_channel`. ' +
+      'While the Drive holds another person’s own folder, an admin without the account’s oversight policy gets 403 `restore_crosses_people_folders`. ' +
+      'Once the project folder import made `/Project`: an admin who cannot write it gets 403 `restore_crosses_project_folder`.',
     ...auth,
     request: {
       params: DriveParams,
@@ -1550,7 +1785,9 @@ drivesApp.openapi(
     const { versionId } = c.req.valid('json') as { versionId: string };
     if (versionId === 'head' || !/^[A-Za-z0-9_-]{1,128}$/.test(versionId)) fail(400, 'Invalid version');
     const versionNotFound = (): never => fail(404, 'Version not found');
+    refuseRestoreAcrossProjectFolder(caller);
     await refuseRestoreAcrossPrivateChannels(caller, versionId, versionNotFound);
+    refuseRestoreAcrossPeopleFolders(caller);
     try {
       await readDriveVolume(caller.drive, (volume) => restoreVolume(volume, versionId), versionNotFound);
     } catch (err) {

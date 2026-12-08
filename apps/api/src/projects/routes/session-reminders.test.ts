@@ -10,6 +10,7 @@ import * as realAccess from '../lib/access';
 import * as realAgentAccess from '../lib/agent-access';
 import * as realReminders from '../lib/session-reminders';
 import * as realWatchers from '../lib/trigger-watchers';
+import * as realScheduling from '../lib/http-trigger-scheduling';
 
 const ACCOUNT_ID = '7a100000-0000-4000-a000-000000000001';
 const PROJECT_ID = '7a200000-0000-4000-a000-000000000001';
@@ -44,6 +45,11 @@ mock.module('../lib/session-reminders', () => ({
     return { row: { slug: input.spec.slug } };
   },
   serializeSessionReminder: (row: { slug: string }) => ({ id: row.slug }),
+}));
+// The create answers with `scheduling`, which reads the pause switches: not what this file is about.
+mock.module('../lib/http-trigger-scheduling', () => ({
+  ...realScheduling,
+  triggerSchedulingState: async () => ({ paused: false, account_paused: false, project_paused: false, exempt: false, can_resume_account: true, can_resume_project: true, can_exempt: true }),
 }));
 mock.module('../lib/trigger-watchers', () => ({
   ...realWatchers,

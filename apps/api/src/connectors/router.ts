@@ -25,7 +25,7 @@ import {
   registerDiscoverDetailRoutes,
   registerDiscoverRoutes,
 } from './routes/catalogues';
-import { registerConnectRoutes, registerPipedreamWebhookRoutes } from './routes/connect';
+import { registerConnectRoutes } from './routes/connect';
 import {
   registerGatewayCallRoutes,
   registerGatewayCatalogRoutes,
@@ -61,7 +61,6 @@ export function createConnectorRouter(deps: ConnectorRouterDeps): OpenAPIHono {
   registerConnectorSettingsRoutes(app, deps);
   registerConnectRoutes(app, deps);
   registerProjectPolicyRoutes(app, deps);
-  registerPipedreamWebhookRoutes(app, deps);
 
   return app;
 }

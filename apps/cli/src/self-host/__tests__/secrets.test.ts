@@ -35,8 +35,8 @@ describe('secrets-registry pure helpers', () => {
     expect(platinum.required).toBe(true);
     expect(platinum.kind).toBe('operator');
     expect(platinum.masked).toBe('plt…mnop');
-    // Daytona is a legacy fallback: listed, never required. E2B is gone.
-    expect(sandboxGroup.rows.find((r) => r.key === 'DAYTONA_API_KEY')?.required).toBe(false);
+    // Platinum is the only provider: Daytona and E2B are gone.
+    expect(sandboxGroup.rows.some((r) => r.key.startsWith('DAYTONA_'))).toBe(false);
     expect(sandboxGroup.rows.some((r) => r.key.startsWith('E2B_'))).toBe(false);
 
     const llmGroup = groups.find((g) => g.category === 'llm')!;
@@ -100,7 +100,7 @@ describe('secrets-registry pure helpers', () => {
     // KORTIX_APP_REPLICAS, so hand-setting it is refused for the same reason.
     expect(isUpdaterManagedKey('KORTIX_INSTANCE_DIR')).toBe(true);
     expect(isUpdaterManagedKey('OPENROUTER_API_KEY')).toBe(false);
-    expect(isUpdaterManagedKey('DAYTONA_API_KEY')).toBe(false);
+    expect(isUpdaterManagedKey('PLATINUM_API_KEY')).toBe(false);
   });
 });
 
@@ -171,15 +171,28 @@ describe('missingRequiredSecrets', () => {
     expect(gitProviderConfigured(env)).toBe(false);
   });
 
-  test('an operator on the legacy Daytona fallback with its key reports nothing missing', () => {
+  test('an instance whose env still names Daytona gets one message to switch to Platinum, even with its old key', () => {
     const env = baseEnv({ ALLOWED_SANDBOX_PROVIDERS: 'daytona', DAYTONA_API_KEY: 'dtn_live_key' });
-    expect(missingRequiredSecrets(env)).toEqual([]);
-    expect(sandboxProviderConfigured(env)).toBe(true);
+    expect(sandboxProviderConfigured(env)).toBe(false);
+    expect(missingRequiredSecrets(env)).toEqual([
+      {
+        label: 'Agent sandbox runtime: Kortix no longer supports "daytona". Switch this instance to Platinum',
+        hint: 'kortix self-host env set ALLOWED_SANDBOX_PROVIDERS=platinum PLATINUM_API_KEY=<key>',
+      },
+    ]);
+  });
+
+  test('a Platinum key does not hide a retired provider still named in ALLOWED_SANDBOX_PROVIDERS', () => {
+    const env = baseEnv({ ALLOWED_SANDBOX_PROVIDERS: 'daytona,platinum', PLATINUM_API_KEY: 'plt_live_key' });
+    expect(missingRequiredSecrets(env).map((m) => m.hint)).toEqual([
+      'kortix self-host env set ALLOWED_SANDBOX_PROVIDERS=platinum PLATINUM_API_KEY=<key>',
+    ]);
   });
 
   test('a stale E2B selection is not a configured sandbox provider (E2B support is discontinued)', () => {
     const env = baseEnv({ ALLOWED_SANDBOX_PROVIDERS: 'e2b', E2B_API_KEY: 'e2b_live_key' });
     expect(sandboxProviderConfigured(env)).toBe(false);
+    expect(missingRequiredSecrets(env)[0]?.label).toContain('no longer supports "e2b"');
   });
 
   test('a fully-configured env (Platinum + GitHub PAT + OpenRouter) also reports nothing missing', () => {

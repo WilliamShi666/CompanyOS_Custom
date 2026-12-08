@@ -68,6 +68,9 @@ export function registerArtifactFolderRoutes() {
     createRoute({
       method: "get",
       path: "/{workspaceId}/artifacts/folders",
+      operationId: "artifacts.folders.list",
+      "x-kortix-action": "project.artifact.read",
+      "x-kortix-exposure": "agent",
       tags: ["artifacts"],
       summary: "List gallery folders",
       ...auth,
@@ -96,6 +99,9 @@ export function registerArtifactFolderRoutes() {
     createRoute({
       method: "post",
       path: "/{workspaceId}/artifacts/folders",
+      operationId: "artifacts.folders.create",
+      "x-kortix-action": "project.artifact.write",
+      "x-kortix-exposure": "agent",
       tags: ["artifacts"],
       summary: "Create a gallery folder",
       ...auth,
@@ -131,11 +137,14 @@ export function registerArtifactFolderRoutes() {
       createRoute({
         method,
         path: "/{workspaceId}/artifacts/folders/{folderId}",
+        operationId: method === "patch" ? "artifacts.folders.update" : "artifacts.folders.delete",
+        "x-kortix-action": "project.artifact.write",
+        "x-kortix-exposure": "agent",
         tags: ["artifacts"],
         summary:
           method === "patch"
             ? "Rename a gallery folder, change its icon, or move it into another folder"
-            : "Delete a gallery folder; its subfolders and artifacts move up one level",
+            : "Delete a gallery folder; its subfolders, artifacts and Apps move up one level",
         ...auth,
         request: {
           params: FolderParams,

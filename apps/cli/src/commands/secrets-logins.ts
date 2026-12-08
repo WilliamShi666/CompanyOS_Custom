@@ -11,6 +11,10 @@
  * into the form. It speaks `agent-browser.plugin.v1` on stdio and prints
  * nothing else to stdout. agent-browser hides a plugin's error text, so the
  * last refusal is kept in a file that `kortix secrets logins` shows.
+ *
+ * The same plugin is the session browser's provider (`browser.launch`,
+ * `browser.close`: ./browser-provider.ts), used when the box runs with
+ * `AGENT_BROWSER_PROVIDER=kortix` (the workspace flag `platinum_browser`).
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,6 +27,7 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, status } from '../style.ts';
+import { browserProviderClose, browserProviderLaunch } from './browser-provider.ts';
 
 const PROTOCOL = 'agent-browser.plugin.v1';
 /** A refusal older than this is not shown: it is about another attempt. */
@@ -118,8 +123,8 @@ async function readStdin(): Promise<string> {
 }
 
 /**
- * One `agent-browser.plugin.v1` exchange: `plugin.manifest` or
- * `credential.resolve`. Always exits 0 with exactly one JSON object on stdout;
+ * One `agent-browser.plugin.v1` exchange: `plugin.manifest`,
+ * `credential.resolve`, `browser.launch` or `browser.close`. Always exits 0 with exactly one JSON object on stdout;
  * a refusal is `success: false` and its reason goes to stderr and the
  * last-error file, never the password.
  */
@@ -140,10 +145,15 @@ export async function secretsBrowserPlugin(opts: CtxOpts): Promise<number> {
       success: true,
       manifest: {
         name: 'kortix',
-        capabilities: ['credential.read'],
-        description: 'Kortix website logins: types a saved login without showing it to the agent',
+        capabilities: ['credential.read', 'browser.provider'],
+        description: 'Kortix website logins (types a saved login without showing it to the agent) and the session’s Agent browser',
       },
     });
+    return 0;
+  }
+  if (envelope.type === 'browser.launch' || envelope.type === 'browser.close') {
+    const request = envelope.request ?? {};
+    reply(await (envelope.type === 'browser.launch' ? browserProviderLaunch(request, opts) : browserProviderClose(request, opts)) as unknown as Record<string, unknown>);
     return 0;
   }
   if (envelope.type !== 'credential.resolve') {

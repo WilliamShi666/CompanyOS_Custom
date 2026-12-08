@@ -19,12 +19,12 @@ import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { EntityAvatar } from '../../../primitives/entity-avatar';
 import { OpenAI } from '../../../internal/icons/open-ai';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty } from '../../../primitives/settings-row';
 import { SettingsSectionHeader } from '../../../primitives/settings-section-header';
 import { Skeleton } from '../../../primitives/skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
-import { EmptyState } from '../../../primitives/empty-state';
 import { ErrorState } from '../../../primitives/error-state';
-import { AccessList, AccessRow } from '../../../access/access';
+import { AccessRow } from '../../../access/access';
 import { useTranslations } from '../../../i18n';
 import { listOAuthGrants, revokeOAuthGrant, type OAuthGrant } from '@kortix/sdk';
 import { PlugsConnectedIcon, ProhibitIcon } from '@phosphor-icons/react';
@@ -83,7 +83,7 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
     <section className="space-y-3 pt-4">
       <SettingsSectionHeader title={t('title')} />
       {grantsQuery.isLoading ? (
-        <Skeleton className="h-14 rounded-md" />
+        <Skeleton className="h-14 rounded-lg sm:-mx-4" />
       ) : grantsQuery.isError ? (
         <ErrorState
           size="sm"
@@ -96,12 +96,16 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
           }
         />
       ) : grants.length === 0 ? (
-        <EmptyState icon={PlugsConnectedIcon} size="sm" title={t('emptyTitle')} description={t('emptyDescription')} />
+        <SettingsEmpty>{t('emptyTitle')}</SettingsEmpty>
       ) : (
-        <AccessList>
+        // The settings card, as the key list above it: it hangs 16px into the
+        // gutter and each row pads 16px, so the app marks start on the section
+        // title's left edge (the keyline).
+        <ul className={SETTINGS_ROW_GROUP_CLASS}>
           {grants.map((grant) => (
             <AccessRow
               key={grant.client_id}
+              className="rounded-none border-0 bg-transparent"
               leading={
                 isOpenAiApp(grant) ? (
                   <span
@@ -116,7 +120,7 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
               title={grant.name}
               badges={
                 grant.self_registered ? (
-                  <Badge variant="update" size="sm">
+                  <Badge variant="update">
                     {t('unverified')}
                   </Badge>
                 ) : undefined
@@ -138,7 +142,7 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
               pending={revokeMutation.isPending && revokeTarget?.client_id === grant.client_id}
             />
           ))}
-        </AccessList>
+        </ul>
       )}
 
       <ConfirmDialog

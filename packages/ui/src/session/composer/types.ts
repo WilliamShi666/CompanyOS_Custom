@@ -48,7 +48,7 @@ export type AttachedFile =
  * `person`: a member of a space (`@` menu inside a space only); it leaves the composer as plain `@token` text.
  * `drive`: a file in the project's Drive. `label` is its name, `value` its Drive path.
  */
-export type MentionKind = 'file' | 'agent' | 'session' | 'person' | 'drive';
+export type MentionKind = 'file' | 'agent' | 'session' | 'person' | 'drive' | 'app' | 'artifact' | 'review';
 
 /**
  * Every kind of chip the editor document can hold.

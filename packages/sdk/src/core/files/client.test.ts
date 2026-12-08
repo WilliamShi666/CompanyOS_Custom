@@ -165,6 +165,26 @@ test('deleteFile/mkdir/renameFile throw ApiError (with status) on a daemon failu
   await expect(F.renameFile('/workspace/a', '/workspace/b')).rejects.toBeInstanceOf(ApiError);
 });
 
+test('a refusal in the API envelope `{ error: true, message }` reads as its message, never "true"', async () => {
+  globalThis.fetch = mock(async () =>
+    new Response(JSON.stringify({ error: true, message: 'Not authorized to access this session', status: 403 }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    }),
+  ) as unknown as typeof fetch;
+  await expect(F.readBlob('/workspace/a.txt')).rejects.toMatchObject({
+    status: 403,
+    message: 'Not authorized to access this session',
+  });
+  await expect(F.listFiles('/workspace')).rejects.toMatchObject({ message: 'Not authorized to access this session' });
+  await expect(F.mkdir('/workspace/y')).rejects.toMatchObject({
+    message: 'Mkdir failed (403): Not authorized to access this session',
+  });
+  await expect(F.uploadFile(new Blob(['x']), '/workspace/a.txt')).rejects.toMatchObject({
+    message: 'Upload failed (403): Not authorized to access this session',
+  });
+});
+
 // ── explicit baseUrl param (internal plumbing for `kortix.session(pid, sid).files`)
 
 test('every op accepts an explicit trailing baseUrl, overriding the module-global active sandbox', async () => {

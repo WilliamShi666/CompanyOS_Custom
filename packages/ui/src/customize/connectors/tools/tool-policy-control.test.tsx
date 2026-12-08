@@ -33,6 +33,17 @@ describe('ToolPolicyControl', () => {
     expect(picked).toEqual([]);
   });
 
+  test('an always-ask tool offers only Default and Block: Allow and Ask are disabled', () => {
+    const markup = render(
+      <ToolPolicyControl value="default" onChange={() => {}} label="a" alwaysAsksReason="always asks" defaultLabel="Default · always asks" />,
+    );
+    const disabled = (label: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${label}<`).test(markup);
+    expect(disabled('Allow')).toBe(true);
+    expect(disabled('Ask')).toBe(true);
+    expect(disabled('Block')).toBe(false);
+    expect(disabled('Default · always asks')).toBe(false);
+  });
+
   test('the chosen action is the only pressed segment, in its own tint', () => {
     const markup = render(
       <ToolPolicyControl value="block" onChange={() => {}} label="Permission for a" />,

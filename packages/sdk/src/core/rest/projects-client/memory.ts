@@ -1,6 +1,7 @@
 // Memory — `/v1/projects/:id/memory/*` (apps/api/src/projects/routes/project-memory.ts).
 // Memory is the Markdown files of the project's Drive. A layer is one folder:
-// the project's Company memory (key `company`, `/Company/Memory`), one
+// workspace memory (key `company`: the project folder's `/Project/Memory`,
+// flag `config_volume` on; 404 with it off), one
 // channel's (key = the space id, `/Company/Channels/<slug>/Memory`) or one
 // DM's (key = the space id: the owner's `/Users/<person>/Memory`, its agent
 // folder `Memory/<agent>` first), or the caller's My Kortix memory (key

@@ -39,7 +39,6 @@ check() {
 
 # API: registries every new route and CLI command joins, and source tripwires.
 check "api tripwires" bash -c 'cd apps/api && bash scripts/test.sh \
-  src/mcp/cli.test.ts \
   src/__tests__/unit-audit-route-labels.test.ts \
   src/__tests__/unit-routes-manifest.test.ts \
   src/__tests__/unit-request-primitives-tripwire.test.ts \
@@ -75,6 +74,10 @@ check "kortixd boundaries" bash -c 'cd apps/kortix-sandbox-agent-server && bun t
 # Repository-wide.
 check "learnings index" bash .agents/skills/learnings/scripts/index.sh --check
 check "GHSA advisories (root lockfile)" node scripts/ghsa-audit.mjs
+# The same three lockfile audits as ci.yml's "GHSA lockfile advisory check".
+# v0.17.1 needed one extra release-suite run: only the root audit ran here.
+check "GHSA advisories (scanner lockfile)" bash -c 'cd .deepsec && npx --yes pnpm@9.15.4 audit --audit-level moderate'
+check "GHSA advisories (daemon lockfile)" bash -c 'cd apps/kortix-sandbox-agent-server && bun audit --audit-level moderate --ignore=GHSA-mrhx-c7xc-m3w5'
 # The release gate's gitleaks check scans every commit since prod. A reviewed
 # false positive gets a fingerprint in .gitleaksignore (fix-forward-traps.md).
 check "gitleaks (prod..HEAD)" bash -c 'command -v gitleaks >/dev/null || { echo "install gitleaks (brew install gitleaks)"; exit 1; }

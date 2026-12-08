@@ -82,12 +82,44 @@ secret since the staging ECS frontend was removed, so keep it in place.
 
 ### Sandbox compute placement
 
-When available, a project's `us_region` flag places newly provisioned Platinum
-sandboxes in `KORTIX_PLATINUM_US_REGION`. API, database, and S3 archive regions
-do not override that compute preference. Disabling the flag uses the provider's
-home region; existing sandboxes retain their placement, including on restart.
-`KORTIX_PLATINUM_US_REGION_DEFAULT=true` turns the flag on for every project
-that has made no choice. Only dev sets it (`deploy-dev.yml`).
+A workspace's region (`eu` or `us`: the `us_region` feature flag "US
+sandboxes", `GET|PATCH /v1/workspaces/:id/region`) places its
+Files and its new Platinum sandboxes. `us` is `KORTIX_PLATINUM_US_REGION`;
+unset, the deployment offers Europe alone and the flag is unavailable. API,
+database, and S3 archive regions do not follow it. The region changes only
+until the workspace has Files or sessions; existing sandboxes retain their
+placement, including on restart. `KORTIX_PLATINUM_US_REGION_DEFAULT=true` makes
+`us` the default of every workspace that has made no choice. Only dev sets it
+(`deploy-dev.yml`).
+
+### Config volume and change request flags
+
+The per-project flag `config_volume` (workspace config on one versioned Platinum
+volume instead of git) is operator-only and off by default. On, the API imports
+the workspace config into its volume, and a read without a version id goes to the
+volume once it holds a version (`apps/api/src/projects/config-source/index.ts`).
+New sessions read their config from it, and files and history answers name the
+store that served them (`source`). `KORTIX_CONFIG_VOLUMES=on` turns it on for
+every project that has made no choice. `KORTIX_CONFIG_VOLUMES=off` is the kill
+switch: the flag resolves off for every project, whatever is stored. Unset
+leaves it to each project. Any other value counts as unset. No deployment sets
+the variable.
+
+The per-project flag `change_request_automerge` is operator-only and off by default.
+It has no environment switch. On, a change request an agent session opens from
+its own branch merges by itself, at create and after each push through the Git
+proxy, when the agent holds `project.config.automerge`
+(`apps/api/src/projects/change-request-automerge.ts`).
+
+The per-project flag `change_request_lifecycle` is operator-only and off by default.
+It has no environment switch. On, a change request an agent session opens is
+refused at create when its `kortix.yaml` does not validate or it conflicts with
+its base branch. A session that opens again while a request it opened itself
+is open updates that request (`200`, `updated: true`). The worker job
+`change-request-expiry` closes a request a session opened itself after 7 days
+without activity; a person's request never expires
+(`apps/api/src/projects/change-request-lifecycle.ts`,
+`apps/api/src/projects/change-request-expiry.ts`).
 
 ### Stateless sandboxes
 
@@ -105,15 +137,15 @@ that already has a volume keeps it whatever the value is later.
 A project's Files (its drive) are a Platinum volume, and a box mounts only
 volumes of its own region (`409 volume_in_other_region` otherwise). So:
 
-- A drive is created in the region the project's `us_region` flag names then,
+- A drive is created in the region the workspace's region setting names then,
   and records it in `kortix.drives.platinum_volume_region` (null = home). Every
   Files call goes to that region's control plane.
 - With Files on, every new box of the project runs where its drive lives,
-  whatever the flag says now (`platform/services/sandbox-region.ts`
+  whatever the setting says now (`platform/services/sandbox-region.ts`
   `resolveSessionPlacement`). The session's `/workspace` volume opens in the
   same region. A session whose `/workspace` volume and drive are in different
   regions boots without the Files and says why.
-- Changing the flag does not move existing Files. Move them with the operator
+- The region cannot change once Files exist (409 `workspace_region_locked`). Move them with the operator
   script, which copies every file into a new volume `<name>-<region>` in the
   target region, verifies each file's sha256, and swaps the drive row behind a
   write fence (`apps/api/src/drives/region-move.ts`). A drive that a running box

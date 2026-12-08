@@ -141,3 +141,17 @@ export function previewFetchKind(previewType: FilePreviewType): 'text' | 'blob' 
       return 'text';
   }
 }
+
+/**
+ * A blob preview that renders from a file on disk instead of a base64 data
+ * URL: the bytes stream to the cache natively and never enter the JS heap.
+ * An image draws from `file://` on both platforms, and a PDF on iOS (the
+ * native WebView). Android's PDF (pdf.js) and DOCX (mammoth.js) on both
+ * platforms read the bytes inside a WebView HTML page, so they keep the data
+ * URL.
+ */
+export function previewReadsFromFile(previewType: FilePreviewType, os: string): boolean {
+  if (previewType === FilePreviewType.IMAGE) return true;
+  if (previewType === FilePreviewType.PDF) return os === 'ios';
+  return false;
+}

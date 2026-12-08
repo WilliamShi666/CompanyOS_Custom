@@ -50,11 +50,17 @@ function unwrap<T>(result: { data?: T; error?: unknown }): T {
   return result.data as T;
 }
 
+/**
+ * The failure's sentence. The API's own refusals use the envelope
+ * `{ error: true, message }` (the proxy's 403 on a session the caller may not
+ * reach): `error` is then a flag, not text, and reading it printed "✗ true".
+ */
 async function errorMessage(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
-  let parsed: { error?: string } | null = null;
+  let parsed: { error?: unknown; message?: unknown } | null = null;
   try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return parsed?.error || text || res.statusText || `HTTP ${res.status}`;
+  const sentence = [parsed?.error, parsed?.message].find((value): value is string => typeof value === 'string' && value !== '');
+  return sentence || text || res.statusText || `HTTP ${res.status}`;
 }
 
 /**
@@ -386,10 +392,12 @@ export function uploadTimeoutMsForBytes(bytes?: number): number {
 }
 
 function uploadErrorMessage(res: Response, text: string): string {
-  let parsed: { error?: string; message?: string; data?: { message?: string } } | null = null;
+  let parsed: { error?: unknown; message?: unknown; data?: { message?: unknown } } | null = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-  const jsonMessage = parsed?.error || parsed?.message || parsed?.data?.message;
-  if (typeof jsonMessage === 'string' && jsonMessage.trim()) return jsonMessage.trim();
+  // `{ error: true, message }` is the API's refusal envelope: the flag is not the sentence.
+  const jsonMessage = [parsed?.error, parsed?.message, parsed?.data?.message]
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  if (jsonMessage) return jsonMessage.trim();
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('text/html') || /<html[\s>]/i.test(text)) {
     if (res.status === 502 || /bad gateway/i.test(text)) return 'Bad gateway while reaching the sandbox upload service. Please retry.';

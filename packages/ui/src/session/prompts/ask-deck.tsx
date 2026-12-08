@@ -32,7 +32,7 @@ import { Kbd } from '../../primitives/kbd';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
-import { COMPOSER_INPUT_SLOT_CLASS } from '../../session/composer/composer';
+import { COMPOSER_DOCK_TRAY_CLASS } from '../../session/composer/composer';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
@@ -360,7 +360,7 @@ function AskCard({
 
   return (
     <article
-      className="flex w-full touch-pan-y flex-col transition-transform duration-fast ease-out"
+      className={cn(COMPOSER_DOCK_TRAY_CLASS, 'touch-pan-y transition-transform duration-fast ease-out')}
       style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)` } : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -370,8 +370,8 @@ function AskCard({
         setDrag(0);
       }}
     >
-      {/* The docked strip, as above the session composer. */}
-      <div className={cn(COMPOSER_INPUT_SLOT_CLASS, 'bg-background ring-muted/15 ring-3 [clip-path:inset(-8px_-8px_0_-8px)]')}>
+      {/* The docked ask and the card under it share the session's muted tray. */}
+      <div className="flex w-full flex-col">
         {question ? (
           <QuestionPrompt
             key={question.id}
@@ -400,7 +400,7 @@ function AskCard({
         ) : null}
       </div>
       {/* The composer card under it: the answer line for a question, where it was asked for both. */}
-      <div className="bg-background border-border ring-muted/15 ring-3 [clip-path:inset(0_-8px_-8px_-8px)] flex w-full flex-col rounded-b-xl border">
+      <div className="bg-background border-border flex w-full flex-col rounded-lg border">
         {question ? (
           <div className="flex items-end gap-2 px-3 pt-3 pb-2">
             <textarea

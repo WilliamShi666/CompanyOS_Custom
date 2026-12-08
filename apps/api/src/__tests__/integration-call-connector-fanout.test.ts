@@ -69,8 +69,15 @@ import {
  * per call); KRTX-2050’s duplicate-read threading removes the duplicated
  * rows — re-introducing either duplicate read alone pushes a call to 20 and
  * trips this pin.
+ *
+ * Three reads came with one access model for agents (kortix-surface), each
+ * once per call: the agent rule gate's `kortix` connector rules (its id by
+ * slug), the agent's access rows (`agent_connector_access`: the accounts it
+ * may run as), and the workspace's `untrusted_sessions` flag. The rule gate's
+ * project rules and the flag are read once per request (`requestMemo`), not
+ * once by the gate and again by the gateway.
  */
-const CALL_STATEMENT_BUDGET = 19;
+const CALL_STATEMENT_BUDGET = 22;
 
 const AGENT = 'main';
 const CONNECTOR_SLUG = 'stub';
@@ -160,7 +167,7 @@ beforeAll(async () => {
     sessionId,
     accountId: project.account_id,
     projectId: project.project_id,
-    provider: 'daytona',
+    provider: 'platinum',
     status: 'active',
     externalId: 'call-fanout-box',
     baseUrl: 'http://127.0.0.1:1',
@@ -291,4 +298,9 @@ test('one connector call reads a bounded number of statements', async () => {
   const res2 = await callConnector();
   expect(res2.status).toBe(200);
   expect(dbStatementCount(res2)).toBeLessThanOrEqual(CALL_STATEMENT_BUDGET);
+
+  // The header also places the time: the call's marks, ms since the request started, in the order reached.
+  const marks = [...(res2.headers.get('Server-Timing') ?? '').matchAll(/m-([\w-]+);dur=(\d+)/g)].map((m) => [m[1], Number(m[2])] as const);
+  expect(marks.map(([label]) => label)).toEqual(['principal', 'grant', 'manifest', 'manifest-end', 'grant-end', 'route', 'gw', 'exec', 'exec-end', 'route-end']);
+  expect(marks.every(([, ms], i) => i === 0 || ms >= marks[i - 1]![1])).toBe(true);
 });

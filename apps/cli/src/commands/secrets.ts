@@ -46,6 +46,10 @@ Each secret has one EXPOSURE — can agent code read the value?
   none         No sandbox presence. A Kortix service spends the value (LLM
                gateway, connector, Git), or the secret is stored and disabled.
 
+An enforced secret reaches an agent whose \`secrets\` list names it, and My
+Kortix, which holds every secret its person can use. Any other agent with
+\`secrets: all\` does not receive it.
+
 Enforcement (enforced exposure) is ONE mechanism on every sandbox provider,
 not a menu. Agent code sends the handle with its ordinary HTTP
 client. \`kortix secrets call\` is the explicit door to the same hosts and the
@@ -73,6 +77,16 @@ Subcommands:
     --scope runtime|connector       runtime (default): loaded into the sandbox
                                     env. connector: server-side only, spent
                                     by the connector gateway.
+  create-service-account SECRET_NAME --name <sa-name> --role member
+                                    Create a service account and store its
+                                    bearer directly as a workspace secret.
+    --description <text>            Optional service-account description.
+    --json                          Print service_account_id and secret_name
+                                    only. The bearer is never returned.
+                                    Interactive person-authorized sessions only.
+                                    App-only: not injected into this sandbox.
+                                    App code controls its runtime secrets; do
+                                    not deploy code that prints or exposes them.
   request NAME [NAME …]             Mint a link (valid 7 days) for a human to
                                     ENTER value(s) you do NOT have. Surface
                                     the URL (web: fill-in modal, Slack:
@@ -84,11 +98,16 @@ Subcommands:
                                     device for the same names, scope, host,
                                     workspace and credential. Never mints.
                                     Links minted elsewhere are not available.
-                                    --scope runtime|connector  --expires <min>
+                                    --scope runtime|connector|provider
+                                    --expires <min>
                                     runtime by default: the agent receives
                                     it as an env var. Pass connector for a
                                     key only a connector spends (server-side
-                                    only, never in the sandbox env).
+                                    only, never in the sandbox env). Pass
+                                    provider for a model provider key such
+                                    as DEEPSEEK_API_KEY: it is saved under
+                                    Models → Providers and the model
+                                    gateway uses it.
     --login --site <host>           Ask for a WEBSITE LOGIN (username and
                                     password) instead. The sandbox browser
                                     types it on <host>; you never see it.
@@ -199,6 +218,8 @@ export async function runSecrets(argv: string[]): Promise<number> {
       return secretsLs(ctxOpts, json);
     case 'set':
       return secretsSet(rest, ctxOpts);
+    case 'create-service-account':
+      return secretsCreateServiceAccount(rest, ctxOpts, json);
     case 'request':
     case 'req':
       return secretsRequest(rest, ctxOpts, json);
@@ -225,6 +246,38 @@ export async function runSecrets(argv: string[]): Promise<number> {
     default:
       process.stderr.write(`${status.err(`unknown subcommand "${sub}"`)}\n\n${HELP}`);
       return 2;
+  }
+}
+
+async function secretsCreateServiceAccount(args: string[], opts: CtxOpts, json: boolean): Promise<number> {
+  let name: string | undefined;
+  let role: string | undefined;
+  let description: string | undefined;
+  try {
+    name = takeFlagValue(args, ['--name']);
+    role = takeFlagValue(args, ['--role']);
+    description = takeFlagValue(args, ['--description']);
+  } catch (err) {
+    return fail((err as Error).message);
+  }
+  if (args.length !== 1 || !IDENTIFIER_RE.test(args[0])) {
+    return fail('Pass exactly one valid SECRET_NAME and no unknown flags.');
+  }
+  if (!name?.trim()) return fail('--name is required.');
+  if (role !== 'member') return fail('--role member is required.');
+  const ctx = await resolveProjectContext(opts);
+  if (!ctx) return 1;
+  try {
+    const result = await ctx.client.post<{ service_account_id: string; secret_name: string }>(
+      `/projects/${ctx.projectId}/secrets/service-account`,
+      { secret_name: args[0], name, role, ...(description !== undefined ? { description } : {}) },
+    );
+    const receipt = { service_account_id: result.service_account_id, secret_name: result.secret_name };
+    if (json) emitJson(receipt);
+    else process.stdout.write(`${status.ok(`Created service account ${receipt.service_account_id}; stored secret ${receipt.secret_name}.`)}\n`);
+    return 0;
+  } catch (err) {
+    return surfaceApiError(err);
   }
 }
 

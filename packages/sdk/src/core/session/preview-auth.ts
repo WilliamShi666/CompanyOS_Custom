@@ -108,3 +108,69 @@ export async function authorizePreviewUrl(
   await ensurePreviewSessionCookie(previewUrl, options);
   return previewUrl;
 }
+
+/** The query parameter the API reads a WebSocket ticket from (`POST /v1/p/ws-ticket`). */
+const WS_TICKET_PARAM = 'ws_ticket';
+
+/** `/p/{sandboxId}/{port}` in a path-form sandbox port URL, or null. */
+function sandboxPortOf(pathname: string): { sandboxId: string; port: number } | null {
+  const match = pathname.match(/\/p\/([^/]+)\/(\d+)(?:\/|$)/);
+  if (!match) return null;
+  const port = Number(match[2]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  try {
+    return { sandboxId: decodeURIComponent(match[1]!), port };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The URL a WebSocket to a sandbox port (`…/p/{sandbox}/{port}/…`, `ws:` or
+ * `wss:`) should dial, with a credential the API accepts on the upgrade.
+ *
+ * A browser cannot put an `Authorization` header on a WebSocket, and a session
+ * token in a URL reaches proxy logs and history. So the bearer goes to the
+ * configured backend in a `POST /p/ws-ticket` header, and the socket dials with
+ * the answer: `?ws_ticket=`, valid 60 seconds, for this sandbox and port only,
+ * and for ONE socket. Call this once per dial, never cache the result.
+ *
+ * - No token: the URL is returned without a credential; the API answers 401.
+ * - A URL that names no sandbox port is returned unchanged.
+ * - A refused mint rejects with the API's error. It never falls back to the
+ *   token.
+ * - An API that predates the ticket route (404) gets the old `?token=` query,
+ *   so a newer client still opens a terminal there. That fallback goes once
+ *   every supported API serves `/p/ws-ticket`.
+ */
+export async function authorizeSandboxWebSocketUrl(socketUrl: string): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(socketUrl);
+  } catch {
+    return socketUrl;
+  }
+  const target = sandboxPortOf(url.pathname);
+  if (!target) return socketUrl;
+
+  const token = await getAuthToken();
+  if (!token) return socketUrl;
+  url.searchParams.delete('token');
+  url.searchParams.delete(WS_TICKET_PARAM);
+
+  const response = await backendApi.post<{ ticket: string }>(
+    '/p/ws-ticket',
+    { sandbox_id: target.sandboxId, port: target.port },
+    { showErrors: false },
+  );
+  const ticket = response.data?.ticket;
+  if (response.success && typeof ticket === 'string' && ticket) {
+    url.searchParams.set(WS_TICKET_PARAM, ticket);
+    return url.toString();
+  }
+  if (response.error?.status === 404) {
+    url.searchParams.set('token', token);
+    return url.toString();
+  }
+  throw response.error ?? new Error('WebSocket authorization failed');
+}

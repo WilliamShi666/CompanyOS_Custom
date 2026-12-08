@@ -11,6 +11,8 @@ on:
       - '!**/*.md'
       - '!**/*.test.ts'
       - '!**/*.test.tsx'
+      # The prod store-release tool (Deploy Prod's follower) is not in the binary.
+      - '!apps/mobile/scripts/store-release.mjs'
   workflow_dispatch:
 
 permissions:

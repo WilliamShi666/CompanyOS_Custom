@@ -5,6 +5,8 @@ import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useCurrentAccountStore } from '../../../internal/stores/current-account-store';
+import type { FileOwner } from '../../../internal/stores/file-preview-store';
+import { NO_OWNER, sessionBlobKey, useSessionFileSource } from '../session-file-source';
 import { useBinaryBlob } from './use-binary-blob';
 
 /**
@@ -84,8 +86,9 @@ const blobDigests = new WeakMap<Blob, string>();
 /** The bytes a digest disagreed with, read again once each (never a loop). */
 const rereadOnce = new WeakSet<Blob>();
 
-/** `useBinaryBlob`'s query key for `path`. */
-function blobKey(serverUrl: string, path: string): readonly unknown[] {
+/** The query key of the read of `path`: `owner`'s, else the active runtime's (`useBinaryBlob`). */
+function blobKey(serverUrl: string, path: string, owner: FileOwner | undefined): readonly unknown[] {
+  if (owner) return sessionBlobKey(owner, path);
   return isSessionAttachmentRef(path) ? ['session-attachment', 'blob', path] : binaryBlobKeys.file(serverUrl, path);
 }
 
@@ -132,13 +135,23 @@ export function useSharedImage(
      * refetch the file, also when a card's caption named a digest for the path.
      */
     revalidate?: boolean;
+    /**
+     * The session the file belongs to, when it is not the active one (an
+     * embedded child transcript): its bytes are read from that session's
+     * computer, read-only, never the active runtime. Keep it stable (`useFilePreview().owner`).
+     */
+    owner?: FileOwner;
   },
 ): SharedImage {
   const revalidate = !!options?.revalidate;
+  const owner = options?.owner;
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
   const read = useCallback(() => (sha256 ? byDigest.get({ sha256 })?.value : undefined), [sha256]);
   const pinned = useSyncExternalStore(byDigest.subscribe, read, read);
-  const file = useBinaryBlob(path && (!pinned || revalidate) ? path : null, { imageWait: true });
+  const wanted = path && (!pinned || revalidate) ? path : null;
+  const active = useBinaryBlob(owner ? null : wanted, { imageWait: true });
+  const owned = useSessionFileSource(owner ?? NO_OWNER).useBinaryBlob(owner ? wanted : null);
+  const file = owner ? { ...owned, waitedOut: false } : active;
   const queryClient = useQueryClient();
   // Re-renders once a read's digest is known.
   const [, setDigested] = useState(0);
@@ -161,13 +174,13 @@ export function useSharedImage(
       if (digest === sha256) byDigest.put({ sha256 }, read, read.size);
       else if (!revalidate && !rereadOnce.has(read)) {
         rereadOnce.add(read);
-        void queryClient.invalidateQueries({ queryKey: blobKey(serverUrl, path) });
+        void queryClient.invalidateQueries({ queryKey: blobKey(serverUrl, path, owner) });
       }
     });
     return () => {
       live = false;
     };
-  }, [file.blob, sha256, path, queryClient, serverUrl, revalidate]);
+  }, [file.blob, sha256, path, queryClient, serverUrl, revalidate, owner]);
 
   // An image on screen is never evicted from `byDigest`: held while drawn.
   useEffect(() => {
@@ -187,13 +200,15 @@ export function useSharedImage(
     };
   }, [blob]);
 
-  const starting = !!file.error && isRuntimeStartingError(file.error) && !file.waitedOut;
+  // Only the active read polls a starting runtime (`imageWait`). An owner's read
+  // never wakes or polls that computer, so its failure shows Try again at once.
+  const starting = !owner && !!file.error && isRuntimeStartingError(file.error) && !file.waitedOut;
 
   const retry = useCallback(() => {
     if (!path) return;
     // A reset, not a refetch: the wait's failure count starts over.
-    void queryClient.resetQueries({ queryKey: blobKey(serverUrl, path) });
-  }, [path, queryClient, serverUrl]);
+    void queryClient.resetQueries({ queryKey: blobKey(serverUrl, path, owner) });
+  }, [path, queryClient, serverUrl, owner]);
 
   const onNaturalSize = useCallback(
     (width: number, height: number) => {

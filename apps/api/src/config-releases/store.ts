@@ -14,11 +14,18 @@
  *   - dev / staging / prod: AWS S3, credentials from the SDK default chain
  *     (the ECS task role). `If-None-Match: *` is enforced, so a publish is
  *     atomically publish-once.
- *   - local dev / preview / self-host: Supabase Storage's S3 PROTOCOL
- *     endpoint with the S3 protocol key pair. Measured: that endpoint ignores
- *     `If-None-Match` and overwrites, so the object store reads the key first
- *     and never rewrites it. Keys are content-addressed (the config dir's git
- *     tree ID), so even a lost race writes identical bytes.
+ *   - self-host: the project snapshot store under this prefix — the bundled
+ *     MinIO, or the operator's bucket in external mode
+ *     (apps/cli/src/self-host/assets/kortix-compose.yml). Never Supabase
+ *     Storage there: Storage verifies a signature against the host of its
+ *     STORAGE_PUBLIC_URL, not the internal host the API calls (403
+ *     SignatureDoesNotMatch on every request).
+ *   - local dev: Supabase Storage's S3 PROTOCOL endpoint with the S3
+ *     protocol key pair, on the same host as its public URL. Measured: that
+ *     endpoint ignores `If-None-Match` and overwrites, so the object store
+ *     reads the key first and never rewrites it. Keys are content-addressed
+ *     (the config dir's git tree ID), so even a lost race writes identical
+ *     bytes.
  */
 
 import { config } from '../config';
@@ -42,7 +49,8 @@ export interface ConfigArchiveStore {
 export const CONFIG_ARCHIVE_URL_TTL_SECONDS = 900;
 export const CONFIG_ARCHIVE_CONTENT_TYPE = 'application/gzip';
 
-const TREE_ID = /^[0-9a-f]{40}$/;
+/** A git tree or commit (40 hex), or a config volume release's tree id or stand-in (64 hex, `volume-release.ts`). */
+const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** `projects/<project_id>/trees/` — one project's archives, nothing else. */
 export function configArchiveProjectPrefix(projectId: string): string {

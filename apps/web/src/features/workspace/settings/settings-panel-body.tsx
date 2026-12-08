@@ -27,7 +27,9 @@ import { getProjectDetail } from '@kortix/sdk';
 import { isTextEntry } from './text-entry';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DesktopWindowNav, type DesktopHistory } from '@kortix/ui/internal/desktop/desktop-history-controls';
+import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
 import { isRailItemActive, railGroups } from '@kortix/ui/customize/settings/rail';
 import { SettingsRailCopyProvider, type SettingsRailChromeCopy } from '@kortix/ui/customize/settings/rail-copy-context';
 import { DEFAULT_SETTINGS_TAB, type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
@@ -152,6 +154,8 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
     [open, tab, membersTab],
   );
   const isMobile = useIsMobile();
+  // The Electron desktop app: the settings column's header is the window's toolbar.
+  const desktopShell = useDesktopShell();
   const memberships = useAccountMemberships();
   const profile = useProfileIdentity(open);
 
@@ -197,6 +201,8 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
       docs: tSettingsRail('docs'),
       search: tSettingsRail('search'),
       searchNoResults: tSettingsRail('searchNoResults'),
+      hideSidebar: tSettingsRail('hideSidebar'),
+      showSidebar: tSettingsRail('showSidebar'),
     }),
     [tSettingsRail],
   );
@@ -235,6 +241,7 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
         onTabChange={setTab}
         onOpenChange={(next) => (next ? undefined : close())}
         isMobile={isMobile}
+        desktopNav={!!desktopShell}
         projectId={projectId}
         accountId={resolvedAccountId}
         groups={groups}
@@ -260,6 +267,11 @@ interface SettingsPanelViewProps {
   onTabChange: (tab: SettingsTab) => void;
   onOpenChange: (open: boolean) => void;
   isMobile: boolean;
+  /**
+   * The desktop app: the settings column's title-bar band carries the sidebar
+   * toggle and Back and Forward instead of the signed-in person.
+   */
+  desktopNav?: boolean;
   /** Required by the `workspace` pane, and by nothing else — see
    *  `SettingsPanelShellProps`. `undefined` outside a project, which is the
    *  same condition that filters that pane out. */
@@ -284,6 +296,7 @@ export function SettingsPanelView({
   onTabChange,
   onOpenChange,
   isMobile,
+  desktopNav,
   projectId,
   accountId,
   groups,
@@ -323,7 +336,7 @@ export function SettingsPanelView({
         side="fullscreen"
         className={cn(
           'flex! flex-col! gap-0! space-y-0! overflow-hidden! p-0',
-          'bg-surface! inset-0! h-dvh! max-h-none! min-h-dvh! w-auto! max-w-none!',
+          'bg-background! inset-0! h-dvh! max-h-none! min-h-dvh! w-auto! max-w-none!',
           'translate-x-0! translate-y-0! rounded-none! border-0!',
         )}
       >
@@ -332,6 +345,7 @@ export function SettingsPanelView({
           tab={tab}
           onTabChange={onTabChange}
           isMobile={isMobile}
+          desktopNav={desktopNav}
           projectId={projectId}
           accountId={accountId}
           groups={groups}
@@ -358,6 +372,7 @@ export function SettingsPanelShell({
   tab,
   onTabChange,
   isMobile,
+  desktopNav = false,
   projectId,
   accountId,
   groups,
@@ -377,6 +392,64 @@ export function SettingsPanelShell({
   // Mobile only: the list screen, or the pane screen. A caller that opened
   // settings on a named tab lands on that pane.
   const [mobilePane, setMobilePane] = useState(startOnPane);
+  // Desktop app only. The toggle hides the settings column; Back and Forward
+  // step through the tabs opened since the dialog opened (the tab is not in
+  // the URL, so the window's history would move the page behind the dialog).
+  const windowNav = desktopNav && !isMobile;
+  const [railHidden, setRailHidden] = useState(false);
+  // The toggle moves between the rail and the main header, so a keyboard user
+  // who used it would lose focus to <body>: give it to the new toggle.
+  const railToggleRef = useRef<HTMLButtonElement>(null);
+  const refocusRailToggle = useRef(false);
+  useEffect(() => {
+    if (!refocusRailToggle.current) return;
+    refocusRailToggle.current = false;
+    railToggleRef.current?.focus();
+  }, [railHidden]);
+  const [trail, setTrail] = useState<{ stack: SettingsTab[]; index: number }>(() =>
+    // A pane that is not on screen yet (its list still loading) is not a step yet.
+    activeItem ? { stack: [tab], index: 0 } : { stack: [], index: -1 },
+  );
+  // Every tab change lands in the trail, whatever made it: the rail, a link
+  // inside a pane, or the app menu opening another pane. Back and Forward move
+  // the cursor first, so the tab they open is already the current entry.
+  // Only a tab the dialog can show: a deep link to a pane this server hides
+  // falls back to another pane and never becomes a step.
+  if (activeItem && trail.stack[trail.index] !== tab) {
+    setTrail({ stack: [...trail.stack.slice(0, trail.index + 1), tab], index: trail.index + 1 });
+  }
+  // The nearest step in one direction whose pane still shows.
+  const shown = (t: SettingsTab) => allItems.some((item) => isRailItemActive(item, t));
+  const stepFrom = (delta: -1 | 1) => {
+    for (let index = trail.index + delta; index >= 0 && index < trail.stack.length; index += delta) {
+      if (shown(trail.stack[index]!)) return index;
+    }
+    return -1;
+  };
+  const stepTrail = (delta: -1 | 1) => {
+    const index = stepFrom(delta);
+    if (index < 0) return;
+    setTrail({ ...trail, index });
+    onTabChange(trail.stack[index]!);
+  };
+  const history: DesktopHistory = {
+    canGoBack: stepFrom(-1) >= 0,
+    canGoForward: stepFrom(1) >= 0,
+    onBack: () => stepTrail(-1),
+    onForward: () => stepTrail(1),
+  };
+  const windowNavFor = (hidden: boolean) => (
+    <DesktopWindowNav
+      toggleLabel={(hidden ? chrome.showSidebar : chrome.hideSidebar) ?? ''}
+      onToggle={() => {
+        refocusRailToggle.current = document.activeElement === railToggleRef.current;
+        setRailHidden(!hidden);
+      }}
+      toggleRef={railToggleRef}
+      history={history}
+    />
+  );
+  const showRail = !windowNav || !railHidden;
   const railProps = { groups, showGroupLabels, organizations, organizationCopy, chrome };
   const closeButton = (
     <ModalClose asChild>
@@ -408,16 +481,23 @@ export function SettingsPanelShell({
         className={cn('min-h-0 flex-1 gap-0', isMobile ? 'flex flex-col' : 'grid')}
         // The shell's own sidebar width, so the overlay and `/accounts/[id]`
         // measure the same column.
-        style={isMobile ? undefined : { gridTemplateColumns: `${SETTINGS_SIDEBAR_WIDTH_PX}px 1fr` }}
+        style={
+          isMobile
+            ? undefined
+            : { gridTemplateColumns: showRail ? `${SETTINGS_SIDEBAR_WIDTH_PX}px 1fr` : '1fr' }
+        }
       >
-        <SettingsRail
-          isMobile={isMobile}
-          mobilePane={mobilePane}
-          railProps={railProps}
-          identity={identity}
-          closeButton={closeButton}
-          onPick={() => setMobilePane(true)}
-        />
+        {showRail ? (
+          <SettingsRail
+            isMobile={isMobile}
+            mobilePane={mobilePane}
+            railProps={railProps}
+            identity={identity}
+            nav={windowNav ? windowNavFor(false) : undefined}
+            closeButton={closeButton}
+            onPick={() => setMobilePane(true)}
+          />
+        ) : null}
         <main
           className={cn(
             'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-inherit',
@@ -448,7 +528,14 @@ export function SettingsPanelShell({
             /* The 44px `Settings / <pane>` bar the account shell puts over its
              content (`account-settings-shell.tsx`). Neither crumb is a link:
              Settings is where you are, and the pane is picked in the rail. */
-            <header className="kx-titlebar-row kx-titlebar-band-height flex h-11 shrink-0 items-center border-b px-2">
+            <header
+              className={cn(
+                'kx-titlebar-row kx-titlebar-band-height flex h-11 shrink-0 items-center border-b px-2',
+                // Column hidden: the window's toolbar leads the row, after the window controls.
+                !showRail && 'kx-titlebar-lead gap-2',
+              )}
+            >
+              {showRail ? null : windowNavFor(true)}
               <Breadcrumb className="min-w-0 flex-1">
                 <BreadcrumbList className="text-foreground flex-nowrap gap-1 text-sm font-medium sm:gap-1">
                   <BreadcrumbItem className="min-w-0">
@@ -468,6 +555,8 @@ export function SettingsPanelShell({
                   ) : null}
                 </BreadcrumbList>
               </Breadcrumb>
+              {/* The rail holds the close control; while it is hidden, the header does. */}
+              {showRail ? null : closeButton}
             </header>
           )}
           {allItems.map((item) => (

@@ -52,6 +52,29 @@ export function dictationPriceUsd(seconds: number): number {
   return Number(((seconds / 60) * DICTATION_CREDITS_PER_MINUTE * 0.01).toFixed(10));
 }
 
+/**
+ * A custom domain connected to an App: 30 credits ($0.30) per 30-day period,
+ * on every plan, from the day the domain first goes live until it is removed
+ * (apps/domains.ts). Cloudflare charges Kortix $0.10 a month per custom
+ * hostname past the first 100 (Cloudflare for SaaS, 2026-12-05).
+ */
+export const APP_DOMAIN_CREDITS_PER_MONTH = 30;
+
+/** One 30-day period of one custom domain, in USD (1 credit = $0.01). */
+export const APP_DOMAIN_MONTHLY_PRICE_USD = APP_DOMAIN_CREDITS_PER_MONTH * 0.01;
+
+/**
+ * A Kortix-managed email inbox (`<name>@kortixmail.com`, Kortix's Resend
+ * team), passed through at Resend's own price, with no markup
+ * (channels/email/billing.ts). Resend, 2026-12-05 (resend.com/pricing): $1
+ * per inbox a month on pay-as-you-go, and every email the inbox receives,
+ * and every recipient (to, cc, bcc) of one it sends, counts against the
+ * plan's email quota, past it $0.90 per 1,000.
+ * An inbox on the workspace's own Resend key costs Kortix nothing and is free.
+ */
+export const EMAIL_INBOX_MONTHLY_PRICE_USD = 1;
+export const EMAIL_MESSAGE_PRICE_USD = 0.0009;
+
 // ─── Credits-only billing ────────────────────────────────────────────────────
 // One credit = $0.01 of usage. A paid account picks a monthly amount; every
 // member spends from one shared wallet; plans differ only in credit volume, and
@@ -62,6 +85,13 @@ export function dictationPriceUsd(seconds: number): number {
 /** Smallest and largest self-serve monthly amount, in whole dollars. Sales above it. */
 export const PLAN_MIN_MONTHLY_USD = 50;
 export const PLAN_MAX_MONTHLY_USD = 10_000;
+
+/**
+ * The signup trial (plans-and-access.md, "Signup trial"): a card-backed
+ * trial of the smallest plan. It grants its own credits, not the plan's, and
+ * the first paid renewal after it grants the plan's.
+ */
+export const SIGNUP_TRIAL = { days: 7, monthlyUsd: PLAN_MIN_MONTHLY_USD, creditsUsd: 5 } as const;
 
 /**
  * The tier ladder the product offers: named monthly amounts of the one credits

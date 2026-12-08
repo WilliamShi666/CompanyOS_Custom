@@ -77,7 +77,7 @@ beforeEach(() => {
 
 const last = () => calls.at(-1)!;
 
-test('AppHostingProvider is exactly the supported hosted provider set', () => {
+test('AppHostingProvider is Platinum plus the deprecated Daytona value kept for compatibility', () => {
   const exactProviderSet: Equal<AppHostingProvider, 'platinum' | 'daytona'> = true;
   expect(exactProviderSet).toBe(true);
 });
@@ -202,6 +202,21 @@ test('an App names the Apps it uses and the Apps that use it; create and update 
   expect(last()).toMatchObject({ method: 'PATCH', url: 'http://backend.test/v1/workspaces/project-1/apps/app-1', body: { uses: [] } });
 });
 
+test('an App carries the gallery folder it is filed in; updateApp files it (folder_id) and unfiles it (null)', async () => {
+  const app = { app_id: 'app-1', folder_id: 'folder-1' } as App;
+  const folder: string | null | undefined = app.folder_id;
+  expect(folder).toBe('folder-1');
+  responses.push({ body: app }, { body: { ...app, folder_id: null } });
+
+  const file: UpdateAppInput = { folder_id: 'folder-1' };
+  await updateApp('project-1', 'app-1', file);
+  expect(last()).toMatchObject({ method: 'PATCH', url: 'http://backend.test/v1/workspaces/project-1/apps/app-1', body: { folder_id: 'folder-1' } });
+
+  const unfile: UpdateAppInput = { folder_id: null };
+  await updateApp('project-1', 'app-1', unfile);
+  expect(last()).toMatchObject({ method: 'PATCH', body: { folder_id: null } });
+});
+
 test('getAppAuthEnv: issuer, audience and the key set inline as a data: URL (a backend that fetches nothing verifies offline)', async () => {
   const keys = { keys: [{ kty: 'EC', kid: 'k1', crv: 'P-256', x: 'x', y: 'y' }] };
   responses.push(
@@ -244,8 +259,8 @@ test('an App carries its capabilities and sign-in values; no kind, no instance',
   expect(auth?.audience).toBe('app-2');
 });
 
-test('AppCapability is exactly the generic capabilities (machines, scale, exec, volumes, snapshots)', () => {
-  const exact: Equal<AppCapability, 'deployments' | 'rollback' | 'preview' | 'sleep' | 'static' | 'member_tokens' | 'machines' | 'scale' | 'exec' | 'volumes' | 'snapshots'> = true;
+test('AppCapability is exactly the generic capabilities (machines, scale, exec, volumes, snapshots, custom_domains)', () => {
+  const exact: Equal<AppCapability, 'deployments' | 'rollback' | 'preview' | 'sleep' | 'static' | 'member_tokens' | 'machines' | 'scale' | 'exec' | 'volumes' | 'snapshots' | 'custom_domains'> = true;
   expect(exact).toBe(true);
 });
 
@@ -323,7 +338,7 @@ test('artifact registration, finalization, and deployment preserve the wire spec
       readiness_path: '/health',
       restart_limit: 3,
     },
-    provider: 'daytona',
+    provider: 'platinum',
     environment: { NODE_ENVIRONMENT: 'production' },
     secrets: { DATABASE_URL: 'database-primary' },
   });
@@ -337,7 +352,7 @@ test('artifact registration, finalization, and deployment preserve the wire spec
       readiness_path: '/health',
       restart_limit: 3,
     },
-    provider: 'daytona',
+    provider: 'platinum',
     environment: { NODE_ENVIRONMENT: 'production' },
     secrets: { DATABASE_URL: 'database-primary' },
   });

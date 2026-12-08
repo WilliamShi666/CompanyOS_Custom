@@ -40,6 +40,7 @@ const RUNTIME = ['node:*', 'node:*/**', 'bun:jsc', ...pkg('bun', 'zod', 'tar')]
  */
 export const SERVICES = [
   'chrome',
+  'computer-link',
   'config-provider',
   'drive-sync',
   'egress-shim',
@@ -70,7 +71,14 @@ const VOICE = [`${resolve(import.meta.dirname, '../../packages/voice/src').split
 const SERVICE_EXTERNALS = {
   // How the compiled agent config is carried in env (`@kortix/api-contract/compiled-agent-config-env`).
   'config-provider': API_CONTRACT,
+  // Project env delivery withholds values the process environment cannot carry.
+  'sandbox-env': [
+    `${apiContract}/secret-env-value.ts`,
+    at('../../packages/api-contract/src/secret-env-value.ts'),
+  ],
   'egress-shim': [...pkg('node-forge'), ...API_CONTRACT],
+  // The computer link wire (`@kortix/api-contract/computer-link`).
+  'computer-link': API_CONTRACT,
   // MONITOR_INGEST_MAX_EVENTS and the ingest body.
   monitor: API_CONTRACT,
   // The image-baked paths (`@kortix/api-contract/sandbox-layout`).
@@ -96,6 +104,9 @@ export const ADAPTERS = {
     ...SDK_WIRE_MESSAGE_ID,
     ...PROMPT_ENVELOPES,
     ...VOICE,
+    // Whether a person's prompt asks for a website (`@kortix/api-contract/browser-intent`): the browser warm.
+    `${apiContract}/browser-intent.ts`,
+    at('../../packages/api-contract/src/browser-intent.ts'),
   ],
   'claude-code': [
     ...pkg('@anthropic-ai/claude-agent-sdk'),

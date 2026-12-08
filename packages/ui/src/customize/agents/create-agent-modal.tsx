@@ -133,7 +133,7 @@ export function CreateAgentModal({
 
   const submit = () => {
     if (!ready || configure.pending) return;
-    configure.start(
+    configure.send(
       createAgentPrompt({
         start,
         name: slug,

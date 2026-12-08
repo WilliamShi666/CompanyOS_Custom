@@ -1002,7 +1002,23 @@
     "dailyAt9Am": "Daily at 9 AM",
     "weekdays9Am": "Weekdays 9 AM",
     "noTriggersConfigured": "No triggers configured",
-    "setupTriggersToAutomate": "Set up triggers to automate this worker"
+    "setupTriggersToAutomate": "Set up triggers to automate this worker",
+    "pausedNotice": {
+      "title": "Triggers are paused",
+      "bodyReminder": "This reminder is saved, but it won't run until triggers in this workspace resume.",
+      "bodyTrigger": "This trigger is saved, but it won't run until triggers in this workspace resume.",
+      "bodyMany": "These schedules are saved, but they won't run until triggers in this workspace resume.",
+      "resume": "Resume all triggers",
+      "runThisOne": "Run just this one",
+      "runThese": "Run just these",
+      "askOwner": "An owner or admin can resume them.",
+      "askManager": "Anyone who manages this workspace can resume them.",
+      "runningWhilePaused": "Runs while triggers are paused",
+      "confirmTitle": "Resume all triggers?",
+      "confirmDescription": "Triggers paused for this workspace start running again. Triggers you paused one by one stay paused. A schedule missed while paused runs once.",
+      "resumeFailed": "Could not resume triggers. Try again.",
+      "exemptFailed": "Could not let this one run. Try again."
+    }
   },
   "files": {
     "title": "Files",
@@ -1146,6 +1162,7 @@
   "account": {
     "title": "Settings",
     "preferences": "Preferences",
+    "personalPreferences": "Personal preferences",
     "sounds": "Sounds",
     "richAnswers": "Rich answers",
     "workspace": "Workspace",
@@ -1201,7 +1218,9 @@
     "archivedView": "Archived",
     "archivedEmpty": "Sessions you archive will show up here.",
     "stoppedBy": "Stopped by {{name}}",
-    "stopNotAllowed": "Only the member who started this run, the session owner or a workspace manager can stop it."
+    "stopNotAllowed": "Only the member who started this run, the session owner or a workspace manager can stop it.",
+    "turnSources_one": "{{count}} source",
+    "turnSources_other": "{{count}} sources"
   },
   "genui": {
     "call": "Call",
@@ -1337,6 +1356,8 @@
     "name": "Workspace name",
     "billing": "Billing",
     "billingAndMembers": "Billing and members",
+    "access": "Workspace access",
+    "management": "Management",
     "onWeb": "On kortix.com",
     "members": "Members",
     "git": "Git",
@@ -1356,7 +1377,9 @@
       "serverTitle": "Could not open your workspace",
       "serverBody": "Try again, or open another workspace.",
       "signInAgain": "Sign in again"
-    }
+    },
+    "restoreFailed": "Couldn't restore this workspace",
+    "setUpFailed": "Couldn't set up this workspace"
   },
   "artifacts": {
     "title": "Artifacts",
@@ -1369,7 +1392,8 @@
     },
     "type": {
       "doc": "Doc",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "loadError": "Could not load artifacts.",
     "retry": "Try again",
@@ -1404,6 +1428,64 @@
     "movedToFolder": "Moved to {{name}}",
     "moveFailed": "Could not move the artifact",
     "emptyFolder": "No artifacts in this folder",
-    "emptyUnfiled": "No unfiled artifacts"
+    "emptyUnfiled": "No unfiled artifacts",
+    "askAgent": "Ask AI",
+    "askAgentRemove": "Remove {{title}}",
+    "askAgentLoadError": "Couldn't attach “{{title}}”. Tap it to try again, or remove it.",
+    "askAgentLoading": "“{{title}}” is still attaching. Send again in a moment.",
+    "download": "Download",
+    "fileNoPreview": "Download the file to open it on this device."
+  },
+  "library": {
+    "title": "Library",
+    "search": "Search library",
+    "kindSection": "Kind",
+    "showSection": "Show",
+    "kind": {
+      "all": "All",
+      "doc": "Docs",
+      "slides": "Slides",
+      "sheet": "Sheets",
+      "page": "Pages",
+      "app": "Apps"
+    },
+    "empty": "Nothing in your library yet",
+    "emptyFiltered": "Nothing matches",
+    "loadError": "Could not load your library.",
+    "openAppError": "Could not open this app",
+    "clearFilter": "Shows everything again"
+  },
+  "versions": {
+    "title": "Versions",
+    "heldTitle": "Waiting for a person",
+    "heldAutomerge": "The agent may not apply config changes on its own.",
+    "historyTitle": "All versions",
+    "current": "Current",
+    "noMessage": "No message",
+    "showMore": "Show more",
+    "gitOnly": "This workspace keeps its config in git. Its history is the repository's commits.",
+    "loadFailed": "Could not load versions",
+    "detailFailed": "Could not load this version",
+    "filesChanged": "Files changed",
+    "status": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Changed"
+    },
+    "restoreVersion": "Restore version",
+    "revertVersion": "Revert version",
+    "restoreTitle": "Restore this version?",
+    "restoreDescription": "The config goes back to this version, as one new version. Every version stays in the list.",
+    "restoreConfirm": "Restore",
+    "revertTitle": "Revert this version?",
+    "revertDescription": "Its changes are undone on the current config, as one new version. Every version stays in the list.",
+    "revertConfirm": "Revert",
+    "restoredToast": "Version restored",
+    "revertedToast": "Version reverted",
+    "heldToast": "Waiting for a person",
+    "noopToast": "Nothing changed",
+    "restoreFailed": "Could not restore the version",
+    "revertFailed": "Could not revert the version",
+    "openReviewHint": "Opens Review"
   }
 }

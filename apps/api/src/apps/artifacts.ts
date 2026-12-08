@@ -317,7 +317,7 @@ export async function extractAppArchive(
       cwd: root,
       strict: true,
       preservePaths: false,
-      noChmod: false,
+      chmod: true,
       filter: (entryPath, entry) => {
         const tarEntry = entry as tar.ReadEntry;
         validateArchiveEntry({
@@ -335,6 +335,11 @@ export async function extractAppArchive(
     return inspection;
   } catch (error) {
     await rm(root, { recursive: true, force: true }).catch(() => {});
+    // tar 8 refuses most escaping link chains itself, before the walk above.
+    const refused = error as { code?: string; entry?: { path?: string }; linkpath?: string };
+    if (refused.code === 'TAR_ENTRY_ERROR' && refused.linkpath !== undefined) {
+      throw new Error(`archive link ${refused.entry?.path ?? refused.linkpath} escapes the build context`, { cause: error });
+    }
     throw error;
   }
 }

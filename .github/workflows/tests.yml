@@ -186,15 +186,15 @@ jobs:
         if: matrix.mode == 'packages'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep
       - name: Restore Chromium
-        # packages-rest also runs apps/web's layout test that launches Chromium.
-        # The core lanes run no package quality, so they need no Chromium.
-        if: matrix.lane == 'packages-rest'
+        # packages-rest runs apps/web's layout test and core-db the runner unit
+        # tests (tests/unit/evals-artifact-roles.test.ts): both launch Chromium.
+        if: matrix.lane == 'packages-rest' || matrix.lane == 'core-db'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium
-        if: matrix.lane == 'packages-rest'
+        if: matrix.lane == 'packages-rest' || matrix.lane == 'core-db'
         run: pnpm --dir tests exec playwright install --with-deps chromium
       - name: Free the local Supabase ports
         # Blacksmith runners are reused, and a job that ended without stopping

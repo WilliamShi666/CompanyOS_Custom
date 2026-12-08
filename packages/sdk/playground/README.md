@@ -48,7 +48,7 @@ Stack must be up (`pnpm dev` from the repo root; `curl localhost:8008/v1/health`
 | 30 | `sessions/30-session-crud.ts` | `generateSessionId` client-id create → get → rename → stop → delete → verify gone | no |
 | 31 | `session-extras/31-files-deep.ts` | files create/readBlob/copy/rename/findText round-trip in a temp dir | **yes** |
 | 32 | `env/32-personal-secrets.ts` | personal secret setPersonal → list → removePersonal | no |
-| 33 | `projects/33-models-and-search.ts` | llmCatalog, modelDefaults.get, repo search, file history, single commit, pipedream apps | no |
+| 33 | `projects/33-models-and-search.ts` | llmCatalog, modelDefaults.get, repo search, file history, single commit, app catalogue | no |
 | 34 | `server/34-server-scoped.ts` | `@kortix/sdk/server`: createScopedKortix + runWithKortix (incl. concurrent runs) | no |
 | 35 | `session-extras/35-shares.ts` | session public-share create→list→revoke + sandboxShares.list (known local 502) | **yes** |
 

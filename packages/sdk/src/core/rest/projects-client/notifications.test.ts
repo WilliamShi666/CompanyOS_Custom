@@ -276,32 +276,20 @@ describe('notification preferences', () => {
 });
 
 describe('hiddenNotificationKinds', () => {
-  const project = (calendar: boolean) => ({ experimental: { calendar } });
-
-  test('`mention` hides while the `calendar` flag is off in every project, and shows once one project has it on', () => {
-    expect(hiddenNotificationKinds({ hidden_kinds: [] }, [project(false), project(false)])).toEqual(['mention']);
-    expect(hiddenNotificationKinds({ hidden_kinds: [] }, [project(false), project(true)])).toEqual([]);
+  test('no kind is behind a flag: only the kinds the API hides, each once, in its order', () => {
+    expect(hiddenNotificationKinds({ hidden_kinds: [] }, [])).toEqual([]);
+    expect(hiddenNotificationKinds({ hidden_kinds: [] }, undefined)).toEqual([]);
+    expect(hiddenNotificationKinds({ hidden_kinds: ['shared', 'shared'] }, [{ experimental: { calendar: false } }])).toEqual(['shared']);
   });
 
-  test('no projects, projects not loaded yet, or a project without a flag map: `mention` stays hidden', () => {
-    expect(hiddenNotificationKinds({ hidden_kinds: [] }, [])).toEqual(['mention']);
-    expect(hiddenNotificationKinds({ hidden_kinds: [] }, undefined)).toEqual(['mention']);
-    expect(hiddenNotificationKinds(undefined, [{}, { experimental: null }])).toEqual(['mention']);
-  });
-
-  test('the kinds the API hides always hide, each once, in the API\'s order first', () => {
-    expect(hiddenNotificationKinds({ hidden_kinds: ['shared', 'mention'] }, [project(true)])).toEqual(['shared', 'mention']);
-    expect(hiddenNotificationKinds({ hidden_kinds: ['mention'] }, [project(false)])).toEqual(['mention']);
-    expect(hiddenNotificationKinds({ hidden_kinds: ['shared'] }, undefined)).toEqual(['shared', 'mention']);
-  });
-
-  test('an older API without hidden_kinds hides only the flagged kinds', () => {
-    expect(hiddenNotificationKinds({}, [project(true)])).toEqual([]);
+  test('an older API without hidden_kinds hides nothing', () => {
+    expect(hiddenNotificationKinds({}, [{}, { experimental: null }])).toEqual([]);
+    expect(hiddenNotificationKinds(undefined, undefined)).toEqual([]);
   });
 
   test('takes the workspace list as useWorkspaces returns it (typecheck)', () => {
     const workspaces: WorkspaceSummary[] = [];
-    expect(hiddenNotificationKinds(undefined, workspaces)).toEqual(['mention']);
+    expect(hiddenNotificationKinds(undefined, workspaces)).toEqual([]);
   });
 });
 

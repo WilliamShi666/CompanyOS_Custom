@@ -14,17 +14,6 @@ const ROUTE = { id: 'project-fixture', sessionId: 'project-session-fixture' };
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import type { SessionChatInputProps } from '../composer/composer';
 
-const realAutoScroll = await import('../../internal/hooks/use-auto-scroll');
-const useRealAutoScroll = realAutoScroll.useAutoScroll;
-let scrollRoom: boolean | undefined;
-mock.module('../../internal/hooks/use-auto-scroll', () => ({
-  ...realAutoScroll,
-  useAutoScroll: (options: Parameters<typeof realAutoScroll.useAutoScroll>[0]) => {
-    scrollRoom = options?.room;
-    return useRealAutoScroll(options);
-  },
-}));
-
 const realSdk = await import('@kortix/sdk/react');
 const { KortixWorkspaceProvider } = realSdk;
 const { configureKortix } = await import('@kortix/sdk');
@@ -343,22 +332,6 @@ describe('SessionChat transcript rows', () => {
     }
   });
 
-  test('only an active turn reserves room to pin the newest prompt at the top', () => {
-    try {
-      busy = false;
-      renderChat();
-      expect(scrollRoom).toBe(false);
-      busy = true;
-      renderChat();
-      expect(scrollRoom).toBe(true);
-      busy = false;
-      renderChat();
-      expect(scrollRoom).toBe(false);
-    } finally {
-      busy = false;
-    }
-  });
-
   test.each(['queued', 'failed', 'missing', 'delivered'] as const)('a lost queue ACK waits for the inbox verdict: %s', async (state) => {
     const { runComposerSend, captureAttachmentSubmission } = await import('../composer/attachment-submission');
     let releaseLookup!: (result: { prompts: SessionPrompt[]; sent?: SessionSentPrompt[] }) => void;
@@ -611,18 +584,15 @@ describe('SessionChat moved turn sections', () => {
     ];
     try {
       const markup = renderChat();
-      // The settled turn folds its burst behind the "Worked" row (KRTX-2113);
-      // the row renders only through the turn's segmented steps section.
-      expect(markup).toContain('group/work');
-      expect(markup).toContain('>Worked</span>');
-      expect(markup).not.toContain('group/burst');
+      // The one call is its own row, in view, with no row over the turn (KRTX-5238).
+      expect(markup).toContain('echo synthetic-tool-output');
+      expect(markup).not.toContain('Worked');
     } finally {
       fixtureMessages = baseFixtureMessages;
     }
   });
 
-  // KRTX-2113: a settled turn folds its work into one "Worked for" row; the
-  // `show` deliverable and the final message stay visible below it.
+  // A settled turn with steps, a `show` deliverable and a final message (KRTX-2113, KRTX-5238).
   const foldTurn = (userId: string) => [
     userFixture(userId, 'build the synthetic report'),
     {
@@ -666,20 +636,20 @@ describe('SessionChat moved turn sections', () => {
     },
   ];
 
-  test('a settled turn shows the Worked row, the hoisted show card and the final text', () => {
+  test('a settled turn reads in call order: the agent\'s words, its steps, the show card and the final text, nothing folded (KRTX-5238)', () => {
     fixtureMessages = foldTurn('user-fold');
     try {
       const markup = renderChat();
-      expect(markup).toContain('Worked for 2m 14s');
+      // No row over the whole turn: Claude.ai draws none.
+      expect(markup).not.toContain('Worked for');
       expect(markup).toContain('Synthetic Deliverable');
       expect(markup).toContain('Here is the synthetic final answer.');
-      expect(markup).not.toContain('Let me check the synthetic config.');
-      expect(markup).not.toContain('group/burst');
-      // Order: row → deliverable → final text.
-      const row = markup.indexOf('Worked for 2m 14s');
+      expect(markup).toContain('Let me check the synthetic config.');
+      // Order: words → deliverable → final text, as they were said.
+      const words = markup.indexOf('Let me check the synthetic config.');
       const card = markup.indexOf('Synthetic Deliverable');
       const final = markup.indexOf('Here is the synthetic final answer.');
-      expect(row).toBeLessThan(card);
+      expect(words).toBeLessThan(card);
       expect(card).toBeLessThan(final);
     } finally {
       fixtureMessages = baseFixtureMessages;
@@ -723,7 +693,6 @@ describe('SessionChat moved turn sections', () => {
       const markup = renderChat();
       // The trailing burst renders no row, so it cannot end the turn: the
       // text before it is still the final text.
-      expect(markup).toContain('Worked for 4s');
       expect(markup).toContain('Synthetic answer after plumbing.');
     } finally {
       fixtureMessages = baseFixtureMessages;
@@ -1082,5 +1051,45 @@ test('a late model save preserves a newer composer send failure', async () => {
     globalThis.fetch = originalFetch;
     fixtureMessages = baseFixtureMessages;
     persistedOutcome = {};
+  }
+});
+
+// Side panels and the command palette send through the sender SessionChat
+// registers (`useChatSendStore.sendToSession`). A running turn is steered from
+// above the composer, as a composer send is; an idle session paints the send
+// in the transcript (KRTX-5388).
+test.each([
+  // Callers address the sender by the runtime id or the durable id.
+  { state: 'busy', id: 'ses_runtime_fixture', working: true, expected: { placement: 'composer', delivery: 'steer' } },
+  { state: 'idle', id: 'project-session-fixture', working: false, expected: { placement: 'transcript' } },
+])('a registered-sender send into a $state session enqueues its composer delivery', async ({ id, working, expected }) => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  const { act, create } = await import('react-test-renderer');
+  const { useChatSendStore } = await import('../../internal/stores/chat-send-store');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const sent: CreateSessionPromptInput[] = [];
+  enqueuePrompt = async (input) => { sent.push(input); return { state: 'pending' }; };
+  busy = working;
+  const client = new QueryClient();
+  const tree = <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  let mounted: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { mounted = create(tree); });
+    await act(async () => {
+      expect(await useChatSendStore.getState().sendToSession(id, 'synthetic panel ask')).toBe('sent');
+    });
+    expect(sent).toHaveLength(1);
+    expect({ placement: sent[0]?.placement, delivery: sent[0]?.delivery }).toEqual({ delivery: undefined, ...expected });
+  } finally {
+    await act(async () => mounted?.unmount());
+    enqueuePrompt = async () => undefined;
+    busy = false;
+    client.clear();
   }
 });

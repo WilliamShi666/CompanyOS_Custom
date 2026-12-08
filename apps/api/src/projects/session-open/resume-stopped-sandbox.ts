@@ -3,11 +3,14 @@
  * an in-place resume of a stopped sandbox. Split out of the former
  * routes/shared.ts (KRTX-274); every block below moved verbatim.
  */
+import { recordWakeTiming } from '../speed/session-timings';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { markComputeSessionAlive, reopenComputeForSandbox } from '../../billing/services/compute-metering';
 import { type SandboxProviderName, config } from '../../config';
-import { type SandboxStatus, getProvider } from '../../platform/providers';
+import { guestStaleMark } from '../../drives/guest-stale';
+import { logger } from '../../lib/logger';
+import { type SandboxStatus, tryGetProvider } from '../../platform/providers';
 import { isProviderNotFound } from '../../platform/providers/status';
 import { recordProviderEvent } from '../../platform/services/provider-events';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
@@ -110,6 +113,10 @@ export async function resumeStoppedSandbox(
 ): Promise<boolean> {
   if (!row.externalId) return false;
   if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)) return false;
+  // Resolved before the claim: a provider this deployment cannot construct
+  // has no box to wake, and a claim won for it would block the row for a lease.
+  const provider = tryGetProvider(row.provider);
+  if (!provider) return false;
   const now = new Date();
   // A stamped runtime-start failure blocks a re-attempt for its COOLDOWN, and
   // for nothing longer. Refusing outright — which is what this gate used to do
@@ -162,7 +169,6 @@ export async function resumeStoppedSandbox(
     .returning({ sandboxId: sessionSandboxes.sandboxId });
   if (!won) return false;
 
-  const provider = getProvider(row.provider as SandboxProviderName);
   // Where the wake's time goes (KRTX-1642): one provider_events row per wake,
   // read by the admin provider analytics. A start that reported archive progress
   // waited on a cold-storage restore (SandboxStartOptions.onProgress).
@@ -229,6 +235,16 @@ export async function resumeStoppedSandbox(
     isMissingError: isMissingRuntimeError,
     finalize: async () => {
       tl.mark('provider-running');
+      // A box whose record lost or lowered a folder while it was stopped: its
+      // guest, resumed from memory, may still hold the old mount. It leaves the
+      // guest before the box is active (drives/service.ts `sweepStaleGuest`).
+      // A box with no such mark loads nothing. The sweep never throws: one that
+      // fails keeps the box's mark, and no turn runs until a sweep lands.
+      if (guestStaleMark(row.metadata)) {
+        await import('../../drives/service')
+          .then(({ sweepStaleGuest }) => sweepStaleGuest({ sandboxId: row.sandboxId, externalId, provider: row.provider, metadata: row.metadata }))
+          .catch((err) => logger.warn(`[projects] the guest sweep at the wake of ${row.sandboxId} did not run`, { error: err instanceof Error ? err.message : String(err) }));
+      }
       const confirmedAt = new Date();
       // Both rows move together, or neither does: the sandbox CAS on this
       // wake's own id, the session guarded against a delete.
@@ -288,6 +304,9 @@ export async function resumeStoppedSandbox(
       scheduleSessionConfigConvergence(row.sessionId, 'resume');
       // Drives attached, detached or granted while the box slept.
       void import('../../drives/service').then(({ reconcileSessionDrives }) => reconcileSessionDrives(row.sessionId));
+      // An environment `network` changed while the box slept, on a provider that could not
+      // store it for a stopped box: apply it now. A no-op when the box already enforces it.
+      void import('../lib/session-network-apply').then(({ applySessionNetworkPolicy }) => applySessionNetworkPolicy(row.sessionId, 'resume'));
       return true;
     },
     fail: async (reason) => {
@@ -374,6 +393,14 @@ export async function resumeStoppedSandbox(
         sessionId: row.sessionId,
         accountId: row.accountId,
       });
+      if (outcome === 'ok' && bootEpochMs !== null) {
+        void recordWakeTiming({
+          sandboxId: row.sandboxId,
+          bootEpochMs,
+          timeline: summary,
+          provider: row.provider,
+        });
+      }
     })
     .catch((err) =>
       console.error(
@@ -510,16 +537,7 @@ export function liveStopClaimAtMs(
 }
 
 export function isMissingRuntimeError(error: unknown): boolean {
-  if (isProviderNotFound(error)) return true;
-  // legacy: Daytona answers a start on a box whose container is gone with a
-  // non-404 that names the gone container only in Docker's text. Scoped to
-  // Daytona's own error classes so another provider's text never matches.
-  // Delete when Daytona types this answer (status 404 or an errorCode).
-  const name = error instanceof Error ? error.name : '';
-  return (
-    name.startsWith('Daytona') &&
-    /no such container|container not found|failed to inspect sandbox container/i.test((error as Error).message)
-  );
+  return isProviderNotFound(error);
 }
 
 /**
@@ -536,13 +554,13 @@ export async function resumeHibernatedOnOpen(
   // truth first: a terminal Platinum VM may need backup restoration, and sending
   // a normal start before that restore creates a second provider-side race.
   let stoppedProviderStatus: SandboxStatus | null = null;
-  if (
-    row &&
-    row.status === 'stopped' &&
+  const provider =
+    row?.status === 'stopped' &&
     row.externalId &&
     (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)
-  ) {
-    const provider = getProvider(row.provider as SandboxProviderName);
+      ? tryGetProvider(row.provider)
+      : null;
+  if (row && row.externalId && provider) {
     stoppedProviderStatus = await provider
       .getStatus(row.externalId)
       .catch(() => 'unknown' as const);

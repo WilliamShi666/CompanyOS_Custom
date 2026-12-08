@@ -153,10 +153,17 @@ the browser again.
 
 ## 5. Bridge (extension ↔ kortixd)
 
-The extension opens `wss://<api><bridgePath>&token=<kortix_oat_>`. The API
-preview proxy authenticates the token, checks access to the sandbox, and
-forwards to kortixd port 8000 with a signed `X-Kortix-User-Context`. kortixd
-accepts the upgrade only with a valid user context and the current `ticket`.
+The extension never puts its `kortix_oat_` token in the bridge URL (CASA ADA
+2.1.1). Before each dial it sends `POST <api>/v1/p/ws-ticket` with
+`Authorization: Bearer <kortix_oat_>` and `{"sandbox_id", "port"}` from the
+`bridgePath`, then opens `wss://<api><bridgePath>&ws_ticket=<ticket>`. The
+ticket lives 60 s, names that sandbox and port, and opens one socket
+(`apps/chrome-extension/src/background/bridge-url.ts`). An API without the
+route answers 404, and the extension falls back to the deprecated `&token=`.
+The API preview proxy redeems the ticket, checks access to the sandbox, strips
+`ws_ticket` and `token`, and forwards to kortixd port 8000 with a signed
+`X-Kortix-User-Context`. kortixd accepts the upgrade only with a valid user
+context and the current `ticket`.
 One bridge per sandbox. A new valid dial replaces the old one.
 
 Frames are JSON text. `c` is a kortixd-assigned CDP client id (string).
@@ -192,7 +199,7 @@ methods (no `sessionId`):
 | `Target.setDiscoverTargets` | `{}`. While `discover` is true, emit `Target.targetCreated` for every in-scope tab now and later, `targetInfoChanged` on URL or title change, and `targetDestroyed` on close. |
 | `Target.getTargets` | `{targetInfos}` for in-scope tabs. With none, first create one `about:blank` tab in scope. |
 | `Target.createTarget` | `chrome.tabs.create({url, active:false})` in the session window, add it to the session group, return `{targetId}` |
-| `Target.attachToTarget` | `chrome.debugger.attach({tabId},"1.3")` once per tab, mint `sessionId`, emit `Target.attachedToTarget`, return `{sessionId}` |
+| `Target.attachToTarget` | `chrome.debugger.attach({tabId},"1.3")` once per tab, mint `sessionId`, emit `Target.attachedToTarget`, return `{sessionId}`. When Chrome refuses the tab (`Cannot access …`, `Cannot attach …`: another extension's frame, a protected page), still return the session; see **Refused tabs**. Any other attach error is the reply. |
 | `Target.detachFromTarget` | Drop that session. Detach the debugger when no client uses the tab. |
 | `Target.closeTarget` | `chrome.tabs.remove`, return `{success:true}` |
 | `Target.activateTarget` | `chrome.tabs.update(tabId,{active:true})` |
@@ -210,6 +217,19 @@ them. Either way the session's own tabs come first in `Target.getTargets` (one
 is created if it has none), so a CDP client starts in a tab of its own and never
 navigates a tab the user is reading. Tab groups are decoration: a browser
 without `chrome.tabGroups` (Arc, Dia) works the same. `chrome://`, the Web Store and extension pages are never in scope.
+
+**Refused tabs.** Chrome refuses `chrome.debugger.attach` for some pages, most
+often one that frames another extension's page (`Cannot access a
+chrome-extension:// URL of different extension`). A client that attaches every
+listed tab and stops at the first error (agent-browser) must keep working, so
+such a session is minted without a debugger. Each command on it attaches again
+first; while Chrome still refuses, it answers `-32000 "Chrome does not let Kortix
+control this tab: it shows content from another extension. Use another tab."`
+(no `: …` part for other refusals). The text never carries Chrome's message, which
+can name the page URL. Once refused, the tab is left out of `Target.getTargets`
+until its URL changes, so a client that restores its last tab by `targetId` falls
+back to one it can control. Transport and other attach errors are never turned
+into a session.
 
 **Visible state.** Each attachment has one tab group `Kortix · <sessionTitle>`
 (color `blue`). The overlay (glow, agent cursor, control bar with Take over and

@@ -23,6 +23,9 @@ export function registerManifestValidationRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/manifest/validate',
+      operationId: 'manifest.validate',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Validate a project kortix.yaml manifest',
       ...auth,
@@ -37,7 +40,7 @@ export function registerManifestValidationRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);

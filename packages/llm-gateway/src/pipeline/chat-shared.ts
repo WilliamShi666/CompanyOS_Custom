@@ -73,17 +73,20 @@ export function streamErrorTraceStatus(error: SseErrorFrame): number {
 /**
  * Resolution failures a project's own fallback chain takes over, as the HTTP
  * status the same failure has from a provider: every own key or ChatGPT account
- * paused after a rate limit is a 429, a login that needs reconnection is a 401,
- * and a model that is unavailable here — retired, not served by this
- * deployment, or no longer recognized — is a 404, the status a provider answers
- * for a model it will not serve. The chain's retry setting then decides exactly
- * as for a failed attempt. Every other resolution failure (not connected,
- * disabled, excluded by the agent's grant) is a setup or policy answer and
- * stays the request's error.
+ * paused after a rate limit is a 429, a login that needs reconnection or a
+ * provider with no key connected is a 401, and a model that is unavailable
+ * here — retired, not served by this deployment, or no longer recognized — is
+ * a 404, the status a provider answers for a model it will not serve. The
+ * chain's retry setting then decides exactly as for a failed attempt: a 401
+ * moves an "Any error" chain and not a "transient" one, so a missing key stays
+ * the request's error unless the project asked to fall back on any error.
+ * Every other resolution failure (disabled, excluded by the agent's grant,
+ * outside the plan) is a policy answer and stays the request's error.
  */
 export const CHAIN_TAKES_OVER: Partial<Record<NoUpstreamReasonCode, number>> = {
   provider_pool_rate_limited: 429,
   provider_reauth_required: 401,
+  provider_not_connected: 401,
   model_not_found: 404,
   model_retired: 404,
   model_disabled_on_deployment: 404,
@@ -164,8 +167,8 @@ export async function authorize(hooks: GatewayHooks, token: string): Promise<Aut
     return { ok: false, status: 401, errorCode: 'invalid_token', message: 'Invalid token' };
   }
   try {
-    await hooks.assertBudget?.(principal);
-    return { ok: true, principal };
+    const budgetReservationId = await hooks.assertBudget?.(principal);
+    return { ok: true, principal: budgetReservationId ? { ...principal, budgetReservationId } : principal };
   } catch (error) {
     const reason = (error as { reason?: unknown })?.reason;
     return {
@@ -189,11 +192,13 @@ export function identity(principal: AuthedPrincipal) {
 }
 
 export function refundHold(
-  hooks: GatewayHooks,
+  hooks: Pick<GatewayHooks, 'recordUsage'>,
   principal: AuthedPrincipal,
   logger: GatewayLogger,
 ): void {
-  if (!principal.billingHold) return;
+  // With no wallet hold, a zero hold: the host refunds nothing and writes no
+  // usage row, but still releases the request's budget entry.
+  if (!principal.billingHold && !principal.budgetReservationId) return;
   const event: UsageEvent = {
     ...EMPTY_USAGE,
     accountId: principal.accountId,
@@ -207,7 +212,8 @@ export function refundHold(
     billingMode: 'none',
     streaming: false,
     requestId: requestId(),
-    billingHoldUsd: principal.billingHold.amountUsd,
+    billingHoldUsd: principal.billingHold?.amountUsd ?? 0,
+    budgetReservationId: principal.budgetReservationId,
   };
   // A failed refund leaves the caller's admission hold un-returned — small, but
   // it is the customer's money and an empty `.catch(() => {})` is how the last

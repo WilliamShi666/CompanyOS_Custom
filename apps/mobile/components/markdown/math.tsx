@@ -14,7 +14,7 @@ import { Text as RNText, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SvgXml } from 'react-native-svg';
 
-import { texToSvg, type TexSvg } from '@/lib/math/tex-to-svg';
+import type { TexSvg } from '@/lib/math/tex-to-svg';
 import { RADIUS, TYPE, web } from '@/lib/markdown/markdown-layout';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
 
@@ -29,6 +29,8 @@ const BLOCK_MATH_FONT_SIZE = TYPE.body.fontSize * MATH_EM_SCALE;
 function useTexSvg(tex: string, display: boolean): TexSvg | null {
   return useMemo(() => {
     try {
+      // MathJax is large: load it on the first formula, not with the app.
+      const { texToSvg } = require('@/lib/math/tex-to-svg') as typeof import('@/lib/math/tex-to-svg');
       return texToSvg(tex, display);
     } catch {
       return null;

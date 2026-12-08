@@ -12,6 +12,10 @@
  *  ↑ ↓ / ^P ^N  move the menu selection (only while the menu is open)
  *  Tab          complete the selected command (only while the menu is open)
  *  Esc          clear the draft / close the menu; empty and busy: ×3 stops
+ *  Ctrl+V       attach the clipboard image as `[Image #n]` (with `attachments`)
+ *
+ * With `attachments`, a pasted or dragged file path is read and uploaded at
+ * once, and the files ride on the prompt (`use-local-attachments.ts`).
  *
  * The menu opens while the draft is exactly one `/word` on one line. The `/`
  * stays in the buffer — the input IS the filter — which is why the global
@@ -33,6 +37,7 @@ import {
 } from '../../../commands/registry.ts';
 import { composerRows } from '../../../lib/composer-text.ts';
 import { theme } from '../../../theme.ts';
+import type { LocalAttachments } from './use-local-attachments.ts';
 import { ESC_IDLE, type EscCounter, countEscape, escStopHint } from './esc-stop.ts';
 import { isLinefeedNewline, matchesComposerBinding } from './keys.ts';
 import { SlashMenu, entryLabel, slashMenuHeight } from './slash-menu.tsx';
@@ -45,6 +50,10 @@ export interface PromptInputMetrics {
   aboveRows: number;
   /** The slash menu is open: the app must leave Tab, Ctrl+P and Ctrl+N alone. */
   menuOpen: boolean;
+  /** No text in the input. */
+  empty?: boolean;
+  /** Rows drawn under the input box (the subagent list). */
+  belowRows?: number;
 }
 
 export interface PromptInputProps {
@@ -65,6 +74,10 @@ export interface PromptInputProps {
   /** Host keys that run before the input's own (the Alt pickers). True = handled. */
   onKey?(key: KeyEvent): boolean;
   onMetrics?(metrics: PromptInputMetrics): void;
+  /** The last user prompt in this session, including reopened history. */
+  lastPrompt?: string;
+  /** The draft as it changes. */
+  onDraft?(text: string): void;
   /** Replace the draft. A new `seq` applies it again (e.g. `/rename ` prefill). */
   seed?: { text: string; seq: number } | null;
   /** Text added at the cursor once per `seq` (`/shown` → Tab). The draft stays. */
@@ -73,6 +86,18 @@ export interface PromptInputProps {
   footer?: ReactNode;
   /** A click on the input: the host gives it the keyboard (a click never moves focus by itself). */
   onActivate?(): void;
+  /** Files from this computer for the next prompt. The host sends `take(text)`'s parts. */
+  attachments?: LocalAttachments;
+}
+
+/** `⎘ Screenshot.png · report.pdf (uploading)`: one row, or null with nothing attached. */
+export function attachmentsLine(items: LocalAttachments['items'], width: number): string | null {
+  if (items.length === 0) return null;
+  const names = items.map((item) =>
+    item.status === 'error' ? `${item.filename} (failed)` : item.status === 'ready' ? item.filename : `${item.filename} (uploading)`,
+  );
+  const line = ` ⎘ ${names.join(' · ')}`;
+  return line.length > width ? `${line.slice(0, Math.max(width - 1, 0))}…` : line;
 }
 
 /** A word that looks like a command name: `/deploy`, not `/etc/hosts`. */
@@ -135,16 +160,25 @@ export function PromptInput({
   onToast,
   onKey,
   onMetrics,
+  onDraft,
+  lastPrompt,
   seed = null,
   insert = null,
   footer,
   onActivate,
+  attachments,
 }: PromptInputProps) {
   const textareaRef = useRef<TextareaRenderable>(null);
   const [draft, setDraft] = useState('');
   const draftRef = useRef('');
   const [selected, setSelected] = useState(0);
+  useEffect(() => onDraft?.(draft), [draft, onDraft]);
   const escRef = useRef<EscCounter>(ESC_IDLE);
+
+  const lastSubmitted = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    lastSubmitted.current = lastPrompt;
+  }, [lastPrompt]);
 
   const setText = useCallback((value: string) => {
     draftRef.current = value;
@@ -175,23 +209,30 @@ export function PromptInput({
     if (seed) setText(seed.text);
   }, [seedSeq, setText]);
 
-  // An insert lands at the cursor once per `seq`, after a space when it would
-  // otherwise glue onto the word before it.
+  // Text lands at the cursor, after a space when it would otherwise glue onto
+  // the word before it.
+  const insertAtCursor = useCallback(
+    (value: string) => {
+      const renderable = textareaRef.current;
+      if (!renderable) {
+        const before = draftRef.current;
+        setText(before && !/\s$/.test(before) ? `${before} ${value}` : `${before}${value}`);
+        return;
+      }
+      const before = renderable.plainText.slice(0, renderable.cursorOffset);
+      renderable.insertText(before && !/\s$/.test(before) ? ` ${value}` : value);
+      draftRef.current = renderable.plainText;
+      setDraft(renderable.plainText);
+    },
+    [setText],
+  );
+
+  // An insert lands once per `seq`.
   const insertSeq = insert?.seq;
   // biome-ignore lint/correctness/useExhaustiveDependencies(insert): only a new seq inserts.
   useEffect(() => {
-    if (!insert) return;
-    const renderable = textareaRef.current;
-    if (!renderable) {
-      const before = draftRef.current;
-      setText(before && !/\s$/.test(before) ? `${before} ${insert.text}` : `${before}${insert.text}`);
-      return;
-    }
-    const before = renderable.plainText.slice(0, renderable.cursorOffset);
-    renderable.insertText(before && !/\s$/.test(before) ? ` ${insert.text}` : insert.text);
-    draftRef.current = renderable.plainText;
-    setDraft(renderable.plainText);
-  }, [insertSeq, setText]);
+    if (insert) insertAtCursor(insert.text);
+  }, [insertSeq, insertAtCursor]);
 
   const query = menuQuery(draft);
   const entries = useMemo(
@@ -219,11 +260,13 @@ export function PromptInput({
 
   const textWidth = Math.max(width - 6, 10);
   const rows = composerRows(draft, textWidth);
-  const aboveRows = menuOpen ? slashMenuHeight(entries.length) : argHint ? 1 : 0;
+  const attached = attachmentsLine(attachments?.items ?? [], width);
+  const aboveRows = (menuOpen ? slashMenuHeight(entries.length) : argHint ? 1 : 0) + (attached ? 1 : 0);
+  const empty = draft === '';
 
   useEffect(() => {
-    onMetrics?.({ rows, aboveRows, menuOpen });
-  }, [rows, aboveRows, menuOpen, onMetrics]);
+    onMetrics?.({ rows, aboveRows, menuOpen, empty });
+  }, [rows, aboveRows, menuOpen, empty, onMetrics]);
 
   const runEntry = useCallback(
     (entry: MenuEntry, args: string) => {
@@ -260,6 +303,7 @@ export function PromptInput({
     if (decision.kind === 'empty') return;
     if (decision.kind === 'refuse') return void onToast?.(decision.message, 'error');
     if (decision.kind === 'command') return runEntry(decision.entry, decision.args);
+    lastSubmitted.current = decision.text;
     setText('');
     onSubmit(decision.text);
   }, [draft, entries, selected, context, runtimeCommands, runEntry, onToast, onSubmit, setText]);
@@ -276,6 +320,7 @@ export function PromptInput({
         key.preventDefault();
         if (draftRef.current.length > 0) {
           setText('');
+          attachments?.clear();
           escRef.current = ESC_IDLE;
           return;
         }
@@ -300,10 +345,29 @@ export function PromptInput({
         return;
       }
 
+      if (
+        matchesComposerBinding(key, 'composer.recall') &&
+        (textareaRef.current?.plainText ?? draftRef.current) === '' &&
+        lastSubmitted.current
+      ) {
+        key.preventDefault();
+        setText(lastSubmitted.current);
+        return;
+      }
+
       if (menuOpen && matchesComposerBinding(key, 'composer.complete')) {
         key.preventDefault();
         const entry = entries[selected];
         if (entry) setText(entry.args ? `/${entry.name} ` : `/${entry.name}`);
+        return;
+      }
+
+      if (attachments && matchesComposerBinding(key, 'composer.pasteImage')) {
+        key.preventDefault();
+        void attachments.pasteImage().then((token) => {
+          if (token) insertAtCursor(token);
+          else onToast?.('No image on the clipboard. Paste text with your terminal\'s paste key.');
+        });
         return;
       }
 
@@ -325,7 +389,7 @@ export function PromptInput({
         submit();
       }
     },
-    [onKey, busy, onStop, onToast, menuOpen, entries, selected, setText, submit],
+    [onKey, busy, onStop, onToast, menuOpen, entries, selected, setText, submit, attachments, insertAtCursor],
   );
 
   return (
@@ -336,6 +400,11 @@ export function PromptInput({
       {argHint ? (
         <text fg={theme.dim} wrapMode="none" height={1}>
           {` ${argHint}`.slice(0, width)}
+        </text>
+      ) : null}
+      {attached ? (
+        <text fg={theme.dim} wrapMode="none" height={1}>
+          {attached}
         </text>
       ) : null}
 
@@ -367,6 +436,7 @@ export function PromptInput({
           focusedBackgroundColor={theme.bg}
           cursorColor={theme.brand}
           onKeyDown={onKeyDown}
+          onPaste={(event) => attachments?.capture(new TextDecoder().decode(event.bytes))}
           onContentChange={() => {
             const value = textareaRef.current?.plainText ?? '';
             draftRef.current = value;

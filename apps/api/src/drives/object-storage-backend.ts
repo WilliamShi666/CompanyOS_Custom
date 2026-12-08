@@ -47,11 +47,15 @@ import {
   FILE_CHANGED_MESSAGE,
   formatBytes,
   type PlatinumMountLimits,
+  type VolumeAttribution,
+  type VolumeChange,
   type VolumeCommit,
   type VolumeEntry,
   type VolumeFileStat,
   type VolumeInfo,
   type VolumeMount,
+  type VolumeRetention,
+  type VolumeType,
 } from './storage-backend';
 import type { VolumeWriteCommit } from './volume-commit';
 
@@ -464,9 +468,17 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     return rows;
   }
 
-  async openVolume(volume: DriveVolume): Promise<VolumeInfo> {
+  async openVolume(
+    volume: DriveVolume,
+    _signal?: AbortSignal,
+    _opts?: { preferShared?: boolean; create?: { type?: VolumeType } },
+  ): Promise<VolumeInfo> {
     this.assertAvailable();
     return this.getVolume(volume);
+  }
+
+  async setRetention(_volume: DriveVolume, _retention: VolumeRetention): Promise<VolumeInfo> {
+    throw new DriveStorageError(400, 'Retention setting is not supported on object drive storage', 'retention_unsupported');
   }
 
   async getVolume(volume: DriveVolume): Promise<VolumeInfo> {
@@ -573,11 +585,12 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
   async listFilesPage(
     volume: DriveVolume,
     rawPath: string,
-    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string },
+    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string; limit?: number },
   ): Promise<{ entries: VolumeEntry[]; next_cursor: string | null }> {
     this.assertAvailable();
     const path = canonicalPath(rawPath);
     const driveId = await this.resolveDriveId(volume);
+    const pageLimit = Math.max(1, Math.min(opts.limit ?? LIST_PAGE_LIMIT, LIST_PAGE_LIMIT));
 
     if (opts.at) {
       await this.assertCommitExists(driveId, opts.at);
@@ -596,8 +609,8 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
           return parentDirOf(r.path) === path;
         })
         .filter((r) => !opts.cursor || r.path > opts.cursor);
-      const hasMore = filtered.length > LIST_PAGE_LIMIT;
-      const pageRows = hasMore ? filtered.slice(0, LIST_PAGE_LIMIT) : filtered;
+      const hasMore = filtered.length > pageLimit;
+      const pageRows = hasMore ? filtered.slice(0, pageLimit) : filtered;
       return {
         entries: pageRows.map((r) => ({
           path: r.path,
@@ -639,10 +652,10 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
       .from(driveEntries)
       .where(and(...conditions))
       .orderBy(driveEntries.path)
-      .limit(LIST_PAGE_LIMIT + 1);
+      .limit(pageLimit + 1);
 
-    const hasMore = rows.length > LIST_PAGE_LIMIT;
-    const pageRows = hasMore ? rows.slice(0, LIST_PAGE_LIMIT) : rows;
+    const hasMore = rows.length > pageLimit;
+    const pageRows = hasMore ? rows.slice(0, pageLimit) : rows;
     return {
       entries: pageRows.map((r) => ({
         path: r.path,
@@ -654,7 +667,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     };
   }
 
-  async readFile(volume: DriveVolume, rawPath: string, range?: string, at?: string): Promise<Response> {
+  async readFile(volume: DriveVolume, rawPath: string, range?: string, at?: string, _signal?: AbortSignal): Promise<Response> {
     this.assertAvailable();
     const path = canonicalPath(rawPath);
     if (path === '/') throw new DriveStorageError(409, 'That path is a folder, not a file', 'not_a_file');
@@ -898,7 +911,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
 
   async writeFiles(
     volume: DriveVolume,
-    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
     opts: { overwrite: boolean },
   ): Promise<VolumeWriteCommit | undefined> {
     if (!files.length) return undefined;
@@ -906,7 +919,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     await assertDriveWritable(volume);
     const driveId = await this.resolveDriveId(volume);
 
-    const prepared: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; sha: string; etag: string; blobKey: string | null }> = [];
+    const prepared: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; sha: string; etag: string; blobKey: string | null; mode: number | undefined }> = [];
     const uploadedKeys = new Set<string>();
     for (const f of files) {
       const path = canonicalPath(f.path);
@@ -923,7 +936,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
         });
         uploadedKeys.add(blobKey);
       }
-      prepared.push({ path, bytes: f.bytes, sha, etag, blobKey });
+      prepared.push({ path, bytes: f.bytes, sha, etag, blobKey, mode: f.mode !== undefined ? f.mode & 0o7777 : undefined });
     }
 
     const commit = await withDbTransaction(async () => {
@@ -951,7 +964,8 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
         }
         delta += item.bytes.byteLength - (existing ? Number(existing.sizeBytes) : 0);
         totalRequested += item.bytes.byteLength;
-        byPath.set(item.path, { path: item.path, entryType: 'file', sizeBytes: item.bytes.byteLength, mode: existing?.mode ?? 0o644 });
+        item.mode = item.mode ?? existing?.mode ?? 0o644;
+        byPath.set(item.path, { path: item.path, entryType: 'file', sizeBytes: item.bytes.byteLength, mode: item.mode });
       }
       const usedBytes = await this.currentUsedBytes(driveId);
       this.assertVolumeFits(usedBytes, delta, totalRequested);
@@ -985,7 +999,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
             blobKey: item.blobKey,
             contentSha256: item.sha,
             etag: item.etag,
-            mode: 0o644,
+            mode: item.mode ?? 0o644,
             mtimeMs: nowMs,
             updatedAt: createdAt,
           })
@@ -998,6 +1012,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
               blobKey: item.blobKey,
               contentSha256: item.sha,
               etag: item.etag,
+              mode: item.mode ?? 0o644,
               mtimeMs: nowMs,
               updatedAt: createdAt,
             },
@@ -1014,7 +1029,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
             blobKey: item.blobKey,
             contentSha256: item.sha,
             etag: item.etag,
-            mode: 0o644,
+            mode: item.mode ?? 0o644,
             mtimeMs: nowMs,
           })
           .onConflictDoUpdate({
@@ -1035,7 +1050,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     return commit;
   }
 
-  async statFile(volume: DriveVolume, rawPath: string, at?: string): Promise<VolumeFileStat> {
+  async statFile(volume: DriveVolume, rawPath: string, at?: string, _opts?: { signal?: AbortSignal }): Promise<VolumeFileStat> {
     this.assertAvailable();
     const path = canonicalPath(rawPath);
     const driveId = await this.resolveDriveId(volume);
@@ -1535,7 +1550,11 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     return { sha: wholeSha, blobKey };
   }
 
-  async commitUpload(volume: DriveVolume, uploadId: string): Promise<{ outcome: 'fast'; commit_id: string; head_commit_id: string; files: number }> {
+  async commitUpload(
+    volume: DriveVolume,
+    uploadId: string,
+    _body?: Record<string, unknown>,
+  ): Promise<{ outcome: 'fast'; commit_id: string; head_commit_id: string; files: number }> {
     this.assertAvailable();
     await assertDriveWritable(volume);
     const driveId = await this.resolveDriveId(volume);
@@ -1750,7 +1769,18 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     return result;
   }
 
-  async listCommits(volume: DriveVolume, limit = 100, opts: { includeSide?: boolean; before?: string } = {}): Promise<VolumeCommit[]> {
+  async cancelUpload(volume: DriveVolume, uploadId: string): Promise<void> {
+    this.assertAvailable();
+    await assertDriveWritable(volume);
+    const driveId = await this.resolveDriveId(volume);
+    await db.delete(driveUploads).where(and(eq(driveUploads.uploadId, uploadId), eq(driveUploads.driveId, driveId)));
+  }
+
+  async listCommits(
+    volume: DriveVolume,
+    limit = 100,
+    opts: { includeSide?: boolean; before?: string; signal?: AbortSignal } = {},
+  ): Promise<VolumeCommit[]> {
     this.assertAvailable();
     const driveId = await this.resolveDriveId(volume);
     const bounded = Math.max(1, Math.min(limit, 500));
@@ -1785,7 +1815,7 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     }));
   }
 
-  async getCommit(volume: DriveVolume, commitId: string): Promise<VolumeCommit> {
+  async getCommit(volume: DriveVolume, commitId: string, _opts?: { signal?: AbortSignal }): Promise<VolumeCommit> {
     this.assertAvailable();
     const driveId = await this.resolveDriveId(volume);
     if (!UUID_RE.test(commitId)) {
@@ -1808,13 +1838,83 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
     };
   }
 
-  async restoreVolume(volume: DriveVolume, to: string): Promise<void> {
+  async commitChangedPaths(
+    volume: DriveVolume,
+    to: string,
+  ): Promise<string[]> {
+    this.assertAvailable();
+    const driveId = await this.resolveDriveId(volume);
+    await this.assertCommitExists(driveId, to);
+    const rows = await db
+      .select({ path: driveEntryVersions.path })
+      .from(driveEntryVersions)
+      .where(and(eq(driveEntryVersions.driveId, driveId), eq(driveEntryVersions.commitId, to)));
+    return [...new Set(rows.map((r) => r.path.replace(/^\/+/, '')))];
+  }
+
+  async commitFirstChangedPaths(
+    volume: DriveVolume,
+    to: string,
+    opts: { limit: number },
+  ): Promise<{ paths: string[]; more: boolean }> {
+    this.assertAvailable();
+    const driveId = await this.resolveDriveId(volume);
+    await this.assertCommitExists(driveId, to);
+    const rows = await db
+      .select({ path: driveEntryVersions.path })
+      .from(driveEntryVersions)
+      .where(and(eq(driveEntryVersions.driveId, driveId), eq(driveEntryVersions.commitId, to)))
+      .limit(opts.limit + 1);
+    const more = rows.length > opts.limit;
+    const paths = [...new Set(rows.slice(0, opts.limit).map((r) => r.path.replace(/^\/+/, '')))];
+    return { paths, more };
+  }
+
+  async *changesBetween(
+    volume: DriveVolume,
+    from: string,
+    to: string,
+  ): AsyncGenerator<VolumeChange> {
+    this.assertAvailable();
+    const driveId = await this.resolveDriveId(volume);
+    await this.assertCommitExists(driveId, from);
+    await this.assertCommitExists(driveId, to);
+    const [beforeRows, afterRows] = await Promise.all([
+      this.snapshotTreeAt(driveId, from),
+      this.snapshotTreeAt(driveId, to),
+    ]);
+    const beforeMap = new Map(beforeRows.map((r) => [r.path.replace(/^\/+/, ''), r]));
+    const afterMap = new Map(afterRows.map((r) => [r.path.replace(/^\/+/, ''), r]));
+    const allPaths = [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort();
+    const toSide = (r: SnapshotRow | undefined) =>
+      r
+        ? {
+            type: (r.entry_type === 'dir' ? 'dir' : 'file') as 'file' | 'dir',
+            size: Number(r.size_bytes ?? 0),
+            mode: Number(r.mode ?? 0o644),
+            mtime: Number(r.mtime_ms ?? 0),
+          }
+        : null;
+    for (const path of allPaths) {
+      const b = beforeMap.get(path);
+      const a = afterMap.get(path);
+      if (b && !a) {
+        yield { status: 'deleted', path, old_path: null, type: b.entry_type === 'dir' ? 'dir' : 'file', before: toSide(b), after: null };
+      } else if (!b && a) {
+        yield { status: 'added', path, old_path: null, type: a.entry_type === 'dir' ? 'dir' : 'file', before: null, after: toSide(a) };
+      } else if (b && a && (b.content_sha256 !== a.content_sha256 || b.entry_type !== a.entry_type || b.mode !== a.mode)) {
+        yield { status: 'modified', path, old_path: null, type: a.entry_type === 'dir' ? 'dir' : 'file', before: toSide(b), after: toSide(a) };
+      }
+    }
+  }
+
+  async restoreVolume(volume: DriveVolume, to: string, _said?: VolumeAttribution): Promise<VolumeCommit | undefined> {
     this.assertAvailable();
     await assertDriveWritable(volume);
     const driveId = await this.resolveDriveId(volume);
     await this.assertCommitExists(driveId, to);
 
-    await withDbTransaction(async () => {
+    const restored = await withDbTransaction(async () => {
       await this.lockDrive(driveId);
       const targetRows = await this.snapshotTreeAt(driveId, to);
       const currentRows = await db
@@ -1887,9 +1987,28 @@ export class ObjectDriveStorageBackend implements DriveStorageBackend {
           mtimeMs: nowMs,
         });
       }
+
+      return {
+        id: commitId,
+        kind: 'restore',
+        author: { kind: 'system', id: null },
+        created_at: createdAt.toISOString(),
+        on_head: true,
+        parent_id: parentId ?? null,
+        stats: { changed_paths: targetRows.length, deleted_paths: deletedRows.length },
+      } satisfies VolumeCommit;
     });
 
     bustVolumeListCache(volume.name);
+    return restored;
+  }
+
+  /**
+   * ObjectDrive persists every write as an atomic `drive_commits` row inside its
+   * transaction, so no separate staging flush is needed (no-op when configured).
+   */
+  async commitVolume(_volume: DriveVolume): Promise<void> {
+    this.assertAvailable();
   }
 
   async getMountLimits(): Promise<PlatinumMountLimits> {

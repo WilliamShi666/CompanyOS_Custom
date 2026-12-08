@@ -13,7 +13,7 @@ import { Input } from '../../../primitives/input';
 import Loading from '../../../primitives/loading';
 import { RadioGroup, RadioGroupItem } from '../../../primitives/radio-group';
 import { connectorConnectionQueryKeys } from '../../../internal/hooks/connectors/invalidate-connections';
-import { usePipedreamConnectProject } from '../../../internal/hooks/connectors/use-pipedream-connect-project';
+import { useConnectProjectAccount } from '../../../internal/hooks/connectors/use-connect-project-account';
 import { useTranslations as useI18nTranslations } from '../../../i18n';
 import { cn } from '../../../internal/lib/utils';
 import type { ProjectTriggerEventConnector } from '@kortix/sdk';
@@ -49,7 +49,7 @@ function ConnectAnotherAccount({
     ];
     for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
   };
-  const connect = usePipedreamConnectProject(projectId, connector.slug, refresh);
+  const connect = useConnectProjectAccount(projectId, connector.slug, refresh);
   const trimmed = label.trim();
   // The same label would re-point that account instead of adding one.
   const taken = connector.accounts.some((a) => a.label.toLowerCase() === trimmed.toLowerCase());

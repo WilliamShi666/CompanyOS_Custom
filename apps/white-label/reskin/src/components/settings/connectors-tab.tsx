@@ -40,7 +40,6 @@ import { errorToast, successToast } from '@kortix/ui/toast';
 import { ArrowsClockwiseIcon, PlugIcon, SlidersHorizontalIcon, TrashIcon } from '@phosphor-icons/react';
 
 export type ConnectorProvider =
-  | 'pipedream'
   | 'mcp'
   | 'openapi'
   | 'postman'
@@ -50,7 +49,6 @@ export type ConnectorProvider =
   | 'computer';
 
 const CONNECTOR_PROVIDERS: ConnectorProvider[] = [
-  'pipedream',
   'mcp',
   'openapi',
   'graphql',

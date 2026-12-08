@@ -48,6 +48,10 @@ function startServer(): string {
             { status: 403 },
           );
         }
+        if ((body as { prompt?: string }).prompt === 'PAUSED') {
+          const scheduling = { paused: true, account_paused: false, project_paused: true, exempt: false, can_resume_account: false, can_resume_project: false, can_exempt: false };
+          return Response.json({ ...REMINDER, scheduling }, { status: 201 });
+        }
         if ((body as { every?: string }).every === '1m') {
           return Response.json({ error: 'every must be at least 5m' }, { status: 400 });
         }
@@ -129,6 +133,22 @@ describe('kortix reminders — inside a session', () => {
     expect(r.stdout).toContain('Loop set reminder.0123456789ab');
     expect(r.stdout).toContain('every 1h');
     expect(r.stdout).toContain('kortix loops rm reminder.0123456789ab');
+  }, 60_000);
+
+  test('a loop set while triggers are paused prints one warning; --json keeps stdout one document with `scheduling`', async () => {
+    const warning = 'Saved, but triggers are paused for this workspace: it will not run until someone resumes them.';
+    const text = await runCli(['loop', 'PAUSED', '--in', '30m']);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain('Loop set reminder.0123456789ab');
+    expect(text.stdout.split(warning).length - 1).toBe(1);
+
+    const json = await runCli(['loop', 'PAUSED', '--in', '30m', '--json']);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout).scheduling).toMatchObject({ paused: true, project_paused: true, exempt: false });
+    expect(json.stderr).toContain(warning);
+
+    const running = await runCli(['loop', 'Did the email arrive?', '--in', '30m']);
+    expect(running.stdout + running.stderr).not.toContain(warning);
   }, 60_000);
 
   test('reminders add --cron --timezone --name --json maps every flag', async () => {

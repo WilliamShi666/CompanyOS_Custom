@@ -1,11 +1,7 @@
 # Kortix sign-in for Apps
 
-Every App can trust Kortix as its identity provider. You build no login
-screen, no user table and no invite flow: the people who use an App are the
-workspace's Kortix members, with their real names, Kortix groups and role.
-
-`@kortix/sdk` mints, verifies and enforces that identity. The same functions
-work in the browser, a Node or Bun server, a Worker and a Convex function.
+Use Kortix identity for workspace members (name, groups, role), not a new login/user table/invite flow.
+`@kortix/sdk` mints, verifies and enforces it across browsers, Node/Bun, Workers and Convex.
 
 ```sh
 npm i @kortix/sdk          # in every App that mints or checks a token
@@ -24,9 +20,7 @@ npm i @kortix/sdk          # in every App that mints or checks a token
   role: `owner`, `admin` or `member`), `account_id`, `project_id`. An agent's token
   has `kind: "agent"`, `sub` = its service account id, no groups and no role.
 
-Every App response carries the three values a verifier needs:
-`auth.issuer`, `auth.audience` (the App id) and `auth.jwks_uri`
-(`kortix apps show <app> --json`).
+Verifier metadata: `kortix apps show <app> --json` → `auth.issuer`, `auth.audience` (App id), `auth.jwks_uri`.
 
 ## Who gets a token
 
@@ -36,11 +30,8 @@ Every App response carries the three values a verifier needs:
 | You (an agent), a script, the CLI | `kortix apps token <app>` · `POST /v1/projects/<project_id>/apps/<app_id>/token` | A person's own credential: names that person, with groups and role. An agent session: names the agent (`kind: "agent"`), never the person who started the session. |
 | Admin tooling on a Convex backend App | `npx convex run --identity '{"subject":"…","issuer":"<KORTIX_AUTH_ISSUER>","groups":["Finance"]}' fn args` | Admin credentials only. Use it to test auth rules. |
 
-An agent session never gets a token that names the person who launched it.
-`/_kortix/token` called with the session's own Kortix token answers
-`403 agent_viewer`. A browser opened on a `kortix apps access-link` URL carries
-that link's sign-in cookie, so the App gets tokens for the user the link was
-minted for. That is how you test an App as a member.
+Agents never impersonate their launcher: the session token at `/_kortix/token` gets `403 agent_viewer`.
+To test as a member, open `kortix apps access-link` in a browser; its cookie names the link's user.
 
 The token proves who the member is, not what they may do. Every person any
 App admits can get a token for every App that App uses, even when they cannot
@@ -50,6 +41,38 @@ them, so every function decides. Such a token carries `via_app_id`, the
 id of the App they signed in to. Check `groups`, `role` or `via_app_id` in
 every function whose data is not meant for all of them; `via_app_id` lets one
 backend serve each App's readers only that App's data.
+
+## Require a human browser session for sensitive actions
+
+App JWTs from `/_kortix/token` carry `session_kind: "browser"` when the
+App session was opened with a verified Kortix browser sign-in, or
+`session_kind: "access_link"` when opened with a PAT or agent credential
+(including `kortix apps access-link`). `auth_time` is Unix seconds when that
+App sign-in link was issued, not when the JWT was refreshed. Redemption and
+cookie renewal preserve both values. This is session provenance, not proof
+that a human clicked a particular button, and not MFA or fresh reauthentication.
+
+`/_kortix/viewer` exposes the same `session_kind` and `auth_time`. Legacy
+cookies and bearer-only callers have no proven browser provenance: JWT
+claims are absent and viewer fields are `null`. Direct CLI/API token mints
+do not claim browser provenance. Treat missing values as a denial.
+
+Check the **verified JWT on the backend**, not a client-supplied viewer field,
+before approving payments or sending messages as a person. Keep the normal
+membership, role and group checks too. For example, after signature, issuer
+and audience verification (or `ctx.auth.getUserIdentity()` in Convex):
+
+```ts
+if (identity?.session_kind !== "browser") {
+  throw new Error("Open this App from your own Kortix browser sign-in.");
+}
+```
+
+Optionally require a recent numeric `auth_time` for a sensitive operation.
+Renewing the cookie does not make that time fresh. There is no step-up
+endpoint in this contract; reopening from Kortix establishes a new App session.
+Never infer a human sign-in from a member's name, role, groups, or absence of
+`kind: "agent"` alone.
 
 ## A Convex backend App: accept the token
 
@@ -99,9 +122,8 @@ export async function requireMember(
 }
 ```
 
-Keep the issuer check even with one provider. `requireKortixMember` reads any
-identity that has a subject: without the check, a user of a provider you add
-later passes as a member.
+Keep the issuer check even with one provider: `requireKortixMember` accepts any subject-bearing identity,
+including a later-added provider's user.
 
 ```ts
 export const create = mutation({
@@ -132,9 +154,8 @@ export const removeCompany = mutation({
 });
 ```
 
-`requireKortixMember` throws a `KortixMemberError` with `code`
-`unauthenticated` (nobody) or `forbidden` (a member outside the groups or
-roles). Each list means "any one of these". An empty list admits nobody.
+`requireKortixMember` throws `KortixMemberError`: `unauthenticated` (no member),
+`forbidden` (wrong groups/roles). Lists match any entry; empty lists deny all.
 
 Rules that work:
 
@@ -157,9 +178,7 @@ export const me = query({ args: {}, handler: async (ctx) => await requireMember(
 
 ## The browser: send the token
 
-An App reaches a Convex backend App it uses through its bindings mount
-(bindings.md). `kortixBinding` returns the URL and a token fetcher for that
-App:
+`kortixBinding` returns a used backend's same-origin URL and token fetcher (bindings.md):
 
 ```ts
 // src/convex.ts
@@ -255,12 +274,9 @@ Call the route the App calls, from the App's origin, and read the code:
 
 ## People who are not Kortix members
 
-Kortix sign-in stays the sign-in for the workspace's own people. When an App
-also serves customers or the public, add **Convex Auth** (password, magic
-link, OTP or OAuth) as a second provider in the same backend App. Members
-keep Kortix sign-in; customers get their own accounts in the App; the issuer
-tells them apart. Convex's CLI does not set Convex Auth up on a self-hosted
-deployment, so follow these manual steps (from labs.convex.dev/auth/setup/manual).
+Staff keep Kortix sign-in. For customers/public users, add **Convex Auth**
+(password, magic link, OTP, OAuth) as a second provider in this backend; separate identities by issuer.
+Self-hosted CLI cannot configure it; follow this manual setup (labs.convex.dev/auth/setup/manual).
 
 1. Install, in the backend App's directory:
 
@@ -349,7 +365,7 @@ passes `requireCustomer`. Test both directions before you ship.
 ## Test it
 
 ```sh
-cd apps/backend                     # CONVEX_SELF_HOSTED_URL and _ADMIN_KEY loaded (convex.md, step 2)
+BUILD=$(cd /workspace && kortix apps stage backend) && cd "$BUILD"   # the build folder (stage runs from the checkout); set CONVEX_SELF_HOSTED_URL and _ADMIN_KEY in this shell (convex.md, step 2)
 ISS=$(npx convex env get KORTIX_AUTH_ISSUER)
 npx convex run tasks:list '{}'      # admin, no identity → your function must reject
 npx convex run --identity "{\"subject\":\"u1\",\"issuer\":\"$ISS\",\"email\":\"a@example.com\",\"name\":\"A\",\"groups\":[\"Finance\"]}" tasks:create '{"title":"x"}'

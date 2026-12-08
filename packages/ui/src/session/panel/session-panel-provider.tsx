@@ -56,10 +56,8 @@ import { resolveSessionHarness } from '../actions/session-label';
 import { MultiAgentDetailPanel, type MultiAgentPanelTab } from '../agents/multi-agent-detail-panel';
 import { FileTextIcon as FileText } from '@phosphor-icons/react';
 import {
-  createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -76,7 +74,7 @@ import {
 } from './easy/easy-panel-logic';
 import { FilePreview, reportsIntrinsicSize } from './easy/file-preview';
 import { forgetFrameHistory, noteBrowserApps, resumableFrameHistory } from './easy/frame-history';
-import { type deriveContext, type OutputItem } from './shared/derive-panels';
+import type { OutputItem } from './shared/derive-panels';
 import { usePanelDerivations } from './shared/use-panel-derivations';
 import { usePanelHandoffs } from './shared/use-panel-handoffs';
 import { useDeliverableReadiness } from './shared/use-deliverable-readiness';
@@ -88,61 +86,9 @@ export type OpenSource = 'row' | 'auto' | 'chip' | 'nav' | 'quick' | 'restore';
 /** How long a remembered file preview waits for the transcript to derive its output. */
 const FILE_RESTORE_WAIT_MS = 10_000;
 
-export interface SessionPanelValue {
-  sessionId: string;
-  projectId?: string;
-  projectSessionId?: string;
-  /** The session's computer is still starting (the boot shell). Tool cards
-   *  draw their chrome around a status body until it is up. */
-  booting?: boolean;
-  /** Resolved session harness and model label for the right panel header. */
-  harness?: HarnessId | null;
-  modelLabel?: string | null;
-
-  /** Card data — everything the floating overlay renders. */
-  files: OutputItem[];
-  context: ReturnType<typeof deriveContext>;
-  apps: OutputItem[];
-  /** The session works now: lists that poll (Background tasks) poll faster. */
-  isSessionBusy: boolean;
-
-  /** Detail-panel state — everything the side panel renders. */
-  detail: Detail | null;
-  terminalOpen: boolean;
-  terminalSwap: boolean;
-
-  openDetail: (next: Detail) => void;
-  handleOpenOutput: (output: OutputItem, siblings?: OutputItem[], source?: OpenSource) => void;
-  closeDetail: () => void;
-  openTerminal: () => void;
-  closeTerminal: () => void;
-  openBrowser: (target?: { url?: string; title?: string }) => void;
-  openFiles: (changes?: boolean) => void;
-  openAudit: () => void;
-  openReminders: () => void;
-  openDesktop: () => void;
-  openMultiAgent?: (tab?: MultiAgentPanelTab) => void;
-}
-
-/**
- * Exported so a test can inject a stub value and render the cards (or
- * `ActionPanel`) without standing up the whole provider — which pulls in the
- * sandbox proxy, react-query and four stores for behavior those tests are not
- * about. That seam is the main practical dividend of hoisting the state here.
- */
-export const SessionPanelContext = createContext<SessionPanelValue | null>(null);
-
-/**
- * The panel value, or null outside a provider.
- *
- * Optional on purpose, exactly as `useOptionalSidebar` is: `SessionChat` has a
- * second call site in `legacy-subagent-chat.tsx` that renders it read-only and
- * OUTSIDE `SessionLayout`. The floating overlay self-gates to null there rather
- * than every call site having to know which tree it is in.
- */
-export function useOptionalSessionPanel(): SessionPanelValue | null {
-  return useContext(SessionPanelContext);
-}
+export { SessionPanelContext, useOptionalSessionPanel } from '../../internal/stores/session-panel-context';
+export type { SessionPanelValue } from '../../internal/stores/session-panel-context';
+import { SessionPanelContext, useOptionalSessionPanel, type SessionPanelValue } from '../../internal/stores/session-panel-context';
 
 /**
  * A tool card's body: `boot` while the session's computer starts, `children`
@@ -177,7 +123,7 @@ export function SessionPanelProvider({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tDesktop = useTranslations('sessionDesktop');
   const tReminders = useTranslations('reminders');
-  const { steps, calls, outputs, context, apps, files, isRunning, outcome } = usePanelDerivations({
+  const { steps, calls, outputs, context, sources, apps, files, isRunning, outcome } = usePanelDerivations({
     sessionId, projectId, projectSessionId, isSessionBusy,
   });
   const { data: sessionRow } = useProjectSession(projectId, projectSessionId, {
@@ -535,7 +481,7 @@ export function SessionPanelProvider({
       if (output.kind === 'app') {
         track('deliverable_opened', { kind: output.kind, source });
         openDetail({
-          key: `app:${output.url || 'landing'}`,
+          key: `app:${output.sandboxId ? `${output.sandboxId}:` : ''}${output.url || 'landing'}`,
           title: displayName,
           hideHeader: true,
           padded: false,
@@ -551,7 +497,8 @@ export function SessionPanelProvider({
               <AppPreview
                 url={output.url ?? ''}
                 name={displayName}
-                historyKey={sessionId}
+                sandboxId={output.sandboxId}
+                historyKey={output.sandboxId ? `${sessionId}:${output.sandboxId}` : sessionId}
                 projectId={projectId}
                 shareContext={
                   projectId && projectSessionId
@@ -737,7 +684,7 @@ export function SessionPanelProvider({
    * mistaken for one if it ever leaked into a siblings list.
    */
   const openBrowser = useCallback(
-    (target?: { url?: string; title?: string }) => {
+    (target?: { url?: string; title?: string; sandboxId?: string }) => {
       // A targeted request (a `show` preview button, a localhost link in chat)
       // names the exact page it wants. Without honoring it the browser would
       // open on the first running app instead — right surface, wrong page.
@@ -877,6 +824,7 @@ export function SessionPanelProvider({
       modelLabel,
       files,
       context,
+      sources,
       apps,
       isSessionBusy,
       detail,
@@ -903,6 +851,7 @@ export function SessionPanelProvider({
       modelLabel,
       files,
       context,
+      sources,
       apps,
       isSessionBusy,
       detail,

@@ -6,6 +6,7 @@ import * as realEntitlements from '../../../billing/services/entitlements';
 import * as realAudit from '../../../shared/audit';
 import * as realAgents from '../../agents';
 import * as realLauncherRepoAccess from '../launcher-repository-access';
+import * as realSessionRepoAccess from '../session-repository-access';
 import * as realConnectorBindings from '../session-connector-bindings';
 import * as realRuntimeContext from '../session-runtime-context';
 import * as realSessionSandbox from '../../../platform/services/session-sandbox';
@@ -368,6 +369,10 @@ describe('createProjectSession integration with SandboxAdmissionGate', () => {
       ...realLauncherRepoAccess,
       launcherMayReadRepository: async () => false,
     }));
+    mock.module('../session-repository-access', () => ({
+      ...realSessionRepoAccess,
+      repositoryAccessFor: async () => false,
+    }));
     mock.module('../session-connector-bindings', () => ({
       ...realConnectorBindings,
       parseSessionConnectorBindings: () => ({ ok: true, bindings: undefined }),
@@ -434,6 +439,11 @@ describe('createProjectSession integration with SandboxAdmissionGate', () => {
               }
               return [];
             },
+            select: () => ({
+              from: () => ({
+                where: async () => [],
+              }),
+            }),
             insert: () => ({
               values: (value: Record<string, unknown>) => ({
                 returning: async () => [value],

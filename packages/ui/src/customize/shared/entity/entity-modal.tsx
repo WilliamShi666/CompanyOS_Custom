@@ -5,17 +5,6 @@ import { type ReactNode, useMemo, useState } from 'react';
 
 import { HighlightedCode } from '../../../markdown/code';
 import { MarkdownWithFrontmatter } from '../../../markdown/markdown-frontmatter';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '../../../primitives/alert-dialog';
 import { Button } from '../../../primitives/button';
 import { FileTree, FileTreeNav } from '../../../primitives/file-tree';
 import Loading from '../../../primitives/loading';
@@ -280,19 +269,18 @@ function EntityModalBody({
   // when there is one, otherwise at the top of the settings aside. Built once
   // so the two placements cannot drift into two different controls.
   //
-  // The click does not send the prompt directly — `configure.start` opens a
-  // whole new chat, which is a bigger commitment than a pencil icon implies,
-  // so an AlertDialog confirms first. The dialog nests inside this modal's
-  // React tree on purpose: rendered as a sibling, the modal would read every
-  // click in the alert as an outside-click and dismiss the modal underneath
-  // (see packages/ui/src/primitives/alert-dialog.tsx).
+  // The click opens the composer with the request; nothing is sent until Send.
+  // The composer renders in this modal's tree, so it stacks above it and its
+  // clicks never read as an outside-click that dismisses the modal.
   // Kortix's own files (a `source`) are read-only here.
   const editButton = canWrite && !source ? (
-    <EntityEditButton
-      name={entity.name}
-      pending={configure.pending}
-      onEdit={() => configure.start(editConfigPrompt(kind, entity.name, entity.path))}
-    />
+    <>
+      <EntityEditButton
+        pending={configure.pending}
+        onEdit={() => configure.compose(editConfigPrompt(kind, entity.name, entity.path))}
+      />
+      {configure.composer}
+    </>
   ) : null;
   // Only a project skill can be removed; the API refuses a platform `kortix-*` one.
   const removableFolder =
@@ -478,48 +466,16 @@ export function EntityFilePane({
   );
 }
 
-function EntityEditButton({
-  name,
-  pending,
-  onEdit,
-}: {
-  name: string;
-  pending: boolean;
-  onEdit: () => void;
-}) {
+function EntityEditButton({ pending, onEdit }: { pending: boolean; onEdit: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="w-full justify-start border"
-          disabled={pending}
-        >
-          {pending ? (
-            <Loading className="text-foreground size-3.5 shrink-0" />
-          ) : (
-            <PencilSimpleIcon className="size-3.5 shrink-0" />
-          )}
-          {tI18nComplete.raw('text4314a9413ab7')}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{tI18nComplete.raw('textdc0a04e35f6e')}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {tI18nComplete.raw('text60c72685917f')} {name}
-            {tI18nComplete.raw('text412cc9a16edd')}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{tI18nComplete.raw('text19766ed6ccb2')}</AlertDialogCancel>
-          <AlertDialogAction onClick={() => onEdit()}>
-            {tI18nComplete.raw('textf6f4688ff23d')}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <Button variant="secondary" size="sm" className="w-full justify-start border" disabled={pending} onClick={onEdit}>
+      {pending ? (
+        <Loading className="text-foreground size-3.5 shrink-0" />
+      ) : (
+        <PencilSimpleIcon className="size-3.5 shrink-0" />
+      )}
+      {tI18nComplete.raw('text4314a9413ab7')}
+    </Button>
   );
 }

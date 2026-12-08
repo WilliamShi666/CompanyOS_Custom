@@ -25,6 +25,7 @@ const GRADUATED_FEATURE_FLAG_KEYS: ReadonlySet<FeatureFlagKey> = new Set([
   'notification_center',
   'pooled_provider_secrets',
   'secrets_egress',
+  'desktop_toolbar',
 ]);
 
 /** What {@link useFeatureFlag} tells a caller about one flag. */

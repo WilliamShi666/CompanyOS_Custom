@@ -23,6 +23,13 @@
 export const SESSION_BAR_CLASS = 'border-border flex h-11 shrink-0 items-center border-b';
 
 /**
+ * The address pill in a top bar: the web viewer's URL field and the open
+ * App's name. A `size-7` row, so it lines up with the bar's icon buttons.
+ */
+export const ADDRESS_PILL_CLASS =
+  'bg-muted flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md border border-transparent px-2 text-xs tracking-tight transition-colors';
+
+/**
  * A detail layer docked in the right panel: it fills the panel edge to edge.
  * The panel draws the vertical rule (`border-l`), so the layer draws none.
  */

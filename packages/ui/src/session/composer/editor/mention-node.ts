@@ -1,6 +1,34 @@
 import { Editor, Node, mergeAttributes } from '@tiptap/core';
 
-import { chipAriaLabel, chipClass, chipText } from '../../thread/mention-chip';
+import { CHIP_ICON_CLASS, chipAriaLabel, chipClass, chipText, chipTipAttrs, chipVisual } from '../../thread/mention-chip';
+import { agentMarkVars } from '../../../internal/components/agent-mark';
+import { pixelMark } from '../../../internal/lib/pixel-mark';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** What a change-request chip sends: the agent can look the request up by number. */
+export function reviewText(number: unknown, title: unknown): string {
+  return `change request #${String(number ?? '')} (${String(title ?? '')})`;
+}
+
+/** An agent's pixel mark as DOM: the same figure `AgentMarkGlyph` draws, 14px. */
+function agentMarkSpec(slug: string) {
+  const mark = pixelMark(slug);
+  const cell = mark.width === 7 ? 2 : 1;
+  const vars = Object.entries(agentMarkVars(slug)).map(([key, value]) => `${key}: ${value}`).join('; ');
+  return [
+    `${SVG_NS} svg`,
+    {
+      'aria-hidden': 'true',
+      viewBox: `0 0 ${mark.width} ${mark.height}`,
+      'shape-rendering': 'crispEdges',
+      class: 'shrink-0 self-center',
+      style: `${vars}; width: ${mark.width * cell}px; height: ${mark.height * cell}px`,
+    },
+    [`${SVG_NS} path`, { d: mark.path, class: 'fill-(--mark-ink)' }],
+    ...(mark.ditherPath ? [[`${SVG_NS} path`, { d: mark.ditherPath, class: 'fill-(--mark-ink)', opacity: '0.5' }]] : []),
+  ];
+}
 import type { ChipKind } from '../types';
 
 export interface MentionAttrs {
@@ -74,12 +102,33 @@ export const MentionNode = Node.create({
   renderHTML({ HTMLAttributes, node }) {
     const label = String(node.attrs.label ?? '');
     const kind = String(node.attrs.kind ?? 'file');
+    const visual = chipVisual(kind, label, String(node.attrs.value ?? ''));
+    const style = visual.style ? `background-color: ${visual.style.backgroundColor}; color: ${visual.style.color}` : undefined;
+    const attrs = mergeAttributes(HTMLAttributes, {
+      'aria-label': chipAriaLabel(kind, label),
+      class: chipClass(kind),
+      ...chipTipAttrs(kind, label, String(node.attrs.value ?? '')),
+      ...(style ? { style } : {}),
+    });
+    if (kind === 'review') {
+      return ['span', attrs, ['span', { class: 'truncate' }, chipText(kind, label, String(node.attrs.value ?? ''))]];
+    }
+    if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug), chipText(kind, label)];
+    if (!visual.iconPath) return ['span', attrs, chipText(kind, label)];
     return [
       'span',
-      mergeAttributes(HTMLAttributes, {
-        'aria-label': chipAriaLabel(kind, label),
-        class: chipClass(kind),
-      }),
+      attrs,
+      [
+        'http://www.w3.org/2000/svg svg',
+        {
+          'aria-hidden': 'true',
+          viewBox: '0 0 256 256',
+          fill: 'currentColor',
+          class: [CHIP_ICON_CLASS, visual.iconClass].filter(Boolean).join(' '),
+          ...(visual.iconColor ? { style: `color: ${visual.iconColor}` } : {}),
+        },
+        ['http://www.w3.org/2000/svg path', { d: visual.iconPath }],
+      ],
       chipText(kind, label),
     ];
   },
@@ -96,7 +145,8 @@ export const MentionNode = Node.create({
    */
   renderText({ node }) {
     if (node.attrs.kind === 'command') return '';
-    if (node.attrs.kind === 'person' || node.attrs.kind === 'agent') return `@${node.attrs.value || node.attrs.label}`;
+    if (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app') return `@${node.attrs.value || node.attrs.label}`;
+    if (node.attrs.kind === 'review') return reviewText(node.attrs.value, node.attrs.label);
     return `@${node.attrs.label}`;
   },
 });

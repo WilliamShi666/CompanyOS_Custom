@@ -10,12 +10,12 @@ describe('workspaceMenuGroups — the workspace menu, top to bottom', () => {
     expect(workspaceMenuGroups(ALL)).toEqual([
       ['switch', 'settings', 'invite'],
       ['inbox', 'preferences', 'apps'],
-      ['help', 'logout'],
+      ['logout'],
     ]);
   });
 
   test('a member: no Invite, no Workspace settings', () => {
-    expect(workspaceMenuGroups(NONE)).toEqual([['switch'], ['inbox', 'preferences', 'apps'], ['help', 'logout']]);
+    expect(workspaceMenuGroups(NONE)).toEqual([['switch'], ['inbox', 'preferences', 'apps'], ['logout']]);
   });
 
   test('Leave shows only to a person who cannot open Workspace settings (its Danger zone)', () => {

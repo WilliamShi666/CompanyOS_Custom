@@ -9,6 +9,7 @@
 import { create, type StoreApi } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sanitizeLastViewed, type LastViewed } from '@/lib/session/last-viewed-thread';
 
 // ---------------------------------------------------------------------------
 // Page tab definitions
@@ -34,6 +35,7 @@ export const PAGE_TABS: Record<string, PageTab> = {
   'page:files-nav':         { id: 'page:files-nav',         label: 'Files' },
   'page:settings':          { id: 'page:settings',          label: 'Settings' },
   'page:members':           { id: 'page:members',           label: 'Members' },
+  'page:versions':          { id: 'page:versions',          label: 'Versions' },
 };
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,8 @@ interface TabState {
   scopeKey: string | null;
   /** Saved tab state for every other scope, keyed by project id / 'home'. */
   scopes: Record<string, TabScopeSnapshot>;
+  /** Per project: the session last on screen, or home (lib/session/last-viewed-thread). */
+  lastViewed: Record<string, LastViewed>;
 
   navigateToSession: (sessionId: string | null) => void;
   navigateToPage: (pageId: string) => void;
@@ -101,6 +105,8 @@ interface TabState {
    * or after a restart, always shows project home.
    */
   setScope: (key: string) => void;
+  /** Record what a project shows: a project session id, or null for home or a page. */
+  rememberViewed: (projectId: string, sessionId: string | null, at: number) => void;
   /** Sign-out: drop every scope, tab, history entry, and tab state. */
   reset: () => void;
 }
@@ -176,6 +182,7 @@ export const useTabStore = create<TabState>()(
       tabStateById: {},
       scopeKey: null,
       scopes: {},
+      lastViewed: {},
 
       setScope: (key) => {
         const s = get();
@@ -357,6 +364,10 @@ export const useTabStore = create<TabState>()(
         });
       },
 
+      rememberViewed: (projectId, sessionId, at) => {
+        set((state) => ({ lastViewed: { ...state.lastViewed, [projectId]: { sessionId, at } } }));
+      },
+
       reset: () => {
         set(api.getInitialState());
       },
@@ -365,7 +376,9 @@ export const useTabStore = create<TabState>()(
       name: 'kortix-tab-state',
       storage: createJSONStorage(() => AsyncStorage),
       // The active page or thread is not persisted: a restart opens project
-      // home. ProjectScreen's route stack owns where back goes.
+      // home, or the thread `lastViewed` names when it was on screen within
+      // 30 minutes (components/session/use-last-viewed-thread.ts).
+      // ProjectScreen's route stack owns where back goes.
       partialize: (state) => ({
         openTabIds: state.openTabIds,
         openPageIds: state.openPageIds,
@@ -375,6 +388,7 @@ export const useTabStore = create<TabState>()(
         tabStateById: state.tabStateById,
         scopeKey: state.scopeKey,
         scopes: state.scopes,
+        lastViewed: state.lastViewed,
       }),
       // Guard rehydration against corrupted AsyncStorage data.
       // If any persisted field is missing or the wrong type, reset it to a safe default
@@ -399,6 +413,7 @@ export const useTabStore = create<TabState>()(
         state.scopes = state.scopes && typeof state.scopes === 'object' && !Array.isArray(state.scopes)
           ? state.scopes
           : {};
+        state.lastViewed = sanitizeLastViewed(state.lastViewed);
       },
     },
   ),

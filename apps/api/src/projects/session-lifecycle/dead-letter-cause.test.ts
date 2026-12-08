@@ -16,6 +16,17 @@ describe('deadLetterCause', () => {
     }
   });
 
+  test('a withdrawn agent grant at delivery is customer state', () => {
+    // The agent gate's own copy (`agent-access.ts`), re-asked when a person's
+    // queued prompt is delivered (`delivery-agent-grant.ts`).
+    for (const message of [
+      "You don't have access to the reviewer agent — pick one of: kortix.",
+      "You don't have access to any agent in this project. Ask a manager to grant you one.",
+    ]) {
+      expect(deadLetterCause(message)).toBe('customer_state');
+    }
+  });
+
   test('a dropped delivery is still the platform, and still pages', () => {
     for (const message of [
       'delivery outcome: pending',

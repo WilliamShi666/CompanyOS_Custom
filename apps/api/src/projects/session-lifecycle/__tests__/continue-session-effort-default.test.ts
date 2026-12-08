@@ -24,13 +24,16 @@ let actor: string | null = 'automation-user-1';
 /** The JSON body of every prompt forward, decoded. */
 let forwardedBodies: Array<Record<string, unknown>> = [];
 
+const realConfig = await import('../../../config');
 mock.module('../../../config', () => ({
+  ...realConfig,
   config: { KORTIX_URL: 'https://kortix.test' },
   SANDBOX_VERSION: 'test',
-  KNOWN_PROVIDERS: ['platinum', 'daytona'],
+  KNOWN_PROVIDERS: ['platinum'],
 }));
 
 mock.module('../../../shared/db', () => ({
+  afterDbCommit: () => false,
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   hasDatabase: () => true,
   db: {
@@ -102,6 +105,9 @@ mock.module('../../lib/on-behalf-of', () => ({
     input.source?.startsWith('trigger:') ? null : undefined,
   clearSessionOnBehalfOfForPrompt: async () => true,
   bindSessionTurnIdentity: async () => true,
+  markSessionReachedByTurn: async () => false,
+  dropCreatorFoldersOfMarkedSession: async () => undefined,
+  deliveryAuthorSessions: () => [],
 }));
 
 mock.module('../actor', () => ({

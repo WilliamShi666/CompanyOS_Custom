@@ -64,25 +64,6 @@ export function disclosureBodyMaxHeight(progress: number, contentHeight: number)
   return Math.max(0, contentHeight) * progress;
 }
 
-/** Top/bottom fade visibility for a scroll area (web `FadedScrollArea`). */
-export function scrollFades(
-  offsetY: number,
-  contentHeight: number,
-  viewportHeight: number,
-): { start: boolean; end: boolean } {
-  const max = contentHeight - viewportHeight;
-  if (max <= 1) return { start: false, end: false };
-  return { start: offsetY > 1, end: offsetY < max - 1 };
-}
-
-/** Distance from the end, in px, that still counts as reading the newest text. */
-const PIN_SLOP = 16;
-
-/** The reader is at (or near) the end, so new text keeps the area pinned there. */
-export function isScrollPinnedToEnd(offsetY: number, contentHeight: number, viewportHeight: number): boolean {
-  return offsetY >= contentHeight - viewportHeight - PIN_SLOP;
-}
-
 // ─── Memo comparison ─────────────────────────────────────────────────────────
 
 /**

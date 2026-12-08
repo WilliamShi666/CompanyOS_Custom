@@ -1,6 +1,6 @@
 'use client';
 
-import type { ProjectSession } from '@kortix/sdk';
+import { startReplyTiming, type ProjectSession } from '@kortix/sdk';
 import {
   qk,
   removeCachedProjectSession,
@@ -123,8 +123,9 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
         void postWhenUploaded(
           sessionId,
           held,
-          async (attachmentParts) =>
-            startSessionWithPrompt(projectId, sessionId, {
+          async (attachmentParts) => {
+            const requestAtMs = Date.now();
+            const created = await startSessionWithPrompt(projectId, sessionId, {
               parts: [{ type: 'text' as const, text }, ...promptFileParts(files, attachmentParts)],
               overrides: {
                 ...(options?.agent ? { agent: options.agent } : {}),
@@ -132,7 +133,11 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
                 ...(options?.variant ? { variant: options.variant } : {}),
               },
               clientSentAtMs: sentAtMs,
-            }),
+            });
+            // The server holds the prompt: time its reply from the Enter key.
+            startReplyTiming({ projectId, sessionId, messageId: created.message_id, enterAtMs: sentAtMs, requestAtMs, messages: [] });
+            return created;
+          },
           (uploadStatus) =>
             useFirstPromptPreviewStore
               .getState()
@@ -205,6 +210,8 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
               model: options?.model ?? null,
               variant: options?.variant ?? null,
             });
+            // The prompt rode in the create: time its reply from the Enter key.
+            if (!heldAttachments) startReplyTiming({ projectId, sessionId, first: true, enterAtMs: sentAtMs, messages: [] });
             // RENDER-only copy for the boot shell, so the bubble is on screen
             // from the session page's first frame.
             useFirstPromptPreviewStore.getState().setFirstPromptPreview(sessionId, text, files ?? []);

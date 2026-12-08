@@ -159,13 +159,14 @@ describe('androidBackMove', () => {
 });
 
 describe('sub-pages', () => {
-  test('project Settings, Schedules, Secrets, Members and Files are the pages that open as sub-pages', () => {
+  test('project Settings, Schedules, Secrets, Members, Files and Versions are the pages that open as sub-pages', () => {
     expect([...SUB_PAGE_IDS]).toEqual([
       'page:settings',
       'page:schedules',
       'page:secrets-nav',
       'page:members',
       'page:files-nav',
+      'page:versions',
     ]);
     for (const id of SUB_PAGE_IDS) expect(isSubPageId(id)).toBe(true);
   });

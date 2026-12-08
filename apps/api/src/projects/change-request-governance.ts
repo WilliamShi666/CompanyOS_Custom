@@ -7,7 +7,7 @@
 //   - the secrets its commits add (`secret-scan.ts`).
 // Both read one head commit, and the merge lands that commit and no later one.
 
-import type { AgentGrant } from '@kortix/db';
+import type { AgentGrantMap } from '../iam/agent-grant-map';
 import { grantsOfManifestText } from './agents/grants';
 import { requiredManifestActions } from './change-request-policy';
 import { validateRef } from './git-ref';
@@ -55,8 +55,8 @@ export interface MergeClassification {
   /** Manifest permissions the change needs; `[]` when it changes none of the governed sections. */
   required: string[];
   /** Every agent's grant before and after, for the non-escalation check (iam/agent-grant-ceiling.ts). */
-  grantsBefore: Map<string, AgentGrant>;
-  grantsAfter: Map<string, AgentGrant>;
+  grantsBefore: AgentGrantMap;
+  grantsAfter: AgentGrantMap;
   /** What the change's commits add that looks like a secret; `unscanned` when it could not read them all. */
   secrets: SecretScan;
 }
@@ -81,8 +81,6 @@ export async function classifyMerge(
 ): Promise<MergeClassification> {
   validateRef(cr.baseRef);
   validateRef(cr.headRef);
-  const { manifestCandidatePaths } = await import('@kortix/manifest-schema');
-  const candidates = manifestCandidatePaths(project.manifestPath);
   // One ls-remote per ref when it has not moved; a fetch when it has or when
   // this mirror has never seen it.
   await refreshMirror(project, true, { freshRef: cr.headRef });
@@ -90,6 +88,24 @@ export async function classifyMerge(
   const resolve = async (ref: string) =>
     (await runGit(['rev-parse', '--verify', `refs/heads/${ref}^{commit}`], repoPath, false)).stdout.trim();
   const [headSha, baseSha] = [await resolve(cr.headRef), await resolve(cr.baseRef)];
+  return classifyCommits(project, repoPath, { baseRef: cr.baseRef, baseSha, headSha });
+}
+
+/**
+ * Classify what landing `headSha` on `baseRef`, whose tip is `baseSha`, does,
+ * in the refreshed mirror at `repoPath`. `classifyMerge` reads both from the
+ * branches; the revert (change-request-revert.ts) passes its revert commit,
+ * which is on no branch yet. The secret scan reads `refs/heads/<baseRef>..headSha`.
+ */
+export async function classifyCommits(
+  project: GitBackedProject,
+  repoPath: string,
+  input: { baseRef: string; baseSha: string; headSha: string },
+): Promise<MergeClassification> {
+  const { baseSha, headSha } = input;
+  const cr = { baseRef: input.baseRef };
+  const { manifestCandidatePaths } = await import('@kortix/manifest-schema');
+  const candidates = manifestCandidatePaths(project.manifestPath);
   // Compare the base tip with what the merge would land, not the change
   // request's own diff: a merge can also undo what the base changed since the
   // branch point. A merge that conflicts does not land; its own diff stands in.
@@ -101,7 +117,9 @@ export async function classifyMerge(
         .catch(() => null);
   const manifestRef = landed ?? headSha;
   const [before, after, secrets] = await Promise.all([
+    // git-only: the git merge at commit shas; a served workspace refuses a merge that changes config (`mergeBranches`).
     readManifestFromRepo(project, candidates, mergeBase ?? baseSha, { strictRef: true }),
+    // git-only: the landed git commit (or the head commit) of the same merge.
     readManifestFromRepo(project, candidates, manifestRef, { strictRef: true }),
     scanSecrets(repoPath, { baseRef: cr.baseRef, baseSha, headSha, landed }),
   ]);

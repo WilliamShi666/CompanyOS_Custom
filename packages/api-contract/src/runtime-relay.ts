@@ -33,6 +33,26 @@ export const DAEMON_TURN_STREAM_KINDS = [
 export type DaemonTurnStreamKind = (typeof DAEMON_TURN_STREAM_KINDS)[number];
 
 /**
+ * The box's share of a turn's time to first output, sent with its `end` frame.
+ * Every duration is milliseconds on the box's clock.
+ */
+export const TurnTimingSchema = z.object({
+  /** The turn was admitted → it started running (work already running in the runtime). */
+  queue_ms: z.number().nonnegative().optional(),
+  /** The turn started → its first model request left the box. */
+  prep_ms: z.number().nonnegative().optional(),
+  /** The first model request left → the reply's first byte came back. */
+  model_wait_ms: z.number().nonnegative().optional(),
+  /** The reply started → its first visible content. */
+  first_output_ms: z.number().nonnegative().optional(),
+  /** What the first visible content was. */
+  first_output: z.enum(['text', 'reasoning', 'tool']).optional(),
+  /** The assistant message of the first model call: the gateway logs it as `metadata.messageId`. */
+  first_message_id: z.string().optional(),
+});
+export type TurnTiming = z.infer<typeof TurnTimingSchema>;
+
+/**
  * A `turn-stream` frame. The daemon sends the lifecycle kinds above; the
  * in-sandbox channel CLI (`apps/sandbox/slack-cli`) sends the content kinds
  * `step` and `answer` with `text` and the fields after it.
@@ -45,6 +65,12 @@ export const TurnStreamRelayBodySchema = z
     runtime_session_id: z.string().optional(),
     turn_message_id: z.string().optional(),
     turn_token: z.string().optional(),
+    /**
+     * `initial_turn_claim` only: the daemon admits `initial_turn.body`, a
+     * Kortix turn route body (`POST /kortix/runtime/sessions/:id/prompt`).
+     * apps/api hands a composer's first prompt to the boot claim only then.
+     */
+    prompt_body: z.boolean().optional(),
     status: z.string().optional(),
     error_name: z.string().optional(),
     error_message: z.string().optional(),
@@ -53,6 +79,12 @@ export const TurnStreamRelayBodySchema = z
     error_provider: z.string().optional(),
     /** The daemon's `TurnErrorCode` (`./transcript`). Absent from a daemon built before W5. */
     error_code: z.string().optional(),
+    /**
+     * `end` only: how long the turn's first model call took on the box, each
+     * step in ms on the box's own clock (apps/api `projects/speed`). Absent
+     * from a daemon built before 2026-12-07.
+     */
+    timing: TurnTimingSchema.optional(),
     text: z.string().optional(),
     detail: z.string().optional(),
     output: z.string().optional(),
@@ -540,7 +572,9 @@ export interface RuntimeStateIdentity {
  */
 export interface CompiledAgent {
   description?: string;
-  /** Role: `primary` runs a session, `subagent` runs under `task`, `all` both. */
+  /** Visibility only: `primary` is shown up front (kortix.yaml `primary: true`); apps/api sends `all` for every
+   *  other agent. Every enabled agent runs a session and runs under `agent`/`task`, whatever its mode.
+   *  `subagent` is what an API before 2026-12-02 sent; a daemon reads it like `all`. */
   mode?: 'primary' | 'subagent' | 'all';
   model?: string;
   /** Reasoning effort. */
@@ -553,7 +587,7 @@ export interface CompiledAgent {
   prompt?: string;
   /** Visibility: the agent cannot run. */
   disable?: boolean;
-  /** Visibility: the agent runs but pickers do not list it. */
+  /** @deprecated Changes nothing; apps/api no longer sends it. */
   hidden?: boolean;
   /** Provider options, passed through as they are. */
   options?: Record<string, unknown>;
@@ -576,6 +610,12 @@ export interface CompiledAgent {
   run?: string;
   /** kortix.yaml v3: a program agent's run limit in seconds (`timeout`, default 1800). A run still going is stopped and the turn fails. */
   timeout?: number;
+  /**
+   * kortix.yaml: the outbound network of the agent's environment, as written (Kortix's own hosts are
+   * not listed). Omitted: open internet. The provider enforces it outside the box; the daemon only
+   * tells the agent, so a blocked call reads as a policy, not an outage.
+   */
+  network?: { environment: string; allow?: string[]; deny?: string[] };
 }
 
 /** A kortix.yaml v3 slash command. */
@@ -668,6 +708,7 @@ export const AGENT_SETTING_HARNESSES = {
   codemode: ['pi'],
   run: ['pi', 'pi-minimal'],
   timeout: ['pi', 'pi-minimal'],
+  network: ['pi', 'pi-minimal'],
 } as const satisfies Record<keyof CompiledAgent, readonly HarnessId[]>;
 export type AgentSetting = keyof typeof AGENT_SETTING_HARNESSES;
 

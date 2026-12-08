@@ -620,7 +620,7 @@ export function CodeEditor({
         );
       default:
         return (
-          <TooltipProvider delayDuration={300}>
+          <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -672,7 +672,7 @@ export function CodeEditor({
           <div className="flex min-w-0 items-center gap-1">
             {renderSaveButton()}
             {hasChanges && (
-              <TooltipProvider delayDuration={300}>
+              <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button

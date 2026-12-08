@@ -33,6 +33,44 @@ function catalog() {
   });
 }
 
+describe('connector catalogue exclusions', () => {
+  const pipedream = item('discovered/pipedream-com-mcp', 'mcp', 'pipedream.com', 'pipedream.com');
+  const mcpUrl = 'https://remote.mcp.pipedream.net/v3';
+  const apiUrl = 'https://api.pipedream.com/v1/connect/{project_id}';
+  const cat = () => createConnectorCatalog({
+    fetch: async (url) => Response.json(String(url).endsWith('/api.json') ? {
+      data: [
+        ...INDEX,
+        pipedream,
+        { ...item('mirror-mcp', 'mcp', 'Mirror', 'mirror.example'), connectUrl: mcpUrl },
+        { ...item('mirror-api', 'openapi', 'Mirror API', 'mirror.example'), url: apiUrl },
+        item('unrelated', 'openapi', 'Unrelated', 'notpipedream.com'),
+      ],
+    } : {
+      surfaces: [
+        { type: 'mcp', slug: 'mirror-mcp', url: mcpUrl },
+        { type: 'http', slug: 'mirror-api', url: apiUrl },
+        { type: 'mcp', slug: 'stripe-mcp', url: 'https://mcp.stripe.com/' },
+      ],
+    }),
+  });
+
+  test('drops Pipedream from the upstream index before search and direct lookup', async () => {
+    const catalogue = cat();
+    expect((await catalogue.items()).map((entry) => entry.id)).toEqual([
+      ...INDEX.map((entry) => entry.id), 'unrelated',
+    ]);
+    expect((await catalogue.list({ q: 'pipedream.com' })).items.map((entry) => entry.id)).toEqual(['unrelated']);
+    await expect(catalogue.detail(pipedream.id)).rejects.toThrow('Connector not found');
+  });
+
+  test('drops Pipedream endpoints from another app’s connection ways', async () => {
+    const catalogue = cat();
+    expect((await catalogue.detail('stripe-mcp')).variants.map((variant) => variant.id)).toEqual(['stripe-mcp']);
+    expect(await catalogue.surfaces('pipedream.com')).toEqual([]);
+  });
+});
+
 describe('connector catalogue search', () => {
   test('returns one card per app, preferring its MCP surface', async () => {
     const page = await catalog().list({ q: 'stripe' });
@@ -210,5 +248,23 @@ describe('bilingual search, aliases, and china-ecosystem section', () => {
     expect(cn).toBeDefined();
     expect(cn?.label).toBe('中国生态 (China Ecosystem)');
     expect(cn?.total).toBe(1);
+  });
+});
+
+describe('an MCP server whose vendor refuses Kortix sign-in (Figma)', () => {
+  test('its registry MCP record is not listed; the API record is', async () => {
+    const page = await createConnectorCatalog({
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { ...item('figma-mcp', 'mcp', 'Figma', 'figma.com'), connectUrl: 'https://mcp.figma.com/mcp' },
+              item('figma-api', 'openapi', 'Figma', 'figma.com'),
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch,
+    }).list({ q: 'figma' });
+    expect(page.items.map((entry) => entry.id)).toEqual(['figma-api']);
   });
 });

@@ -14,7 +14,8 @@
  * `resolveGrantedSecretEnv` and `secret-grant.ts`.
  */
 
-import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { isMyKortixAgentName } from '@kortix/shared';
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 
 /**
  * How a secret's value reaches the wire.
@@ -360,19 +361,41 @@ export type HandleParse =
  * and a bad tag (FORGED) stays distinguishable from a good tag on the wrong
  * session (STOLEN) — which are very different alerts.
  */
-export function parseHandle(value: string, rootSecret: string): HandleParse {
+export function parseHandle(value: string, rootSecret: string | readonly string[]): HandleParse {
+  // A list is the master keys a rotation keeps readable (shared/master-key.ts),
+  // current first: a handle minted before the rotation still parses.
+  const roots = typeof rootSecret === 'string' ? [rootSecret] : rootSecret;
   const marker = value.lastIndexOf(HANDLE_MARKER);
   if (marker < 0) return { ok: false, reason: 'not_a_handle' };
   const body = value.slice(marker + HANDLE_MARKER.length);
   if (body.length !== LOOKUP_LEN + TAG_LEN) return { ok: false, reason: 'not_a_handle' };
 
   const lookupId = body.slice(0, LOOKUP_LEN);
-  const tag = body.slice(LOOKUP_LEN);
-  const expected = tagFor(rootSecret, lookupId);
-  const a = Buffer.from(tag);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: 'bad_tag' };
+  const tag = Buffer.from(body.slice(LOOKUP_LEN));
+  const genuine = roots.some((root) => {
+    const expected = Buffer.from(tagFor(root, lookupId));
+    return tag.length === expected.length && timingSafeEqual(tag, expected);
+  });
+  if (!genuine) return { ok: false, reason: 'bad_tag' };
   return { ok: true, lookupId, prefix: value.slice(0, marker) };
+}
+
+/**
+ * The stored handle rebuilt from its lookup id: the first root (master key)
+ * whose handle hashes to `handleHash`, or null when none does. During a
+ * master-key rotation a session keeps the handle it was given before it.
+ */
+export function remintHandle(input: {
+  lookupId: string;
+  prefix?: string | null;
+  handleHash: string;
+  rootSecrets: readonly string[];
+}): string | null {
+  for (const rootSecret of input.rootSecrets) {
+    const handle = mintHandle({ lookupId: input.lookupId, prefix: input.prefix, rootSecret });
+    if (createHash('sha256').update(handle).digest('hex') === input.handleHash) return handle;
+  }
+  return null;
 }
 
 /**
@@ -478,6 +501,27 @@ export interface SecretDeliveryInput {
   /** The session a handle would be minted against. Absent on any path that
    *  resolves secrets without a live session. */
   sessionId?: string | null;
+  /**
+   * True only for My Kortix (`isMyKortixAgentName`). Its `'all'` grant is its
+   * person's exact reach (AGENT = HUMAN, `projects/lib/my-kortix-agent.ts`):
+   * the person's audience has already capped which rows reach the session, so
+   * an egress or broker row is delivered as a handle. Every other agent's
+   * `'all'` still withholds it (`agent_grant_unscoped`). A null grant is never
+   * widened.
+   */
+  unscopedGrantDeliversHandles?: boolean;
+}
+
+/**
+ * Does My Kortix's `'all'` grant deliver egress and broker handles here?
+ * Both agents must be My Kortix: the session's own agent (`project_sessions.agent_name`,
+ * set by the server at create) AND the agent running now (the token's
+ * `AgentGrant.agent`, or the turn's requested agent). A turn body or a token
+ * alone cannot claim it: a worker session that asks for `agent: mykortix`, or
+ * a session that switched away from My Kortix, gets the ordinary rule.
+ */
+export function myKortixDeliversHandles(sessionAgent: string | null | undefined, runningAgent: string | null | undefined): boolean {
+  return isMyKortixAgentName(sessionAgent ?? '') && isMyKortixAgentName(runningAgent ?? '');
 }
 
 /** Grant/allowlist membership. Case-insensitive, matching `agentMayUseEnv` and
@@ -504,7 +548,8 @@ export function listAdmits(list: readonly unknown[], identifier: string): boolea
  *    back-compat for `runtime` and nothing legacy depends on it for the new
  *    classes, so it is closed exactly where it costs nothing: an ungoverned
  *    project cannot acquire a brokered credential by accident. Only an explicit
- *    identifier list carries a non-`runtime` secret.
+ *    identifier list carries a non-`runtime` secret, with one exception: My
+ *    Kortix's `'all'` (`unscopedGrantDeliversHandles`), which is its person's reach.
  *
  * 2. **No session id ⇒ every non-`runtime` row emits nothing.** A handle is
  *    minted per (session, secret); with no session there is nothing to mint and
@@ -532,7 +577,7 @@ export function resolveSecretDelivery(input: SecretDeliveryInput): SecretDeliver
   const grant = input.agentGrantEnv ?? null;
   if (Array.isArray(grant)) {
     if (!listAdmits(grant, input.identifier)) return withheld('agent_grant_excludes');
-  } else if (strategy !== 'runtime') {
+  } else if (strategy !== 'runtime' && !(grant === 'all' && input.unscopedGrantDeliversHandles === true)) {
     return withheld('agent_grant_unscoped');
   }
 

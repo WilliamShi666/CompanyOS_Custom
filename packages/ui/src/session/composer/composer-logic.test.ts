@@ -1048,3 +1048,9 @@ describe('appendTextToDocument (keys typed while the home loaded)', () => {
     });
   });
 });
+
+test('a question lock shows the host question placeholder when one is set', () => {
+  const base = { lockForApproval: false, lockForQuestion: true, questionButtonLabel: null, placeholder: 'Ask anything…' };
+  expect(resolveEditorPlaceholder({ ...base, questionPlaceholder: 'Ask about this question' })).toBe('Ask about this question');
+  expect(resolveEditorPlaceholder({ ...base, questionPlaceholder: null })).toBe('Type your answer…');
+});

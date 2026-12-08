@@ -40,7 +40,7 @@ async function readMeta(projectId: string): Promise<Record<string, unknown>> {
 async function pinProject(projectId: string, provider: string, snapshotName: string): Promise<void> {
   const res = await reserveSwitchTransition(db, {
     accountId,
-    sourceProvider: 'daytona',
+    sourceProvider: 'platinum',
     identity: { projectId, targetProvider: provider, commitSha: 'c1', baseRuntimeIdentity: 'kortix-default-r1', snapshotName },
   });
   const out = await activateWithCas(db, {
@@ -177,13 +177,13 @@ d('atomic merge preserves the routing pin (throwaway Postgres)', () => {
     const snap1 = 'kortix-ppwarm-dddd4444-000011112222';
     const first = await reserveSwitchTransition(db, {
       accountId,
-      sourceProvider: 'daytona',
+      sourceProvider: 'platinum',
       identity: { projectId, targetProvider: 'platinum', commitSha: 'c1', baseRuntimeIdentity: 'kortix-default-r1', snapshotName: snap1 },
     });
     // A newer request bumps the project generation to 2 (supersedes gen 1).
     await reserveSwitchTransition(db, {
       accountId,
-      sourceProvider: 'daytona',
+      sourceProvider: 'platinum',
       identity: { projectId, targetProvider: 'platinum', commitSha: 'c2', baseRuntimeIdentity: 'kortix-default-r1', snapshotName: 'kortix-ppwarm-dddd4444-333344445555' },
     });
 
@@ -206,7 +206,7 @@ d('atomic merge preserves the routing pin (throwaway Postgres)', () => {
     const snap = 'kortix-ppwarm-eeee5555-000011112222';
     const res = await reserveSwitchTransition(db, {
       accountId,
-      sourceProvider: 'daytona',
+      sourceProvider: 'platinum',
       identity: { projectId, targetProvider: 'platinum', commitSha: 'c1', baseRuntimeIdentity: 'kortix-default-r1', snapshotName: snap },
     });
     // A live owner acquires the lease, bumping the epoch to 1.

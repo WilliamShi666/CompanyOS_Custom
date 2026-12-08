@@ -429,6 +429,41 @@ describe('beginOptimisticPlainTextSend', () => {
     expect(useSyncStore.getState().parts[messageId] ?? []).toHaveLength(0);
   });
 
+  test('the optimistic part matches the wire part field for field, whitespace kept', () => {
+    const { messageId, parts } = beginOptimisticPlainTextSend('sess-plain-5', '  hi  ');
+    expect(parts).toEqual([{ type: 'text', text: '  hi  ', id: expect.any(String) }]);
+    expect(useSyncStore.getState().messages['sess-plain-5']?.[0]).toEqual(
+      expect.objectContaining({ id: messageId, sessionID: 'sess-plain-5', role: 'user', time: {} }),
+    );
+    const wireId = (parts[0] as { id?: string }).id ?? 'missing wire id';
+    expect(useSyncStore.getState().parts[messageId]).toEqual([
+      { id: wireId, sessionID: 'sess-plain-5', messageID: messageId, type: 'text', text: '  hi  ' },
+    ]);
+  });
+
+  test('mints the message id first, then the part id, even for blank text', () => {
+    // `ascendingId` draws 14 `Math.random` characters per id; this stub makes
+    // the n-th id's suffix the n-th base-62 digit, so the mint order is visible.
+    const original = Math.random;
+    try {
+      for (const text of ['hello', '   ']) {
+        let calls = 0;
+        Math.random = () => Math.floor(calls++ / 14) / 62;
+        const { messageId, parts } = beginOptimisticPlainTextSend('sess-plain-6', text);
+        expect(messageId).toMatch(/^msg_[0-9a-f]{12}0{14}$/);
+        expect((parts[0] as { id?: string }).id).toMatch(/^prt_[0-9a-f]{12}1{14}$/);
+      }
+      // A given wire id is not minted: the part id is the first and only id.
+      let calls = 0;
+      Math.random = () => Math.floor(calls++ / 14) / 62;
+      const { parts } = beginOptimisticPlainTextSend('sess-plain-6', 'hello', 'msg_wire');
+      expect((parts[0] as { id?: string }).id).toMatch(/^prt_[0-9a-f]{12}0{14}$/);
+      expect(calls).toBe(14);
+    } finally {
+      Math.random = original;
+    }
+  });
+
   test('two calls for the same session mint two different ids', () => {
     const first = beginOptimisticPlainTextSend('sess-plain-4', 'one');
     const second = beginOptimisticPlainTextSend('sess-plain-4', 'two');

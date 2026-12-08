@@ -117,6 +117,7 @@ import { WeComChannelRow } from '../component/wecom-channel-row';
 import { SlackChannelMock, SlackConnectCard } from '../component/slack-connect-card';
 import { ChannelHeroLayoutProvider } from '../component/channel-hero-frame';
 import { EmailHero } from '../../connectors/detail/email-inboxes';
+import { PhoneHero } from '../../connectors/detail/phone-numbers';
 import { ChannelBrandMark } from '../../../session/turn/channel-brand';
 import {
   type ChannelModelKey,
@@ -164,6 +165,12 @@ import {
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { useTunnelConnections } from '@kortix/sdk/react';
+import {
+  platformFailure,
+  useChannelDeliveryHealth,
+  useChannelFailure,
+  type ChannelDeliveryHealth,
+} from '../../../internal/hooks/channels/use-channel-delivery-health';
 import { ComputerHero } from '../../connectors/detail/computer-app-page';
 import { FeatureGateScreen } from '../../shared/feature-gate-screen';
 import {
@@ -192,7 +199,10 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
   // no surface, and its inboxes are never read (EmailHero is not mounted).
   const emailFlag = useFeatureFlag(projectId, 'email_channel');
   const emailEnabled = emailFlag.enabled;
-  const loading = loadingInstall || loadingMode || emailFlag.isLoading;
+  // Phone numbers (Telnyx) are experimental behind `phone_channel`, like email.
+  const phoneFlag = useFeatureFlag(projectId, 'phone_channel');
+  const phoneEnabled = phoneFlag.enabled;
+  const loading = loadingInstall || loadingMode || emailFlag.isLoading || phoneFlag.isLoading;
   const tPages = useTranslations('connectorPages');
   const oauthInstallUrl = mode?.oauth_available ? mode.install_url : null;
   const canWrite =
@@ -210,9 +220,14 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
 
   // Every channel draws as a hero, connected or not: its own page shows one
   // platform, the Channels tab every platform, one under the other.
+  // A failing channel comes first: its alert links here, and the reason must be in view.
+  const health = useChannelDeliveryHealth(projectId).data;
   const platforms: ChannelPlatform[] = platform
     ? [platform]
-    : CHANNEL_PLATFORM_IDS.filter((pf) => pf !== 'email' || emailEnabled);
+    : failingFirst(
+        CHANNEL_PLATFORM_IDS.filter((pf) => (pf !== 'email' || emailEnabled) && (pf !== 'phone' || phoneEnabled)),
+        health,
+      );
   // The Kortix tab also holds the computer, where this deployment can pair one
   // (the machine list answers 503 where computers are off).
   const computersEnabled = useTunnelConnections({ refetchInterval: false }).isSuccess;
@@ -254,6 +269,9 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
       case 'email':
         // Each inbox is an account on `kortix_email`: the hero counts them, Manage lists them.
         return <EmailHero projectId={projectId} canWrite={canWrite} />;
+      case 'phone':
+        // Each number is an account on `kortix_phone`: the hero counts them, Manage lists them.
+        return <PhoneHero projectId={projectId} canWrite={canWrite} />;
       case 'telegram':
         return <TelegramChannelRow projectId={projectId} canWrite={canWrite} />;
       case 'discord': {
@@ -315,6 +333,17 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
     );
   }
 
+  // The Phone page with the flag off: the standard flag-off screen, with its enable action.
+  if (platform === 'phone' && !phoneFlag.isLoading && !phoneEnabled) {
+    return (
+      <FeatureGateScreen
+        featureKey="phone_channel"
+        featureName={tPages('phoneGateName')}
+        description={tPages('phoneGateDescription')}
+      />
+    );
+  }
+
   return (
     /* Full width of the Connectors shell: the heroes are split cards whose
        chat preview needs the room. No heading and no scroll container here;
@@ -359,6 +388,7 @@ function SlackChannelRow({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPages = useTranslations('connectorPages');
   const disconnect = useDisconnectSlack();
+  const failure = useChannelFailure(projectId, 'slack');
 
   return (
     <ChannelRow
@@ -366,6 +396,7 @@ function SlackChannelRow({
       name="Slack"
       connected
       detail={installation.workspaceName ?? installation.workspaceId}
+      failure={failure}
       pitch={tI18nComplete.raw('text9bd1c37ed121')}
       hero={{
         title: tI18nComplete.raw('text89e9e20668f3'),
@@ -523,9 +554,9 @@ function ChannelBindingsDialog({
                   setQuery('');
                 }}
               >
-                <TabsList size="xs">
+                <TabsList type="secondary" size="sm" className="justify-start">
                   {tabs.map((t) => (
-                    <TabsTrigger key={t.platform} value={t.platform} className="gap-1.5">
+                    <TabsTrigger key={t.platform} value={t.platform} className="gap-1.5 text-xs">
                       {isChannelPlatform(t.platform) ? CHANNELS[t.platform].label : t.platform}
                       <span className="text-muted-foreground tabular-nums">{t.count}</span>
                     </TabsTrigger>
@@ -1114,6 +1145,7 @@ function TeamsChannelRow({
   const { data: install } = useTeamsInstall(projectId);
   const { data: mode } = useTeamsMode(projectId);
   const disconnect = useDisconnectTeams();
+  const failure = useChannelFailure(projectId, 'teams');
 
   const connected = Boolean(install);
   const installUrl = mode?.orgConsentUrl ?? null;
@@ -1145,6 +1177,7 @@ function TeamsChannelRow({
       name="Microsoft Teams"
       connected={connected}
       detail={detail}
+      failure={failure}
       pitch={tI18nComplete.raw('text9225e456b795')}
       hero={{
         title: tI18nComplete.raw('textc1bd5ca19f5f'),
@@ -1198,3 +1231,11 @@ function TeamsChannelRow({
   );
 }
 
+/** The platforms in their usual order, the ones with an open failure streak first. */
+export function failingFirst(
+  platforms: readonly ChannelPlatform[],
+  health: readonly ChannelDeliveryHealth[] | undefined,
+): ChannelPlatform[] {
+  const failing = platforms.filter((pf) => platformFailure(health, pf));
+  return [...failing, ...platforms.filter((pf) => !failing.includes(pf))];
+}

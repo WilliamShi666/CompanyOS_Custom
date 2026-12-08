@@ -10,8 +10,9 @@
  * - an expired ask waits on nobody;
  * - a hidden worker's ask shows on the root session a person opens.
  */
+import type { SessionAsk } from '../projects/lib/session-asks';
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { projectSessions, sessionPendingPermissions } from '@kortix/db';
+import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 
 const { db } = await import('../shared/db');
@@ -136,5 +137,32 @@ describe('live wait policy', () => {
     expect(liveWaitMsFor({ origin: 'user', metadata: { source: 'trigger:nightly' }, parentSessionId: null })).toBe(0);
     expect(liveWaitMsFor({ origin: 'user', metadata: { unattended: true }, parentSessionId: null })).toBe(0);
     expect(liveWaitMsFor({ origin: 'user', metadata: {}, parentSessionId: 'parent' })).toBe(0);
+  });
+});
+
+
+describe('ask wire projections', () => {
+  test('all four variants preserve exact keys, defaults, newest-first order and limit boundaries', async () => {
+    const sessionId = await seedSession();
+    const base = { accountId: project.account_id, projectId: project.project_id, sessionId };
+    const times = [1, 2, 3, 4].map((day) => `2026-11-0${day}T00:00:00.000Z`);
+    const expiresAt = askExpiresAt();
+    const [question] = await db.insert(sessionPendingQuestions).values({ ...base, requestId: 'wire_question', questions: { untrusted: true }, askedAt: times[0], expiresAt: null }).returning();
+    const [permission] = await db.insert(sessionPendingPermissions).values({ ...base, requestId: 'wire_permission', tool: 'bash', permission: 'bash', patterns: {}, args: null, argsHash: HASH, askedAt: times[1], expiresAt: null }).returning();
+    const [approval] = await db.insert(connectorCalls).values({ ...base, actionPath: 'calendar.list', status: 'pending_approval', createdAt: new Date('2026-11-03T00:00:00.000Z'), expiresAt: null }).returning();
+    const [access] = await db.insert(sessionColleagueAccess).values({ ...base, title: 'Synthetic colleague', connectors: [], secrets: [], accessHash: HASH, askedAt: times[3], expiresAt }).returning();
+    if (!question || !permission || !approval || !access) throw new Error('Synthetic ask insert returned no row');
+    const envelope = { session_id: sessionId, surface_session_id: sessionId, agent_name: 'default' };
+    const expected: SessionAsk[] = [
+      { ...envelope, id: `access:${access.id}`, kind: 'access', request_id: access.id, title: 'A colleague for "Synthetic colleague" needs ', asked_at: access.askedAt, expires_at: access.expiresAt, access: { colleague: 'Synthetic colleague', connectors: [], secrets: [] } },
+      { ...envelope, id: `approval:${approval.executionId}`, kind: 'approval', request_id: approval.executionId, title: 'calendar.list', asked_at: times[2], expires_at: null, approval: { action: 'calendar.list' } },
+      { ...envelope, id: `permission:${permission.id}`, kind: 'permission', request_id: 'wire_permission', title: 'Run bash', asked_at: permission.askedAt, expires_at: null, permission: { tool: 'bash', permission: 'bash', patterns: [], args: null } },
+      { ...envelope, id: `question:${question.id}`, kind: 'question', request_id: 'wire_question', title: 'The agent asks you a question', asked_at: question.askedAt, expires_at: null, question: { questions: { untrusted: true } } },
+    ];
+    const input = { projectId: project.project_id, sessionIds: [sessionId] };
+    expect(await listOpenAsks(input)).toEqual(expected);
+    expect(await listOpenAsks({ ...input, limit: 2 })).toEqual(expected.slice(0, 2));
+    expect(await listOpenAsks({ ...input, limit: 0 })).toEqual(expected.slice(0, 1));
+    expect(await listOpenAsks({ ...input, sessionIds: [] })).toEqual([]);
   });
 });

@@ -649,9 +649,9 @@ describe('sandboxes table', () => {
     expect(primaryColumn(sandboxes)).toBe('sandbox_id');
   });
 
-  test('provider defaults to daytona', () => {
+  test('provider defaults to platinum', () => {
     const col = getTableConfig(sandboxes).columns.find((c) => c.name === 'provider');
-    expect(col?.default).toBe('daytona');
+    expect(col?.default).toBe('platinum');
   });
 
   test('status defaults to provisioning', () => {

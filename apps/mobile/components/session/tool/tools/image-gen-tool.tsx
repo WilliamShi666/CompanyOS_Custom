@@ -33,7 +33,8 @@
  */
 
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import {
@@ -49,6 +50,7 @@ import { formatMegabytes } from '@kortix/sdk/react';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { useSandboxImage, useSandboxUrl } from '@/components/session/turn/use-sandbox-image';
+import { imageCachePolicy, withContentKey } from '@/lib/files/image-cache';
 import { rememberSharedImage, useSharedImage } from '@/lib/files/shared-image';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -107,10 +109,12 @@ function Overlay({ children }: { children: ReactNode }) {
 }
 
 /** Hidden until its bytes decode, then fades in; reports the image's own ratio. */
-function FadeInImage({ uri, headers, alt, openLabel, onLoaded, onError, onPress, cover = false }: {
+function FadeInImage({ uri, headers, sha256, alt, openLabel, onLoaded, onError, onPress, cover = false }: {
   /** The image button's accessible name; `alt` when unset. */
   openLabel?: string;
   uri: string;
+  /** The file's sha256: caches the bytes under it (`lib/files/image-cache`). */
+  sha256?: string;
   /** Crop to the box (a bento tile) in place of fitting the whole image. */
   cover?: boolean;
   headers?: Record<string, string>;
@@ -122,17 +126,17 @@ function FadeInImage({ uri, headers, alt, openLabel, onLoaded, onError, onPress,
   const still = useReducedMotion();
   const opacity = useSharedValue(0);
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const source = useMemo(() => withContentKey({ uri, headers }, sha256), [uri, headers, sha256]);
   const image = (
     <Image
-      source={{ uri, headers }}
+      source={source}
       accessibilityLabel={alt}
-      resizeMode={cover ? 'cover' : 'contain'}
-      resizeMethod="resize"
-      // Android fades every image in by itself; this fade is the only one.
-      fadeDuration={0}
+      contentFit={cover ? 'cover' : 'contain'}
+      cachePolicy={imageCachePolicy(source)}
+      // No `transition`: this fade is the only one.
       onError={onError}
       onLoad={(e) => {
-        const { width, height } = e.nativeEvent.source;
+        const { width, height } = e.source;
         onLoaded(width && height ? width / height : null, width && height ? { width, height } : undefined);
         opacity.value = still ? 1 : withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) });
       }}
@@ -194,6 +198,7 @@ function SandboxImageAttempt({ path, sha256, alt, openLabel, seed, cover, onRati
           openLabel={openLabel}
           uri={image.source.uri}
           headers={image.source.headers}
+          sha256={sha256}
           alt={alt}
           onError={image.handleError}
           onLoaded={(ratio, size) => {

@@ -3,9 +3,8 @@
  *
  * The browser poll is what persists the credential and tells the waiting agent,
  * so when the human closed the modal the poll died with it: Google completed,
- * the account landed at the provider, and the session was never told. Pipedream
- * masked this with its connect webhook; Composio has none, so the browser was
- * the only completion path.
+ * the account landed at the provider, and the session was never told. Composio
+ * has no connect webhook, so the browser was the only completion path.
  */
 import { expect, mock, test } from 'bun:test';
 

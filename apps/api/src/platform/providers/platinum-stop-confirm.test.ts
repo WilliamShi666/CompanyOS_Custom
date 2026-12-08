@@ -26,7 +26,7 @@ mock.module('../sandbox-frontend-url', () => ({
   sandboxFrontendBaseUrl: () => 'https://app.example.test',
 }));
 
-let calls: Array<{ url: string; method: string }> = [];
+let calls: Array<{ url: string; method: string; body?: string }> = [];
 let statesAfterAck: string[] = [];
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = String(init?.method ?? 'GET');
-    calls.push({ url, method });
+    calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
     if (url.endsWith('/stop') && method === 'POST') {
       // Platinum ACKs the stop request immediately — this is the ACK the old
       // code trusted as "done".
@@ -175,4 +175,23 @@ test('stop() turns auto-resume off before it asks Platinum to stop', async () =>
   const { PlatinumProvider } = await import('./platinum');
   await new PlatinumProvider().stop('sbx_1');
   expect(order).toEqual(['patch', 'stop']);
+});
+
+// Prod 2026-11-28: a box whose memory held 40 runaway processes was stopped
+// with a memory image three times, and each start resumed the same stall. A
+// stop of a box whose daemon is dead asks Platinum to keep only the disk, so
+// the next start cold-boots. Every other stop keeps memory, as before.
+test('stop() asks Platinum for a stop without memory only when told to discard it', async () => {
+  const { PlatinumProvider } = await import('./platinum');
+  const provider = new PlatinumProvider();
+
+  await provider.stop('sbx_1', { discardMemory: true });
+  const discard = calls.find((call) => call.url.endsWith('/stop') && call.method === 'POST');
+  expect(JSON.parse(discard?.body ?? '{}')).toEqual({ memory: 'discard' });
+
+  calls = [];
+  await provider.stop('sbx_1');
+  const plain = calls.find((call) => call.url.endsWith('/stop') && call.method === 'POST');
+  expect(plain).toBeDefined();
+  expect(plain?.body ?? '').not.toContain('discard');
 });

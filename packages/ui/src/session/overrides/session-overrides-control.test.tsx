@@ -130,7 +130,7 @@ describe('SessionOverridesControlContent', () => {
     const quiet = renderToStaticMarkup(
       withMessages(<SessionOverridesControl rows={rows()} onSave={() => true} />),
     );
-    expect(quiet).toContain('text-muted-foreground');
+    expect(quiet).toContain('size-7');
     expect(quiet).not.toContain('Session<');
 
     const withOverrides = renderToStaticMarkup(

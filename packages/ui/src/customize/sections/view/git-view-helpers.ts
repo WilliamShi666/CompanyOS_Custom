@@ -123,3 +123,54 @@ export function filterBranchNames(
   const unique = [...new Set(ordered)];
   return { visible: unique.slice(0, limit), hidden: Math.max(0, unique.length - limit) };
 }
+
+/**
+ * The status the git export section shows (Config Volume Plan P7.3): one word
+ * (`configExport.status.<key>`) and its badge tone. A pause outranks every
+ * run result, because nothing runs while it holds; a failure outranks the
+ * head's state, because the newest version is not in git.
+ */
+export type ConfigExportStatusKey =
+  | 'upToDate'
+  | 'queued'
+  | 'paused'
+  | 'retrying'
+  | 'failed'
+  | 'noRepository'
+  | 'noVersions'
+  | 'archived';
+
+export interface ConfigExportStatusInput {
+  status: 'ok' | 'retrying' | 'failed' | 'skipped' | null;
+  code: string | null;
+  paused: boolean;
+  head_version_id: string | null;
+  up_to_date: boolean;
+}
+
+export function configExportStatus(state: ConfigExportStatusInput): {
+  key: ConfigExportStatusKey;
+  tone: 'success' | 'warning' | 'destructive' | 'muted';
+} {
+  if (state.paused) return { key: 'paused', tone: 'muted' };
+  if (state.status === 'failed') return { key: 'failed', tone: 'destructive' };
+  if (state.status === 'retrying') return { key: 'retrying', tone: 'warning' };
+  if (state.status === 'skipped' && state.code === 'no_remote') return { key: 'noRepository', tone: 'warning' };
+  if (state.status === 'skipped' && state.code === 'archived') return { key: 'archived', tone: 'muted' };
+  if (!state.head_version_id) return { key: 'noVersions', tone: 'muted' };
+  if (state.up_to_date) return { key: 'upToDate', tone: 'success' };
+  return { key: 'queued', tone: 'muted' };
+}
+
+/**
+ * Why a run failed, as a `configExport.reason.<key>`: only the causes a
+ * person can act on get their own sentence (reconnect the repository, lift
+ * its branch rule, make the version smaller); every other code is the
+ * generic one.
+ */
+export function configExportReason(code: string | null): 'auth' | 'rejected' | 'tooLarge' | 'other' {
+  if (code === 'git_auth_failed') return 'auth';
+  if (code === 'push_rejected') return 'rejected';
+  if (code === 'version_too_large') return 'tooLarge';
+  return 'other';
+}

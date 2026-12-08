@@ -41,7 +41,6 @@ import {
   upsertConnectionCredential,
 } from '../connectors/credentials';
 import { makeDbGatewayDeps } from '../connectors/db-deps';
-import { finalizePipedreamConnectionAuthorization } from '../connectors/pipedream';
 import {
   isSessionChannelConnector,
   listEntitledConnectorConnections,
@@ -983,55 +982,6 @@ describe('session connector isolation', () => {
           })
         ).map((c) => c.connectionId),
       ).toEqual([CONNECTION_DEFAULT]);
-    }
-  });
-
-  test('Pipedream finalize reads and stores the account under the connection-specific identity', async () => {
-    const realFetch = globalThis.fetch;
-    let accountsUrl = '';
-    globalThis.fetch = (async (url: string) => {
-      const value = String(url);
-      if (value.includes('/v1/oauth/token')) {
-        return new Response(JSON.stringify({ access_token: 'pd-connection-test', expires_in: 3600 }), {
-          status: 200,
-        });
-      }
-      if (value.includes('/accounts?')) {
-        accountsUrl = value;
-        return new Response(
-          JSON.stringify({
-            data: [{ id: 'apn_connection_a', app: { name_slug: 'veyris', name: 'VEYRIS' } }],
-          }),
-          { status: 200 },
-        );
-      }
-      throw new Error(`Unexpected Pipedream request: ${value}`);
-    }) as typeof fetch;
-    try {
-      const result = await finalizePipedreamConnectionAuthorization({
-        projectId: PROJECT_A,
-        slug: 'veyris',
-        app: 'veyris',
-        connectorId: CONNECTOR_A,
-        connectionId: CONNECTION_A,
-        createdBy: USER,
-      });
-      expect(result).toEqual({ connected: true, accountId: 'apn_connection_a' });
-      expect(new URL(accountsUrl).searchParams.get('external_user_id')).toBe(
-        `${PROJECT_A}:veyris:${CONNECTION_A}`,
-      );
-      expect(
-        await resolveConnectionCredentialValue({ connectorId: CONNECTOR_A, connectionId: CONNECTION_A }),
-      ).toBe('apn_connection_a');
-    } finally {
-      globalThis.fetch = realFetch;
-      await upsertConnectionCredential({
-        projectId: PROJECT_A,
-        connectorId: CONNECTOR_A,
-        connectionId: CONNECTION_A,
-        value: 'workspace-a-capability',
-        createdBy: USER,
-      });
     }
   });
 

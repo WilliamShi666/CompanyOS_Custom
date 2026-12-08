@@ -547,9 +547,32 @@ jobs:
       contents: write
       actions: read
 
+  classical-crypto:
+    name: added classical public-key crypto
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Test and run the added-line crypto guard
+        env:
+          CRYPTO_BASE: ${{ github.event.pull_request.base.sha || 'origin/prod' }}
+          CRYPTO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --test scripts/check-classical-crypto.test.mjs
+          node scripts/check-classical-crypto.mjs "$CRYPTO_BASE" "$CRYPTO_HEAD"
+
   release-gate:
     name: full suite + quality gates
-    needs: [api, browser, contract]
+    needs: [api, browser, contract, classical-crypto]
     if: always()
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
     # Waits for the other workflows on the release commit (CI and CodeQL are
@@ -568,7 +591,10 @@ jobs:
           echo "api smoke: $api"
           echo "browser shards: $browser"
           echo "contract lanes: $contract"
+          crypto='${{ needs.classical-crypto.result }}'
+          echo "crypto guard: $crypto"
           failed=0
+          [ "$crypto" = "success" ] || failed=1
           [ "$api" = "success" ] || failed=1
           # A skipped browser job passes only while the lanes are switched off.
           if [ "${{ vars.RELEASE_BROWSER_LANES }}" = "on" ] || [ "$browser" != "skipped" ]; then

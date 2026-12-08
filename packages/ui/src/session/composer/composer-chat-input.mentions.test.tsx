@@ -87,7 +87,7 @@ describe('ComposerChatInput project-home slash catalog', () => {
       { name: 'review', source: 'command' },
     ]);
   });
-  test('keeps the runtime catalog for an existing session', async () => {
+  test('a session whose runtime lists no skill offers the workspace skills, runnable only from the runtime list', async () => {
     await act(async () => {
       create(
         createElement(ComposerChatInput, {
@@ -97,7 +97,8 @@ describe('ComposerChatInput project-home slash catalog', () => {
         }),
       );
     });
-    expect(inner.commands).toEqual([]);
+    expect(inner.commands?.map(({ name, source }) => ({ name, source }))).toEqual([{ name: 'research', source: 'skill' }]);
+    expect(inner.runnableCommands).toEqual([]);
   });
 
   test('hands a selected home command and arguments to the first-message host', async () => {

@@ -78,7 +78,11 @@ function decryptCredential(row: CredentialRow, valueEnc: string): string {
 async function resolveCredentialRow(
   row: CredentialRow,
   runtime: OAuth2CredentialRuntime = {},
+  purpose?: 'git-hosting',
 ): Promise<string | null> {
+  if (row.slug.startsWith('git-hosting-') && purpose !== 'git-hosting') {
+    throw new Error('Platform Git credentials cannot be used by connectors');
+  }
   if (
     row.kind !== 'oauth2_client_credentials' &&
     row.kind !== 'oauth2_delegated' &&
@@ -237,7 +241,7 @@ export async function credentialExists(
  * (`credentialExists`) would call a link nobody has acted on connected.
  *
  * An account is recorded in one of two places, and both are read:
- * - a `connection_credentials` row (Pipedream, API keys, OAuth2), stamped
+ * - a `connection_credentials` row (API keys, OAuth2), stamped
  *   `updated_at` on every write;
  * - for Composio, the connection row itself: `metadata.connected_account_id`
  *   (or `is_no_auth`), stamped `updated_at` by connect and finalize. A row
@@ -470,6 +474,7 @@ export async function resolveConnectionCredentialValue(
   input: {
     connectorId: string;
     connectionId: string;
+    purpose?: 'git-hosting';
   },
   runtime: OAuth2CredentialRuntime = {},
 ): Promise<string | null> {
@@ -491,7 +496,7 @@ export async function resolveConnectionCredentialValue(
     )
     .limit(1);
   if (!row) return null;
-  return resolveCredentialRow(row, runtime);
+  return resolveCredentialRow(row, runtime, input.purpose);
 }
 
 export async function connectionCredentialExists(input: {
@@ -770,6 +775,9 @@ export async function ensureDefaultConnection(input: {
     (connector.config as Record<string, unknown> | null)?.platform === 'email'
   ) {
     throw new Error('Email accounts are added by adding an inbox, not by a credential');
+  }
+  if (connector.providerType === 'channel' && (connector.config as Record<string, unknown> | null)?.platform === 'phone') {
+    throw new Error('Phone accounts are added by adding a number, not by a credential');
   }
 
   // Its own row: labelled `connector.name` on create, or marked as its slot

@@ -13,6 +13,8 @@ const CHROME = process.env.KORTIX_SMOKE_CHROME || chromium.executablePath();
 const EXT_ID = 'gefbbnjgoiljpbnalgafbhbfdhikgjek';
 const VERSION: string = JSON.parse(await Bun.file(join(app, 'src/manifest.json')).text()).version;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// The agent-browser this run drives: sandboxes pin theirs in packages/shared/src/runtime-versions.json.
+console.log(Bun.spawnSync(['agent-browser', '--version']).stdout.toString().trim());
 let failures = 0;
 const check = (name: string, ok: boolean, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${detail}`}`);
@@ -76,6 +78,8 @@ const web = Bun.serve({
 // ─── fake API (control socket + bridge) and fake kortixd CDP endpoint ────────
 const frames: any[] = [];
 let control: any, bridge: any;
+const issuedWsTickets = new Set<string>();
+const bridgeDials: string[] = [];
 const clients = new Map<string, any>();
 const panelSessionCalls: string[] = [];
 const chromeRow: Record<string, unknown> = {};
@@ -85,8 +89,20 @@ const api = Bun.serve<{ kind: string }>({
   fetch(req, srv) {
     const u = new URL(req.url);
     if (u.pathname === '/v1/chrome/ws' && srv.upgrade(req, { data: { kind: 'control' } })) return;
+    // The bridge dials with a single-use WebSocket ticket, never the token in its URL (CASA ADA 2.1.1).
+    if (u.pathname === '/v1/p/ws-ticket' && req.method === 'POST') {
+      if (req.headers.get('authorization') !== 'Bearer test') return Response.json({ error: 'Unauthorized' }, { status: 401 });
+      return req.json().then((body: any) => {
+        if (body?.sandbox_id !== 'x' || body?.port !== 8000) return Response.json({ error: 'bad target' }, { status: 400 });
+        const ticket = `WS${issuedWsTickets.size + 1}`;
+        issuedWsTickets.add(ticket);
+        return Response.json({ ticket, expires_in: 60 });
+      });
+    }
     if (u.pathname.endsWith('/kortix/chrome/bridge')) {
-      if (u.searchParams.get('token') !== 'test' || u.searchParams.get('ticket') !== 'T1') return new Response('no', { status: 401 });
+      bridgeDials.push(u.search);
+      const wsTicket = u.searchParams.get('ws_ticket') ?? '';
+      if (u.searchParams.has('token') || !issuedWsTickets.delete(wsTicket) || u.searchParams.get('ticket') !== 'T1') return new Response('no', { status: 401 });
       if (srv.upgrade(req, { data: { kind: 'bridge' } })) return;
     }
     if (u.pathname === '/v1/chrome/connections/b1' && req.method === 'PATCH') {
@@ -155,7 +171,9 @@ const cdp: ReturnType<typeof Bun.serve<{ c: string }>> = Bun.serve<{ c: string }
 // ─── Chrome ──────────────────────────────────────────────────────────────────
 const port = 9222 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'kortix-smoke-'));
-const chrome = Bun.spawn([CHROME, '--headless=new', `--load-extension=${join(app, 'dist')}`, `--disable-extensions-except=${join(app, 'dist')}`,
+// A second, foreign extension frames its own page into `?foreign` pages, the way a password manager does.
+const extensions = `${join(app, 'dist')},${join(app, 'scripts/fixtures/foreign-extension')}`;
+const chrome = Bun.spawn([CHROME, '--headless=new', `--load-extension=${extensions}`, `--disable-extensions-except=${extensions}`,
   `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdout: 'ignore', stderr: 'ignore' });
 
 class Cdp {
@@ -222,6 +240,7 @@ try {
     projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
   await until('attached frame', () => frames.find((f) => f.type === 'attached' && f.attachmentId === 'a1'));
   check('attach: bridge dialed, `attached` sent', !!bridge);
+  check('bridge: dialed with a single-use ws_ticket, never the token', bridgeDials.length > 0 && bridgeDials.every((q) => q.includes('ws_ticket=') && !q.includes('token=')), JSON.stringify(bridgeDials));
   check('bridge: hello frame sent', frames.some((f) => f.bridge?.hello?.tabScope === 'own'));
 
   const url = `http://127.0.0.1:${web.port}/form.html`;
@@ -400,6 +419,59 @@ try {
   opened = false;
   control.send(JSON.stringify({ type: 'detach', attachmentId: 'a3' }));
   await until('detached a3', () => frames.find((f) => f.type === 'detached' && f.attachmentId === 'a3'));
+
+  // Chrome refuses chrome.debugger.attach to a tab that frames another extension's page
+  // ("Cannot access a chrome-extension:// URL of different extension"). agent-browser attaches
+  // every listed tab on connect and stops at the first error, so one such tab used to break
+  // the whole browser. Both tab orders: the denied tab before and after the readable one.
+  for (const deniedFirst of [true, false]) {
+    const name = deniedFirst ? 'denied tab first' : 'denied tab last';
+    const okUrl = `${url}?user=readable&order=${+deniedFirst}`;
+    const badUrl = `${url}?foreign=1&order=${+deniedFirst}`;
+    const order = deniedFirst ? [badUrl, okUrl] : [okUrl, badUrl];
+    const windows: number[] = [];
+    for (const u of order) windows.push(await sw.eval(`chrome.windows.create({ url: '${u}' }).then((w) => w.id)`));
+    await until('foreign frame in the page', () => sw?.eval(`chrome.debugger.getTargets().then((ts) => ts.some((t) => t.url.endsWith('/frame.html')))`));
+    const id = `d${+deniedFirst}`;
+    frames.length = 0;
+    control.send(JSON.stringify({ type: 'attach', attachmentId: id, sessionId: `s-${id}`, sessionTitle: 'Denied tab', projectId: 'p1',
+      projectName: 'Smoke project', bridgePath: '/v1/p/x/8000/kortix/chrome/bridge?ticket=T1', ticket: 'T1', consent: false }));
+    await until(`attached ${id}`, () => frames.find((f) => f.type === 'attached' && f.attachmentId === id));
+    opened = true;
+    r = await ab('tab', 'list');
+    check(`${name}: tab list works and shows both tabs`, r.code === 0 && r.out.includes('user=readable') && r.out.includes('foreign=1'), r.out);
+    const ref = (q: string) => new RegExp(`\\[(t\\d+)\\][^\\n]*${q}`).exec(r.out)?.[1] ?? 'missing';
+    const okTab = ref('user=readable');
+    const badTab = ref('foreign=1');
+    await ab('tab', okTab);
+    let s = await ab('snapshot', '-i');
+    check(`${name}: snapshot of the readable tab`, s.code === 0 && /button "Greet"/.test(s.out), s.out);
+    s = await ab('tab', badTab);
+    if (s.code === 0) s = await ab('snapshot', '-i');
+    check(`${name}: the denied tab answers with the permission reason`, s.code !== 0 && /another extension/.test(s.out) && !s.out.includes(EXT_ID), s.out);
+    await ab('tab', okTab);
+    s = await ab('get', 'title');
+    check(`${name}: the readable tab still works after the denied one`, s.code === 0 && s.out.includes('Kortix Smoke Form'), s.out);
+    if (!deniedFirst) {
+      // The agent's own tab loads such a page: Chrome drops the debugger there. The session goes on
+      // in a tab of its own, and that page stays listed with its reason.
+      await ab('tab', ref('about:blank'));
+      await ab('open', `${url}?foreign=own`);
+      await ab('close');
+      // agent-browser goes back to the tab it remembers: the first command learns why it cannot.
+      const first = await ab('get', 'url');
+      check('own tab denied: the next command says why', first.code !== 0 && /another extension/.test(first.out), first.out);
+      s = await ab('open', `${url}?after=1`);
+      check('own tab denied: then the session goes on in a tab it can control', s.code === 0, s.out);
+      s = await ab('get', 'url');
+      check('own tab denied: commands work there', s.code === 0 && s.out.includes('after=1'), s.out);
+    }
+    await ab('close');
+    opened = false;
+    control.send(JSON.stringify({ type: 'detach', attachmentId: id }));
+    await until(`detached ${id}`, () => frames.find((f) => f.type === 'detached' && f.attachmentId === id));
+    await sw.eval(`Promise.all(${JSON.stringify(windows)}.map((w) => chrome.windows.remove(w)))`);
+  }
 
   // ─── side panel ─────────────────────────────────────────────────────────────
   const webOrigin = `http://127.0.0.1:${web.port}`;

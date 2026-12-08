@@ -133,7 +133,7 @@ const STATIC_GROUPS: readonly RailGroupDefinition[] = [
         // stated in `translations/en.json` under `settings.rail.items.` — the
         // palette serves the catalog, these tests search the literal, and the
         // two copies must move together.
-        description: 'Let Kortix agents work with the files, terminal, and applications on your computer.',
+        description: 'Let agents use files and applications on your computer.',
         icon: Laptop,
       },
     ],
@@ -169,7 +169,7 @@ export const RETIRED_RAIL_ITEMS: readonly RailItem[] = [
     // machine from it.
     description:
       'The recipe for the machine a session runs on, and the record of every time Kortix prepared one.',
-    docsHref: '/docs/developers#sandbox-templates',
+    docsHref: '/docs/developers#environments',
     icon: Container,
   },
   {

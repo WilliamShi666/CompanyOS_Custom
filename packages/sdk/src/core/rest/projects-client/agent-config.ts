@@ -34,6 +34,10 @@ export type PermissionConfig = PermissionAction | Record<string, PermissionRule 
  *  `.md` frontmatter (+ `prompt`, the file's BODY text, not a path). */
 export interface RuntimeAgentConfig {
   description?: string;
+  /** `agents.<name>.primary`: shown up front, in the sidebar and the composer's
+   *  agent list. The only difference between agents. */
+  primary?: boolean;
+  /** @deprecated Replaced by `primary`. A save that sends `primary` deletes it. */
   mode?: 'primary' | 'subagent' | 'all';
   model?: string;
   variant?: string;
@@ -42,6 +46,7 @@ export interface RuntimeAgentConfig {
   /** The agent's system prompt — the `.md`'s BODY text (frontmatter stripped),
    *  not a file path/reference. */
   prompt?: string;
+  /** @deprecated Ignored: `primary` alone decides what is shown up front. */
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
@@ -53,7 +58,7 @@ export interface RuntimeAgentConfig {
  *  @kortix/manifest-schema PLUS the merged `behavior` half (a wire-only
  *  convenience; kortix.yaml itself never nests it — see the module doc
  *  above). */
-/** One repository a session clones into its workspace when it starts. */
+/** One repository a session clones when it starts (`environments.<name>.repos`). */
 export interface AgentWorkspaceRepo {
   /** `/workspace` or a folder under it. Default `/workspace`. */
   path?: string;
@@ -61,9 +66,12 @@ export interface AgentWorkspaceRepo {
   sparse?: string[];
 }
 
-/** `agents.<name>.workspace` in kortix.yaml. Nothing is cloned and nothing runs unless it says so. */
+/**
+ * @deprecated kortix.yaml keeps `repos` and `setup` on the agent's environment
+ * (`environments.<name>`), and the server no longer returns `workspace`. Kept permanently.
+ */
 export interface AgentWorkspaceConfig {
-  /** A `sandbox.templates` slug: the machine. Same as `AgentConfigBlock.sandbox`. */
+  /** @deprecated An environment name: use `AgentConfigBlock.environment`. Kept permanently. */
   sandbox?: string;
   /** Explicit clones, on the session branch. Needs `workspace.gitops.read`. */
   repos?: AgentWorkspaceRepo[];
@@ -80,6 +88,13 @@ export interface AgentConfigBlock {
    *  a read returned; a different value is refused. */
   file?: string;
   enabled?: boolean;
+  /**
+   * The `environments` entry in kortix.yaml the agent's sessions run in: its image, size,
+   * network, repos and setup. `default` is the Kortix image with open internet. Omitted: the
+   * project's `default_environment`.
+   */
+  environment?: string;
+  /** @deprecated Use `environment` (same value: a template slug is the environment of that name). Kept permanently. */
   sandbox?: string;
   /** The space the agent works in (a `spaces:` key, or a bare slug).
    *  Grouping only. Empty string clears it. */
@@ -130,9 +145,9 @@ export interface AgentConfigBlock {
    */
   repository_access?: boolean;
   /**
-   * What this agent's sessions get to work in: the machine (`sandbox`), explicit clones of
-   * the workspace repository (`repos`) and `setup` commands. Both run in the background
-   * after the session starts. The string forms are deprecated and ignored.
+   * @deprecated Repos and setup live on the agent's environment (`environments.<name>` in
+   * kortix.yaml; the agent names it with `environment`). The server drops it on a write and
+   * no longer returns it. Kept permanently.
    */
   workspace?: AgentWorkspaceConfig | 'runtime' | 'read' | 'branch';
   /** The agent's behavior half: its `.md` frontmatter, plus the body as `prompt`. */

@@ -166,7 +166,7 @@ describe('ephemeral self-host preview stack', () => {
         DEV_DATABASE_URL: 'forbidden',
       }),
     ).toThrow('DEV_DATABASE_URL');
-    // Daytona is a legacy fallback: a preview never receives its key.
+    // Daytona was removed: a preview never receives its key.
     expect(() => validatePreviewRuntimeSecrets({ DAYTONA_API_KEY: 'legacy' })).toThrow('DAYTONA_API_KEY');
   });
 

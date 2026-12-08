@@ -42,8 +42,10 @@ describe('KIND_LABEL', () => {
       automation_recovered: 'Recovery alert',
       capture_device_down: 'Capture computer stopped',
       capture_device_recovered: 'Capture computer recording again',
-      mention: 'Mentions',
+      channel_failed: 'Channel failing',
+      channel_recovered: 'Channel working again',
       message: 'Message',
+      mention: 'Mentions',
     });
   });
 
@@ -53,8 +55,9 @@ describe('KIND_LABEL', () => {
       expect(label[0]).toBe(label[0].toUpperCase());
       expect(label.slice(1)).toBe(label.slice(1).toLowerCase());
     }
-    // + the retired `message` kind (Rooms, removed 2026-11), still in the SDK type.
-    expect(new Set(Object.values(KIND_LABEL)).size).toBe(INBOX_NOTIFICATION_KINDS.length + 1);
+    // + the retired `message` (Rooms, removed 2026-11) and `mention` (the calendar, removed
+    // 2026-12-04) kinds, still in the SDK type.
+    expect(new Set(Object.values(KIND_LABEL)).size).toBe(INBOX_NOTIFICATION_KINDS.length + 2);
   });
 });
 
@@ -112,6 +115,13 @@ describe('inboxOpenTarget', () => {
 
   test('an automation alert opens its project', () => {
     expect(inboxOpenTarget(row({ kind: 'automation_failed', session_id: null, trigger_slug: 'nightly-report' }))).toEqual({
+      projectId: 'proj-1',
+      sessionId: null,
+    });
+  });
+
+  test('a channel alert opens its project: the app has no Connectors screen', () => {
+    expect(inboxOpenTarget(row({ kind: 'channel_failed', session_id: null, title: 'Email (support@example.test)' }))).toEqual({
       projectId: 'proj-1',
       sessionId: null,
     });

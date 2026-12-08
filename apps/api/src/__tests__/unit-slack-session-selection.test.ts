@@ -21,7 +21,7 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     projectId: 'proj-1',
     branchName: 'session/test',
     baseRef: 'main',
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     sandboxId: null,
     sandboxUrl: null,
     runtimeSessionId: null,
@@ -39,6 +39,7 @@ function fakeSessionRow(sessionId: string): ProjectSessionRow {
     initiatorId: null,
     spaceId: null,
     groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,
@@ -72,6 +73,7 @@ mock.module('../channels/slack/link', () => ({
 
 mock.module('../shared/db', () => ({
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
+  afterDbCommit: () => false,
   db: {
     select: () => makeChain(),
     insert: () => makeChain(),
@@ -197,6 +199,7 @@ mock.module('../channels/slack-api', () => ({
   joinChannel: async () => true,
   openDmChannel: async () => 'D1',
   postBlocks: async () => 'ts',
+  postBlocksResult: async () => ({ ok: true, ts: 'ts' }),
   postEphemeral: async () => true,
   postMessage: async () => 'ts',
   publishHomeView: async () => {},
@@ -205,6 +208,7 @@ mock.module('../channels/slack-api', () => ({
   startStream: async () => 'ts',
   stopStream: async () => {},
   updateBlocks: async () => {},
+  updateBlocksResult: async () => ({ ok: true, ts: 'ts' }),
   updateMessage: async () => {},
 }));
 

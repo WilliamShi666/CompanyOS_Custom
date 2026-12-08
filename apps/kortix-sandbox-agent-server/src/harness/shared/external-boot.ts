@@ -12,12 +12,14 @@ import { configureRuntimeTruth, startRuntimeTruthTicker } from '@/services/runti
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import type { Config } from '@/lib/config/config'
 import type { SandboxBootState } from '../contract/boot-state'
+import type { RuntimePromptInput } from '../contract/turns'
 import type { SessionLogPort } from '../contract/session-log'
 import type { HarnessBootContext, HarnessService } from '../harness'
 import { afterFirstTurn } from './after-first-turn'
 import { agentEnvDirIsTmpfs, writeAgentEnvFile } from './agent-env-file'
 import { createRuntimeAuditRelay, type AuditRelay } from './audit-relay'
 import { relayBootTimelineToApi } from './boot-timeline-relay'
+import { pinEgressFamilies } from './egress-pin-relay'
 import type { ExternalAskBroker } from './external-asks'
 import { parseExternalCompiledConfig, resolveExternalAgentName } from './external-prompt'
 import {
@@ -29,6 +31,7 @@ import {
 } from './mcp-bridge'
 import { runSandboxOnBoot } from './on-boot'
 import { scheduleRuntimeProjectionPush } from './projection-relay'
+import { parseRuntimePromptBody } from './prompt-body'
 import { KORTIX_TURN_ID_HEADER, resolveTurnTraceHeaders } from './request-trace'
 import { reconcileSessionLog, type SessionLogBoot } from './session-log-boot'
 import { JOURNAL_MID_TURN_MS, startSessionLogJournal } from './session-log-journal'
@@ -57,7 +60,10 @@ export interface ExternalBootAdapterHooks<S extends HarnessService> {
   }) => S
   sessionLogPort: (service: S) => SessionLogPort
   rootSessionId: (service: S) => string
-  admitInitialTurn: (service: S, claim: { messageId: string; prompt: string; context?: string }) => Promise<void> | void
+  admitInitialTurn: (
+    service: S,
+    claim: { messageId: string; prompt: string; context?: string; body?: unknown },
+  ) => Promise<void> | void
   isBusy: (service: S) => boolean
   auditRelay?: (relay: AuditRelay | null) => void
   asks?: (service: S) => ExternalAskBroker | null
@@ -108,15 +114,23 @@ export function resolveExternalBridgeBootConfig(
  */
 export async function admitExternalInitialTurn(
   service: Pick<HarnessService, 'turns'> & { runtime: () => { rootId: string } | null },
-  claim: { messageId: string; prompt: string; context?: string },
+  claim: { messageId: string; prompt: string; context?: string; body?: unknown },
 ): Promise<void> {
   const rt = service.runtime()
   if (!rt) throw new Error('runtime is not started')
-  const res = await service.turns.prompt(rt.rootId, {
-    parts: [{ type: 'text', text: claim.prompt }],
-    messageId: claim.messageId,
-    ...(claim.context ? { system: claim.context } : {}),
-  })
+  let input: RuntimePromptInput
+  if (claim.body !== undefined) {
+    const parsed = parseRuntimePromptBody(claim.body)
+    if (typeof parsed === 'string') throw new Error(`initial turn body refused: ${parsed}`)
+    input = { ...parsed, messageId: claim.messageId }
+  } else {
+    input = {
+      parts: [{ type: 'text', text: claim.prompt }],
+      messageId: claim.messageId,
+      ...(claim.context ? { system: claim.context } : {}),
+    }
+  }
+  const res = await service.turns.prompt(rt.rootId, input)
   if (res.status >= 400) {
     const msg =
       res.body &&
@@ -238,7 +252,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
   const initialAgentName = resolveExternalAgentName(bridgeConfig.compiledConfig, process.env)
   const liveRuntimeOf = (svc: S | null) =>
     (svc as { runtime?: () => { asks?: ExternalAskBroker; selectedModel?: () => string | null } | null } | null)?.runtime?.() ?? null
-  const getAgentName = () => {
+  const getAgentName = (): string => {
     const active = service ? hooks.activeAgentName?.(service)?.trim() : undefined
     return active || mcpBridge.agentName
   }
@@ -257,7 +271,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
     const resolved = resolveExternalAllowedTools(currentCompiledConfig(), getAgentName(), process.env)
     return resolved ? [...resolved] : undefined
   }
-  const getToolNames = () => {
+  const getToolNames = (): string[] => {
     const filter = resolveExternalToolFilter(currentCompiledConfig(), getAgentName(), process.env)
     const workspaceTools = WORKSPACE_CORE_TOOLS.filter((name) => isExternalToolAllowed(name, filter))
     return [...new Set([...workspaceTools, ...mcpBridge.listTools().map((t) => t.name)])]
@@ -416,12 +430,13 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
 
   void relayRuntimeSession(rootId)
   const claim = await claimPromise
-  if (claim?.prompt) {
+  if (claim && (claim.prompt || claim.body !== undefined)) {
     try {
       await hooks.admitInitialTurn(createdService, {
         messageId: claim.messageId,
         prompt: claim.prompt,
         ...(claim.context ? { context: claim.context } : {}),
+        ...(claim.body !== undefined ? { body: claim.body } : {}),
       })
       bootMark('initial-prompt-delivered')
       bootState.initialRuntimeSessionId = rootId
@@ -439,6 +454,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
 
   bootMark('runtime-ready')
   logger.info(`[boot:${harnessId}] ready`, { rootId, timeline: bootState.timeline })
+  pinEgressFamilies()
   relayBootTimelineToApi(bootState.timeline)
   scheduleRuntimeProjectionPush('boot')
   assetsGate.request()

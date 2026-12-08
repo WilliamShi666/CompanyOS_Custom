@@ -13,12 +13,17 @@ import { useTranslations as useI18nTranslations } from '../../../i18n';
 import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
 import { capabilityTabHref } from '../../../internal/lib/capability-tab-routes';
+import { Badge } from '../../../primitives/badge';
 import {
-  SandboxTemplateMenu,
-  describeSandboxTemplate,
-} from '../../../access/sandbox-template-menu';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../../primitives/dropdown-menu';
 import { cn } from '../../../internal/lib/utils';
-import type { AgentConfigBlock, AgentGrantSetV2, SandboxTemplate } from '@kortix/sdk';
+import type { AgentConfigBlock, AgentGrantSetV2, WorkspaceEnvironment } from '@kortix/sdk';
 import { useKortixRouteProjectId } from '@kortix/sdk/react';
 import { CaretDownIcon, CubeIcon } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
@@ -255,58 +260,66 @@ export function ProjectActionsSection({ draft, set }: Omit<GrantSectionProps, 'o
   );
 }
 
+/** One line for an environment's network: what a session can reach. */
+function networkSummary(
+  network: WorkspaceEnvironment['network'] | null,
+  tTabs: ReturnType<typeof useI18nTranslations>,
+): string {
+  if (!network || network.mode === 'open') return tTabs('networkOpen');
+  if (network.mode === 'deny') return tTabs('networkExcept', { ranges: (network.deny ?? []).join(', ') });
+  const allow = network.allow ?? [];
+  if (allow.length === 0) return tTabs('networkNone');
+  const shown = allow.length > 4 ? `${allow.slice(0, 4).join(', ')} +${allow.length - 4}` : allow.join(', ');
+  return tTabs('networkOnly', { hosts: shown });
+}
+
+/** The Kortix image: what `environment: default`, and an agent with no environment and no `default_environment`, runs in. */
+const KORTIX_IMAGE = 'default';
+
 export function WorkspaceSection({
   draft,
   set,
-  sandboxTemplates,
-  defaultSandboxSlug,
+  environments,
+  defaultEnvironment,
 }: {
   draft: AgentConfigBlock;
   set: SetKortix;
-  sandboxTemplates: SandboxTemplate[];
-  /** The project's default template slug — what an unset agent resolves to. */
-  defaultSandboxSlug: string | null;
+  /** The `environments` kortix.yaml declares. */
+  environments: WorkspaceEnvironment[];
+  /** kortix.yaml `default_environment`, or null (the Kortix image). */
+  defaultEnvironment: string | null;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tTabs = useI18nTranslations('agentEditor.tabs');
-  const pinned = draft.sandbox ? sandboxTemplates.find((t) => t.slug === draft.sandbox) : undefined;
-  const projectDefault = defaultSandboxSlug
-    ? sandboxTemplates.find((t) => t.slug === defaultSandboxSlug)
-    : undefined;
-  // A pinned slug the project no longer declares still shows as itself, so a
-  // stale value never snaps to "Project default" and silently rewrites the
-  // manifest on the next save.
-  const stalePin = draft.sandbox && !pinned ? draft.sandbox : null;
-  const PinnedIcon = pinned ? describeSandboxTemplate(pinned).Icon : CubeIcon;
+  const chosen = draft.environment ?? null;
+  const pinned = chosen && chosen !== KORTIX_IMAGE ? environments.find((e) => e.name === chosen) : undefined;
+  const projectDefault = defaultEnvironment ? environments.find((e) => e.name === defaultEnvironment) : undefined;
+  // A name kortix.yaml no longer declares still shows as itself, so a stale
+  // value never snaps to "Workspace default" and rewrites the manifest on save.
+  const stale = chosen && chosen !== KORTIX_IMAGE && !pinned ? chosen : null;
+  // What the agent's sessions run in now: the pin, else the workspace default.
+  const effective = chosen === KORTIX_IMAGE ? null : (pinned ?? (chosen ? undefined : projectDefault));
+  const label = (env: WorkspaceEnvironment | undefined) => env?.display_name ?? tTabs('environmentKortixImage');
+  const help = chosen
+    ? stale
+      ? tTabs('environmentStale')
+      : tI18nComplete.raw('text0703d9121fd7')
+    : projectDefault
+      ? tI18nComplete('textfccaa4c0a0be', { value0: projectDefault.display_name })
+      : tI18nComplete.raw('text64f405e80a8d');
+  const pick = (value: string | null) => {
+    set('sandbox', undefined);
+    set('environment', value ?? undefined);
+  };
   return (
     <EditorSection
       title={tI18nComplete.raw('text87bb59ba2f92')}
       description={tI18nComplete.raw('text76a5e5a39b4a')}
       lead
     >
-      <SettingRow
-        label={tI18nComplete.raw('text9e471951a1b4')}
-        help={
-          draft.sandbox
-            ? stalePin
-              ? tI18nComplete.raw('textb1a5c13d215e')
-              : tI18nComplete.raw('text0703d9121fd7')
-            : projectDefault
-              ? tI18nComplete('textfccaa4c0a0be', { value0: projectDefault.name })
-              : tI18nComplete.raw('text64f405e80a8d')
-        }
-      >
-        <SandboxTemplateMenu
-          items={sandboxTemplates}
-          selectedSlug={draft.sandbox ?? null}
-          resolvedSlug={defaultSandboxSlug}
-          inherit={{
-            label: tI18nComplete.raw('texte8cb80e5c5cb'),
-            description: tI18nComplete.raw('textb23625948eee'),
-          }}
-          onSelect={(slug) => set('sandbox', slug ?? undefined)}
-          align="end"
-          trigger={
+      <SettingRow label={tI18nComplete.raw('text9e471951a1b4')} help={help}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="outline"
@@ -315,25 +328,84 @@ export function WorkspaceSection({
               className="w-full justify-between gap-2 font-normal"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <PinnedIcon className="text-muted-foreground size-3.5 shrink-0" />
-                <span className={cn('truncate', stalePin && 'text-kortix-orange font-mono')}>
-                  {pinned ? pinned.name : (stalePin ?? tI18nComplete.raw('texte8cb80e5c5cb'))}
+                <CubeIcon className="text-muted-foreground size-3.5 shrink-0" />
+                <span className={cn('truncate', stale && 'text-kortix-orange font-mono')}>
+                  {stale ?? (chosen === KORTIX_IMAGE ? label(undefined) : pinned ? label(pinned) : tI18nComplete.raw('texte8cb80e5c5cb'))}
                 </span>
               </span>
               <CaretDownIcon className="text-muted-foreground size-3.5 shrink-0" />
             </Button>
-          }
-        />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-80">
+            <DropdownMenuLabel>{tI18nComplete.raw('text9e471951a1b4')}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <EnvironmentItem
+              title={tI18nComplete.raw('texte8cb80e5c5cb')}
+              subtitle={tI18nComplete.raw('textb23625948eee')}
+              detail={projectDefault ? label(projectDefault) : label(undefined)}
+              selected={chosen === null}
+              onSelect={() => pick(null)}
+            />
+            <DropdownMenuSeparator />
+            <EnvironmentItem
+              title={tTabs('environmentKortixImage')}
+              subtitle={tTabs('environmentKortixImageHelp')}
+              selected={chosen === KORTIX_IMAGE}
+              onSelect={() => pick(KORTIX_IMAGE)}
+            />
+            {environments.map((env) => (
+              <EnvironmentItem
+                key={env.name}
+                title={env.display_name}
+                subtitle={`${env.display_name !== env.name ? `${env.name} · ` : ''}${env.builds_image ? tTabs('environmentOwnImage') : tTabs('environmentKortixImage')}`}
+                detail={networkSummary(env.network, tTabs)}
+                selected={chosen === env.name}
+                onSelect={() => pick(env.name)}
+              />
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </SettingRow>
 
-      {/* `network_egress` (kortix.yaml): declared only, so it reads, never edits. */}
-      <SettingRow label={tTabs('networkEgress')}>
+      {/* The environment's `network` (kortix.yaml). The provider enforces it; it reads, never edits, here. */}
+      <SettingRow label={tTabs('network')} help={tTabs('networkHelp', { name: effective?.name ?? '<name>' })}>
         <span className="text-muted-foreground text-sm text-pretty sm:text-right">
-          {(draft as { network_egress?: unknown }).network_egress
-            ? tTabs('networkEgressDeclared')
-            : tTabs('networkEgressNone')}
+          {networkSummary(effective === undefined ? null : (effective?.network ?? null), tTabs)}
         </span>
       </SettingRow>
     </EditorSection>
+  );
+}
+
+function EnvironmentItem({
+  title,
+  subtitle,
+  detail,
+  selected,
+  onSelect,
+}: {
+  title: string;
+  subtitle: string;
+  detail?: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  return (
+    <DropdownMenuItem className="flex items-start gap-2" onSelect={onSelect}>
+      <CubeIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">{title}</span>
+          {selected && (
+            <Badge variant="outline" size="xs">
+              {tI18nComplete.raw('textd7cbbb688b2e')}
+            </Badge>
+          )}
+        </div>
+        <div className="text-muted-foreground truncate text-xs">{subtitle}</div>
+        {detail ? <div className="text-muted-foreground mt-0.5 text-xs">{detail}</div> : null}
+      </div>
+    </DropdownMenuItem>
   );
 }

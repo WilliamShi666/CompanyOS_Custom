@@ -18,7 +18,7 @@ mock.module('../lib/access', () => ({ ...access,
 const view = await import('../lib/project-read-view');
 mock.module('../lib/project-read-view', () => ({ ...view, projectReadView: async () => ({ refsVisible: async () => true }) }));
 const resources = await import('../lib/project-resources');
-mock.module('../lib/project-resources', () => ({ ...resources, resourceDenierForRequest: async () => ({ isDenied: (path: string) => path === deniedPath }) }));
+mock.module('../lib/project-resources', () => ({ ...resources, resourceDenierAtRef: async () => ({ isDenied: (path: string) => path === deniedPath }) }));
 const git = await import('../lib/git');
 mock.module('../lib/git', () => ({ ...git, withProjectGitAuth: async () => ({}) }));
 const branches = await import('../git/branches');

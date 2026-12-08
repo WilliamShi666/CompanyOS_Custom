@@ -126,8 +126,11 @@ Promote then:
    the held runs on it, so the release suite starts.
 
 `-f dry_run=true` prints every decision (SHA, conflict, PR, version) and
-changes nothing. `-f ref=staging` skips the dev leg: the hotfix path for a
-commit already on `staging`.
+changes nothing. `-f ref=<sha>` with a SHA on `staging` skips the dev leg:
+the hotfix path for a commit already on `staging`. Give the full SHA that
+staging serves, never `ref=staging`: the plan job reads `ref` when it starts,
+which can be minutes after the dispatch, and this path runs no `/health`
+proof (the learnings ledger, 2026-12-04).
 
 **A failed promote resumes.** When the run fails after the staging merge
 (build, deploy or the `/health` proof), fix the cause and re-run the run (or
@@ -135,7 +138,7 @@ dispatch again with the same `ref`). The plan step finds the merged
 `promote/dev-<sha10>` PR; while its merge is still the staging tip it skips the
 merge, skips the build when the three staging manifests already passed, and
 always repeats the 8-read `/health` proof. When staging moved on after that
-merge, use `-f ref=staging`. A re-promote cancels the gate run of the release
+merge, use `-f ref=<staging sha>`. A re-promote cancels the gate run of the release
 PR's older head itself.
 
 ### Step 4 — the release suite is the gate; fix forward
@@ -161,8 +164,9 @@ until it's green"). Per fix:
    2026-11-02). Push, `gh pr create --base staging`, `gh pr merge <n> --merge`.
    The push to `staging` starts Build Staging and Deploy Staging.
 3. When `/health` on the three staging surfaces serves the new staging SHA,
-   dispatch `promote.yml -f ref=staging` (no `dev` leg). It updates the
-   release branch, and the suite runs once on the new tree.
+   dispatch `promote.yml -f ref=<that full SHA>` (no `dev` leg). It updates
+   the release branch, and the suite runs once on the new tree. Merge no other
+   PR into `staging` until the promote's plan step has run.
 
 The next normal Promote from `dev` merges cleanly: `dev` already holds every
 fix that `staging` got.
@@ -227,6 +231,13 @@ git log "$PREV..origin/dev" --no-merges --pretty='- %s (%h)'
   Follow **kortix-voice**: plain language, no hype, "open source" never a
   license name. Every notable commit in the log maps to a line in the notes;
   nothing invented, nothing dropped — the notes are the public `/changelog`.
+  Use the headings `### New`, `### Improved`, `### Fixed`, most important
+  item first in each. Open every bullet with a sentence that stands alone:
+  the #releases Slack post shows only the first sentence of the first 5 New
+  and 3 Improved and 3 Fixed bullets, and puts the full notes in its thread
+  (`scripts/ci/slack-release-announce.mjs`). Preview both payloads before the
+  dispatch: `TAG=v<next> TITLE="<title>" NOTES="$(cat notes.md)" node
+  scripts/ci/slack-release-announce.mjs --dry-run`.
 
 Then run:
 

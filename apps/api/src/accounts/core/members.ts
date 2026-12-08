@@ -39,6 +39,7 @@ import {
 import { readJsonObject } from '../../shared/http-body';
 import { accountIdParam } from '../../shared/route-params';
 import { projectsView } from '../../workspaces/rows';
+import { resolveUserIdentities } from '../../projects/surface';
 
 
 /**
@@ -122,6 +123,9 @@ export function registerMemberRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/members',
+      operationId: 'members.list',
+      'x-kortix-action': ACCOUNT_ACTIONS.MEMBER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['accounts'],
       summary: 'List account members',
       ...auth,
@@ -256,7 +260,12 @@ export function registerMemberRoutes(): void {
 
       // The one read that genuinely depends on another (`rows`'s user ids), so
       // it cannot join the batch above.
-      const emails = await lookupEmailsByUserIds(visibleRows.map((r) => r.userId));
+      const visibleIds = visibleRows.map((r) => r.userId);
+      const [emails, identities] = await Promise.all([
+        lookupEmailsByUserIds(visibleIds),
+        // The profile photo, from the same auth row the project routes read.
+        resolveUserIdentities(visibleIds),
+      ]);
 
       const projectNameById = new Map(activeProjects.map((p) => [p.projectId, p.name] as const));
       const projectGrantRows = assignedGrants
@@ -305,6 +314,7 @@ export function registerMemberRoutes(): void {
             return {
               user_id: r.userId,
               email: emails.get(r.userId) ?? null,
+              avatar_url: identities.get(r.userId)?.avatarUrl ?? null,
               role: workspaceRoleFromRows(r.accountRole, projectRoleOnWorkspace.get(r.userId) ?? null) ?? 'member',
               account_role: r.accountRole,
               is_super_admin: r.isSuperAdmin,
@@ -331,6 +341,9 @@ export function registerMemberRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/members/{userId}',
+      operationId: 'members.remove',
+      'x-kortix-action': ACCOUNT_ACTIONS.MEMBER_REMOVE,
+      'x-kortix-exposure': 'agent',
       tags: ['accounts'],
       summary: 'Remove a member',
       ...auth,
@@ -374,6 +387,9 @@ export function registerMemberRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/members/{userId}',
+      operationId: 'members.update',
+      'x-kortix-action': ACCOUNT_ACTIONS.MEMBER_SUPER_ADMIN_GRANT,
+      'x-kortix-exposure': 'agent',
       tags: ['accounts'],
       summary: "Change a member's role",
       ...auth,
@@ -508,6 +524,9 @@ export function registerMemberRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/leave',
+      operationId: 'workspaces.leave',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Leave an account',
       ...auth,

@@ -1,6 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../../openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
@@ -51,7 +50,6 @@ async function scope(c: any) {
   const projectId = workspaceIdParam(c);
   const loaded = await loadProjectForUser(c, projectId, 'session');
   if (!loaded) return null;
-  assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
   await assertProjectCapability(
     c,
     loaded.userId,
@@ -67,6 +65,9 @@ export function registerPromptAttachmentsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/runtime/prompt-attachments/{attachmentId}',
+      operationId: 'runtime.prompt_attachments.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'Resolve one running command attachment for its session sandbox',
       ...auth,
@@ -110,6 +111,9 @@ export function registerPromptAttachmentsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/attachments',
+      operationId: 'attachments.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Begin a private prompt attachment upload, or re-sign an unfinished one',
       ...auth,
@@ -147,6 +151,9 @@ export function registerPromptAttachmentsRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/attachments/{attachmentId}/chunks/{index}',
+      operationId: 'attachments.chunks.upload',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Upload one ordered attachment chunk (chunked upload mode only)',
       ...auth,
@@ -184,6 +191,9 @@ export function registerPromptAttachmentsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/attachments/{attachmentId}/complete',
+      operationId: 'attachments.complete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Finalize and verify a private prompt attachment',
       ...auth,
@@ -201,6 +211,9 @@ export function registerPromptAttachmentsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/attachments/{attachmentId}',
+      operationId: 'attachments.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Remove an unsubmitted prompt attachment',
       ...auth,

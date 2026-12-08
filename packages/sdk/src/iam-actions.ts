@@ -7,6 +7,7 @@ export const PROJECT_ACTIONS = {
   // "open a CR" WITHOUT "merge it to the base branch" — merge is the canonical
   // destructive action (it lands code on main), and stays human/explicit.
 
+  PROJECT_SESSION_LIST: 'project.session.list',
   PROJECT_SESSION_READ: 'project.session.read',
   PROJECT_SESSION_START: 'project.session.start',
   PROJECT_SESSION_STOP: 'project.session.stop',
@@ -60,6 +61,12 @@ export const PROJECT_ACTIONS = {
   PROJECT_GITOPS_PUSH: 'project.gitops.push',
   /** Merging a change request into the base branch. */
   PROJECT_GITOPS_MERGE: 'project.gitops.merge',
+  /**
+   * An agent's own configuration change request merges without review. Takes
+   * effect only where change request auto-merge is on for the workspace.
+   * Separate from `project.gitops.merge`: neither implies the other.
+   */
+  PROJECT_CONFIG_AUTOMERGE: 'project.config.automerge',
   // Ref-level push authority, on top of `project.gitops.push`. The git proxy
   // scopes a SESSION credential to its own branch structurally — that binding
   // is the credential's identity, not a permission, and is never grantable.
@@ -156,10 +163,11 @@ export const WORKSPACE_ACTION_BY_LEGACY = {
   'capture.read_all': 'workspace.capture.read_all',
   'capture.manage': 'workspace.capture.manage',
 
-  // ── project-scoped (54) ────────────────────────────────────────────────
+  // ── project-scoped (55) ────────────────────────────────────────────────
   'project.read': 'workspace.read',
   'project.write': 'workspace.write',
   'project.delete': 'workspace.delete',
+  'project.session.list': 'workspace.session.list',
   'project.session.read': 'workspace.session.read',
   'project.session.start': 'workspace.session.start',
   'project.session.stop': 'workspace.session.stop',
@@ -191,6 +199,7 @@ export const WORKSPACE_ACTION_BY_LEGACY = {
   'project.gitops.read': 'workspace.gitops.read',
   'project.gitops.push': 'workspace.gitops.push',
   'project.gitops.merge': 'workspace.gitops.merge',
+  'project.config.automerge': 'workspace.config.automerge',
   'project.gitops.ref.any': 'workspace.gitops.ref.any',
   'project.gitops.ref.delete': 'workspace.gitops.ref.delete',
   'project.secret.read': 'workspace.secret.read',

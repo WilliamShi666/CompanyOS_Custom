@@ -13,6 +13,9 @@ export interface SettingsRailChromeCopy {
   docs: string;
   search: string;
   searchNoResults: string;
+  /** The desktop title bar's toggle for the settings column. */
+  hideSidebar?: string;
+  showSidebar?: string;
 }
 
 export const DEFAULT_SETTINGS_RAIL_CHROME_COPY: SettingsRailChromeCopy = {
@@ -22,6 +25,8 @@ export const DEFAULT_SETTINGS_RAIL_CHROME_COPY: SettingsRailChromeCopy = {
   docs: 'Docs',
   search: 'Search preferences',
   searchNoResults: 'No matches',
+  hideSidebar: 'Hide sidebar',
+  showSidebar: 'Show sidebar',
 };
 
 interface SettingsRailCopyValue {

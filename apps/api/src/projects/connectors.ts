@@ -1,11 +1,11 @@
 /**
  * `connectors` list parsing for the project manifest (`kortix.yaml`).
  *
- * A connector is one named external system the connector gateway can call — Pipedream,
+ * A connector is one named external system the connector gateway can call — Composio,
  * MCP, OpenAPI, Postman, GraphQL, or raw HTTP. The manifest holds the *definition*
  * (provider, endpoint/spec, auth method + which project-secret to use) and,
  * for the policy layer, each connector's `policies:` list. The
- * secret *value* and Pipedream OAuth live in the platform, never in git.
+ * secret *value* and the OAuth grant live in the platform, never in git.
  * Connectors are project-wide visible — the only access gate is which AGENTS
  * may call it (`agents.<name>.connectors`, declared on the agent, in git).
  *
@@ -26,7 +26,7 @@
  *         - match: "*.delete*"
  *           action: block
  *     - slug: gmail-work
- *       provider: pipedream
+ *       provider: composio
  *       app: gmail
  *       account: work                # 1-click connected in the dashboard
  *
@@ -54,6 +54,7 @@ import {
 import { normalizeConditions } from '../connectors/policy';
 import { isValidSecretName } from './secrets';
 import { MANIFEST_FILENAME, type ParsedManifest } from './triggers';
+import { reservedKortixAgentSlugRefusal } from '../connectors/kortix-agent/host';
 
 export type ConnectorProvider = ManifestConnectorProvider | 'computer';
 const PROVIDERS: readonly ConnectorProvider[] = [
@@ -69,7 +70,7 @@ export type ConnectorAuthorizationStrategy = (typeof CONNECTOR_AUTHORIZATION_STR
  * built-in catalog (the bug that made `slack thread` 404 with action_not_found,
  * fixed for Slack in #3670). Enforced in the parser (reject the wrong provider)
  * AND at CRUD via RESERVED_CONNECTOR_SLUGS, which also blocks the public `slack`
- * NAME so a Pipedream Slack can't be added (the picker already hides it).
+ * NAME so a user Slack app can't be added (the picker already hides it).
  *
  *  - `kortix_slack` → channel only (the Slack channel materializes under it; see
  *    connector/channels.ts SLACK_CHANNEL_CONNECTOR_SLUG).
@@ -87,6 +88,7 @@ export const SLACK_RESERVED_SLUG = channelConnectorSlug('slack');
 export const RESERVED_CONNECTOR_SLUGS = new Set<string>([
   'slack',
   'email',
+  'phone',
   ...Object.keys(RESERVED_SLUG_PROVIDERS),
 ]);
 
@@ -167,9 +169,9 @@ export interface ConnectorSpec {
    *  action defaults to require_approval unless an explicit policy opens it. */
   sensitive: boolean;
   // ── provider-specific ──
-  /** pipedream: app slug; composio: toolkit slug (`gmail`, `slack`). */
+  /** composio: toolkit slug (`gmail`, `slack`). */
   app: string | null;
-  /** pipedream: named connected-account binding. */
+  /** composio: named connected-account binding. */
   account: string | null;
   /** mcp: server endpoint. */
   url: string | null;
@@ -368,10 +370,14 @@ function parseConnectorEntry(
 
   // Reserved platform-owned slugs: only the matching built-in provider may use
   // them, so a user app can never shadow the built-in catalog (the bug that made
-  // `slack thread` resolve to a Pipedream Slack and 404 with action_not_found).
+  // `slack thread` resolve to a user Slack app and 404 with action_not_found).
   // The public `slack` NAME stays parseable here (so existing manifests don't
   // break) but is blocked at the CRUD layer and hidden from the list once the
   // channel exists.
+  // Kortix Vault's slugs: only its own URL, so a gate can trust them (every agent may call it).
+  if (slug.startsWith('git-hosting-')) return err(slug, 'Reserved platform Git hosting connector', filename);
+  const vaultRefusal = reservedKortixAgentSlugRefusal(slug, provider, provider === 'mcp' && typeof row.url === 'string' ? row.url.trim() : null);
+  if (vaultRefusal) return err(slug, vaultRefusal, filename);
   const reservedProvider = RESERVED_SLUG_PROVIDERS[slug];
   if (reservedProvider && provider !== reservedProvider) {
     return err(
@@ -463,7 +469,6 @@ function parseConnectorEntry(
       headers: headersParsed.value,
       authAuto:
         (row.auth === undefined || row.auth === null) &&
-        provider !== 'pipedream' &&
         provider !== 'composio' &&
         provider !== 'channel' &&
         provider !== 'computer',
@@ -482,13 +487,20 @@ function parseProviderFields(
 ): { ok: true; value: Omit<ConnectorSpec, 'auth' | 'headers' | 'policies'> } | ParseErr {
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-  if (provider === 'pipedream' || provider === 'composio') {
+  if (provider === 'composio') {
     const app = str(row.app);
     if (!app)
       return err(slug, `provider="${provider}" requires \`app\` (the ${provider} app slug)`, filename);
     // account defaults to the slug — names the connected-account binding.
     const account = str(row.account) ?? slug;
     return { ok: true, value: { ...base, app, account } };
+  }
+
+  if (provider === 'app') {
+    // A workspace App that serves the connector contract (GET /kortix/connector): its actions and its events.
+    const app = str(row.app);
+    if (!app) return err(slug, 'provider="app" requires `app` (the slug of the workspace App that serves the connector)', filename);
+    return { ok: true, value: { ...base, app } };
   }
 
   if (provider === 'mcp') {
@@ -572,7 +584,7 @@ function parseAuth(
       filename,
     );
   }
-  if ((provider === 'pipedream' || provider === 'composio') && type !== 'none') {
+  if (provider === 'composio' && type !== 'none') {
     return err(
       slug,
       `provider="${provider}" authenticates via its connected account — omit [connectors.auth]`,
@@ -654,8 +666,8 @@ function parseHeaders(
   if (raw === undefined || raw === null) return { ok: true, value: {} };
   // Platform-called providers never build the raw HTTP request themselves, so
   // a header table there would be silently dropped — reject it loudly instead
-  // (mirrors how `auth` is rejected for the same two providers).
-  if (provider === 'pipedream' || provider === 'composio') {
+  // (mirrors how `auth` is rejected for the same provider).
+  if (provider === 'composio') {
     return err(
       slug,
       `provider="${provider}" calls run through ${provider} — \`headers\` is not supported`,
@@ -668,6 +680,9 @@ function parseHeaders(
       'provider="channel" calls run through the platform API — `headers` is not supported',
       filename,
     );
+  }
+  if (provider === 'app') {
+    return err(slug, 'provider="app" calls run through the App — `headers` is not supported', filename);
   }
   const parsed = parseConnectorHeaders(raw);
   if (!parsed.ok) return err(slug, `[connectors.headers] ${parsed.error}`, filename);

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   dictationInsert,
-  formatElapsed,
   levelFromRms,
   microphoneProblem,
   pickRecordingType,
@@ -31,13 +30,6 @@ describe('levelFromRms', () => {
 test('pushLevel keeps the newest bars only', () => {
   expect(pushLevel([0.1, 0.2], 0.3, 2)).toEqual([0.2, 0.3]);
   expect(pushLevel([], 0.5, 3)).toEqual([0.5]);
-});
-
-test('formatElapsed writes m:ss', () => {
-  expect(formatElapsed(0)).toBe('0:00');
-  expect(formatElapsed(7_900)).toBe('0:07');
-  expect(formatElapsed(65_000)).toBe('1:05');
-  expect(formatElapsed(600_000)).toBe('10:00');
 });
 
 describe('dictationInsert', () => {

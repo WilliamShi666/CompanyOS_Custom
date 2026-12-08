@@ -137,7 +137,9 @@ test('password signup inside the window still signs a confirmed account in', asy
   coolDown(42);
   const result = await signUpWithPassword(null, form());
   expect(signUp).not.toHaveBeenCalled();
-  expect(result).toMatchObject({ success: true, accessToken: 'at' });
+  // The public part of the session; the refresh token stays in the HttpOnly cookie.
+  expect(result).toMatchObject({ success: true, session: { access_token: 'at' } });
+  expect(JSON.stringify(result)).not.toContain('refresh');
 });
 
 test('password signup inside the window with a wrong password reads as an existing account', async () => {

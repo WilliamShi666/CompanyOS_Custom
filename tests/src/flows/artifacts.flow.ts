@@ -123,10 +123,12 @@ flow(
       volumeName = `kd-${drives[0]!.driveId.replace(/-/g, '').slice(0, 20)}`;
     });
 
-    await ctx.step('GET types → doc and html, each with a format and a starter', async () => {
+    await ctx.step('GET types → doc, html and file, each with a format; doc and html carry a starter, file (a binary document) none', async () => {
       const types = (await owner.get(TYPES, { params: p })).status(200).json<{ types: { type: string; starter: string; format: string }[] }>().types;
-      if (types.map((t) => t.type).sort().join() !== 'doc,html') throw new Error(JSON.stringify(types.map((t) => t.type)));
-      if (types.some((t) => !t.starter || !t.format)) throw new Error('a type lacks its starter or format');
+      if (types.map((t) => t.type).sort().join() !== 'doc,file,html') throw new Error(JSON.stringify(types.map((t) => t.type)));
+      if (types.some((t) => !t.format)) throw new Error('a type lacks its format');
+      const starters = types.filter((t) => t.starter).map((t) => t.type).sort().join();
+      if (starters !== 'doc,html') throw new Error(`types with a starter: ${starters}`);
     });
 
     await ctx.step('a publish without index.md or index.html → 400 missing_entry; a path with .. → 400 invalid_path', async () => {
@@ -383,6 +385,15 @@ flow(
         if (out.type !== 'doc' || out.title !== 'Churn report' || !out.path.endsWith('/Artifacts/churn-report')) throw new Error(JSON.stringify(out));
         doc = out.artifact_id;
         docPath = out.path;
+      });
+
+      await ctx.step('list ?session_id=<the session> → its two publishes; ?session_id=<another> → none', async () => {
+        const mine = (await ctx.client.as(ctx.P.OWNER).get(LIST, { params: { projectId: project.id }, query: { session_id: sessionId } })).status(200)
+          .json<{ artifacts: Detail[] }>().artifacts.map((x) => x.artifact_id).sort();
+        if (JSON.stringify(mine) !== JSON.stringify([page, doc].sort())) throw new Error(`session list ${JSON.stringify(mine)}`);
+        const other = (await ctx.client.as(ctx.P.OWNER).get(LIST, { params: { projectId: project.id }, query: { session_id: crypto.randomUUID() } })).status(200)
+          .json<{ artifacts: Detail[] }>().artifacts;
+        if (other.length !== 0) throw new Error(`another session lists ${other.length}`);
       });
 
       await ctx.step('`pull` + edit + `publish --id --base-version` saves; the same save again exits 3; `cat` and `versions` show the new state', async () => {

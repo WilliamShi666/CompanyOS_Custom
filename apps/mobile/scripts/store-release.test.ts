@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { compareVersions, describeError, main, releaseIos, fetchWithRetry, iosStep, pickBuild, run, shippedBuildIds } from './store-release.mjs';
+import { compareVersions, describeError, main, releaseIos, fetchWithRetry, iosStep, pickBuild, run, shippedBuildIds, slackMessage } from './store-release.mjs';
 
 const build = (id: string) => ({ id, appBuildVersion: id });
 
@@ -274,5 +274,31 @@ describe('both-platform orchestration', () => {
       if (previous === undefined) delete process.env.EXPO_TOKEN;
       else process.env.EXPO_TOKEN = previous;
     }
+  });
+});
+
+describe('the Slack message', () => {
+  const url = (id: string) => `https://expo.dev/accounts/kortix/projects/kortix/builds/${id}`;
+  test('one line per platform, the build linked, warnings in full', () => {
+    const text = slackMessage([
+      { level: 'notice', text: 'ios built', changed: true, slack: { platform: 'ios', build: '263', step: `<${url('b-ios')}|built>` } },
+      { level: 'notice', text: 'ios submitted', changed: true, slack: { platform: 'ios', build: '263', step: 'submitted to App Store Connect' } },
+      { level: 'notice', text: 'ios review', changed: true, slack: { platform: 'ios', build: '263', step: 'in App Review, goes live after approval' } },
+      { level: 'notice', text: 'android built', changed: true, slack: { platform: 'android', build: '32', step: `<${url('b-android')}|built>` } },
+      { level: 'notice', text: 'android submitted', changed: true, slack: { platform: 'android', build: '32', step: 'submitted to Google Play production' } },
+      { level: 'notice', text: 'iOS 9.9.9 is with Apple: WAITING_FOR_REVIEW.' },
+      { level: 'error', text: 'android 9.9.9: ECONNRESET socket hang up <- fetch failed' },
+    ], { version: '9.9.9', runUrl: 'https://github.com/example/repo/actions/runs/1' });
+    expect(text).toBe([
+      '📱 *Kortix mobile 9.9.9*',
+      `• *iOS* (build 263): <${url('b-ios')}|built> → submitted to App Store Connect → in App Review, goes live after approval`,
+      `• *Android* (build 32): <${url('b-android')}|built> → submitted to Google Play production`,
+      '🛑 android 9.9.9: ECONNRESET socket hang up &lt;- fetch failed',
+      '<https://github.com/example/repo/actions/runs/1|Mobile Store run>',
+    ].join('\n'));
+  });
+
+  test('a run that changed nothing posts nothing', () => {
+    expect(slackMessage([{ level: 'notice', text: 'iOS 9.9.9 is live on the App Store.' }], { version: '9.9.9' })).toBeNull();
   });
 });

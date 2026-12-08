@@ -18,9 +18,12 @@
  * the account for reconnection and moves on; a 403 (Anthropic forbids the
  * account, for example when its organization turned Claude Code off) stores
  * Anthropic's reason on the account and moves on; a 403 that is not Anthropic's
- * error JSON (a proxy or firewall page) is relayed as received. When the last account was
- * forbidden, the host is asked again: it now skips the forbidden accounts and
- * answers why none is left, naming them. Every other response's plan usage
+ * error JSON (a proxy or firewall page) is relayed as received. When every
+ * account of the list refused, the host is asked once more: it now skips the
+ * accounts it just marked. Its new accounts are tried (a member's own account
+ * at its limit gives way to the accounts shared with the project); with none,
+ * a forbidden last account gets the host's reason naming the accounts, and a
+ * limit or a rejected token relays Anthropic's answer. Every other response's plan usage
  * headers go to `notePoolUsage`. Nothing here translates the
  * request or logs a body. Only token counts are observed in transit. The account token
  * never leaves the gateway and the API.
@@ -243,76 +246,107 @@ export function createClaudeCodePassthrough(hooks: ClaudeCodeHooks, deps: Claude
       if (forwardedHeader(key)) headers.set(key, value);
     });
     const target = `${upstream}${req.path}${req.search}`;
-    let last: Response | null = null;
-    for (const [index, credential] of found.credentials.entries()) {
-      headers.set('authorization', `Bearer ${credential.apiKey}`);
-      const response = await fetchImpl(target, { method: 'POST', headers, body: req.body as BodyInit | null, signal: req.signal });
-      const more = index < found.credentials.length - 1;
-      if (response.status === 403) {
-        // A forbidden account reports no plan usage: the host reads a usage
-        // report as a served call and clears the account's 403 reason with it.
-        const body = await boundedText(response).catch(() => '');
-        const answer = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-        const reason = forbiddenMessage(body);
-        // Not Anthropic's refusal of this account (a proxy or firewall page): relayed as received.
-        if (!reason) return relay(answer);
-        await hooks.claudeForbidden?.(principal, credential.secretId, sha256(credential.apiKey), reason).catch((err) => {
-          logger.warn('[claude-code] could not mark a forbidden Claude account', { secretId: credential.secretId, error: String(err) });
-        });
-        last = answer;
-        if (!more) break;
-        continue;
+    let attempt = 0;
+    const tried = new Set<string>();
+
+    /**
+     * Sends the request on each account in turn. `answer`: what to relay (a served
+     * answer, or one that is not a refusal of the account). `refused`: every account
+     * refused, the last refusal kept to relay.
+     */
+    const tryAccounts = async (credentials: ClaudeCodeCredential[]): Promise<{ answer: Response } | { refused: Response | null }> => {
+      let last: Response | null = null;
+      for (const [index, credential] of credentials.entries()) {
+        attempt += 1;
+        tried.add(credential.secretId);
+        headers.set('authorization', `Bearer ${credential.apiKey}`);
+        const response = await fetchImpl(target, { method: 'POST', headers, body: req.body as BodyInit | null, signal: req.signal });
+        const more = index < credentials.length - 1;
+        if (response.status === 403) {
+          // A forbidden account reports no plan usage: the host reads a usage
+          // report as a served call and clears the account's 403 reason with it.
+          const body = await boundedText(response).catch(() => '');
+          const answer = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+          const reason = forbiddenMessage(body);
+          // Not Anthropic's refusal of this account (a proxy or firewall page): relayed as received.
+          if (!reason) return { answer: relay(answer) };
+          await hooks.claudeForbidden?.(principal, credential.secretId, sha256(credential.apiKey), reason).catch((err) => {
+            logger.warn('[claude-code] could not mark a forbidden Claude account', { secretId: credential.secretId, error: String(err) });
+          });
+          last = answer;
+          continue;
+        }
+        const usage = subscriptionUsageFromHeaders(response.headers);
+        if (usage && hooks.notePoolUsage) void hooks.notePoolUsage(principal, credential.secretId, usage).catch(() => undefined);
+        if (response.status === 429) {
+          await hooks.notePoolRateLimit?.(principal, credential.secretId, restSeconds(response)).catch((err) => {
+            logger.warn('[claude-code] could not record a Claude account rest', { secretId: credential.secretId, error: String(err) });
+          });
+        } else if (response.status === 401) {
+          const digest = sha256(credential.apiKey);
+          await hooks.claudeRefused?.(principal, credential.secretId, digest).catch((err) => {
+            logger.warn('[claude-code] could not mark a refused Claude account', { secretId: credential.secretId, error: String(err) });
+          });
+        } else {
+          const relayed = relay(response);
+          if (!response.ok || req.path !== '/v1/messages') return { answer: relayed };
+          return { answer: observeClaudeUsage(relayed, (usage) => {
+            const resolved = usage.model ?? model ?? 'unknown';
+            const alias = resolved.startsWith('claude-opus-') ? 'opus'
+              : resolved.startsWith('claude-sonnet-') ? 'sonnet'
+              : resolved.startsWith('claude-haiku-') ? 'haiku'
+              : resolved.startsWith('claude-fable-') ? 'fable' : resolved;
+            const servedModel = `claude-agent/${alias}`;
+            const counts = { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
+              cachedTokens: usage.cachedTokens, cacheWriteTokens: usage.cacheWriteTokens };
+            const common: Omit<UsageEvent, keyof TokenCounts | 'model'> = { accountId: principal.accountId, actorUserId: principal.userId,
+              projectId: principal.projectId, sessionId: principal.sessionId, provider: 'claude-agent',
+              billingMode: 'none', streaming: response.headers.get('content-type')?.includes('text/event-stream') ?? false,
+              requestId: id, upstreamCost: 0, finalCost: 0 };
+            void hooks.recordUsage?.({ ...common, ...counts, model: servedModel, usageEstimated: !usage.complete })
+              .catch((error) => logger.warn('[claude-code] usage recording failed', { error: String(error) }));
+            void hooks.recordTrace?.({ ...common, startedAt, keyId: principal.keyId,
+              requestedModel: servedModel, resolvedModel: resolved, servedModel,
+              status: response.status, ok: usage.complete, latencyMs: Date.now() - started,
+              attempts: attempt, candidatesTried: ['claude-agent'], usage: counts,
+              request: null, response: null, metadata: { usageEstimated: !usage.complete },
+            }).catch((error) => logger.warn('[claude-code] trace recording failed', { error: String(error) }));
+          }) };
+        }
+        if (!more) {
+          last = response;
+          break;
+        }
+        // Free the refused attempt's connection before the next one.
+        await response.body?.cancel().catch(() => undefined);
       }
-      const usage = subscriptionUsageFromHeaders(response.headers);
-      if (usage && hooks.notePoolUsage) void hooks.notePoolUsage(principal, credential.secretId, usage).catch(() => undefined);
-      if (response.status === 429) {
-        await hooks.notePoolRateLimit?.(principal, credential.secretId, restSeconds(response)).catch((err) => {
-          logger.warn('[claude-code] could not record a Claude account rest', { secretId: credential.secretId, error: String(err) });
-        });
-      } else if (response.status === 401) {
-        const digest = sha256(credential.apiKey);
-        await hooks.claudeRefused?.(principal, credential.secretId, digest).catch((err) => {
-          logger.warn('[claude-code] could not mark a refused Claude account', { secretId: credential.secretId, error: String(err) });
-        });
-      } else {
-        const relayed = relay(response);
-        if (!response.ok || req.path !== '/v1/messages') return relayed;
-        return observeClaudeUsage(relayed, (usage) => {
-          const resolved = usage.model ?? model ?? 'unknown';
-          const alias = resolved.startsWith('claude-opus-') ? 'opus'
-            : resolved.startsWith('claude-sonnet-') ? 'sonnet'
-            : resolved.startsWith('claude-haiku-') ? 'haiku'
-            : resolved.startsWith('claude-fable-') ? 'fable' : resolved;
-          const servedModel = `claude-agent/${alias}`;
-          const counts = { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
-            cachedTokens: usage.cachedTokens, cacheWriteTokens: usage.cacheWriteTokens };
-          const common: Omit<UsageEvent, keyof TokenCounts | 'model'> = { accountId: principal.accountId, actorUserId: principal.userId,
-            projectId: principal.projectId, sessionId: principal.sessionId, provider: 'claude-agent',
-            billingMode: 'none', streaming: response.headers.get('content-type')?.includes('text/event-stream') ?? false,
-            requestId: id, upstreamCost: 0, finalCost: 0 };
-          void hooks.recordUsage?.({ ...common, ...counts, model: servedModel, usageEstimated: !usage.complete })
-            .catch((error) => logger.warn('[claude-code] usage recording failed', { error: String(error) }));
-          void hooks.recordTrace?.({ ...common, startedAt, keyId: principal.keyId,
-            requestedModel: servedModel, resolvedModel: resolved, servedModel,
-            status: response.status, ok: usage.complete, latencyMs: Date.now() - started,
-            attempts: index + 1, candidatesTried: ['claude-agent'], usage: counts,
-            request: null, response: null, metadata: { usageEstimated: !usage.complete },
-          }).catch((error) => logger.warn('[claude-code] trace recording failed', { error: String(error) }));
-        });
-      }
-      if (!more) {
-        last = response;
-        break;
-      }
-      // Free the refused attempt's connection before the next one.
-      await response.body?.cancel().catch(() => undefined);
-    }
-    if (last?.status === 403 && hooks.claudeForbidden) {
-      // The last account was forbidden, and every earlier one failed too. The host
-      // now skips the forbidden accounts: its answer names them, Anthropic's
-      // reason and the fix, where Anthropic's own 403 names no account.
+      return { refused: last };
+    };
+
+    const first = await tryAccounts(found.credentials);
+    if ('answer' in first) return first.answer;
+    let last = first.refused;
+    if (last) {
+      // Every account of the list refused the request. The host marked each one as it
+      // went (rested, needs reconnection, forbidden), so asked once more it skips them.
+      // A member's own account that just hit its limit then gives way to the accounts
+      // shared with the project, which the first answer leaves out while it can serve.
       const again = await hooks.claudeCredentials(principal, { model }).catch(() => null);
-      if (again && 'error' in again) return hostError(again.error);
+      if (again && 'error' in again) {
+        // The last account was forbidden, and every earlier one failed too: the host's
+        // answer names the forbidden accounts, Anthropic's reason and the fix, where
+        // Anthropic's own 403 names no account. A limit or a rejected token relays
+        // Anthropic's own answer, which Claude Code reads.
+        if (last.status === 403 && hooks.claudeForbidden) return hostError(again.error);
+      } else {
+        const fresh = again?.credentials.filter((credential) => !tried.has(credential.secretId)) ?? [];
+        if (fresh.length) {
+          await last.body?.cancel().catch(() => undefined);
+          const second = await tryAccounts(fresh);
+          if ('answer' in second) return second.answer;
+          last = second.refused;
+        }
+      }
     }
     return last ? relay(last) : anthropicError(400, 'No Claude account is available.');
   };

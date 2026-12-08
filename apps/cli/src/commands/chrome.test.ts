@@ -128,6 +128,6 @@ describe('feature-off line', () => {
     expect(line).toBe('`kortix chrome` is not available: this Kortix server does not offer Kortix in Chrome.');
   });
   test('a workspace flag still names the command that turns it on', () => {
-    expect(featureOffMessage('`kortix calendar`', 'calendar', new Set())).toContain('kortix workspaces features enable calendar');
+    expect(featureOffMessage('`kortix evals`', 'evals', new Set())).toContain('kortix workspaces features enable evals');
   });
 });

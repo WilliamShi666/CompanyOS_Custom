@@ -21,10 +21,11 @@ export type AgentMarkSize = keyof typeof TILE;
 export function agentMarkVars(slug: string): CSSProperties {
   const { tone } = pixelMark(slug);
   // The Kortix tile (My Kortix, the starter `kortix` agent) follows the Kortix
-  // tile rule: the page surface with a hairline, never an inverted black tile
-  // (decisions.md #8421). `agentMarkTileClass` adds the hairline.
+  // tile rule: the page surface, never an inverted black tile (decisions.md
+  // #8421). No hairline around it.
   if (tone.name === 'brand') {
-    return { '--mark-tile': 'var(--background)', '--mark-ink': 'var(--foreground)' } as CSSProperties;
+    // No tile: the Kortix and My Kortix marks sit on the surface, with no box or edge.
+    return { '--mark-tile': 'transparent', '--mark-ink': 'var(--foreground)' } as CSSProperties;
   }
   return {
     '--mark-tile': `light-dark(${tone.tile}, ${tone.tileDark})`,
@@ -32,9 +33,12 @@ export function agentMarkVars(slug: string): CSSProperties {
   } as CSSProperties;
 }
 
-/** The tile's boundary: a hairline on the Kortix tile, none on a tinted one. */
-export function agentMarkTileClass(slug: string): string | undefined {
-  return pixelMark(slug).tone.name === 'brand' ? 'ring-1 ring-inset ring-border' : undefined;
+/**
+ * The tile's boundary. None on any tile: the Kortix and My Kortix tiles drew
+ * a hairline ring, and the mark reads on its own without one.
+ */
+export function agentMarkTileClass(_slug: string): string | undefined {
+  return undefined;
 }
 
 /** The first row that holds a pixel and how many rows down to the last one. Paths are `Mx yhNv1h-Nz` runs. */
@@ -84,6 +88,7 @@ export function AgentMark({
   tile = TILE[size],
   label,
   className,
+  hint = true,
 }: {
   slug: string;
   size?: AgentMarkSize;
@@ -92,6 +97,8 @@ export function AgentMark({
   /** The hover hint. Defaults to the agent's display name. */
   label?: string;
   className?: string;
+  /** False: the control around the mark names the agent itself (the agent rail), so the mark has no hint of its own. */
+  hint?: boolean;
 }) {
   // A mark is a face, not a name: the hover hint says whose face it is.
   const mark = (
@@ -109,6 +116,7 @@ export function AgentMark({
       <AgentMarkGlyph slug={slug} size={size} />
     </span>
   );
+  if (!hint) return mark;
   return (
     <Hint side="top" sideOffset={6} alignOffset={0} label={label ?? agentDisplayName(slug)}>
       {mark}

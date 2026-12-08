@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { PRICING_PLANS } from '@/features/billing/pricing-plans';
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { CANONICAL_ORIGIN, siteMetadata } from '@kortix/ui/internal/lib/site-metadata';
 
 // The blog is not listed here: it is its own app (kortix-ai/marketing), served
@@ -218,7 +219,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'white-label',
     title: 'White-label: your AI product on Platinum.dev compute',
     description:
-      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. The one requirement is that your compute runs on Platinum.dev.',
+      'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.',
     htmlPath: '/white-label',
     markdownPath: '/markdown/white-label.md',
   },
@@ -417,6 +418,15 @@ function renderCopyBlock(attrs: Record<string, string>): string {
   return `${title}\`\`\`${attrs.lang ?? ''}\n${(attrs.code ?? '').trim()}\n\`\`\``;
 }
 
+/**
+ * `<SetupPrompt />` (blume-components/SetupPrompt.astro): the general-purpose
+ * setup prompt from @kortix/shared, as a fenced block, so an agent reading the
+ * Markdown twin gets the same words the page shows.
+ */
+function renderSetupPrompt(): string {
+  return `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``;
+}
+
 function renderToolNeed(attrs: Record<string, string>): string {
   return `- **${attrs.name || 'Tool'}**${attrs.tag ? ` (${attrs.tag})` : ''}`;
 }
@@ -453,6 +463,7 @@ function renderMdxTagLine(line: string, stack: MdxRenderContext[]): string | nul
     if (tag === 'Stat') return `- **${attrs.value || 'Stat'}:** ${attrs.label || ''}`.trimEnd();
     if (tag === 'Card') return renderCard(attrs);
     if (tag === 'CopyBlock') return renderCopyBlock(attrs);
+    if (tag === 'SetupPrompt') return renderSetupPrompt();
     if (tag === 'ToolNeed') return renderToolNeed(attrs);
     return undefined;
   }

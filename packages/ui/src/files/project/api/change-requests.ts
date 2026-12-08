@@ -16,12 +16,14 @@ import {
   openChangeRequest,
   reopenChangeRequest,
   requestChangesOnChangeRequest,
+  revertChangeRequest,
   type ChangeRequest,
   type ListChangeRequestsOptions,
   type ChangeRequestDetailResponse,
   type ChangeRequestDiffResponse,
   type ChangeRequestMergePreview,
   type ChangeRequestMergeResponse,
+  type ChangeRequestRevertResponse,
   type ChangeRequestStatus,
   type CommitSessionResult,
   type VersionDiffPreview,
@@ -33,6 +35,7 @@ export type {
   ChangeRequestDiffResponse,
   ChangeRequestMergePreview,
   ChangeRequestMergeResponse,
+  ChangeRequestRevertResponse,
   ChangeRequestStatus,
   CommitSessionResult,
   VersionDiffPreview,
@@ -78,6 +81,11 @@ export async function performMerge(projectId: string, crId: string) {
 
 export async function performClose(projectId: string, crId: string) {
   return closeChangeRequest(projectId, crId);
+}
+
+/** Undo a merged request with one new commit on its base branch. */
+export async function performRevert(projectId: string, crId: string) {
+  return revertChangeRequest(projectId, crId);
 }
 
 export async function performReopen(projectId: string, crId: string) {

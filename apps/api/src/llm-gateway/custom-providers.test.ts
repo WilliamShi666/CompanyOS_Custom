@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { GatewayResolutionError } from '@kortix/llm-gateway';
 
 let customProviders: unknown[] = [];
+// No account here has an EU data boundary (accounts/data-boundary-core.ts); its read would hit the mocked db.
+const boundaryCore = await import('../accounts/data-boundary-core');
+mock.module('../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null, projectDataBoundary: async () => null }));
 mock.module('../repositories/project-model-access', () => ({
   getProjectModelAccess: async () => ({ disabledProviders: [], disabledModels: [] }),
   getProjectGatewayResolution: async () => ({
@@ -114,12 +117,13 @@ describe('probeCustomModels', () => {
       { id: 'bare' },
     ] });
     const traits = await probeCustomModels('https://h.example/v1/', 'sk-1');
-    const none = { output: undefined, attachment: undefined, reasoning: undefined };
+    // Every listed id: `import_models` adds the whole list, `bare` with no traits.
     expect(Object.fromEntries(traits)).toEqual({
-      morph: { ...none, context: 1_048_576 },
-      vllm: { ...none, context: 262_144 },
+      morph: { context: 1_048_576 },
+      vllm: { context: 262_144 },
       or: { context: 200_000, output: 64_000, attachment: true, reasoning: true },
-      'text-only': { context: 32_000, output: undefined, attachment: false, reasoning: false },
+      'text-only': { context: 32_000, attachment: false, reasoning: false },
+      bare: {},
     });
     expect(safeEgressFetch.mock.calls.at(-1)![0]).toBe('https://h.example/v1/models');
     expect(safeEgressFetch.mock.calls.at(-1)![1]!.headers).toEqual({ authorization: 'Bearer sk-1' });
@@ -131,7 +135,8 @@ describe('probeCustomModels', () => {
       { id: 'valid', context_window: 128, max_output_tokens: 16 },
     ] });
     expect(Object.fromEntries(await probeCustomModels('https://h.example/v1', null))).toEqual({
-      valid: { context: 128, output: 16, attachment: undefined, reasoning: undefined },
+      m: {},
+      valid: { context: 128, output: 16 },
     });
   });
   test('array checks and positive fallbacks keep their precedence', async () => {
@@ -142,9 +147,18 @@ describe('probeCustomModels', () => {
         supported_parameters: [null, {}, 'reasoning_effort'] },
     ] });
     expect(Object.fromEntries(await probeCustomModels('https://h.example/v1', null))).toEqual({
-      m: { context: 64, output: 8, attachment: undefined, reasoning: true },
+      m: { context: 64, output: 8, reasoning: true },
     });
   });
+  test('an endpoint cannot make the save read an unbounded list', async () => {
+    // More ids than a provider holds: the probe keeps one past the cap, so the route answers too_many_models.
+    modelsResponse = () => Response.json({ data: Array.from({ length: 5_000 }, (_, i) => ({ id: `m-${i}` })) });
+    expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(501);
+    // A body over 8 MB is not read at all.
+    modelsResponse = () => new Response(`{"data":[{"id":"${'x'.repeat(9 * 1024 * 1024)}"}]}`);
+    expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(0);
+  });
+
   test('a refused, failing or malformed endpoint yields no limits', async () => {
     modelsResponse = () => new Response('no', { status: 401 });
     expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(0);

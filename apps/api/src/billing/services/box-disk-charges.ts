@@ -30,8 +30,9 @@
  * later, when the box left the lists: started, deleted), through the same
  * pending/sequence/key discipline as volume storage (chargeStorageRow).
  *
- * Attribution: box → session_sandboxes, app_runtimes or project_monitor_boxes
- * → account and project. A box with this deployment's create-time marker and
+ * Attribution: box → session_sandboxes, app_runtimes, project_monitor_boxes or
+ * browser_account_runs (a Browser account's browser paused by its idle
+ * timeout) → account and project. A box with this deployment's create-time marker and
  * no row is recorded unattributed (`owner_gone`): Kortix's own cost. A box of
  * another deployment in the shared org is not this deployment's to record.
  * An account with no credit account, or the `storageBilling: false` override,
@@ -42,7 +43,7 @@
  * interval (at most ARCHIVED_LIST_INTERVAL_MS, Kortix's cost). The minutes a
  * box spends `archiving` are metered at the stopped rate.
  */
-import { appDeployments, appRuntimes, apps, projectMonitorBoxes, sessionSandboxes, storageCharges } from '@kortix/db';
+import { appDeployments, appRuntimes, apps, browserAccountRuns, projectMonitorBoxes, sessionSandboxes, storageCharges } from '@kortix/db';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { config } from '../../config';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
@@ -51,7 +52,7 @@ import { PLATINUM_LIST_PRICE_MICROS } from '../../platform/providers/compute-rat
 import { providerBoxBelongsToThisInstance } from '../../platform/providers/platinum';
 import { sandboxOwnershipMarker } from '../../platform/sandbox-ownership';
 import { db } from '../../shared/db';
-import { platinumJson } from '../../shared/platinum';
+import { listPlatinumSandboxesInState } from '../../shared/platinum-list';
 import { STORAGE_ROW_COLUMNS, type StorageSettleDeps, chargeStorageRow, toStoredRow } from './storage-charge-row';
 import type { StorageOwner } from './storage-owners';
 import { type StorageFeed, accountStorageBilled, addDays, readPlatformSetting, storageFeeds, utcDay, writePlatformSetting } from './storage-shared';
@@ -64,8 +65,7 @@ export const ARCHIVED_LIST_INTERVAL_MS = 6 * 3_600_000;
 /** Days metered and charged at most: a worker down longer does not bill the gap. */
 export const BOX_DISK_MAX_DAYS = 14;
 const DAY_MS = 86_400_000;
-/** Platinum's largest list page, and a bound on pages per listing (40,000 boxes). */
-const LIST_PAGE_LIMIT = 200;
+/** A bound on pages per listing (40,000 boxes at Platinum's 200 a page). */
 const MAX_LIST_PAGES = 200;
 const ID_CHUNK = 1000;
 
@@ -183,7 +183,7 @@ export interface BoxOwner extends StorageOwner {
 
 export interface BoxDiskDeps extends StorageSettleDeps {
   feeds(): StorageFeed[];
-  /** Every box of the feed's own region in this state (GET /v1/sandboxes?state=…&regions=local). */
+  /** Every box of the feed's own region in this state (GET /v1/sandboxes?state=…&regions=local, no total). */
   listBoxes(feed: StorageFeed, state: 'stopped' | 'archived'): Promise<PlatinumBox[]>;
   /** A test for this deployment's create-time marker (kortix.managed, kortix.env, kortix.instance). */
   ownership(): Promise<(box: PlatinumBox) => boolean>;
@@ -192,32 +192,11 @@ export interface BoxDiskDeps extends StorageSettleDeps {
   now(): number;
 }
 
-interface PlatinumBoxPage {
-  rows?: PlatinumBox[];
-  has_more?: boolean;
-}
-
 export const boxDiskDeps: BoxDiskDeps = {
   feeds: storageFeeds,
   async listBoxes(feed, state) {
-    const boxes = new Map<string, PlatinumBox>();
-    for (let page = 0, offset = 0; page < MAX_LIST_PAGES; page++, offset += LIST_PAGE_LIMIT) {
-      // regions=local: this control plane's boxes only (each region is its own feed), and no 10,000-row merge cap.
-      const query = new URLSearchParams({
-        paginated: 'true',
-        limit: String(LIST_PAGE_LIMIT),
-        offset: String(offset),
-        state,
-        regions: 'local',
-      });
-      const body = await platinumJson<PlatinumBoxPage>(`/v1/sandboxes?${query}`, {}, feed.origin);
-      const rows = body.rows ?? [];
-      // Newest first: a box created mid-listing shifts the pages, so one can repeat. Its watermark
-      // makes a skipped one whole on the next listing.
-      for (const row of rows) if (row?.id) boxes.set(row.id, row);
-      if (!body.has_more || rows.length === 0) break;
-    }
-    return [...boxes.values()];
+    // No total, one state, this feed's own region (shared/platinum-list.ts): each region is its own feed.
+    return listPlatinumSandboxesInState<PlatinumBox>({ state, origin: feed.origin, maxPages: MAX_LIST_PAGES });
   },
   async ownership() {
     const marker = await sandboxOwnershipMarker();
@@ -490,7 +469,7 @@ function chunks<T>(items: T[]): T[][] {
   return out;
 }
 
-/** Each box's owner, by the Platinum id a session, App or monitor row recorded. */
+/** Each box's owner, by the Platinum id a session, App, monitor or Browser account row recorded. */
 export async function resolveBoxOwners(boxIds: string[]): Promise<Map<string, BoxOwner>> {
   const owners = new Map<string, BoxOwner>();
   const base = { driveId: null, volumeName: null, unattributedReason: null };
@@ -526,6 +505,21 @@ export async function resolveBoxOwners(boxIds: string[]): Promise<Map<string, Bo
     for (const b of monitorBoxes) {
       if (!b.externalId || owners.has(b.externalId)) continue;
       owners.set(b.externalId, { ...base, accountId: b.accountId, projectId: b.projectId, sessionId: null, kortixSandboxId: b.boxId });
+    }
+    // A Browser account's browser (connectors/kortix-agent/browser): its run IS its compute window's sandbox id.
+    const browserBoxes = await db
+      .select({
+        externalId: browserAccountRuns.platinumSandboxId,
+        runId: browserAccountRuns.runId,
+        accountId: browserAccountRuns.accountId,
+        projectId: browserAccountRuns.projectId,
+        sessionId: browserAccountRuns.sessionId,
+      })
+      .from(browserAccountRuns)
+      .where(inArray(browserAccountRuns.platinumSandboxId, ids));
+    for (const b of browserBoxes) {
+      if (!b.externalId || owners.has(b.externalId)) continue;
+      owners.set(b.externalId, { ...base, accountId: b.accountId, projectId: b.projectId, sessionId: b.sessionId, kortixSandboxId: b.runId });
     }
   }
   return owners;

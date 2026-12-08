@@ -4,6 +4,10 @@ import { config } from '../../config';
 // Run alone: Bun module mocks are process-global.
 let billing: Record<string, unknown> = { ok: true };
 let inserted: Record<string, unknown> | undefined;
+/** Every row inserted, in order (the session row first). */
+let insertedRows: Record<string, unknown>[] = [];
+/** The Bots whose chat context session create built (`botSessionRuntimeContext`). */
+let botContextFor: string[] = [];
 /** The billing entitlement under test. False = free tier (KRTX-1067). */
 let mayUseManagedModels = true;
 /** The agent's `project.gitops.read` grant and the launcher's `project.file.read`: the two halves of `repository_access`. */
@@ -11,13 +15,19 @@ let agentAllowsRepository = false;
 let launcherMayRead = false;
 let launcherAsked: unknown[] | undefined;
 
+// The account's EU data boundary (accounts/data-boundary-core.ts): none; the real read would hit the mocked db.
+const boundaryCore = await import('../../accounts/data-boundary-core');
+mock.module('../../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null, projectDataBoundary: async () => null }));
 mock.module('../../billing/services/billing-gate', () => ({ checkBillingAdmission: async () => billing }));
 mock.module('../../billing/services/entitlements', () => ({ accountMayUseManagedModels: async () => mayUseManagedModels }));
 mock.module('../../shared/audit', () => ({ recordAuditEvent: async () => {} }));
+/** The manifest's agents. */
+let agentSpecs: Array<Record<string, unknown>> = [];
 mock.module('../agents', () => ({
-  loadProjectAgents: async () => ({ specs: [], errors: [], defaultAgent: 'default', builtinAgents: { my_kortix: false } }),
+  loadProjectAgents: async () => ({ specs: agentSpecs, errors: [], defaultAgent: 'default', builtinAgents: { my_kortix: false } }),
   agentGrantAllowsRepository: () => agentAllowsRepository,
   sandboxFromLoadedAgents: () => null,
+  networkFromLoadedAgents: () => null,
 }));
 mock.module('./launcher-repository-access', () => ({
   launcherMayReadRepository: async (...args: unknown[]) => {
@@ -33,12 +43,21 @@ mock.module('./session-connector-bindings', () => ({
 mock.module('../../shared/db', () => ({
   db: {
     transaction: async (fn: (tx: unknown) => unknown) => fn({
+      execute: async () => [],
       insert: () => ({ values: (value: Record<string, unknown>) => {
         inserted = value;
+        insertedRows.push(value);
         return { returning: async () => [value] };
       } }),
     }),
   },
+}));
+mock.module('./bots/context', () => ({
+  botSessionRuntimeContext: async (botId: string) => {
+    botContextFor.push(botId);
+    return { 'kortix.bot.id': botId };
+  },
+  botChildRuntimeContext: async () => null,
 }));
 mock.module('../../platform/services/session-sandbox', () => ({ provisionSessionSandbox: async () => {} }));
 mock.module('./git', () => ({ withProjectGitAuth: async (project: unknown) => project }));
@@ -83,6 +102,8 @@ const originalDefaultModel = config.LLM_GATEWAY_DEFAULT_MODEL;
 beforeEach(() => {
   billing = { ok: true };
   inserted = undefined;
+  insertedRows = [];
+  botContextFor = [];
   mayUseManagedModels = true;
   agentAllowsRepository = false;
   launcherMayRead = false;
@@ -182,6 +203,30 @@ test('a free-tier account with no model and an empty catalog is refused before a
   }
 });
 
+// A program agent (`run`) never calls a model: with `program_agents` on it
+// starts with none, whatever the catalog holds. With the flag off it is a
+// model agent and gets the same refusal.
+test('a program agent starts with no model and an empty catalog; with program_agents off it is refused', async () => {
+  mayUseManagedModels = false;
+  catalogModels = {};
+  agentSpecs = [{ name: 'runner', path: 'kortix.yaml#agents.runner', enabled: true, connectors: [], permissions: [], env: [], model: null, run: 'echo program-ran' }];
+  const flagged = { ...project, metadata: { experimental: { program_agents: true } } } as typeof project;
+  try {
+    const started = await createProjectSession({ project: flagged, userId: 'synthetic-user', requestingPrincipalType: 'human', body: { agent_name: 'runner', model: 'openai/gpt-x' } });
+    expect(started.error).toBeUndefined();
+    expect(inserted?.agentName).toBe('runner');
+    expect((inserted?.metadata as Record<string, unknown> | undefined)?.model).toBeUndefined();
+
+    inserted = undefined;
+    const refused = await createProjectSession({ project, userId: 'synthetic-user', requestingPrincipalType: 'human', body: { agent_name: 'runner' } });
+    expect(refused.error?.body).toMatchObject({ code: 'no_model_available' });
+    expect(inserted).toBeUndefined();
+  } finally {
+    catalogModels = { 'openai/gpt-x': {} };
+    agentSpecs = [];
+  }
+});
+
 test('a fresh free-tier account never boots pinned to a managed model', async () => {
   mayUseManagedModels = false;
   const result = await createProjectSession({ project, userId: 'synthetic-user', requestingPrincipalType: 'human', body: {} });
@@ -206,7 +251,10 @@ test('a free-tier account with no default boots on the model its first prompt pi
   mayUseManagedModels = false;
   const result = await createProjectSession({
     project, userId: 'synthetic-user', requestingPrincipalType: 'human',
-    body: { pending_prompt: { text: '', agent: 'default', model: { providerID: 'claude-agent', modelID: 'opus' } } },
+    body: {
+      harness: 'claude-code',
+      pending_prompt: { text: '', agent: 'default', model: { providerID: 'claude-agent', modelID: 'opus' } },
+    },
   });
   expect(result.error).toBeUndefined();
   expect(inserted?.metadata).toMatchObject({ model: 'claude-agent/opus', model_source: 'explicit' });
@@ -281,10 +329,52 @@ test('enforces harness compatibility on resolved default and first-prompt models
     project, userId: 'synthetic-user', requestingPrincipalType: 'human',
     body: { harness: 'claude-code' },
   });
-  expect(paidClaudeCode.error).toMatchObject({
-    status: 400,
-    body: { code: 'model_incompatible_with_harness', harness: 'claude-code' },
+  expect(paidClaudeCode.error).toBeUndefined();
+  expect(inserted?.harness).toBe('claude-code');
+  expect(inserted?.metadata).toMatchObject({ model: 'kortix/deepseek-v4.1-flash' });
+
+  inserted = undefined;
+  const paidCodexClaudeModel = await createProjectSession({
+    project, userId: 'synthetic-user', requestingPrincipalType: 'human',
+    body: { harness: 'codex', model: 'anthropic/claude-sonnet-4-6' },
   });
-  expect(Array.isArray(paidClaudeCode.error?.body.compatible_models)).toBe(true);
+  expect(paidCodexClaudeModel.error).toMatchObject({
+    status: 400,
+    body: { code: 'model_incompatible_with_harness', harness: 'codex' },
+  });
+  expect(Array.isArray(paidCodexClaudeModel.error?.body.compatible_models)).toBe(true);
   expect(inserted).toBeUndefined();
+});
+
+// Only the platform names a Bot chat (`kortix_bot`): `botChatId`, which only `ensureBotChat` passes.
+const FORGED_BOT = '44444444-4444-4444-8444-444444444444';
+const CHAT_BOT = '33333333-3333-4333-8333-333333333333';
+
+test('a create whose body and metadata name a Bot gets no Bot context and stores no Bot marks', async () => {
+  const result = await createProjectSession({
+    project, userId: 'synthetic-user', requestingPrincipalType: 'human',
+    body: { metadata: { source: 'bot', bot_id: FORGED_BOT, kind: 'x' } },
+    metadata: { source: 'bot', bot_id: FORGED_BOT },
+  });
+  expect(result.error).toBeUndefined();
+  expect(botContextFor).toEqual([]);
+  const metadata = insertedRows[0]?.metadata as Record<string, unknown>;
+  expect(metadata.bot_id).toBeUndefined();
+  expect(metadata.source).toBeUndefined();
+  expect(metadata.kind).toBe('x');
+  expect(JSON.stringify(insertedRows)).not.toContain(FORGED_BOT);
+});
+
+test('the Bot chat create (`botChatId`) gets that Bot’s context and `bot_id`, never the one its metadata names', async () => {
+  const result = await createProjectSession({
+    project, userId: 'synthetic-user', requestingPrincipalType: 'human',
+    body: { metadata: { bot_id: FORGED_BOT } },
+    metadata: { source: 'bot', bot_id: FORGED_BOT, name: 'Ops' },
+    botChatId: CHAT_BOT,
+  });
+  expect(result.error).toBeUndefined();
+  expect(botContextFor).toEqual([CHAT_BOT]);
+  const metadata = insertedRows[0]?.metadata as Record<string, unknown>;
+  expect(metadata).toMatchObject({ source: 'bot', bot_id: CHAT_BOT, name: 'Ops' });
+  expect(JSON.stringify(insertedRows)).not.toContain(FORGED_BOT);
 });

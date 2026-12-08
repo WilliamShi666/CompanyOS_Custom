@@ -107,8 +107,7 @@ export function jumpTargetDate(target: 'today' | 'yesterday' | 'week' | 'month',
  * copies the source as written.
  */
 export function markdownToPlainText(markdown: string): string {
-  return markdown
-    .replace(/```[^\n]*\n([\s\S]*?)```/g, '$1')
+  return withoutFences(markdown)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -117,6 +116,20 @@ export function markdownToPlainText(markdown: string): string {
     .replace(/(^|[^*\w])[*_]([^*_\n]+)[*_](?=[^*\w]|$)/g, '$1$2')
     .replace(/^>\s?/gm, '')
     .trim();
+}
+
+/** Fenced code keeps its body and loses the fences and the info line. A split, not a regex: linear on unclosed fences. */
+function withoutFences(markdown: string): string {
+  const parts = markdown.split('```');
+  let out = parts[0]!;
+  for (let i = 1; i < parts.length; i += 2) {
+    const body = parts[i]!;
+    const newline = body.indexOf('\n');
+    // An unclosed fence, or one with no line break after it, stays as written.
+    if (i + 1 >= parts.length || newline === -1) out += '```' + body + (i + 1 < parts.length ? '```' + parts[i + 1] : '');
+    else out += body.slice(newline + 1) + parts[i + 1];
+  }
+  return out;
 }
 
 /** Which label a day divider takes. */

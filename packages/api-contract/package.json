@@ -12,9 +12,11 @@
     "./transcript": "./src/transcript.ts",
     "./session-log": "./src/session-log/index.ts",
     "./fallback-models": "./src/fallback-models.ts",
+    "./browser-intent": "./src/browser-intent.ts",
     "./egress-shim-rules": "./src/egress-shim-rules.ts",
     "./sandbox-layout": "./src/sandbox-layout.ts",
     "./compiled-agent-config-env": "./src/compiled-agent-config-env.ts",
+    "./secret-env-value": "./src/secret-env-value.ts",
     "./permission-rules": "./src/permission-rules.ts",
     "./kortix-tool-card": "./src/kortix-tool-card.ts",
     "./multi-agent": "./src/multi-agent.ts",
@@ -22,7 +24,9 @@
     "./claude-agent": "./src/claude-agent.ts",
     "./harness-registry": "./src/harness-registry.ts",
     "./session-search": "./src/session-search.ts",
-    "./wire-values": "./src/wire-values.ts"
+    "./wire-values": "./src/wire-values.ts",
+    "./terminal": "./src/terminal.ts",
+    "./computer-link": "./src/computer-link.ts"
   },
   "scripts": {
     "typecheck": "tsgo --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsgo.tsbuildinfo",

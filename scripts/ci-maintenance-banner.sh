@@ -30,6 +30,8 @@
 set -euo pipefail
 
 ENDPOINT="${MAINTENANCE_URL:-https://kortix.com/api/maintenance}"
+# Readers expire this notice after ROLLOUT_NOTICE_MAX_AGE_MS: keep the title in sync
+# with ROLLOUT_NOTICE_TITLE in packages/shared/src/rollout-notice.ts.
 ROLLOUT_TITLE="Release in progress"
 
 CMD="${1:-}"

@@ -2,18 +2,19 @@
 
 /**
  * Connect Email: give the agent a Resend inbox. Two homes for it:
- *   - Your Resend account (first, and the default): your API key, on any
- *     domain you verified there with receiving on. A new domain is added here
- *     and shows the DNS records to set, with "Check again" until Resend
- *     verifies it.
- *   - Kortix managed: the deployment's Resend team on its managed domain
- *     (`mode.managed_domain`). Offered only where the operator turned it on
- *     (`mode.managed_available`).
+ *   - Kortix managed (first, and the default where offered): the
+ *     deployment's Resend team on its managed domain (`mode.managed_domain`),
+ *     one click, paid from credits at Resend's price (`mode.managed_price`).
+ *     Offered only where the operator turned it on (`mode.managed_available`).
+ *   - Your Resend account: your API key, on any domain you verified there
+ *     with receiving on. A new domain is added here and shows the DNS records
+ *     to set, with "Check again" until Resend verifies it.
  * Then who may email the agent: a new inbox starts sessions on this
  * project's credits, so the preselected choice is the viewer alone, or their
  * work domain. "Anyone" stays one click away.
  */
-import { CheckIcon, CopyIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react';
+import { CheckIcon, EnvelopeSimpleIcon } from '@phosphor-icons/react';
+import { Copy } from '../../../icons/copy';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '../../../i18n';
@@ -55,6 +56,11 @@ const PUBLIC_MAIL_DOMAINS = new Set([
 ]);
 
 type Home = 'managed' | 'own';
+
+/** A price in dollars, as precise as it is: `$1`, `$0.0009`. */
+function usd(amount: number): string {
+  return `$${amount.toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
+}
 export type Senders = 'me' | 'team' | 'anyone' | 'custom';
 
 function splitList(value: string): string[] {
@@ -117,16 +123,17 @@ export function EmailConnectForm({
   const viewerEmail = useUiViewer()?.email?.trim().toLowerCase() || null;
   const teamDomain = teamDomainOf(viewerEmail);
 
-  // Kortix managed is a second, optional home: the operator turns it on for
+  // Kortix managed is the default home where the operator turned it on for
   // the whole deployment (RESEND_MANAGED_EMAIL_ENABLED), never a project.
   const managedAvailable = mode.data?.managed_available === true;
   // An older server omits it; the address preview then shows "…".
   const managedDomain = mode.data?.managed_domain || '…';
   // Outside prod the server ends a managed address in `.<env>` (`agent.dev@`).
   const managedSuffix = mode.data?.managed_suffix ?? '';
+  const managedPrice = mode.data?.managed_price ?? null;
   const [homeChoice, setHome] = useState<Home | null>(null);
   // Until the user picks, the home follows what the deployment offers.
-  const home: Home = managedAvailable ? (homeChoice ?? 'own') : 'own';
+  const home: Home = managedAvailable ? (homeChoice ?? 'managed') : 'own';
 
   const [apiKey, setApiKey] = useState('');
   // '' until the user picks: then the first verified domain of the key's account.
@@ -199,14 +206,19 @@ export function EmailConnectForm({
         <h3 className="text-foreground text-sm font-medium">{managedAvailable ? t('homeTitle') : t('homeOwn')}</h3>
         {managedAvailable ? (
           <RadioGroup value={home} onValueChange={(v) => setHome(v as Home)} className="grid gap-2 sm:grid-cols-2">
-            <RadioGroupItem value="own" variant="outline" label={t('homeOwn')} description={t('homeOwnHint')} />
             <RadioGroupItem
               value="managed"
               variant="outline"
               label={t('homeManaged')}
               description={t('homeManagedHint', { domain: managedDomain })}
             />
+            <RadioGroupItem value="own" variant="outline" label={t('homeOwn')} description={t('homeOwnHint')} />
           </RadioGroup>
+        ) : null}
+        {home === 'managed' && managedPrice ? (
+          <p className="text-muted-foreground text-sm text-pretty">
+            {t('managedPrice', { inbox: usd(managedPrice.inbox_monthly_usd), email: usd(managedPrice.email_usd) })}
+          </p>
         ) : null}
         {home === 'own' ? (
           <p className="text-muted-foreground text-sm text-pretty">
@@ -510,7 +522,7 @@ function RecordRow({ record }: { record: EmailDomain['records'][number] }) {
           {valid ? t('recordValid') : t('recordMissing')}
         </span>
         <Button size="icon-sm" variant="ghost" aria-label={t('recordCopy')} onClick={() => void copy(record.value)}>
-          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          {copied ? <CheckIcon className="size-3.5" /> : <Copy className="size-3.5" />}
         </Button>
       </div>
     </li>

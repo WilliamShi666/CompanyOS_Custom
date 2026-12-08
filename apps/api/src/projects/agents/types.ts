@@ -1,3 +1,4 @@
+import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import type { ManifestIssue } from '@kortix/manifest-schema';
 import type { BuiltinAgentKey } from '@kortix/shared';
 
@@ -13,8 +14,9 @@ export interface AgentSpec {
   path: string;
   /** False: the agent cannot start a session (`enabled: false`, or a validation error on its block). */
   enabled: boolean;
-  /** `mode: subagent`: the agent only runs as another agent's subagent. */
-  subagent?: true;
+  /** `primary: true` (or the deprecated `mode: primary`): the agent shows up front (sidebar, composer agent list).
+   *  Nothing else reads the mode: every enabled agent can run anywhere. */
+  primary?: true;
   /** Which connectors (by slug) this agent may use. `[]` = none (default). */
   connectors: GrantSet;
   /** Connectors that must resolve before the session starts. */
@@ -37,6 +39,9 @@ export interface AgentSpec {
    *  `restricted`/`private` (spec 2026-09-22 §2.5). `[]` = none (default). Optional so hand-built specs (tests, fixtures) need
    *  not set it; absent reads as none. */
   apps?: GrantSet;
+  /** The agents `subagents` names as an explicit list (`AgentGrant.subagents`).
+   *  Absent for `all`, `{ exclude }`, `none` or an omitted key. */
+  subagents?: string[];
   /**
    * The agent's declarative default model (wire form `provider/model`), or null
    * for "Default" — resolve project → account → platform (`auto`). A
@@ -46,12 +51,19 @@ export interface AgentSpec {
    * gateway is the source of truth for entitlement.
    */
   model: string | null;
-  /** Default sandbox template slug for sessions started with this agent. */
+  /** A program agent's command (`run`): each turn runs it in place of a model step
+   *  (agents/program.ts). Absent for a model agent. */
+  run?: string;
+  /** The template slug of the agent's `environment`: its name when it builds an image, `default` when it runs on the platform image, null when the agent names none. */
   sandbox?: string | null;
   /** Default harness id for sessions started with this agent (if configured in manifest). */
   harness?: string | null;
   /** Default harness options for sessions started with this agent (if configured in manifest). */
   harnessOptions?: Record<string, unknown> | null;
+  /** The `environments` entry the agent runs in (its own, else `default_environment`); null: the Kortix image. */
+  environment?: string | null;
+  /** The outbound network of the agent's environment (`environments.<name>.network`). Null or absent: open internet. */
+  network?: EnvironmentNetwork | null;
 }
 
 export interface AgentParseError {

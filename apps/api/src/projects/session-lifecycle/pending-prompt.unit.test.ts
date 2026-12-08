@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { convertPendingPromptToInboxRow } from './pending-prompt';
+import { bootClaimHoldEligible, convertPendingPromptToInboxRow } from './pending-prompt';
 
 const BASE = {
   projectId: 'proj-1',
@@ -80,5 +80,32 @@ describe('convertPendingPromptToInboxRow', () => {
     });
     expect(result.rowValues).toBeNull();
     expect(result.error).toContain('1..');
+  });
+});
+
+describe('bootClaimHoldEligible: only a prompt the boot claim delivers as the drain would', () => {
+  const row = (pendingPrompt: Record<string, unknown>) =>
+    convertPendingPromptToInboxRow({ ...BASE, pendingPrompt: { agent: null, model: null, variant: null, ...pendingPrompt } }).rowValues;
+  const ctx = { agentName: 'default', sessionModel: 'kortix/claude-sonnet-4-5', spaceId: null, forked: false, callerSessionId: null };
+  const sonnet = { providerID: 'kortix', modelID: 'claude-sonnet-4-5' };
+
+  test('a text prompt with the picks the box boots with is held', () => {
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi' }) })).toBe(true);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', agent: 'default', model: sonnet, variant: 'high' }) })).toBe(true);
+  });
+
+  test('anything the proxy step or the drain handles goes as before', () => {
+    const file = { type: 'file', mime: 'image/png', url: 'https://example.test/a.png', filename: 'a.png' };
+    const withFile = row({ text: 'hi', parts: [{ type: 'text', text: 'hi' }, file] });
+    expect((withFile?.payload as { parts?: unknown[] } | undefined)?.parts).toHaveLength(2);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: withFile })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', agent: 'researcher' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', model: { providerID: 'kortix', modelID: 'gpt-5' } }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: row({ text: 'hi', directory: '/workspace/app' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, sessionModel: 'claude-agent/claude-opus-4-1', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, spaceId: 'space-1', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, forked: true, rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, callerSessionId: 'sess-parent', rowValues: row({ text: 'hi' }) })).toBe(false);
+    expect(bootClaimHoldEligible({ ...ctx, rowValues: null })).toBe(false);
   });
 });

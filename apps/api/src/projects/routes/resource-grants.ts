@@ -61,13 +61,16 @@ export function registerResourceGrantsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/resource-grants',
+      operationId: 'resource_grants.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'List resource grants of a project',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'Resource grants + grantable resources'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const started = performance.now();
       const stages: Record<string, number> = {};
@@ -210,6 +213,9 @@ export function registerResourceGrantsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/resource-grants',
+      operationId: 'resource_grants.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'Grant a member or group access to a project resource',
       ...auth,
@@ -225,7 +231,7 @@ export function registerResourceGrantsRoutes(): void {
       },
       responses: { 201: json(z.any(), 'The created grant'), ...errors(400, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -333,13 +339,16 @@ export function registerResourceGrantsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/resource-grants/{grantId}',
+      operationId: 'resource_grants.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'Remove a resource grant',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), grantId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const grantId = c.req.param('grantId');
       // grant_id is a uuid column — a malformed id is a clean 404 (same as missing),

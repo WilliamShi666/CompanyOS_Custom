@@ -23,6 +23,7 @@ const HOST_HOOKS = new Set([
   'kx-overlay-sidebar-titlebar',
   'kx-project-sidebar-header',
   'kx-project-sidebar-titlebar',
+  'kx-project-sidebar-toolbar',
   'kx-titlebar-band-height',
   'kx-titlebar-row',
   'kx-titlebar-safe-mt',

@@ -17,9 +17,14 @@
  */
 import type { FeatureFlagKey } from '@kortix/api-contract';
 import { reconcileChannelConnectors } from '../connectors/sync';
+import { projectFolderMade } from '../drives/project-folder';
+import { enforceDriveMounts } from '../drives/service';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
+  makeConfigExportDue,
+  notifyConfigSourceSwitched,
   reconcileEventSubscriptionsFromCatalog,
+  recordChangeRequestLifecycleOn,
   recordChannelsReenabled,
   releaseProjectEventSubscriptions,
   turnOnChannels,
@@ -51,6 +56,24 @@ const reconcileProjectChannels: ToggleEffect = async ({ projectId }) => {
  */
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
+  phone_channel: reconcileProjectChannels,
+  // On or off: three effects, each on its own condition; none skips another.
+  // 1. The workspace's config is now served from the other store (its config volume, or git).
+  //    Republish the default branch's config release at once and converge every running session,
+  //    so no new box boots the other kind for up to 20 days (Config Volume Plan P3.6). A write that
+  //    leaves the effective state as it was (on again, or a clear to the same default) republishes nothing.
+  // 2. The project folder mounts only while the flag is on (drives/project-folder.ts): running
+  //    sessions gain or lose it now, stopped ones never come back with it. Every write runs it once
+  //    the import made the folder: a box that lost the mount gets it back.
+  // 3. On: the git export is due at once, so the first commit lands within a tick, not after a
+  //    skip's wait (projects/config-git-export). Off waits for the export before the write (write.ts).
+  // The republish goes first and the mount follow second: neither throws, so both always run.
+  config_volume: async ({ projectId, metadata, previousMetadata }) => {
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_volume') === resolveFeatureFlag(metadata, 'config_volume');
+    if (!unchanged) notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
+    if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
+    if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
+  },
   // Off: drop every provider instance so no delivery outlives the switch.
   // On: existing triggers go live without a re-save.
   event_triggers: async ({ projectId, accountId, metadata }) => {
@@ -70,6 +93,14 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
       }
     }
     await refreshRunningThreadNotes(projectId);
+  },
+  // Off to on: record the time. The 7-day expiry counts idle time from no earlier than it, so
+  // turning the flag on closes no backlog at once (projects/change-request-expiry.ts). On again
+  // (on before the write) keeps the first time. Off: the time stays; the next on replaces it.
+  change_request_lifecycle: async ({ projectId, metadata, previousMetadata, writtenAt }) => {
+    if (!resolveFeatureFlag(metadata, 'change_request_lifecycle')) return;
+    if (previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'change_request_lifecycle')) return;
+    await recordChangeRequestLifecycleOn(projectId, writtenAt ?? new Date());
   },
 };
 

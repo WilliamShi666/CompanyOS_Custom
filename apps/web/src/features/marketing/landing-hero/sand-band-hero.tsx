@@ -1,6 +1,7 @@
 'use client';
 
 import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { AgentSetupCta } from '@/features/marketing/agent-setup/agent-setup-cta';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import Link from 'next/link';
@@ -33,7 +34,7 @@ export function SandBandHero() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5 pt-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-4 pt-2">
           <MarketingButton
             variant="secondary"
             size="md"
@@ -45,6 +46,10 @@ export function SandBandHero() {
           <MarketingButton variant="primary" size="md" className="hit-area-y-1" asChild>
             <Link href="/auth">Start for free</Link>
           </MarketingButton>
+          {/* The second way in (KRTX-5433): a prompt for the coding agent the visitor already uses. */}
+          <span className="basis-full sm:basis-auto sm:pl-2.5">
+            <AgentSetupCta source="homepage" />
+          </span>
         </div>
       </div>
 

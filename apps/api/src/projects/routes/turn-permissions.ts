@@ -35,6 +35,9 @@ export function registerTurnPermissionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/turn-permission',
+      operationId: 'turn_permission.relay',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Answer an agent permission request for a turn',
       ...auth,
@@ -48,7 +51,7 @@ export function registerTurnPermissionsRoutes(): void {
       responses: {
         200: json(
           z.object({
-            ok: z.literal(true),
+            ok: z.boolean(),
             notified: z.boolean(),
             live_wait_ms: z.number().optional(),
             approved: z.boolean().optional(),
@@ -59,7 +62,7 @@ export function registerTurnPermissionsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
 
       // Sandbox credential ONLY. A user token could otherwise push "needs your
@@ -146,7 +149,7 @@ export function registerTurnPermissionsRoutes(): void {
       if (argsHash) {
         const approved = await takeApprovedCall(sessionId, argsHash);
         if (approved) {
-          return c.json({ ok: true, notified: false, approved: true, ...(approved.decision === 'always' ? { grant: approved.permission } : {}) });
+          return c.json({ ok: true, notified: false, approved: true, ...(approved.decision === 'always' ? { grant: approved.permission } : {}) }, 200);
         }
       }
 
@@ -181,7 +184,7 @@ export function registerTurnPermissionsRoutes(): void {
         context: () =>
           askNotificationContext({ sessionId, projectId, accountId, metadata: session.metadata, origin: session.origin }),
       });
-      return c.json({ ok: true, notified, live_wait_ms: liveWaitMsFor(session) });
+      return c.json({ ok: true, notified, live_wait_ms: liveWaitMsFor(session) }, 200);
     },
   );
 }

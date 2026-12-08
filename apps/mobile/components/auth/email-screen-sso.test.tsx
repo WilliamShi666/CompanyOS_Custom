@@ -60,6 +60,7 @@ mock.module('@/api/config', () => ({ API_URL: 'http://backend.test/v1' }));
 mock.module('@/api/supabase', () => ({ supabase: { auth: {} } }));
 mock.module('@/lib/auth/auth-config', () => ({ magicLinkEnabled: true, passwordEnabled: true }));
 mock.module('@/lib/logger', () => ({ log: { error: none, warn: none, info: none, log: none } }));
+mock.module('@/lib/analytics', () => ({ analytics: { authStarted: none } }));
 mock.module('@/contexts', () => ({
   useLanguage: () => ({ t: (_key: string, fallback: string) => fallback }),
   useAuthContext: () => ({
@@ -301,13 +302,15 @@ describe('every email door: validate, one loading pass, fresh messages', () => {
     expect(message()).toBe('Enter a valid email address.');
 
     type('Email address', OPEN);
-    type('Password', 'short');
-    await press('Create account');
-    expect({ message: message(), checked, goTrue }).toEqual({
-      message: 'Use at least 6 characters for your password.',
-      checked: [],
-      goTrue: [],
-    });
+    for (const password of ['short', 'sixchr', 'sevench']) {
+      type('Password', password);
+      await press('Create account');
+      expect({ message: message(), checked, goTrue }).toEqual({
+        message: 'Use at least 8 characters for your password.',
+        checked: [],
+        goTrue: [],
+      });
+    }
   });
 
   test('a password reset and SSO name their own invalid-email reason', async () => {

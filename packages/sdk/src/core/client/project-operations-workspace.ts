@@ -51,6 +51,9 @@ export function bindProjectOperationsWorkspace(projectId: string) {
         P.openChangeRequest(projectId, ...a),
       merge: (...a: DropFirst<Parameters<typeof P.mergeChangeRequest>>) =>
         P.mergeChangeRequest(projectId, ...a),
+      /** Undo a merged request with one new commit on its base branch. */
+      revert: (...a: DropFirst<Parameters<typeof P.revertChangeRequest>>) =>
+        P.revertChangeRequest(projectId, ...a),
       close: (...a: DropFirst<Parameters<typeof P.closeChangeRequest>>) =>
         P.closeChangeRequest(projectId, ...a),
       reopen: (...a: DropFirst<Parameters<typeof P.reopenChangeRequest>>) =>
@@ -58,6 +61,24 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       /** Request changes on a CR (Review Center) — records feedback + optionally delivers it back to the originating session. */
       requestChanges: (...a: DropFirst<Parameters<typeof P.requestChangesOnChangeRequest>>) =>
         P.requestChangesOnChangeRequest(projectId, ...a),
+    },
+
+    /**
+     * The workspace's config versions (`/config/*`): save a change, list and
+     * read versions, restore an older version, revert one. A workspace that
+     * keeps its config in git answers 409 `config_volume_off`.
+     */
+    config: {
+      save: (input: Parameters<typeof P.saveConfigChange>[1]) => P.saveConfigChange(projectId, input),
+      /** One page, newest first. Walk the rest with `next_cursor` → `{ cursor }`. */
+      versions: (options?: Parameters<typeof P.listConfigVersions>[1]) => P.listConfigVersions(projectId, options),
+      version: (versionId: string) => P.getConfigVersion(projectId, versionId),
+      restore: (input: Parameters<typeof P.restoreConfigVersion>[1]) => P.restoreConfigVersion(projectId, input),
+      revert: (...a: DropFirst<Parameters<typeof P.revertConfigVersion>>) => P.revertConfigVersion(projectId, ...a),
+      /** The git export of the config: what it did last (`export()`), export now, pause or resume. */
+      export: () => P.getConfigExport(projectId),
+      exportNow: () => P.runConfigExport(projectId),
+      setExportPaused: (paused: boolean) => P.setConfigExportPaused(projectId, paused),
     },
 
     ...bindProjectOperationsReview(projectId),

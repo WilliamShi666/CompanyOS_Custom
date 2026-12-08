@@ -221,6 +221,19 @@ describe('pi session-log export', () => {
     expect(m).toMatchObject({ role: 'user', created_at: note.timestamp, completed_at: note.timestamp })
   })
 
+  test('an extension\'s hidden note is synthetic, so no client draws it as the person\'s message', () => {
+    const s = fixture()
+    const hidden = entry({ type: 'custom_message', customType: 'kortix-note', content: 'A note the model reads', display: false })
+    const shown = entry({ type: 'custom_message', customType: 'voice', content: 'Shown to the person.', display: true })
+    s.entries = [...s.entries, hidden, shown] as never
+    s.leafId = shown.id
+    const notes = root(s).filter((x) => x.origin === 'automation')
+    expect(notes.map((m) => m.blocks[0])).toEqual([
+      expect.objectContaining({ text: 'A note the model reads', synthetic: true }),
+      expect.not.objectContaining({ synthetic: true }),
+    ])
+  })
+
   test('a compaction keeps pi shape: summary, first kept message, trigger', () => {
     const c = byId(root(fixture()), 'msg_i')
     expect(c).toMatchObject({ role: 'user', kind: 'compaction', in_context: true })

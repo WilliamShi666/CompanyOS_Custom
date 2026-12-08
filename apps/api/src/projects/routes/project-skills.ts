@@ -1,3 +1,4 @@
+import { ManifestWriteRefusedError } from '../manifest-io';
 import { configCommitMessage } from '../lib/config-commit-message';
 // POST /v1/projects/:projectId/skills — create a skill on the default branch.
 //
@@ -33,12 +34,19 @@ import {
   loadProjectForUser,
 } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { withProjectGitAuth } from '../lib/git';
 
 import { addedManifestErrors, readManifest, manifestWrites, synthesizeBlankManifest } from '../manifest-io';
 import { resolveBranchTip } from '../git/commits';
 import { refreshMirror } from '../git/mirror';
-import { invalidateProjectResourceConfig } from '../lib/project-resources';
+import { hiddenResourcesForWrite, invalidateProjectResourceConfig, skillId } from '../lib/project-resources';
+import { isRecord } from '@kortix/shared/guards';
+import { refusedServedConfigPaths, volumeServedWriteRule } from '../lib/config-volume-head';
+import { isVolumeVersion, saveConfigChange, type ConfigWriterRef } from '../lib/config-save';
+import { loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
+import { configReaderAt, rethrowConfigVolumeUnavailable } from '../config-source';
+import { requestConfigWriter } from '../../middleware/config-writer';
 import { planSkillRemoval } from '../lib/skill-removal';
 import { logger } from '../../lib/logger';
 import { isRepositoryDisconnectedError } from '../../shared/repository-health';
@@ -103,12 +111,22 @@ function hasCause(error: unknown, predicate: (candidate: unknown) => boolean): b
 export function registerProjectSkillsRoutes(): void {
   projectsApp.openapi(createRoute({
     method: 'post', path: '/{workspaceId}/skills/remove', tags: ['projects'],
+    operationId: 'skills.remove',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
+    'x-kortix-exposure': 'agent',
     summary: 'Remove a selected project skill folder, including edits', ...auth,
     request: {
       params: z.object({ workspaceId: z.string() }),
       body: { content: { 'application/json': { schema: RemoveSkillSchema } } },
     },
-    responses: { 200: json(z.object({ ok: z.literal(true), commitSha: z.string(), removed: z.array(z.string()) }), 'Removed skill'), ...errors(400, 403, 404, 409, 502) },
+    responses: {
+      200: json(z.object({ ok: z.literal(true), commitSha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }), removed: z.array(z.string()) }), 'Removed skill'),
+      202: json(
+        z.object({ ok: z.literal(true), commitSha: z.literal('').openapi({ description: 'Empty: no version was saved.' }), removed: z.array(z.string()) }).merge(HeldChangeFieldsSchema),
+        HELD_CHANGE_DESCRIPTION,
+      ),
+      ...errors(400, 403, 404, 409, 422, 502, 503),
+    },
   }), async (c: Context<AppEnv>) => {
     const projectId = workspaceIdParam(c);
     if (!projectId) return c.json({ error: 'Not found' }, 404);
@@ -120,17 +138,32 @@ export function registerProjectSkillsRoutes(): void {
     }
     const body = RemoveSkillSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'Explicit confirmation of whole-folder removal is required' }, 400);
+    // A workspace served from its config volume saves this removal there,
+    // before any git read. Every removal deletes the folder's SKILL.md
+    // (`planSkillRemoval` requires it), so that path decides as the commit
+    // writer would; a path the rule does not take goes on to the writer,
+    // which checks every path of the commit.
+    const served = await volumeServedWriteRule(loaded.row, loaded.row.defaultBranch);
+    if (refusedServedConfigPaths(served, [`${body.data.folder}/SKILL.md`]).length > 0) return removeSkillOnVolume(c, loaded, body.data.folder);
     const project = await withProjectGitAuth(loaded.row);
     try {
       await refreshMirror(project, true);
       const commit = await resolveBranchTip(project, project.defaultBranch);
+      // git-only: the git tip this removal commits on; a workspace served from its config volume saves above.
       const manifest = await readManifest(project, { rethrowReadErrors: true });
       if (!manifest || manifest.commit !== commit || manifest.revision === undefined) {
         return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
       }
+      // A skill outside the caller's scope is not removed: its folder answers as one no skill registers. The plan reads an
+      // empty registry then, so it throws the unknown-folder error and nothing is written.
+      const folder = body.data.folder;
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
+      const registry = isRecord(manifest.raw.skills) ? manifest.raw.skills : {};
+      const hiddenFolder = !!hidden && Object.entries(registry).some(([name, path]) => path === folder && hidden.skill(skillId({ name, path: `${folder}/SKILL.md` })));
       let plan;
       try {
-        plan = planSkillRemoval(manifest.raw, (await listRepoFiles(project, commit)).map((file) => file.path), body.data.folder);
+        // git-only: the files of the git commit this removal deletes from.
+        plan = planSkillRemoval(hiddenFolder ? { ...manifest.raw, skills: {} } : manifest.raw, (await listRepoFiles(project, commit)).map((file) => file.path), folder);
       } catch (error) {
         rethrowDatabaseError(error);
         return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
@@ -152,6 +185,7 @@ export function registerProjectSkillsRoutes(): void {
       invalidateProjectResourceConfig(projectId);
       return c.json({ ok: true as const, commitSha: result.commitSha, removed: plan.deletes }, 200);
     } catch (error) {
+      if (error instanceof ManifestWriteRefusedError) throw error;
       if (error instanceof GitFileRevisionConflictError || isRemotePushPolicyRejection(error)) {
         return c.json({ error: error.message }, 409);
       }
@@ -170,6 +204,9 @@ export function registerProjectSkillsRoutes(): void {
   createRoute({
     method: 'post',
     path: '/{workspaceId}/skills',
+    operationId: 'skills.create',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
+    'x-kortix-exposure': 'agent',
     tags: ['projects'],
     summary: 'Create a skill on the default branch',
     ...auth,
@@ -186,7 +223,8 @@ export function registerProjectSkillsRoutes(): void {
         }),
         'Created skill',
       ),
-      ...errors(400, 403, 404, 409, 502),
+      202: json(z.object({ ok: z.literal(true), slug: z.string(), path: z.string() }).merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
+      ...errors(400, 403, 404, 409, 422, 502, 503),
     },
   }),
   async (c: Context<AppEnv>) => {
@@ -218,8 +256,14 @@ export function registerProjectSkillsRoutes(): void {
     const slug = slugifySlug(skill.name, 'skill');
     const path = `skills/${slug}/SKILL.md`;
 
+    // A workspace served from its config volume saves this create there,
+    // before any git read. The SKILL.md is the one path every create writes;
+    // its registration can land in an imported file instead of the manifest.
+    const served = await volumeServedWriteRule(loaded.row, loaded.row.defaultBranch);
+    if (refusedServedConfigPaths(served, [path]).length > 0) return createSkillOnVolume(c, loaded, skill, slug, path);
     const gitProject = await withProjectGitAuth(loaded.row);
     try {
+      // git-only: the slug check of the git branch this create commits to; a workspace served from its config volume saves above.
       await readRepoFile(gitProject, path);
       // The file reads back: this slug is taken.
       return c.json(
@@ -251,23 +295,15 @@ export function registerProjectSkillsRoutes(): void {
       // (`skills.<name>: <folder>`), so the SKILL.md and its registration land
       // in one commit (KRTX-2543). A project with no kortix.yaml gets the one
       // it already runs as (`synthesizeBlankManifest`). Same guards as removal.
+      // git-only: the git tip this create commits on; a workspace served from its config volume saves above.
       const read = await readManifest(gitProject, { rethrowReadErrors: true });
       if (read && (read.commit !== commit || read.revision === undefined)) {
         return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
       }
       const manifest = read ?? synthesizeBlankManifest({ name: loaded.row.name, manifestPath: loaded.row.manifestPath });
-      const registry = manifest.raw.skills;
-      const skills =
-        registry && typeof registry === 'object' && !Array.isArray(registry) ? (registry as Record<string, unknown>) : {};
-      if (slug in skills) {
-        return c.json({ error: `A skill named "${slug}" already exists`, code: 'skill_exists' }, 409);
-      }
-      const next = { ...manifest.raw, skills: { ...skills, [slug]: `skills/${slug}` } };
-      const added = addedManifestErrors(manifest.raw, next);
-      if (added.length > 0) {
-        return c.json({ error: 'The skill would leave invalid project configuration', code: 'manifest_invalid', ...boundedIssues(added) }, 409);
-      }
-      manifest.raw = next;
+      const registered = registerSkill(manifest, slug);
+      if ('status' in registered) return c.json(registered.body, registered.status);
+      manifest.raw = registered.raw;
       const writes = manifestWrites(manifest);
       await commitMultipleFilesToBranch(gitProject, {
         files: [...writes.files, { path, content }],
@@ -284,6 +320,7 @@ export function registerProjectSkillsRoutes(): void {
       });
       invalidateProjectResourceConfig(projectId);
     } catch (err) {
+      if (err instanceof ManifestWriteRefusedError) throw err;
       if (err instanceof GitFileRevisionConflictError) {
         return c.json({ error: err.message }, 409);
       }
@@ -303,4 +340,119 @@ export function registerProjectSkillsRoutes(): void {
     return c.json({ ok: true as const, slug, path }, 201);
   },
 );
+}
+
+type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
+
+/**
+ * The skill registry of `manifest` with `slug` added at `skills/<slug>`, or
+ * the answer that refuses it: 409 `skill_exists`, 409 `manifest_invalid`.
+ */
+function registerSkill(manifest: { raw: Record<string, unknown> }, slug: string): { raw: Record<string, unknown> } | { status: 409; body: Record<string, unknown> } {
+  const registry = manifest.raw.skills;
+  const skills = registry && typeof registry === 'object' && !Array.isArray(registry) ? (registry as Record<string, unknown>) : {};
+  if (slug in skills) return { status: 409, body: { error: `A skill named "${slug}" already exists`, code: 'skill_exists' } };
+  const next = { ...manifest.raw, skills: { ...skills, [slug]: `skills/${slug}` } };
+  const added = addedManifestErrors(manifest.raw, next);
+  if (added.length > 0) return { status: 409, body: { error: 'The skill would leave invalid project configuration', code: 'manifest_invalid', ...boundedIssues(added) } };
+  return { raw: next };
+}
+
+/**
+ * The manifest a skill write on the config volume edits, or the answer to a
+ * read that failed, as the agent routes answer it: a database error and an
+ * outage go to the global handler (the generic 500, 503
+ * `config_volume_unavailable`); a version with no kortix.yaml is 409
+ * `config_volume_no_manifest`; a storage refusal keeps its status and code.
+ */
+async function manifestForVolumeSkillWrite(c: Context<AppEnv>, loaded: LoadedProject, writer: ConfigWriterRef) {
+  try {
+    // Through the open held change of the writer's session, when it has one: its next edit carries both.
+    return await loadManifestForEdit(loaded.row, undefined, { rethrowReadErrors: true, heldFor: writer });
+  } catch (error) {
+    rethrowDatabaseError(error);
+    rethrowConfigVolumeUnavailable(error);
+    const refused = manifestReadRefusal(error);
+    if (refused) return c.json(refused.body, refused.status);
+    return c.json({ error: (error as Error).message || 'failed to read manifest', code: 'manifest_read' }, 400);
+  }
+}
+
+/**
+ * A skill create on a workspace served from its config volume: the slug
+ * check, the registration and the SKILL.md read and saved at the version the
+ * manifest was read at (`saveConfigChange`). The answers are the git path's.
+ */
+async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, skill: CreateSkillInput, slug: string, path: string) {
+  const writer = requestConfigWriter(c, loaded.row.accountId);
+  const manifest = await manifestForVolumeSkillWrite(c, loaded, writer);
+  if (manifest instanceof Response) return manifest;
+  if (!isVolumeVersion(manifest.commit)) return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
+  const reader = await configReaderAt(loaded.row, manifest.commit);
+  try {
+    await reader.readFile(path);
+    return c.json({ error: `A skill named "${slug}" already exists`, code: 'skill_exists' }, 409);
+  } catch (err) {
+    rethrowDatabaseError(err);
+    rethrowConfigVolumeUnavailable(err);
+    if (!isRepoFileNotFoundError(err)) {
+      return c.json({ error: `Failed to read the workspace config: ${(err as Error).message || String(err)}`, code: 'repo_read' }, 502);
+    }
+  }
+  const registered = registerSkill(manifest, slug);
+  if ('status' in registered) return c.json(registered.body, registered.status);
+  manifest.raw = registered.raw;
+  const writes = manifestWrites(manifest);
+  const saved = await saveConfigChange(writer, loaded.row, {
+    files: [...writes.files, { path, content: renderSkillMarkdown(skill) }],
+    removes: writes.deletes,
+    base: manifest.commit,
+    message: `feat: add skill ${slug}`,
+    heldRead: manifest.held ?? null,
+  }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
+  // Held for a person (P4.4): nothing was saved.
+  if (saved.held) return c.json({ ok: true as const, slug, path, ...saved.body }, 202);
+  if (!saved.ok) return c.json(saved.body, saved.status);
+  invalidateProjectResourceConfig(loaded.row.projectId);
+  return c.json({ ok: true as const, slug, path }, 201);
+}
+
+/**
+ * A skill removal on a workspace served from its config volume: the plan is
+ * made from the files of the version the manifest was read at, and saved on
+ * it (`saveConfigChange`). `commitSha` is the new version id.
+ */
+async function removeSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, folder: string) {
+  const writer = requestConfigWriter(c, loaded.row.accountId);
+  const manifest = await manifestForVolumeSkillWrite(c, loaded, writer);
+  if (manifest instanceof Response) return manifest;
+  if (!isVolumeVersion(manifest.commit)) return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
+  const files = await (await configReaderAt(loaded.row, manifest.commit)).listFiles();
+  let plan;
+  try {
+    plan = planSkillRemoval(manifest.raw, files.map((file) => file.path), folder);
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
+  }
+  const added = addedManifestErrors(manifest.raw, plan.raw);
+  if (added.length > 0) return c.json({ error: 'Removal would leave invalid project configuration', ...boundedIssues(added) }, 409);
+  manifest.raw = plan.raw;
+  const writes = manifestWrites(manifest);
+  // The manifest and every file it imports: a volume read carries no blob revisions, so `alsoExpect` is empty there.
+  const configFiles = [manifest.path, ...(manifest.imports?.files ?? []).map((file) => file.path), ...writes.alsoExpect.map((file) => file.path)];
+  if (configFiles.some((path) => path?.startsWith(`${folder}/`))) {
+    return c.json({ error: 'Skill folder contains manifest configuration' }, 409);
+  }
+  const saved = await saveConfigChange(writer, loaded.row, {
+    files: writes.files,
+    removes: [...plan.deletes, ...writes.deletes],
+    base: manifest.commit,
+    message: `chore: remove project skill ${folder}`,
+    heldRead: manifest.held ?? null,
+  }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
+  // Held for a person (P4.4): nothing was saved, so no version names the removal (`commitSha` is empty).
+  if (saved.held) return c.json({ ok: true as const, commitSha: '' as const, removed: plan.deletes, ...saved.body }, 202);
+  if (!saved.ok) return c.json(saved.body, saved.status);
+  invalidateProjectResourceConfig(loaded.row.projectId);
+  return c.json({ ok: true as const, commitSha: saved.version.id, removed: plan.deletes }, 200);
 }

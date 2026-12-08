@@ -2,7 +2,7 @@
 
 import { getPublicArtifact, type ArtifactDetail } from '@kortix/sdk';
 import { useArtifact } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, BrowserIcon, FileTextIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, BrowserIcon, FileIcon, FileTextIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { useLocalizedUiCatalog } from '../i18n/ui-catalog/use-localized-ui-catalog';
@@ -10,24 +10,28 @@ import { Button } from '../primitives/button';
 import Hint from '../primitives/hint';
 import { Skeleton } from '../primitives/skeleton';
 import { useUiComponents, useUiRouter } from '../providers/ui-provider';
-import { ArtifactFrame } from './artifact-frame';
+import { ArtifactFileThumbnail, ArtifactFileView } from './artifact-file-view';
+import { ArtifactFrame, SLIDE_STAGE } from './artifact-frame';
 import { artifactFrameKey, parseArtifactUrl } from './frame-policy';
 
 const COPY = {
-  open: 'Open',
   openArtifact: 'Open in Artifacts',
   close: 'Close',
-  doc: 'Doc',
-  page: 'Page',
   unavailable: 'This artifact is not available to you.',
 } as const;
 
-const TYPE_ICON = { doc: FileTextIcon, html: BrowserIcon } as const;
+const TYPE_ICON = { doc: FileTextIcon, html: BrowserIcon, file: FileIcon } as const;
 
-/** What a session needs to show an artifact: its title, type and a page to frame. */
+/** What a session needs to show an artifact: its title, type and a page to frame (or a file to open). */
 interface ShownArtifact {
   title: string;
-  type: 'doc' | 'html';
+  type: 'doc' | 'html' | 'file';
+  /** `slides` lays an HTML deck out at 1920 × 1080. */
+  kind?: string;
+  /** The file a `file` artifact opens, under `src`. */
+  entry?: string;
+  /** The artifact's `updated_at`: a save shows the new bytes. */
+  revision: string;
   src: string;
   frameKey: string;
   /** The app viewer (editor for a doc), when the artifact belongs to a project. */
@@ -49,7 +53,7 @@ function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed
         if (!live) return;
         if (!a) return setShared({ artifact: null, failed: true });
         setShared({
-          artifact: { title: a.title, type: a.type, src: a.content_url, frameKey: `artifact:${a.artifact_id}:${a.updated_at}`, href: null },
+          artifact: { title: a.title, type: a.type, kind: a.kind, entry: a.entry, src: a.content_url, revision: a.updated_at, frameKey: `artifact:${a.artifact_id}:${a.updated_at}`, href: null },
           failed: false,
         });
       })
@@ -67,7 +71,10 @@ function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed
     artifact: {
       title: detail.title,
       type: detail.type,
+      kind: detail.kind,
+      entry: detail.entry,
       src: detail.version.view_url,
+      revision: detail.updated_at,
       frameKey: artifactFrameKey(detail),
       href: `/workspaces/${detail.project_id}/artifacts/${detail.artifact_id}`,
     },
@@ -82,51 +89,34 @@ function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed
  * the viewer cannot open (no access, flag off) renders `fallback` instead.
  */
 export function ShowArtifactCard({ url, fallback }: { url: string; fallback: React.ReactNode }) {
-  const copy = useLocalizedUiCatalog(COPY);
   const { artifact, failed } = useShownArtifact(url);
   if (failed) return <>{fallback}</>;
-  const Icon = artifact ? TYPE_ICON[artifact.type] : FileTextIcon;
+  // The show card around this already names the artifact in its header, so
+  // this is only the page itself: one card, never a card inside a card.
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
+      aria-label={artifact?.title}
       data-testid="show-artifact-card"
-      className="group border-border bg-card hover:border-foreground/20 flex w-full max-w-xl flex-col overflow-hidden rounded-lg border text-left transition-colors"
+      className="bg-muted relative block aspect-[16/9] w-full overflow-hidden"
     >
-      <span className="bg-muted relative block aspect-[16/9] w-full overflow-hidden border-b">
-        {artifact ? (
-          <ArtifactFrame
-            preview
-            // Its own frame: the chat card keeps its preview while the panel shows the artifact.
-            frameKey={`${artifact.frameKey}:chat`}
-            src={artifact.src}
-            title={artifact.title}
-            className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
-          />
-        ) : null}
-      </span>
-      <span className="flex items-center gap-3 p-3">
-        <span className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-md">
-          <Icon className="text-muted-foreground size-4" />
-        </span>
-        <span className="min-w-0 flex-1">
-          {/* While the detail loads, lines in the shape of the title and the type: never a blank card. */}
-          {artifact ? (
-            <span className="text-foreground block truncate text-sm font-medium">{artifact.title}</span>
-          ) : (
-            <Skeleton className="my-0.5 h-4 w-40 max-w-full" />
-          )}
-          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            {artifact ? (
-              <span>{artifact.type === 'doc' ? copy.doc : copy.page}</span>
-            ) : (
-              <Skeleton className="my-0.5 h-3 w-16" />
-            )}
-          </span>
-        </span>
-        <span className="text-muted-foreground group-hover:text-foreground shrink-0 text-xs font-medium transition-colors">{copy.open}</span>
-      </span>
+      {artifact?.type === 'file' && artifact.entry ? (
+        <ArtifactFileThumbnail viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} className="absolute inset-0" />
+      ) : artifact ? (
+        <ArtifactFrame
+          preview
+          // Its own frame: the chat card keeps its preview while the panel shows the artifact.
+          frameKey={`${artifact.frameKey}:chat`}
+          src={artifact.src}
+          title={artifact.title}
+          stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+          className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
+        />
+      ) : (
+        <Skeleton className="absolute inset-0 rounded-none" />
+      )}
     </a>
   );
 }
@@ -168,8 +158,18 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
         </Hint>
       </div>
       <div className="bg-muted relative min-h-0 flex-1">
-        {artifact ? (
-          <ArtifactFrame frameKey={artifact.frameKey} src={artifact.src} title={artifact.title} className="absolute inset-0 size-full border-0" />
+        {artifact?.type === 'file' && artifact.entry ? (
+          <div className="absolute inset-0">
+            <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
+          </div>
+        ) : artifact ? (
+          <ArtifactFrame
+            frameKey={artifact.frameKey}
+            src={artifact.src}
+            title={artifact.title}
+            stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+            className="absolute inset-0 size-full border-0"
+          />
         ) : failed ? (
           <p className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : null}

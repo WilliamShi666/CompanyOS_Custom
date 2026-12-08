@@ -31,8 +31,10 @@ import { PROJECT_GIT_AUTH_SECRET_NAME, ProjectGitConnectionRow, ProjectGitCreden
 import { normalizeJsonObject } from '../../shared/json';
 import type { GitPrincipal } from '../../git-proxy/ref-policy';
 import {
-  workspaceMetadataAllowsRepositoryAccess,
+  SESSION_REPOSITORY_ACCESS_DENIED_HINT,
+  SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
 } from './session-workspace-access';
+import { refreshSessionRepositoryAccess } from './session-repository-access';
 import { repositoryGeneration } from './repository-generation';
 import { logger } from '../../lib/logger';
 import {
@@ -892,6 +894,18 @@ export async function resolveProjectGitAuth(project: ProjectRow): Promise<Projec
     }
   }
 
+  if (connection?.authMethod === 'oauth') {
+    const metadata = normalizeJsonObject(connection.metadata);
+    const { hosting_connection_id: connectionId, hosting_project_id: projectId, hosting_account_id: accountId } = metadata;
+    if (typeof connectionId !== 'string' || typeof projectId !== 'string' || typeof accountId !== 'string' ||
+        !['github', 'gitlab', 'bitbucket'].includes(remote.provider)) return { authSource: 'none', reason: 'no_credential' };
+    const { resolveGitHostingCredential, gitHostingProviders } = await import('../git-hosting');
+    const provider = gitHostingProviders.find(value => value === remote.provider);
+    if (!provider) return { authSource: 'none', reason: 'no_credential' };
+    const token = await resolveGitHostingCredential({ projectId, accountId, provider, connectionId });
+    return { auth: { token, source: 'project_credential' }, authSource: 'project_credential' };
+  }
+
   if (remote.authMethod === 'project_credential') {
     const credential = await getProjectGitCredential(project.projectId, remote.provider);
     if (credential) {
@@ -1290,6 +1304,8 @@ async function authorizeGitProxyUncached(
           sessionId: projectSessions.sessionId,
           branchName: projectSessions.branchName,
           sessionMetadata: projectSessions.metadata,
+          agentName: projectSessions.agentName,
+          createdBy: projectSessions.createdBy,
         })
         .from(projectSessions)
         .where(
@@ -1300,11 +1316,24 @@ async function authorizeGitProxyUncached(
           ),
         )
         .limit(1);
-      if (!sessionRow || !workspaceMetadataAllowsRepositoryAccess(sessionRow.sessionMetadata)) {
+      if (
+        !sessionRow ||
+        !(await refreshSessionRepositoryAccess(
+          {
+            sessionId: sessionRow.sessionId,
+            projectId,
+            accountId: result.accountId,
+            agentName: sessionRow.agentName ?? null,
+            createdBy: sessionRow.createdBy ?? null,
+            metadata: sessionRow.sessionMetadata,
+          },
+          { only: 'grant' },
+        ))
+      ) {
         return {
           ok: false,
           status: 403,
-          message: 'session workspace does not allow repository access',
+          message: `${SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE}: ${SESSION_REPOSITORY_ACCESS_DENIED_HINT}`,
         };
       }
       if (!sessionRow.branchName) {
@@ -1383,6 +1412,8 @@ async function authorizeGitProxyUncached(
           sessionId: projectSessions.sessionId,
           branchName: projectSessions.branchName,
           sessionMetadata: projectSessions.metadata,
+          agentName: projectSessions.agentName,
+          createdBy: projectSessions.createdBy,
         })
         .from(sessionSandboxes)
         .innerJoin(
@@ -1403,8 +1434,20 @@ async function authorizeGitProxyUncached(
       if (!sandbox) {
         return { ok: false, status: 403, message: 'sandbox token is not scoped to this workspace' };
       }
-      if (!workspaceMetadataAllowsRepositoryAccess(sandbox.sessionMetadata)) {
-        return { ok: false, status: 403, message: 'sandbox workspace does not allow Git access' };
+      if (
+        !(await refreshSessionRepositoryAccess(
+          {
+            sessionId: sandbox.sessionId,
+            projectId,
+            accountId: result.accountId,
+            agentName: sandbox.agentName ?? null,
+            createdBy: sandbox.createdBy ?? null,
+            metadata: sandbox.sessionMetadata,
+          },
+          { only: 'grant' },
+        ))
+      ) {
+        return { ok: false, status: 403, message: `sandbox workspace does not allow Git access: ${SESSION_REPOSITORY_ACCESS_DENIED_HINT}` };
       }
       // A session's git authority is its own branch and nothing else — see
       // git-proxy/ref-policy.ts. Refuse rather than widen if the row somehow
@@ -1617,7 +1660,7 @@ export async function resolveProjectGitAccessById(projectId: string): Promise<{
 
 // GET /v1/projects/:projectId/sandboxes
 // Available templates for this project: platform default + any `sandbox:`
-// `templates:` entries from kortix.yaml. Each row includes its live Daytona
+// `templates:` entries from kortix.yaml. Each row includes its live provider
 // state so the picker can show "ready" / "building" / "missing" at a glance.
 
 export function parseGitHubRepoUrl(repoUrl: string): { owner: string; repo: string } | null {

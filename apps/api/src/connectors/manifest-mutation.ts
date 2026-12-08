@@ -3,9 +3,16 @@ import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { syncProjectConnectors, type SyncResult } from './sync';
 import { commitManifest, loadManifestForEdit } from '../projects/lib/triggers';
+import { manifestReadRefusal, rethrowConfigVolumeUnavailable, routeRefusalOf, type ConfigWriterRef } from '../projects/surface';
+import { rethrowDatabaseError } from '../shared/database-errors';
 
 export type ManifestMutationResult =
-  | { ok: true; commitMessage: string | null }
+  | {
+      ok: true;
+      commitMessage: string | null;
+      /** The writer of this attempt's save, when a route check of the mutation changed it (`heldOnDenial`). */
+      writer?: ConfigWriterRef;
+    }
   | {
       ok: false;
       error: string;
@@ -56,13 +63,23 @@ export async function mutateManifestWithRetry(
   project: ManifestProject,
   operation: string,
   mutate: (manifest: EditableManifest) => ManifestMutationResult | Promise<ManifestMutationResult>,
+  /** Who writes: a manifest read from the config volume is saved there as this writer (`commitManifest`). */
+  writer?: ConfigWriterRef,
 ): Promise<ManifestCommitResult> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await manifestRetry.sleep(Math.floor(50 * attempt * (1 + Math.random())));
     let manifest: EditableManifest;
     try {
-      manifest = await loadManifestForEdit(project);
+      // An agent session with an open held config change edits its held copy (P4.4): its save joins that change.
+      manifest = await loadManifestForEdit(project, undefined, writer ? { heldFor: writer } : undefined);
     } catch (error) {
+      // A database error answers the generic 500 (the global handler): its message holds the statement and its parameters (KRTX-3422).
+      rethrowDatabaseError(error);
+      // A config volume outage answers its 503 (the global handler), never a 400 "cannot read".
+      rethrowConfigVolumeUnavailable(error);
+      // Any other failed volume read keeps its status and code: never a retry, never a save.
+      const refused = manifestReadRefusal(error);
+      if (refused) return { ok: false, error: refused.body.error, status: refused.status, code: refused.body.code, body: refused.body };
       return {
         ok: false,
         error: (error as Error).message || 'failed to read manifest',
@@ -72,12 +89,24 @@ export async function mutateManifestWithRetry(
 
     const change = await mutate(manifest);
     if (!change.ok) return change;
-    if (change.commitMessage === null) return { ok: true };
+    const attemptWriter = change.writer ?? writer;
+    if (change.commitMessage === null) {
+      // Nothing to hold: a route check that refused the writer answers its 403.
+      const refused = routeRefusalOf(attemptWriter);
+      if (refused) throw refused;
+      return { ok: true };
+    }
 
-    const committed = await commitManifest(project, manifest, change.commitMessage);
+    const committed = await commitManifest(project, manifest, change.commitMessage, attemptWriter);
     const result: ManifestCommitResult =
       'error' in committed
-        ? { ok: false, error: committed.error, status: committed.status }
+        ? {
+            ok: false,
+            error: committed.error,
+            status: committed.status,
+            ...(committed.code ? { code: committed.code } : {}),
+            ...(committed.body ? { body: committed.body } : {}),
+          }
         : { ok: true };
     if (!isRevisionConflict(result)) return result;
     if (attempt === MAX_ATTEMPTS - 1) {
@@ -109,10 +138,12 @@ export async function mutateProjectConnectorManifest(
   mutate: (manifest: EditableManifest) => ManifestMutationResult,
   /** The one connector the edit touches: only it is synced. Omit to sync all. */
   onlySlug?: string,
+  /** Who writes (`mutateManifestWithRetry`). */
+  writer?: ConfigWriterRef,
 ): Promise<CrudResult> {
   const row = await loadRow(projectId);
   if (!row) return { ok: false, error: 'project not found', status: 404 };
-  const result = await mutateManifestWithRetry(row, operation, mutate);
+  const result = await mutateManifestWithRetry(row, operation, mutate, writer);
   if (!result.ok) return result;
   const sync = await syncProjectConnectors(projectId, accountId, onlySlug ? { onlySlugs: new Set([onlySlug]) } : {});
   return { ok: true, sync };

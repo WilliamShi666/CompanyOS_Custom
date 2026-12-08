@@ -37,6 +37,12 @@ export const RESIDENTIAL_PROXY_PLATINUM_ONLY_MESSAGE =
   `${RESIDENTIAL_PROXY_PREFIX}This sandbox template asks for a residential IP, which runs on Platinum only, and this session's sandbox provider is not Platinum, so it did not start. ` +
   'Switch the sandbox provider to Platinum, or turn off residential_proxy in the sandbox template.';
 
+/** An environment's `network` restricts egress: only a provider that enforces it outside the box may run it. */
+const NETWORK_POLICY_PREFIX = '[network-policy] ';
+export const NETWORK_POLICY_PLATINUM_ONLY_MESSAGE =
+  `${NETWORK_POLICY_PREFIX}This agent's environment restricts its network, which only Platinum enforces, and this session's sandbox provider is not Platinum, so it did not start. ` +
+  'Switch the sandbox provider to Platinum, or remove `network` from the environment.';
+
 export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
   'The sandbox provider is at capacity right now. Try again in a minute.';
 
@@ -108,7 +114,7 @@ const GIT_AUTH_PATTERN =
  * check, plus the other policy throws (invalid consumer, missing policy, non-exact host).
  *
  * There is no longer a PROVIDER capability gap to distinguish it from: one mechanism serves
- * platinum and daytona alike, so
+ * every provider, so
  * the `unsupported-secret-delivery` category is never produced. It stays on the wire contract
  * because sandbox rows written before this change still carry it.
  */
@@ -172,6 +178,9 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
   if (rawMessage.startsWith(RESIDENTIAL_PROXY_PREFIX)) {
     return failure('sandbox-provider', rawMessage, rawMessage.slice(RESIDENTIAL_PROXY_PREFIX.length), false);
+  }
+  if (rawMessage.startsWith(NETWORK_POLICY_PREFIX)) {
+    return failure('sandbox-provider', rawMessage, rawMessage.slice(NETWORK_POLICY_PREFIX.length), false);
   }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
   const isOrgPoolExhausted = !isStorageFull && ORG_POOL_EXHAUSTED_PATTERN.test(rawMessage);

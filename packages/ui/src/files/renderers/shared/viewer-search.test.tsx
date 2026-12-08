@@ -18,7 +18,6 @@ for (const [path, names] of Object.entries({
   '../../../primitives/button': ['Button'],
   '../../../primitives/input': ['Input'],
   '../../../primitives/popover': ['Popover', 'PopoverContent', 'PopoverTrigger'],
-  '../../../primitives/tooltip': ['Tooltip', 'TooltipContent', 'TooltipTrigger', 'TooltipProvider'],
   '../../../primitives/select': [
     'Select',
     'SelectContent',
@@ -47,6 +46,11 @@ for (const [path, names] of Object.entries({
   './viewer-copy-menu': ['ViewerCopyMenu'],
 }))
   mock.module(path, () => Object.fromEntries(names.map((name) => [name, host(name)])));
+// `Hint` reads the tooltip group through a hook, not a component.
+mock.module('../../../primitives/tooltip', () => ({
+  ...Object.fromEntries(['Tooltip', 'TooltipContent', 'TooltipTrigger', 'TooltipProvider'].map((name) => [name, host(name)])),
+  useInTooltipGroup: () => true,
+}));
 mock.module('../../../i18n', () => ({
   useTranslations: () => Object.assign((s: string) => s, { raw: (s: string) => s }),
 }));

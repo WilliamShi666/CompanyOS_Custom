@@ -132,8 +132,16 @@ export function reservedEnvNameReason(name: string): string | null {
   return null;
 }
 
-/** `change_request`: a merged change request of the project fires it (`filter.base` names the branch). */
-export const TRIGGER_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request'] as const;
+/**
+ * `change_request`: a merged change request of the project fires it (`filter.base` names the branch).
+ * `log`: an event of the workspace event log fires it (`on: { event: <type glob> }`).
+ */
+export const TRIGGER_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request', 'log'] as const;
+
+/** At most this many type globs on one `type: log` trigger. */
+export const LOG_TRIGGER_MAX_PATTERNS = 20;
+/** A type, source or subject glob: lower-case type characters, `:` and `/` for sources and subjects, and `*`. */
+export const LOG_TRIGGER_GLOB_RE = /^[A-Za-z0-9_.:\/@*-]{1,200}$/;
 
 /** What a `type: monitor` entry answers since the monitor box was removed. */
 export const MONITOR_REMOVED_MESSAGE =
@@ -203,7 +211,6 @@ export function formatDurationSeconds(seconds: number): string {
 // by apps/api/src/__tests__/unit-connectors-parse.test.ts. `computer` is
 // deliberately absent: it is synth-only and never written to a manifest.
 export const CONNECTOR_PROVIDERS = [
-  'pipedream',
   'composio',
   'mcp',
   'openapi',
@@ -211,6 +218,8 @@ export const CONNECTOR_PROVIDERS = [
   'graphql',
   'http',
   'channel',
+  // A workspace App that serves the connector contract (`GET /kortix/connector`): its own actions and events.
+  'app',
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 export const CONNECTOR_AUTH_TYPES = [
@@ -292,6 +301,31 @@ export function isGrantableKortixPermission(action: string): boolean {
   return GRANTABLE_KORTIX_PERMISSIONS.includes(toLegacyAction(action));
 }
 
+/** Terminal groups in canonical workspace spelling, legacy spelling, and project shorthand.
+ * Only registered, agent-grantable leaves participate; a dot is a segment boundary.
+ */
+const PERMISSION_NAMES = GRANTABLE_KORTIX_PERMISSIONS.flatMap((action) => [
+  action, toWorkspaceAction(action), ...(action.startsWith('project.') ? [action.slice(8)] : []),
+]);
+export const KORTIX_PERMISSION_GROUPS: readonly string[] = [...new Set(PERMISSION_NAMES.flatMap((action) => {
+  const segments = action.split('.');
+  return segments.slice(1).map((_, index) => `${segments.slice(0, index + 1).join('.')}.*`);
+}))].sort();
+
+export function isKortixPermissionGroup(value: string): boolean {
+  return KORTIX_PERMISSION_GROUPS.includes(value);
+}
+
+/** Resolve a valid group against today's registry, never against arbitrary input actions. */
+export function expandKortixPermissionGroup(value: string): readonly string[] {
+  if (!isKortixPermissionGroup(value)) return [];
+  const prefix = value.slice(0, -1);
+  return GRANTABLE_KORTIX_PERMISSIONS.filter((action) =>
+    [action, toWorkspaceAction(action), ...(action.startsWith('project.') ? [action.slice(8)] : [])]
+      .some((name) => name.startsWith(prefix)),
+  );
+}
+
 /**
  * Actions removed from the enforcement catalog (IAM dead-catalog cleanup,
  * 2026-07) but that older project manifests may still list under
@@ -335,8 +369,8 @@ export const DEPRECATED_KORTIX_PERMISSION_ALIASES: Readonly<Record<string, reado
  */
 export const RETIRED_KORTIX_PERMISSIONS: readonly string[] = ['project.room.read', 'project.room.write', 'project.artifact.comment', 'workspace.artifact.comment'];
 
-/** Kortix skills retired with their feature. An agent that still grants one validates with a warning. `kortix-rooms`: Rooms, removed 2026-11. `kortix-marketplace`: the marketplace, removed 2026-11-20. */
-export const RETIRED_KORTIX_SKILL_NAMES: readonly string[] = ['kortix-rooms', 'kortix-marketplace'];
+/** Kortix skills retired with their feature. An agent that still grants one validates with a warning. `kortix-rooms`: Rooms, removed 2026-11. `kortix-marketplace`: the marketplace, removed 2026-11-20. `kortix-calendar`: the calendar, removed 2026-12-04. `kortix-session-browser`: merged into kortix-browser-accounts with the Platinum browser flag, 2026-12-05. */
+export const RETIRED_KORTIX_SKILL_NAMES: readonly string[] = ['kortix-rooms', 'kortix-marketplace', 'kortix-calendar', 'kortix-session-browser'];
 
 export const LEGACY_TOLERATED_KORTIX_PERMISSIONS: readonly string[] = [
   'project.session.exec',
@@ -505,7 +539,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-cli',
   'kortix-apps',
   'kortix-artifacts',
-  'kortix-calendar',
+  'kortix-browser-accounts',
   'kortix-channel-memory',
   'kortix-chrome',
   'kortix-computer',
@@ -513,17 +547,21 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-design',
   'kortix-drives',
   'kortix-evals',
+  'kortix-events',
   'kortix-genui',
   'kortix-goals',
   'kortix-harness-refinement',
   'kortix-memory',
+  'kortix-my-kortix',
   'kortix-onboarding',
+  'kortix-payments',
   'kortix-program-agents',
   'kortix-slack',
   'kortix-system',
   'kortix-teams',
   'kortix-ui',
   'kortix-user-memory',
+  'kortix-vault',
 ] as const;
 /** The prefix only Kortix skills use. */
 export const KORTIX_SKILL_PREFIX = 'kortix-';

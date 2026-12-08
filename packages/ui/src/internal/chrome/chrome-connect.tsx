@@ -115,9 +115,20 @@ export function ChromeButtonMark() {
   return <BrowserLogoTile brand="chrome" className="size-5 shrink-0 ring-0" iconClassName="size-3.5" />;
 }
 
-function StepTile({ done, icon: StepIcon, brand }: { done: boolean; icon: Icon; brand?: string }) {
-  // The last step shows the connected browser's own mark.
-  if (done && brand) return <BrowserLogoTile brand={brand} className="size-10" />;
+function StepTile({
+  done,
+  icon: StepIcon,
+  brand,
+  showBrand = false,
+}: {
+  done: boolean;
+  icon: Icon;
+  brand?: string;
+  showBrand?: boolean;
+}) {
+  // The last step shows the connected browser's own mark; the "open in
+  // Chrome" step shows Chrome's before anything is done.
+  if (brand && (done || showBrand)) return <BrowserLogoTile brand={brand} className="size-10" />;
   return (
     <span
       className={cn(
@@ -146,12 +157,20 @@ export function ChromeOnlineDot({ online, className }: { online: boolean; classN
 }
 
 /** Copies the link that opens Settings → Kortix in Chrome, for a browser that cannot run the extension. */
-export function ChromeCopyLink({ size = 'sm', className }: { size?: 'sm' | 'lg'; className?: string }) {
+export function ChromeCopyLink({
+  size = 'sm',
+  variant = 'secondary',
+  className,
+}: {
+  size?: 'sm' | 'lg';
+  variant?: 'secondary' | 'outline';
+  className?: string;
+}) {
   const t = useTranslations('chrome');
   const { copy, copied } = useCopy({ toast: false });
   return (
     <Button
-      variant="secondary"
+      variant={variant}
       size={size}
       className={cn('gap-1.5', className)}
       onClick={async () => {
@@ -229,23 +248,33 @@ export function ChromeConnectSteps({
 }) {
   const t = useTranslations('chrome');
   const { environment, installed, signedIn, connected } = state;
-
-  if (environment === 'unsupported') {
-    return (
-      <div className="mt-auto space-y-3">
-        <p className="text-muted-foreground text-sm text-pretty">{t('unsupported')}</p>
-        {showActions ? <ChromeCopyLink size="lg" className="w-full" /> : null}
-      </div>
-    );
-  }
+  // This browser cannot run the extension (Safari, Firefox, the desktop app):
+  // the path starts one step earlier, in a browser that can, and the link to
+  // get there is the action on that step's own row.
+  const unsupported = environment === 'unsupported';
 
   const steps: {
-    key: 'install' | 'connect' | 'done';
+    key: 'open' | 'install' | 'connect' | 'done';
     icon: Icon;
     done: boolean;
     brand?: string;
+    showBrand?: boolean;
+    action?: React.ReactNode;
     description: React.ReactNode;
   }[] = [
+    ...(unsupported
+      ? [
+          {
+            key: 'open' as const,
+            icon: AppWindowIcon,
+            done: false,
+            brand: 'chrome',
+            showBrand: true,
+            action: <ChromeCopyLink />,
+            description: t('steps.open.description'),
+          },
+        ]
+      : []),
     {
       key: 'install',
       icon: PuzzlePieceIcon,
@@ -277,18 +306,20 @@ export function ChromeConnectSteps({
   return (
     <>
       <ol className="divide-border divide-y">
-        {steps.map(({ key, icon, done, brand, description }) => (
+        {steps.map(({ key, icon, done, brand, showBrand, action, description }) => (
           <li key={key} className="flex items-center gap-3 py-3">
-            <StepTile done={done} icon={icon} brand={brand} />
+            <StepTile done={done} icon={icon} brand={brand} showBrand={showBrand} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <p className="text-sm font-medium">{t(`steps.${key}.title`)}</p>
               <div className="text-muted-foreground line-clamp-2 text-xs text-pretty">{description}</div>
             </div>
+            {action ? <div className="shrink-0">{action}</div> : null}
           </li>
         ))}
       </ol>
 
-      {showActions || connected ? (
+      {/* Unsupported: the one action (copy the link) is on the first row. */}
+      {!unsupported && (showActions || connected) ? (
         <div className="mt-auto space-y-2">
           {connected ? (
             onDone ? (

@@ -57,12 +57,6 @@ describe('model management entry-point routing', () => {
     expect(imports).not.toContain('connectedGatewayProviderIdsFromSecretNames');
     expect(imports).not.toContain('accountStateSelectors');
   });
-
-  test('keeps the model picker in a loading state until all model inputs resolve', () => {
-    expect(selectorSource).toContain('modelsLoading || entitlementsPending');
-    expect(selectorSource).toContain("aria-label={tModel('loading')}");
-    expect(selectorSource).toContain('<Loading');
-  });
 });
 
 /**

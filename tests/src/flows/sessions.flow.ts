@@ -20,6 +20,7 @@ import { createDatabaseSession, fundDatabaseAccount } from '../fixtures/database
 import { seedSessionTranscript } from '../fixtures/session-transcript';
 import { openFlowDb, seedTurnSession } from '../fixtures/turn-end';
 import { lockProjectFirst } from '../fixtures/token-binding-lock';
+import { dbSsl } from "../fixtures/db-ssl";
 
 flow(
   'SESS-1',
@@ -1388,7 +1389,7 @@ flow(
 
     await ctx.step('detail reads report the persisted runtime status, including after a restart', async () => {
       const { Client } = await import('pg');
-      const database = new Client({ connectionString: ctx.env.databaseUrl ?? undefined });
+      const database = new Client({ connectionString: ctx.env.databaseUrl ?? undefined, ssl: dbSsl(ctx.env.databaseUrl) });
       await database.connect();
       try {
         await database.query(
@@ -1948,6 +1949,33 @@ flow(
     const project = await ctx.fixtures.project({ managedGit: true, seed: true });
     const owner = ctx.client.as(ctx.P.OWNER);
     let restrictedSessionId = '';
+    let restrictedExternalId = '';
+    // Only status codes and checkout state leave the sandbox. Its credential stays inside it.
+    // `git: false` skips the Git proxy: its actor check reads the session token's grant, which the next prompt re-mints.
+    const proveFromBox = async (sessionId: string, externalId: string, access: boolean, opts: { git?: boolean } = {}) => {
+      const checkGit = opts.git !== false;
+      const script = `const fs = require("node:fs");
+const expected = ${access};
+const checkout = fs.existsSync("/workspace/.git");
+if (checkout) throw new Error("a session got a checkout at boot");
+const base = process.env.KORTIX_API_URL.replace(/\\/$/, "");
+const headers = { Authorization: "Bearer " + process.env.KORTIX_TOKEN };
+const files = await fetch(base + "/projects/${project.id}/files", { headers });
+if (files.status !== (expected ? 200 : 403)) throw new Error("file status: " + files.status);
+await files.body?.cancel();
+const git = ${checkGit} ? await fetch(base + "/git/${project.id}.git/info/refs?service=git-upload-pack", { headers }) : null;
+if (git && git.status !== (expected ? 200 : 403)) throw new Error("git status: " + git.status);
+await git?.body?.cancel();
+console.log(JSON.stringify({ checkout, files: files.status, git: git ? git.status : null, branch: process.env.KORTIX_BRANCH_NAME ?? null }));`;
+      const command = `bun -e '${script.replace(/'/g, "'\\''")}'`;
+      const execution = await owner.post(`/v1/p/${externalId}/8000/kortix/env-rpc`,
+        { op: 'exec', args: { command, timeout: 30_000 } }, { timeoutMs: 40_000 });
+      execution.status(200).body().has('$.ok', true).has('$.value.exitCode', 0);
+      const proof = JSON.parse(execution.json<any>().value.stdout.trim());
+      if (proof.checkout !== false || proof.files !== (access ? 200 : 403) || proof.git !== (checkGit ? (access ? 200 : 403) : null) || proof.branch !== sessionId) {
+        throw new Error(`unexpected repository proof: ${JSON.stringify(proof)}`);
+      }
+    };
     // Repository access is decided by grants at session create: the agent's
     // project.gitops.read (and the starting person's file read). No session
     // ever gets a checkout: /workspace starts empty either way.
@@ -1984,35 +2012,17 @@ flow(
         }, { until: (body) => body.stage === 'ready' && Boolean(body.sandbox?.external_id ?? body.sandbox?.externalId),
           timeoutMs: 240_000, intervalMs: 3000, description: 'repository policy session ready' });
         const externalId = ready.sandbox.external_id ?? ready.sandbox.externalId;
-        // Only status codes and checkout state leave the sandbox. Its credential stays inside it.
-        const script = `const fs = require("node:fs");
-const expected = ${access};
-const checkout = fs.existsSync("/workspace/.git");
-if (checkout) throw new Error("a session got a checkout at boot");
-const base = process.env.KORTIX_API_URL.replace(/\\/$/, "");
-const headers = { Authorization: "Bearer " + process.env.KORTIX_TOKEN };
-const files = await fetch(base + "/projects/${project.id}/files", { headers });
-if (files.status !== (expected ? 200 : 403)) throw new Error("file status: " + files.status);
-await files.body?.cancel();
-const git = await fetch(base + "/git/${project.id}.git/info/refs?service=git-upload-pack", { headers });
-if (git.status !== (expected ? 200 : 403)) throw new Error("git status: " + git.status);
-await git.body?.cancel();
-console.log(JSON.stringify({ checkout, files: files.status, git: git.status, branch: process.env.KORTIX_BRANCH_NAME ?? null }));`;
-        const command = `bun -e '${script.replace(/'/g, "'\\''")}'`;
-        const execution = await owner.post(`/v1/p/${externalId}/8000/kortix/env-rpc`,
-          { op: 'exec', args: { command, timeout: 30_000 } }, { timeoutMs: 40_000 });
-        execution.status(200).body().has('$.ok', true).has('$.value.exitCode', 0);
-        const proof = JSON.parse(execution.json<any>().value.stdout.trim());
-        if (proof.checkout !== false || proof.files !== (access ? 200 : 403) || proof.git !== (access ? 200 : 403) || proof.branch !== sessionId) {
-          throw new Error(`unexpected repository proof: ${JSON.stringify(proof)}`);
-        }
+        if (!access) restrictedExternalId = externalId;
+        await proveFromBox(sessionId, externalId, access);
       });
     }
-    await ctx.step('widening the agent grant leaves its existing restricted session restricted', async () => {
+    await ctx.step('widening the agent grant gives its existing restricted session repository access, with no new session: from inside the same box the files answer 200, and the session stores repository_access=true', async () => {
+      // The loop above left `kortix` holding project.gitops.read.
+      await proveFromBox(restrictedSessionId, restrictedExternalId, true, { git: false });
       const read = await owner.get('/v1/workspaces/:projectId/sessions/:sessionId', {
         params: { projectId: project.id, sessionId: restrictedSessionId },
       });
-      read.status(200).body().has('$.metadata.repository_access', false).has('$.metadata.workspace_mode', 'runtime');
+      read.status(200).body().has('$.metadata.repository_access', true).has('$.metadata.workspace_mode', 'branch');
     });
   },
 );
@@ -3016,7 +3026,7 @@ flow(
     const start = (sessionId: string) => owner.post('/v1/workspaces/:projectId/sessions/:sessionId/start', {}, { params: { projectId: project.id, sessionId } });
     const seed = async (
       sessionStatus: 'provisioning' | 'failed',
-      sandbox: { provider: 'platinum' | 'daytona'; status: 'provisioning' | 'error'; metadata: Record<string, unknown>; ageMinutes?: number },
+      sandbox: { provider: 'platinum'; status: 'provisioning' | 'error'; metadata: Record<string, unknown>; ageMinutes?: number },
     ): Promise<string> => {
       const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId: team.id, userId: ctx.P.OWNER.userId! });
       ctx.track('session', sessionId, { projectId: project.id });
@@ -3106,8 +3116,8 @@ flow(
           reason: 'provider_transient_retries_exhausted',
         },
         {
-          label: 'a protected-delivery failure on a legacy Daytona row is actionable and not retryable',
-          provider: 'daytona',
+          label: 'a protected-delivery failure is actionable and not retryable',
+          provider: 'platinum',
           metadata: { initStatus: 'failed', initAttempts: 1, initMaxAttempts: 1, failureCategory: 'unsupported-secret-delivery', errorMessage: PROTECTED },
           category: 'unsupported-secret-delivery',
           message: PROTECTED,
@@ -3690,3 +3700,148 @@ flow('SESS-61', {
     response.status(409).body().has('$.code', 'git_ref_not_found').has('$.status', 409);
   });
 });
+
+// SESS-66 — a session's model changes in every lifecycle status a prompt can
+// resume (KRTX-5320). A stopped, completed or parked-failed session boots its
+// next turn from the stored row, so the model picker must store the pick there.
+// Only a deleted session refuses, with a restore hint.
+flow('SESS-66', {
+  domain: 'sessions',
+  requires: ['database'],
+  routes: [
+    'PUT /v1/workspaces/:projectId/sessions/:sessionId/model',
+    'GET /v1/workspaces/:projectId/sessions/:sessionId',
+    'DELETE /v1/workspaces/:projectId/sessions/:sessionId',
+  ],
+}, async (ctx) => {
+  const { Client } = await import('pg');
+  const databaseUrl = ctx.env.databaseUrl as string;
+  const db = new Client({ connectionString: databaseUrl, ssl: /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: false } });
+  await db.connect();
+  const team = await ctx.fixtures.team({ name: ctx.fixtures.name('sess-62') });
+  const project = await team.project();
+  await fundDatabaseAccount(ctx.env, team.id);
+  const owner = ctx.client.as(ctx.P.OWNER);
+  const seed = async (status: 'stopped' | 'completed' | 'failed'): Promise<string> => {
+    const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId: team.id, userId: ctx.P.OWNER.userId! });
+    ctx.track('session', sessionId, { projectId: project.id });
+    await db.query('UPDATE kortix.project_sessions SET status = $2 WHERE session_id = $1', [sessionId, status]);
+    return sessionId;
+  };
+  const setModel = (sessionId: string, model: string) =>
+    owner.put('/v1/workspaces/:projectId/sessions/:sessionId/model', { model }, { params: { projectId: project.id, sessionId } });
+  const storedModel = async (sessionId: string) =>
+    (await owner.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } })).status(200).json<any>().metadata?.model;
+  try {
+    for (const status of ['stopped', 'completed', 'failed'] as const) {
+      await ctx.step(`a ${status} session takes two model changes in a row; each is stored for its next boot`, async () => {
+        const sessionId = await seed(status);
+        for (const model of ['claude-agent/haiku', 'claude-agent/sonnet']) {
+          (await setModel(sessionId, model)).status(200).body()
+            .has('$.model', model)
+            .has('$.applied_live', false)
+            .has('$.detail', 'stored — applies when the sandbox next starts');
+          const stored = await storedModel(sessionId);
+          if (stored !== model) throw new Error(`a ${status} session stored ${stored}, not ${model}`);
+        }
+      });
+    }
+
+    await ctx.step('a deleted session refuses → 409 SESSION_DELETED with a restore hint, and keeps its model', async () => {
+      const sessionId = await seed('stopped');
+      (await setModel(sessionId, 'claude-agent/haiku')).status(200);
+      (await owner.del('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } })).status(200);
+      (await setModel(sessionId, 'claude-agent/sonnet')).status(409).body()
+        .has('$.code', 'SESSION_DELETED')
+        .has('$.error', 'session is deleted — restore it to change its model');
+      const row = await db.query<{ model: string | null }>("SELECT metadata->>'model' AS model FROM kortix.project_sessions WHERE session_id = $1", [sessionId]);
+      if (row.rows[0]?.model !== 'claude-agent/haiku') throw new Error(`the refused change wrote the deleted session: ${row.rows[0]?.model}`);
+    });
+  } finally {
+    await db.end();
+  }
+});
+
+/**
+ * SESS-69 — the browser's steps of a prompt's speed record. The route adds
+ * only the client steps, only to a record the caller's own prompt started.
+ */
+flow(
+  'SESS-69',
+  {
+    domain: 'sessions',
+    requires: ['database'],
+    routes: ['POST /v1/workspaces/:projectId/sessions/:sessionId/prompt-timings'],
+  },
+  async (ctx) => {
+    const db = await openFlowDb(ctx.env);
+    const team = await ctx.fixtures.team();
+    const project = await team.project();
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const sessionId = await createDatabaseSession(ctx.env, {
+      projectId: project.id,
+      accountId: team.id,
+      userId: ctx.P.OWNER.userId!,
+      visibility: 'project',
+    });
+    ctx.track('session', sessionId, { projectId: project.id });
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const asMember = ctx.client.as(member);
+    const params = { projectId: project.id, sessionId };
+    const path = '/v1/workspaces/:projectId/sessions/:sessionId/prompt-timings';
+    const messageId = `msg_sess68_${crypto.randomUUID().slice(0, 8)}`;
+    const key = `${sessionId}:${messageId}`;
+    const record = async () =>
+      (await db.query<{ steps: Record<string, number>; emitted: boolean }>(
+        'SELECT steps, emitted_at IS NOT NULL AS emitted FROM kortix.session_timings WHERE key = $1',
+        [key],
+      )).rows[0];
+    try {
+      // The owner's prompt from a web browser; its turn already ended (the box's and the API's steps are in).
+      await db.query(
+        `INSERT INTO kortix.session_timings (kind, key, project_id, session_id, message_id, started_at, steps, facts, completed_at)
+         VALUES ('prompt', $1, $2, $3, $4, now() - interval '5 seconds',
+                 '{"queue_ms": 10, "model_first_byte_ms": 900}'::jsonb,
+                 jsonb_build_object('client', 'web', 'person', $5::text), now())`,
+        [key, project.id, sessionId, messageId, ctx.P.OWNER.userId],
+      );
+
+      await ctx.step('an anonymous caller is rejected with 401', async () => {
+        (await ctx.client.as(ctx.P.ANON).post(path, { message_id: messageId, client_visible_ms: 1 }, { params })).status(401);
+      });
+
+      await ctx.step('both message_id and first, or a step over a day, is rejected with 400', async () => {
+        (await owner.post(path, { message_id: messageId, first: true, client_visible_ms: 1 }, { params })).status(400);
+        (await owner.post(path, { client_visible_ms: 1 }, { params })).status(400);
+        (await owner.post(path, { message_id: messageId, client_visible_ms: 86_400_001 }, { params })).status(400);
+      });
+
+      await ctx.step('a member who did not send the prompt gets 404 and the record is unchanged', async () => {
+        (await asMember.post(path, { message_id: messageId, client_visible_ms: 1 }, { params })).status(404);
+        const row = await record();
+        if (row?.steps.client_visible_ms !== undefined || row?.emitted) throw new Error(`a stranger's report wrote the record: ${JSON.stringify(row)}`);
+      });
+
+      await ctx.step('an unknown message answers 404', async () => {
+        (await owner.post(path, { message_id: 'msg_unknown', client_visible_ms: 1 }, { params })).status(404);
+      });
+
+      await ctx.step("the sender's report adds the three client steps and sends the completed record", async () => {
+        (await owner.post(path, { message_id: messageId, client_send_ms: 12, client_post_ms: 140, client_visible_ms: 2_300 }, { params }))
+          .status(200)
+          .body()
+          .has('$.ok', true);
+        const row = await record();
+        const want = { queue_ms: 10, model_first_byte_ms: 900, client_send_ms: 12, client_post_ms: 140, client_visible_ms: 2_300 };
+        for (const [name, value] of Object.entries(want)) {
+          if (row?.steps[name] !== value) throw new Error(`step ${name}: got ${row?.steps[name]}, want ${value}`);
+        }
+        if (Object.keys(row?.steps ?? {}).length !== Object.keys(want).length) throw new Error(`unexpected steps: ${JSON.stringify(row?.steps)}`);
+        if (!row?.emitted) throw new Error('the completed record was not sent');
+      });
+    } finally {
+      await db.end();
+    }
+  },
+);

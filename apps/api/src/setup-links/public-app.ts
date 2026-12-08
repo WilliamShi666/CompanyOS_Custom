@@ -6,7 +6,7 @@
  * who taps the link from a Slack message on their phone must be able to fill it
  * in. Resolve returns NO secret values — only the requested field names. Submit
  * can only write the names sealed into the token, into the one project the token
- * is for. Same trust model as a magic link / a Pipedream connect URL.
+ * is for. Same trust model as a magic link / a Composio connect URL.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { requestClientKey } from '../middleware/client-ip';
@@ -16,9 +16,6 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { type Context, type Next } from 'hono';
 import { errors, json, lenientBody, makeOpenApiApp } from '../openapi';
 import { connectorAccountLandedSince, credentialExists } from '../connectors/credentials';
-import {
-  pipedreamConfigured,
-} from '../connectors/pipedream';
 import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
 import { propagateProjectSecretsToActiveSandboxes } from '../projects/lib/sandbox-env-sync';
 import {
@@ -27,7 +24,7 @@ import {
   type SessionWithheldSecrets,
 } from '../projects/lib/session-secret-reach';
 import { isValidSecretName, projectSecretsDeletedSince, writeSharedProjectSecret } from '../projects/secrets';
-import { browserLoginSavedPrompt, saveBrowserLoginsFromLink } from '../projects/surface';
+import { browserLoginSavedPrompt, saveBrowserLoginsFromLink, secretValueWriteRefusalFor } from '../projects/surface';
 import { writeWorkspaceProviderKey } from '../secrets/llm-credential-move';
 import { clearSecretAudience, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveUserIdentities } from '../projects/lib/user-identity';
@@ -40,6 +37,7 @@ import { resolveSetupLink } from './token';
 import { secretLinkSuperseded } from './mint-secret-link';
 import { watchConnectorCompletion } from './connector-completion-watch';
 import { composioConfigured, composioToolkitLogo } from '../connectors/composio';
+import { connectorIconFor } from '../connectors/connector-icons-live';
 import { connectorConnectedPrompt, notifyConnectorSession } from '../connectors/notify-session';
 import { readJsonObject } from '../shared/http-body';
 import { rethrowDatabaseError } from '../shared/database-errors';
@@ -63,7 +61,7 @@ const SecretLinkErrors = errors(400, 404, 409, 410);
 const ConnectorLinkErrors = errors(400, 404, 409, 410, 501, 502);
 
 const SecretLinkSchema = z.object({
-  scope: z.enum(['runtime', 'connector', 'browser']),
+  scope: z.enum(['runtime', 'connector', 'browser', 'provider']),
   kind: z.literal('secret'),
   project_name: z.string(),
   requester: z.object({ label: z.string().nullable() }).nullable(),
@@ -212,6 +210,9 @@ function deadSecretLinkMessage(names: string[]): string {
 setupLinksPublicApp.openapi(createRoute({
   method: 'get',
   path: '/secret/{token}',
+  operationId: 'setup_links.secret.get',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'human',
   tags: ['setup-links'],
   summary: 'Read what a secret setup link asks for',
   request: { params: TokenParams },
@@ -247,7 +248,9 @@ setupLinksPublicApp.openapi(createRoute({
     kind: 'secret' as const,
     scope: resolved.payload.scope,
     project_name: project.name,
-    requester: requester ? { label: requester.label } : null,
+    // A provider key is a workspace key (Models → Providers): it cannot be
+    // kept to the person who asked, so the form offers no audience.
+    requester: requester && resolved.payload.scope !== 'provider' ? { label: requester.label } : null,
     fields: resolved.payload.fields.map((f) => ({
       name: f.name,
       label: f.label ?? null,
@@ -262,6 +265,9 @@ setupLinksPublicApp.openapi(createRoute({
 setupLinksPublicApp.openapi(createRoute({
   method: 'post',
   path: '/secret/{token}',
+  operationId: 'setup_links.secret.submit',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'human',
   tags: ['setup-links'],
   summary: 'Submit the values a secret setup link asks for',
   request: {
@@ -318,6 +324,9 @@ setupLinksPublicApp.openapi(createRoute({
     if (payload.uid && !(await linkRequester(resolved.projectId, payload.uid))) {
       return c.json({ error: 'This link is no longer valid — ask the agent for a fresh one' }, 410);
     }
+    if (body?.only_requester === true && payload.scope === 'provider') {
+      return c.json({ error: 'A provider key is shared with the workspace; it cannot be kept to one person' }, 400);
+    }
     const requester = body?.only_requester === true ? await linkRequester(resolved.projectId, payload.uid) : null;
     if (body?.only_requester === true && !requester) {
       return c.json({ error: 'This link cannot keep the values to one person' }, 400);
@@ -348,6 +357,21 @@ setupLinksPublicApp.openapi(createRoute({
       }
       return { saved: outcome.saved, providerKeys: [] as Array<{ name: string; value: string }>, logins: true };
     }
+    // Every value first, before any write: a link that names two keys must
+    // not save one and refuse the other. A value the sandbox environment
+    // cannot carry would make every spawn in the workspace's sandboxes fail.
+    for (const [rawName, rawValue] of Object.entries(values)) {
+      const name = rawName.toUpperCase();
+      if (!allowed.has(name) || typeof rawValue !== 'string' || !rawValue) continue;
+      const refusal = await secretValueWriteRefusalFor({
+        projectId: resolved.projectId,
+        label: name,
+        name,
+        value: rawValue,
+        envDelivered: payload.scope === 'runtime',
+      });
+      if (refusal) return c.json(refusal, 400);
+    }
     let spent = 0;
     const saved: string[] = [];
     const providerKeys: Array<{ name: string; value: string }> = [];
@@ -358,12 +382,15 @@ setupLinksPublicApp.openapi(createRoute({
       if (!allowed.has(name) || !isValidSecretName(name)) continue;
       const value = typeof rawValue === 'string' ? rawValue : '';
       if (!value) continue;
-      const [login] = await db.select({ consumer: projectSecrets.consumer }).from(projectSecrets)
+      const [login] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked }).from(projectSecrets)
         .where(and(
           eq(projectSecrets.projectId, resolved.projectId),
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
+      if (login?.consumer === 'connector' && login.strategy === 'runtime' && login.strategyLocked) {
+        return c.json({ error: `${name} is an App-only credential and cannot be replaced through this link.` }, 409);
+      }
       if (login?.consumer === 'browser') {
         return c.json({ error: `${name} is a website login. Ask the agent for a login link instead.` }, 409);
       }
@@ -383,7 +410,9 @@ setupLinksPublicApp.openapi(createRoute({
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
-      if (shared?.consumer === 'llm_gateway' && payload.uid) {
+      // A `provider` link (minted only for provider key names) and a value for
+      // an existing provider key both go to the named account.
+      if ((payload.scope === 'provider' || shared?.consumer === 'llm_gateway') && payload.uid) {
         // Single use, as for every key: a provider key is spent once its
         // named account was written after the link was minted.
         const [writtenNamed] = await db.select({ id: accountSecretResources.secretId }).from(accountSecretResources)
@@ -398,6 +427,8 @@ setupLinksPublicApp.openapi(createRoute({
         saved.push(name);
         continue;
       }
+      // A provider link with no minting member has no one to own the key.
+      if (payload.scope === 'provider') continue;
       const audience =
         requester && accountId
           ? { accountId, projectId: resolved.projectId, principals: [{ principal_type: 'user' as const, principal_id: requester.id }], grantedBy: requester.id }
@@ -436,21 +467,31 @@ setupLinksPublicApp.openapi(createRoute({
     if (sid) void notifyRequestingSession(sid, resolved.projectId, resolved.payload.uid, saved, reach, 'login');
     return c.json({ ok: true as const, saved, ...(reach ? { agent: reach.agent, withheld: reach.withheld } : {}) });
   }
+  const unsaved: string[] = [];
   if (providerKeys.length) {
     const accountId = await projectAccount(resolved.projectId);
     for (const key of providerKeys) {
       const moved = accountId
         ? await writeWorkspaceProviderKey({ accountId, projectId: resolved.projectId, userId: payload.uid!, ...key })
         : null;
-      // A name no reader reads keeps the old write.
-      // Provider keys come only from runtime or connector links.
+      // A name no reader reads keeps the old write. A `provider` link names
+      // only provider keys (checked at mint), so it never writes a sandbox secret.
       const scope = payload.scope === 'connector' ? 'connector' : 'runtime';
-      if (!moved) await writeSharedProjectSecret({ projectId: resolved.projectId, ...key, scope, createdBy: payload.uid });
+      if (moved) continue;
+      if (payload.scope === 'provider') {
+        unsaved.push(key.name);
+        continue;
+      }
+      await writeSharedProjectSecret({ projectId: resolved.projectId, ...key, scope, createdBy: payload.uid });
     }
   }
+  if (unsaved.length > 0) {
+    return c.json({ error: `${unsaved.join(', ')} could not be saved as a provider key of this workspace.` }, 409);
+  }
 
-  // Live-propagate so an active session sees the new value without a restart.
-  void propagateProjectSecretsToActiveSandboxes(resolved.projectId);
+  // Live-propagate so an active session sees the new value without a restart;
+  // a provider key changes the models the session is served.
+  void propagateProjectSecretsToActiveSandboxes(resolved.projectId, { refreshModels: providerKeys.length > 0 });
 
   // Notify the requesting session that the secret was submitted, so the agent
   // can immediately retry whatever needed the credential instead of re-minting
@@ -471,6 +512,9 @@ setupLinksPublicApp.openapi(createRoute({
 setupLinksPublicApp.openapi(createRoute({
   method: 'get',
   path: '/connectors/{token}',
+  operationId: 'setup_links.connector.get',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'human',
   tags: ['setup-links'],
   summary: 'Read which app a connector setup link connects',
   request: { params: TokenParams },
@@ -519,10 +563,10 @@ setupLinksPublicApp.openapi(createRoute({
  * The display name and logo the in-chat card shows, so a connect link reads
  * "Connect Google Calendar" with its logo instead of a generic plug.
  *
- * The name comes from the project's connector row. The logo is the row's
- * `config.icon_url` when set, else the Composio catalogue logo for the link's
- * app — the same image the connectors catalogue shows. Connectors an agent adds
- * store no `icon_url`, so the catalogue is the source for almost every link.
+ * The name comes from the project's connector row. The logo is the one the
+ * connector list shows (`connector-icons-live.ts`: stored icon, Composio,
+ * catalogue, the custom MCP's own site), else the Composio logo for the
+ * link's app.
  * Both are `null` when nothing is known; the card then shows a monogram.
  */
 async function connectorIdentity(
@@ -531,17 +575,18 @@ async function connectorIdentity(
   app: string | null,
 ): Promise<{ connectorId: string | null; name: string | null; iconUrl: string | null }> {
   const [row] = await db
-    .select({ connectorId: connectors.connectorId, name: connectors.name, config: connectors.config })
+    .select({
+      connectorId: connectors.connectorId,
+      name: connectors.name,
+      provider: connectors.providerType,
+      config: connectors.config,
+    })
     .from(connectors)
     .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
     .limit(1);
-  const stored = (row?.config as { icon_url?: unknown } | null | undefined)?.icon_url;
   const iconUrl =
-    typeof stored === 'string' && stored.length > 0
-      ? stored
-      : app
-        ? await composioToolkitLogo(app)
-        : null;
+    (row ? await connectorIconFor({ slug, name: row.name, provider: row.provider, config: row.config }) : null) ??
+    (app ? await composioToolkitLogo(app) : null);
   return { connectorId: row?.connectorId ?? null, name: row?.name ?? null, iconUrl };
 }
 
@@ -587,11 +632,11 @@ async function resolveConnectorLink(c: Context): Promise<
   // handlers. This check was missed when those were opened up, so a Composio
   // connector produced a link whose own intake page then answered
   // "Connector not found" — the button worked and the modal behind it 404'd.
-  if (!connector || !['pipedream', 'composio', 'mcp'].includes(connector.providerType)) {
+  if (!connector || !['composio', 'mcp'].includes(connector.providerType)) {
     return { error: c.json({ error: 'Connector not found' }, 404) };
   }
   // An MCP connector signs in through Kortix itself; the others need a hosted provider.
-  if (connector.providerType !== 'mcp' && !composioConfigured() && !pipedreamConfigured()) {
+  if (connector.providerType !== 'mcp' && !composioConfigured()) {
     return {
       error: c.json(
         { error: 'No hosted connector authorization provider is configured on this deployment' },
@@ -632,13 +677,14 @@ async function resolveConnectorLink(c: Context): Promise<
 }
 
 // POST /v1/setup-links/connectors/:token/start — mint a FRESH hosted
-// authorization URL from whichever provider backs this connector. Completing on Pipedream's hosted page also fires the connect
-// webhook (connectors/pipedream.ts createConnectToken webhook_uri + db-deps
-// pipedreamWebhook), but that path is AUXILIARY redundancy only: the client
+// authorization URL from whichever provider backs this connector. The client
 // polls .../finalize below, which is the authoritative persist + notify path.
 setupLinksPublicApp.openapi(createRoute({
   method: 'post',
   path: '/connectors/{token}/start',
+  operationId: 'setup_links.connector.start',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'human',
   tags: ['setup-links'],
   summary: 'Mint a hosted authorization URL for a connector setup link',
   request: { params: TokenParams },
@@ -649,7 +695,7 @@ setupLinksPublicApp.openapi(createRoute({
 
   try {
     // The same provider-neutral dep the connector router uses, so Composio and
-    // Pipedream reach their hosted page through one path. It also records which
+    // MCP sign-ins reach their hosted page through one path. It also records which
     // session asked, which is what lets finalize below resume that agent.
     // `requestingSessionId` is deliberately NOT passed. The token already carries
     // the session that asked (`link.sid`), and /finalize below notifies from it.
@@ -700,7 +746,7 @@ setupLinksPublicApp.openapi(createRoute({
 
 // POST /v1/setup-links/connectors/:token/finalize — the AUTHORITATIVE persist.
 //
-// The hosted Pipedream page has no callback into us, so the client that opened
+// The hosted sign-in page has no callback into us, so the client that opened
 // it polls this route. It is the one place that both persists the credential
 // and tells the requesting session, because only the token knows which session
 // asked for the connector. Idempotent: already-connected returns connected
@@ -709,6 +755,9 @@ setupLinksPublicApp.openapi(createRoute({
 setupLinksPublicApp.openapi(createRoute({
   method: 'post',
   path: '/connectors/{token}/finalize',
+  operationId: 'setup_links.connector.finalize',
+  'x-kortix-action': 'none',
+  'x-kortix-exposure': 'human',
   tags: ['setup-links'],
   summary: 'Record the account a connector setup link connected',
   request: {
@@ -763,7 +812,7 @@ setupLinksPublicApp.openapi(createRoute({
     return c.json({ error: err instanceof Error ? err.message : 'Failed to finalize connect' }, 502);
   }
   // Not connected yet is the NORMAL state while the user is still on
-  // Pipedream's page — the client keeps polling, so this is 200, not an error.
+  // the provider's page — the client keeps polling, so this is 200, not an error.
   if (!connected) return c.json({ connected: false });
 
   // This route owns the notification for the token flow: the token is the only

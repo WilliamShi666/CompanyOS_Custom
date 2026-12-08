@@ -10,12 +10,10 @@ import {
   disclosureBodyMaxHeight,
   isStalePending,
   isToolRunning,
-  isScrollPinnedToEnd,
   parseErrorContent,
   permissionLabel,
   resolveDisclosureOpen,
   samePartsList,
-  scrollFades,
   shimmerBandCenter,
   shimmerSpread,
   toolDisplayName,
@@ -320,23 +318,5 @@ describe('disclosure body max height', () => {
     expect(disclosureBodyMaxHeight(-0.2, 480)).toBe(0);
     expect(disclosureBodyMaxHeight(1.3, 480)).toBe(DISCLOSURE_UNCAPPED_HEIGHT);
     expect(disclosureBodyMaxHeight(0.5, -10)).toBe(0);
-  });
-});
-
-// ─── Scroll fades ───────────────────────────────────────────────────────────
-
-describe('scroll fades', () => {
-  test('scroll fades: none when content fits, end only at the top, both mid-way, start only at the end', () => {
-    expect(scrollFades(0, 100, 199)).toEqual({ start: false, end: false });
-    expect(scrollFades(0, 400, 199)).toEqual({ start: false, end: true });
-    expect(scrollFades(100, 400, 199)).toEqual({ start: true, end: true });
-    expect(scrollFades(201, 400, 199)).toEqual({ start: true, end: false });
-  });
-
-  test('pinned to the newest text until the reader scrolls up, and again once back at the end', () => {
-    expect(isScrollPinnedToEnd(0, 100, 199)).toBe(true);
-    expect(isScrollPinnedToEnd(201, 400, 199)).toBe(true);
-    expect(isScrollPinnedToEnd(190, 400, 199)).toBe(true);
-    expect(isScrollPinnedToEnd(50, 400, 199)).toBe(false);
   });
 });

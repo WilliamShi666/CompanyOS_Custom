@@ -1,4 +1,5 @@
 import type { SessionPromptAdmissionReason } from '@kortix/api-contract';
+import { notifyAuthorOfUndeliveredMessage } from './undelivered-notice';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { releaseCreateClaims } from '../../channels/core/threads';
@@ -14,6 +15,7 @@ import { transitionSession } from './status-transitions';
 import { type CommandLease, logLeaseLost, ownedByLease } from './command-lease';
 import { withNextDeliveryAttempt } from './prompt-payload';
 import { heldSql, notHeldSql, notStopPausedSql, stopPausedOnDeliverySql } from './delivery-state';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 
 /**
  * Put a claimed row back WITHOUT counting the claim as an attempt.
@@ -345,7 +347,10 @@ export async function markCommandForwarded(
     .set({
       status: 'succeeded',
       sessionId,
-      result: sql`${JSON.stringify(forwarded)}::jsonb || CASE
+      result: sql`jsonb_strip_nulls(jsonb_build_object('trigger_capacity_routing',
+        COALESCE(${sessionLifecycleCommands.payload}->'capacityRouting',
+          ${sessionLifecycleCommands.result}->'trigger_capacity_routing')))
+        || ${JSON.stringify(forwarded)}::jsonb || CASE
         WHEN COALESCE(${sessionLifecycleCommands.payload}->>'consumedOnDelivery', '') = 'true'
         THEN '{"status": "delivered"}'::jsonb
         WHEN ${stopPausedOnDeliverySql}
@@ -506,6 +511,10 @@ export async function markCommandFailed(
     await raiseTriggerAlert({ projectId: row.projectId, accountId: row.accountId, slug: triggerSlug, source: 'fire', error });
   }
 
+  // A channel's message given up: the channel's owners see it on the channel
+  // and hear about a new failure streak once (channels/core/delivery-health.ts).
+  await recordChannelCommandOutcome(row, { ok: false, error });
+
   // A channel create given up frees its thread: the next message starts at
   // once instead of waiting out the claim.
   if (row.commandType === 'create_session' && Array.isArray(payload.postCreate)) {
@@ -520,6 +529,10 @@ export async function markCommandFailed(
         error: err instanceof Error ? err.message : String(err),
       }));
   }
+
+  // An agent's message given up: the agent was told at send time that it was
+  // accepted, so it hears that it never arrived (`undelivered-notice.ts`).
+  await notifyAuthorOfUndeliveredMessage(row, error);
 
   // A dead-lettered head opens no turn, so no turn end wakes the prompt behind
   // it. Make that row due now; the worker tick drains it within ~1 s.

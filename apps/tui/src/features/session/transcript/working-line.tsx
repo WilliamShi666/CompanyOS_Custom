@@ -9,6 +9,8 @@
  *    SDK's provenance-tagged projection, so the clock starts at
  *    `working.since` — the instant the DECIDING observation was made — not at
  *    whatever moment this component happened to mount.
+ *  - stopped: the box is parked (idle, or a Stop). A message wakes it: the
+ *    server delivers every prompt, so this is a state, not an error.
  *  - error: "not running" — the error banner above it says why.
  *
  * The clock owns its own 1s tick. Nothing else in the transcript re-renders
@@ -104,6 +106,7 @@ export function WorkingLine({
     }
   }
 
+  if (stage === 'stopped' && !active) return <text fg={theme.faint}>stopped · a message wakes it</text>;
   if (phase === 'error') return <text fg={theme.danger}>not running</text>;
   if (!active) return <text fg={theme.faint}>idle</text>;
 

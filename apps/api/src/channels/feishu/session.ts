@@ -687,6 +687,7 @@ export async function handleFeishuMessageEvent(
     feishuPort,
     {
       target,
+      senderTrust: 'untrusted',
       keys: {
         followUp: `feishu:${install.appId}:${event.id}`,
         create: `feishu:create:${install.appId}:${event.id}`,

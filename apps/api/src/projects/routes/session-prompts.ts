@@ -8,7 +8,7 @@ import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessio
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
-import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import {
@@ -20,21 +20,25 @@ import {
 import { currentInstanceId, sandboxBelongsToThisInstance, sandboxInstanceId } from '../instance-scope';
 import { loadSandboxMetadataForSessions } from '../session-lifecycle/instance-release';
 import { normalizeString } from '../lib/serializers';
+import { addTimingSteps, promptTimingKey } from '../speed/session-timings';
 import { isUuid } from '../../shared/validate';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { autoWatchSession } from '../../notifications/watchers';
 import { logger } from '../../lib/logger';
 import { personUserId } from './session-watch';
-import { loadRunnableSession } from './lib/route-bindings';
+import { loadRunnableSession, readOnlySessionResponse } from './lib/route-bindings';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
+import { prewarmSessionBrowserInBackground } from '../../connectors/kortix-agent/browser/session';
 import {
   deleteInboxPrompt,
+  deliveredAgent,
   editInboxPrompt,
   drainSessionLifecycleQueue,
   enqueueContinueSessionCommand,
   enqueueReleasingHold,
   holdInboxPrompts,
+  inboxPromptOverrides,
   inboxSendState,
   interruptInboxPrompt,
   listInboxPrompts,
@@ -61,7 +65,9 @@ import {
 } from '../lib/session-prompt-view';
 import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { capturePersonEvent } from './product-events';
+import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
 // ─── Prompt inbox ───────────────────────────────────────────────────────────
@@ -145,6 +151,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts',
+      operationId: 'sessions.prompts.send',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Send a prompt (message) to a session',
       description:
@@ -194,7 +203,6 @@ export function registerSessionPromptsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Same per-agent gate as `/start`: a prompt is what spends the compute a
       // session start provisions.
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -219,7 +227,7 @@ export function registerSessionPromptsRoutes(): void {
       const boxRead = thisInstance ? loadSandboxMetadataForSessions([sessionId]) : null;
       boxRead?.catch(() => undefined);
       const visible = await visibleRead;
-      if (!visible) return c.json({ error: 'Not found' }, 404);
+      if (!visible) return (await readOnlySessionResponse(c, loaded, sessionId, 'prompt')) ?? c.json({ error: 'Not found' }, 404);
       // `deleteSession()` stamps metadata.deletedAt and leaves the row 'stopped'.
       // Accepting a prompt for it would revive a session the user removed.
       const metadata = (visible.row.metadata ?? {}) as Record<string, unknown>;
@@ -301,8 +309,9 @@ export function registerSessionPromptsRoutes(): void {
       // prompt can SWITCH agent mid-session via `overrides.agent`. Checking only
       // at create would let a member send the first message as their granted
       // agent and every one after it as any other agent in the manifest. Falls
-      // back to the session's own agent when the prompt names none.
-      await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId);
+      // back to the session's own agent when the prompt names none. A Bot's
+      // chat also runs for whoever may use the Bot (the session id, flag `kortix_bot`).
+      await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
 
       // NO connector pre-flight here. A prompt used to be refused 409
       // `CONNECTOR_CONNECTION_REQUIRED` when a connector the session declared had
@@ -405,6 +414,19 @@ export function registerSessionPromptsRoutes(): void {
         overrides,
         authorSessionId,
       };
+      // Write first: the message is an event (`session.message.received`), and
+      // delivering it to this session is its handler, right below. Any
+      // `on: { event: session.message.received }` trigger hears it too.
+      await produce(
+        projectId,
+        sessionMessageEvent({
+          sessionId,
+          text,
+          key: idempotencyKey,
+          author: authorSessionId ? { type: 'session', id: authorSessionId } : { type: 'person', id: loaded.userId },
+          audience: sessionAudience(visible.row),
+        }),
+      );
       const enqueued = await enqueueReleasingHold(
         sessionId,
         (hold) => enqueueContinueSessionCommand({ ...send, ...hold }),
@@ -436,6 +458,15 @@ export function registerSessionPromptsRoutes(): void {
           text,
           projectMetadata: loaded.row.metadata,
         });
+        // A message that asks for a website starts the session's cloud browser now, before the agent asks.
+        prewarmSessionBrowserInBackground({
+          projectId,
+          sessionId,
+          accountId: loaded.row.accountId,
+          userId: personUserId(c, loaded),
+          text,
+          projectMetadata: loaded.row.metadata,
+        });
       }
 
       const stored = (enqueued.row.payload ?? {}) as Record<string, unknown>;
@@ -456,6 +487,18 @@ export function registerSessionPromptsRoutes(): void {
         observed_at: new Date().toISOString(),
       };
       if (enqueued.deduped) return c.json(response, 200);
+
+      // The prompt's speed record starts at its arrival (projects/speed). Not awaited.
+      void addTimingSteps({
+        kind: 'prompt',
+        key: promptTimingKey(sessionId, response.message_id),
+        projectId,
+        sessionId,
+        messageId: response.message_id,
+        startedAt: new Date(receivedAtMs),
+        // `person`: the sender. Only they may add their browser's steps; never sent as a property.
+        facts: { client: analyticsSource(c), path: 'running', ...(authorSessionId ? {} : { person: loaded.userId }) },
+      });
 
       // A person's prompt; an agent's session token or an API key is not a person.
       capturePersonEvent(
@@ -498,6 +541,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/prompts',
+      operationId: 'sessions.prompts.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List queued prompts of a session',
       ...auth,
@@ -523,7 +569,7 @@ export function registerSessionPromptsRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_READ,
       );
-      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c));
+      const visible = await loadVisibleSession(loaded, sessionId, callerKortixSessionId(c), callerKortixSessionId(c), { oversight: true });
       if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Not found' }, 404);
 
       // Captured BEFORE the read: an answer is only as fresh as the moment it
@@ -542,6 +588,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}',
+      operationId: 'sessions.prompts.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Cancel a queued prompt',
       ...auth,
@@ -643,6 +692,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}',
+      operationId: 'sessions.prompts.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Edit a queued prompt',
       description:
@@ -715,6 +767,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/{promptId}/retry',
+      operationId: 'sessions.prompts.retry',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Retry a failed prompt',
       ...auth,
@@ -743,6 +798,13 @@ export function registerSessionPromptsRoutes(): void {
       if (gate.kind === 'error') return gate.response;
       const { loaded, visible } = gate;
 
+      // "Send now" runs the prompt again, so the caller must still be one who
+      // may run the agent its delivery runs (`deliveredAgent`), as POST
+      // /prompts checked when the row was queued. The drain asks again at
+      // delivery (`delivery-agent-grant.ts`); this answers the caller at once.
+      const agent = await deliveredAgent(sessionId, await inboxPromptOverrides(sessionId, promptId));
+      await resolveAndAuthorizeAgent(c, loaded, projectId, agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+
       // ONE primitive for "retry" and for "send now": both are the user pointing
       // at a row and asking for THAT message. `retryInboxPrompt` promotes it past
       // the ordering gate and releases the session's hold, and the drain re-mints
@@ -764,6 +826,9 @@ export function registerSessionPromptsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/prompts/hold',
+      operationId: 'sessions.prompts.hold',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Hold or release the prompt queue of a session',
       description:

@@ -21,7 +21,6 @@ import { callerKortixSessionId } from '../../middleware/caller-session';
 import { allowStaleMirrorReads } from '../git/mirror';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { resolveSessionAgentGrant } from '../lib/secret-grant';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { canChangeSessionModel, mayChangeSessionModel, modelChangeResult, validateModelChangeShape } from '../lib/session-model-change';
 import { pushSessionModelToSandbox, pushSessionScopeToSandbox } from '../lib/sandbox-env-sync';
@@ -53,6 +52,9 @@ export function registerSessionScopeRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/scope',
+      operationId: 'sessions.scope.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Read a session's secret and connection scope",
       ...auth,
@@ -64,7 +66,7 @@ export function registerSessionScopeRoutes(): void {
         ...errors(400, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
@@ -144,6 +146,9 @@ export function registerSessionScopeRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/scope',
+      operationId: 'sessions.scope.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Re-scope a running session's secrets and connector bindings",
       ...auth,
@@ -162,7 +167,7 @@ export function registerSessionScopeRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
@@ -333,6 +338,9 @@ export function registerSessionScopeRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/model',
+      operationId: 'sessions.model.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: "Change a running session's model",
       ...auth,
@@ -370,20 +378,16 @@ export function registerSessionScopeRoutes(): void {
           }),
           'Model changed',
         ),
-        ...errors(400, 403, 404, 409),
+        ...errors(400, 402, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
 
       const loaded = await loadProjectForUser(c, projectId, 'session');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      // A live model change restarts the runtime and can terminate the target
-      // session's in-flight turn. Scoped agent tokens therefore need the same
-      // destructive capability as the stop route (no-op for human/PAT tokens).
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
       const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
       if (!visible) return c.json({ error: 'Not found' }, 404);
       // Seeing a session is not permission to mutate it: visibility 'project'
@@ -406,7 +410,8 @@ export function registerSessionScopeRoutes(): void {
       if (shapeError) {
         return c.json({ error: shapeError.message, code: shapeError.code }, 400);
       }
-      const stateError = canChangeSessionModel(visible.row.status);
+      // Refused before admission stores pooled keys; the store re-checks under its row lock.
+      const stateError = canChangeSessionModel(visible.row);
       if (stateError) {
         return c.json({ error: stateError.message, code: stateError.code }, 409);
       }
@@ -469,7 +474,6 @@ export function registerSessionScopeRoutes(): void {
       const currentModel =
         typeof currentMetadata.model === 'string' ? currentMetadata.model : null;
       if (switchInput.kind === 'switch') {
-        assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_START);
         await resolveAndAuthorizeAgent(c, loaded, projectId, null, visible.row.agentName, undefined, visible.row.spaceId);
         if (!isProjectSessionPrincipal(c)) {
@@ -495,6 +499,7 @@ export function registerSessionScopeRoutes(): void {
         key: switchInput.kind === 'switch' ? switchInput.key : crypto.randomUUID(),
         push: (model) => pushSessionModelToSandbox({ projectId, sessionId, model }),
       });
+      if (stored.kind === 'rejected') return c.json({ error: stored.rejection.message, code: stored.rejection.code }, 409);
       if (stored.kind === 'conflict') return c.json({ error: 'Retry key belongs to a different model switch' }, 409);
       if (stored.kind === 'limited') return c.json({ error: 'At most three self model switches per hour' }, 409);
       if (switchInput.kind === 'switch') {

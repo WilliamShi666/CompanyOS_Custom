@@ -57,6 +57,11 @@ const questionSchema = Type.Object({
       ),
       multiple: Type.Optional(Type.Boolean({ description: 'Allow selecting several options' })),
       custom: Type.Optional(Type.Boolean({ description: 'Allow a free-text answer' })),
+      quorum: Type.Optional(Type.Integer({
+        minimum: 2,
+        maximum: 20,
+        description: 'Shared channel only: how many people must pick the same option before the answer counts. Omit to take the first answer.',
+      })),
     }),
     { minItems: 1 },
   ),

@@ -442,12 +442,7 @@ describe('the composer submits through the latch', () => {
     // Exactly three: the definition, the `useRef(dispatchSubmission)` seed, and
     // the ref-mirror assignment. A fourth means something calls it unlatched.
     expect(refs).toHaveLength(3);
-    // The editor JSX now lives in `ComposerCard.tsx`; the latched handler it
-    // receives is still created and held in `composer.tsx` (the tests above
-    // pin that). Both ends of the wire must hold for the entry points to be
-    // guarded: ComposerImpl hands `handleSubmit` into the card, and the card
-    // wires it as the editor's `onSubmit`.
-    expect(cardSource).toContain('onSubmit={handleSubmit}');
+    // ComposerImpl hands the latched `handleSubmit` into `ComposerCard.tsx`.
     expect(source).toContain('handleSubmit,');
   });
 

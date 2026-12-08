@@ -67,8 +67,8 @@ describe('top-level keys', () => {
     expect(errors.find((issue) => issue.path === 'harnesses')?.message).toContain('extensions');
   });
 
-  test('default_agent must be a primary agent', () => {
-    expect(errorPaths(swap('default_agent: assistant', 'default_agent: researcher'))).toContain('default_agent');
+  test('default_agent must be a declared agent; any one is allowed', () => {
+    expect(errorPaths(swap('default_agent: assistant', 'default_agent: researcher'))).toEqual([]);
     expect(errorPaths(swap('default_agent: assistant', 'default_agent: nobody'))).toContain('default_agent');
   });
 });
@@ -127,7 +127,7 @@ describe('agents', () => {
     ['kortix_cli: all', 'kortix_cli'],
     ['temprature: 0.2', 'temprature'],
   ])('rejects agent key %s', (line, key) => {
-    expect(errorPaths(swap('    mode: primary\n', `    mode: primary\n    ${line}\n`))).toContain(`agents.assistant.${key}`);
+    expect(errorPaths(swap('    primary: true\n', `    primary: true\n    ${line}\n`))).toContain(`agents.assistant.${key}`);
   });
 
   test('prompt and prompt_file are exclusive', () => {
@@ -156,10 +156,16 @@ describe('agents', () => {
     expect(permission.warnings.some((issue) => issue.message.includes('project.room.read'))).toBe(true);
   });
 
+  test('a grant of the retired calendar skill validates with a warning', () => {
+    const skill = check(swap('skills: [triage-rules, kortix-system]', 'skills: [triage-rules, kortix-calendar]'));
+    expect(skill.errors).toEqual([]);
+    expect(skill.warnings.map((issue) => issue.path)).toContain('agents.researcher.skills');
+  });
+
   test('subagents name other declared subagents', () => {
     expect(errorPaths(swap('subagents: [researcher]', 'subagents: [nobody]'))).toContain('agents.assistant.subagents');
     expect(errorPaths(swap('subagents: [researcher]', 'subagents: [assistant]'))).toContain('agents.assistant.subagents');
-    expect(errorPaths(swap('    mode: subagent\n', '    mode: subagent\n    enabled: false\n'))).toContain('agents.assistant.subagents');
+    expect(errorPaths(swap('    description: Looks up an account\'s history.\n', '    description: Looks up an account\'s history.\n    enabled: false\n'))).toContain('agents.assistant.subagents');
   });
 
   test('skills and extensions take { exclude: [...] }: everything but the named ones', () => {
@@ -256,39 +262,6 @@ describe('agents.<name>.workspace is obsolete', () => {
       expect(worker.workspace).toBeUndefined();
       expect(worker.repository_access).toBeUndefined();
     }
-  });
-});
-
-describe('agents.<name>.workspace: { sandbox, repos, setup }', () => {
-  const yaml = (workspace: string, extra = '') => `sandbox:\n  templates:\n    - slug: node\n      image: node:22\nagents:\n  dev:\n    prompt: hi\n${extra}    workspace:\n${workspace}`;
-  test('the full shape validates and is read as written', () => {
-    const result = validateManifest(yaml('      sandbox: node\n      repos:\n        - path: /workspace\n        - path: /workspace/web\n          sparse: [apps/web]\n      setup: [pnpm install, pnpm build]\n'));
-    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
-    expect((result.parsed?.agents as any).dev.workspace).toEqual({
-      sandbox: 'node',
-      repos: [{ path: '/workspace' }, { path: '/workspace/web', sparse: ['apps/web'] }],
-      setup: ['pnpm install', 'pnpm build'],
-    });
-  });
-  test('a setup step is a command or { run, cwd } (relative, or absolute under /workspace)', () => {
-    const result = validateManifest(yaml('      setup:\n        - pnpm install\n        - { run: pnpm build, cwd: apps/web }\n        - { run: make, cwd: /workspace/other }\n'));
-    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
-    expect((result.parsed?.agents as any).dev.workspace.setup).toEqual(['pnpm install', { run: 'pnpm build', cwd: 'apps/web' }, { run: 'make', cwd: '/workspace/other' }]);
-  });
-  test('each wrong value names its path', () => {
-    const paths = (workspace: string, extra = '') => validateManifest(yaml(workspace, extra)).issues.filter((i) => i.severity === 'error').map((i) => i.path);
-    expect(paths('      repos:\n        - path: /etc\n')).toEqual(['agents.dev.workspace.repos[0].path']);
-    expect(paths('      repos:\n        - path: /workspace/../etc\n')).toEqual(['agents.dev.workspace.repos[0].path']);
-    expect(paths('      repos:\n        - path: /workspace\n        - {}\n')).toEqual(['agents.dev.workspace.repos[1].path']);
-    expect(paths('      repos:\n        - sparse: [/abs]\n')).toEqual(['agents.dev.workspace.repos[0].sparse']);
-    expect(paths('      setup: pnpm install\n')).toEqual(['agents.dev.workspace.setup']);
-    expect(paths('      setup:\n        - { cwd: apps/web }\n')).toEqual(['agents.dev.workspace.setup[0].run']);
-    expect(paths('      setup:\n        - { run: x, cwd: ../etc }\n')).toEqual(['agents.dev.workspace.setup[0].cwd']);
-    expect(paths('      setup:\n        - { run: x, cwd: /etc }\n')).toEqual(['agents.dev.workspace.setup[0].cwd']);
-    expect(paths('      setup:\n        - { run: x, shell: zsh }\n')).toEqual(['agents.dev.workspace.setup[0].shell']);
-    expect(paths('      setup:\n        - ""\n')).toEqual(['agents.dev.workspace.setup[0]']);
-    expect(paths('      clone: true\n')).toEqual(['agents.dev.workspace.clone']);
-    expect(paths('      sandbox: node\n', '    sandbox: other\n')).toEqual(['agents.dev.workspace.sandbox']);
   });
 });
 
@@ -534,5 +507,72 @@ describe('agents.<name>.title', () => {
     expect(errorPaths(titled(`"${'x'.repeat(81)}"`))).toContain('agents.assistant.title');
     expect(errorPaths(titled('42'))).toContain('agents.assistant.title');
     expect(errorPaths(titled('[a, b]'))).toContain('agents.assistant.title');
+  });
+});
+
+describe('primary agent count', () => {
+  const manifest = (primary: number, extra = '') =>
+    `agents:\n${Array.from({ length: primary }, (_, i) => `  a${i}:\n    primary: true\n    prompt: hi\n    tools: "*"\n`).join('')}${extra}`;
+  const tierWarnings = (yaml: string) =>
+    validateManifest(yaml).issues.filter((i: ManifestIssue) => i.path === 'agents' && i.severity === 'warning');
+
+  test('7 primary agents pass quietly', () => {
+    expect(tierWarnings(manifest(7))).toEqual([]);
+  });
+
+  test('8 primary agents warn once on agents, naming the count and the fix', () => {
+    const warnings = tierWarnings(manifest(8));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toContain('8 agents');
+    expect(warnings[0]!.message).toContain('delete primary: true');
+  });
+
+  test('the deprecated `mode: primary` counts as primary: true', () => {
+    expect(tierWarnings(manifest(7, '  old:\n    mode: primary\n    prompt: hi\n    tools: "*"\n'))).toHaveLength(1);
+  });
+
+  test('a disabled primary agent and a background agent do not count', () => {
+    const extra = '  off:\n    primary: true\n    enabled: false\n    prompt: hi\n    tools: "*"\n  loop:\n    prompt: hi\n    tools: "*"\n';
+    expect(tierWarnings(manifest(7, extra))).toEqual([]);
+  });
+});
+
+describe('mode restricts nothing', () => {
+  const yaml = [
+    'default_agent: helper',
+    'agents:',
+    '  lead:',
+    '    mode: primary',
+    '    prompt: Lead.',
+    '    tools: "*"',
+    '    subagents: [helper, side]',
+    '  helper:',
+    '    mode: subagent',
+    '    prompt: Help.',
+    '    tools: "*"',
+    '    subagents: [lead]',
+    '  side:',
+    '    mode: all',
+    '    hidden: true',
+    '    prompt: Side.',
+    '    tools: "*"',
+    '',
+  ].join('\n');
+
+  test('a subagent default and a primary agent in a subagents list are no error; each mode and hidden line warns', () => {
+    const result = validateManifest(yaml);
+    expect(result.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(result.issues.filter((i) => i.severity === 'warning').map((i) => [i.path, i.fix])).toEqual([
+      ['agents.lead.mode', 'agent-mode-primary'],
+      ['agents.helper.mode', 'agent-mode'],
+      ['agents.side.mode', 'agent-mode'],
+      ['agents.side.hidden', 'agent-hidden'],
+    ]);
+    expect(result.parsed?.agents).toMatchObject({ lead: { primary: true }, helper: { prompt: 'Help.' } });
+    expect((result.parsed?.agents as Record<string, Record<string, unknown>>).helper!.mode).toBeUndefined();
+  });
+
+  test('`primary` must be a boolean', () => {
+    expect(errorPaths(yaml.replace('    mode: primary\n', '    primary: yes please\n'))).toContain('agents.lead.primary');
   });
 });

@@ -2,7 +2,7 @@
 import { SessionDotMatrix } from '../../../primitives/dot-matrix/session-dot-matrix';
 import { TextShimmer } from '../../../primitives/text-shimmer';
 import { useSharedImage } from '../../../files/runtime/hooks/use-shared-image';
-import { type FileCaption, useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { type FileCaption, useFilePreview } from '../../../internal/stores/file-preview-store';
 import { ImageFrame, ImageUnavailable } from '../../../files/renderers/image-frame';
 import { Button } from '../../../primitives/button';
 import { ChatGptConnectionSlot } from '../../models/chatgpt-connection-button';
@@ -166,13 +166,15 @@ function ImageGenFrame({
   fill: boolean;
 }) {
   const t = useTranslations('imageGen');
+  const { openPreview, embedded, owner } = useFilePreview();
   const { enabled: navigationEnabled } = useToolNavigation();
   const filePath = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null;
   // The page's shared image store: the viewer and a `show` of the same bytes draw this URL too (R38).
   // A sandbox still starting (a waking 503, a runtime URL not pinned yet) is a
   // wait, not a failure: the store reports it as loading and the read keeps
-  // polling, so the image lands once the box is up.
-  const { url: blobUrl, error: blobError, retry, naturalRatio, onNaturalSize } = useSharedImage(filePath, image.sha256);
+  // polling, so the image lands once the box is up. An embedded child's tile
+  // reads its own session's computer, never the active one at the same path.
+  const { url: blobUrl, error: blobError, retry, naturalRatio, onNaturalSize } = useSharedImage(filePath, image.sha256, { owner });
 
   if (image.phase === 'failed' || image.phase === 'stopped') return <FailureNote error={image.error} fill={fill} />;
   if (image.imagePath && !filePath && !image.directUrl) {
@@ -189,12 +191,12 @@ function ImageGenFrame({
     ? { text: image.prompt, model, ...(image.sha256 && { sha256: image.sha256 }) }
     : undefined;
   const openFullScreen =
-    filePath && navigationEnabled
+    filePath && (navigationEnabled || embedded)
       ? () => {
-          useFilePreviewStore.getState().openPreview(filePath, undefined, caption);
+          openPreview(filePath, undefined, caption);
           // Expand after the open, as the file actions' Full screen does: the
           // detail's own open resets the split, and `isExpanded` outranks it.
-          useKortixComputerStore.getState().setIsExpanded(true);
+          if (!embedded) useKortixComputerStore.getState().setIsExpanded(true);
         }
       : undefined;
   return (

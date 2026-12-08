@@ -45,18 +45,23 @@ mock.module('@/lib/supabase/client', () => ({
           if (aalHang) await aalHang;
           return aal;
         },
-        challengeAndVerify: async (args: { factorId: string; code: string }) => {
-          challengeAndVerifyCalls.push(args);
-          if (verifyHang) await verifyHang;
-          if (challengeAndVerifyResponse.error) return challengeAndVerifyResponse;
-          // The real verify mints the aal2 session BEFORE it resolves, so the
-          // onSuccess refetch of the AAL answer must see aal2 here.
-          aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
-          return challengeAndVerifyResponse;
-        },
       },
     },
   }),
+}));
+
+// The verify runs server-side (POST /api/auth/mfa-verify): the aal2 session
+// lands in the HttpOnly cookie, never in this page.
+mock.module('@/lib/auth/session-api', () => ({
+  verifyMfaCode: async (args: { factorId: string; code: string }) => {
+    challengeAndVerifyCalls.push(args);
+    if (verifyHang) await verifyHang;
+    if (challengeAndVerifyResponse.error) throw new Error(challengeAndVerifyResponse.error.message);
+    // The server upgrades the session BEFORE it answers, so the onSuccess
+    // refetch of the AAL answer must see aal2 here.
+    aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
+    return { access_token: 'aal2', expires_at: 4102444800, user: { id: 'u' } };
+  },
 }));
 
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => authState }));

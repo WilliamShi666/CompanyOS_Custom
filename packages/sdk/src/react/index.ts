@@ -29,6 +29,8 @@ export { resetIdentityState } from './reset-identity-state';
 export * from './runtime-hooks';
 export { useRuntimeSupports } from './use-runtime-supports';
 export { useHasSessionDesktop } from './use-has-session-desktop';
+// Whether the session has the person's own computer (`GET /kortix/computer`).
+export { useSessionComputer } from './use-session-computer';
 // The session's one live connection (R5.3). `useSession` mounts it; a host that
 // runs its own copy of a poll (self-heal, sync) gates it on this.
 export { useSessionStreamConnected, useSessionStreamEnded } from './use-session-stream';
@@ -149,6 +151,10 @@ export {
   type UseWorkspacesResult,
   type UseWorkspaceOptions,
 } from './use-workspaces';
+// The workspace access gate (read, request, approval poll, restore) and the shell reads warmed once it opens.
+export { errorStatus, useRestoreWorkspace, useWorkspaceAccess, workspaceAccessQueryOptions, type WorkspaceAccess, type WorkspaceAccessWaiting } from './use-workspace-access';
+export { prefetchWorkspaceShell, sandboxHealthQueryOptions } from './prefetch-workspace-shell';
+export { useSessionStatsTotals } from './use-session-stats';
 export { useWorkspaceSecrets, useProjectSecrets, workspaceSecretsKey, projectSecretsKey } from './use-project-secrets';
 export { useAccountSecretResources, useSessionProviderSecretPools, useSubscriptionUsage, useSubscriptionUsages, useSubscriptionConnections } from './use-provider-secrets';
 export {
@@ -164,8 +170,16 @@ export {
   workspaceTriggerRunsKey, projectTriggerRunsKey,
   type TriggerRunsQueryOptions,
 } from './use-project-triggers';
+// The workspace event log: the live list, one event with its runs, the types seen, emit.
+export {
+  useWorkspaceEvents, useWorkspaceEvent, useWorkspaceEventDetails, useWorkspaceEventTypes, useWorkspaceEventCatalog, useEmitWorkspaceEvents,
+  workspaceEventsKey, workspaceEventListKey, workspaceEventKey, workspaceEventTypesKey,
+  prependWorkspaceEvents, buildWorkspaceEventDetailQueries,
+  type WorkspaceEventsFilter, type WorkspaceEventsOptions,
+} from './use-workspace-events';
 export { useWorkspaceReminders, useProjectReminders, useSessionReminders } from './use-reminders';
 export { useUnifiedTriggers } from './use-unified-triggers';
+export { useSchedulingState, useResumeScheduling, useTriggerPauseExempt, useSchedulingPauseNotice } from './use-scheduling-state';
 export {
   runWorkspaceGoalControl, runProjectGoalControl,
   useWorkspaceGoal, useProjectGoal,
@@ -192,6 +206,29 @@ export {
   useWorkspaceEvalTrial,
   useWorkspaceEvalTrialFile,
 } from './use-evals';
+export {
+  useAddBotChannel,
+  useAddBotMember,
+  useAddBotMemoryNote,
+  useArchiveBot,
+  useBot,
+  useBotChannels,
+  useBotChat,
+  useBotImessageHandles,
+  useBotInbox,
+  useBotMembers,
+  useBotRuns,
+  useBots,
+  useCreateBot,
+  useCreateBotImessagePairing,
+  usePrefetchBot,
+  useRemoveBotChannel,
+  useRemoveBotImessageHandle,
+  useRemoveBotMember,
+  useResolveBotInboxItem,
+  useUnarchiveBot,
+  useUpdateBot,
+} from './use-bots';
 export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
@@ -236,6 +273,8 @@ export { useSessionModelUsage } from './use-session-model-usage';
 export { useSessionUsage } from './use-session-usage';
 export { RUNNING_SESSIONS_LIMIT, useRunningSessions } from './use-running-sessions';
 export { useChangeRequests, changeRequestsKey } from './use-change-requests';
+export { useConfigVersion, useConfigVersions } from './use-config-versions';
+export { useConfigExport } from './use-config-export';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
 export {
   useWorkspaceApps, useProjectApps,
@@ -244,6 +283,8 @@ export {
   useAppMachines,
   useAppVolumes,
   useAppVolumeSnapshots,
+  useAppDomains,
+  appDomainsKey,
   appMachinesKey,
   appVolumesKey,
   useAppAccess,
@@ -257,6 +298,7 @@ export {
 
 export * from './use-admin-accounts';
 export * from './use-admin-credit-codes';
+export * from './use-admin-instance-admins';
 export * from './use-admin-role';
 export * from './use-admin-projects';
 export * from './use-admin-activity-analytics';
@@ -266,6 +308,8 @@ export * from './use-impersonation';
 export * from './use-teams-installations';
 export * from './use-tunnel';
 export * from './use-chrome-connections';
+export * from './use-browser-accounts';
+export * from './use-session-browser';
 export * from './use-admin-sandboxes';
 export * from './use-authenticated-preview-url';
 export * from './use-static-file-preview';
@@ -337,6 +381,7 @@ export {
   useWorkspaceSessionGroups, useProjectSessionGroups,
   useRenameWorkspaceSessionGroup, useRenameProjectSessionGroup,
   useUpdateWorkspaceSessionGroup,
+  useUpdateWorkspaceSessionGroupMemory,
   useSetWorkspaceSessionGroupSharing,
   useSetWorkspaceSessionGroupTabs,
   useReorderWorkspaceSessionGroups, useReorderProjectSessionGroups,
@@ -344,6 +389,7 @@ export {
 } from './use-session-groups';
 export * from './use-sessions-needing-input';
 export * from './use-session-asks';
+export * from './use-message-reactions';
 // The review inbox: needs-you counts for badges, and the paged list (KRTX-2316).
 export * from './use-review-summary';
 // The caller's notification inbox, preferences and session watch (KRTX-1742).

@@ -41,6 +41,11 @@ export const TIERS: readonly CommandTier[] = [
             args: '[get <name>]',
             blurb: 'Learn how to drive Kortix — the platform docs, served live by your host',
           },
+          {
+            name: 'ops',
+            args: '[words…] | describe <id>',
+            blurb: 'Every Kortix API operation by id; run one as `kortix <id> --param value [--body JSON]`',
+          },
         ],
       },
     ],
@@ -235,6 +240,7 @@ export const TIERS: readonly CommandTier[] = [
             args: '<query>',
             blurb: "Search the workspace's Files by name and text, beyond your session's mounts",
           },
+          { name: 'config', args: '<subcommand>', blurb: 'Pull, edit and push the config (kortix.yaml, agents, skills) as files' },
           { name: 'cr', args: '<subcommand>', blurb: 'Open, review, merge change requests' },
           {
             name: 'review',
@@ -245,6 +251,11 @@ export const TIERS: readonly CommandTier[] = [
             name: 'triggers',
             args: '<subcommand>',
             blurb: 'kortix.yaml and runtime triggers: a source (schedule, webhook, event, App, CR merged) plus a target (agent or session)',
+          },
+          {
+            name: 'events',
+            args: '<subcommand>',
+            blurb: 'The workspace event log: every occurrence in order. ls, show, emit a custom event, tail, types, and watch (emit an event when a command ends or a check passes)',
           },
           {
             name: 'loops',
@@ -258,6 +269,17 @@ export const TIERS: readonly CommandTier[] = [
             featureFlag: 'chrome',
           },
           {
+            name: 'computer',
+            args: '<subcommand>',
+            blurb: 'Connect your own computer, so your private sessions open its files (status, connect, access, disconnect)',
+          },
+          {
+            name: 'browser',
+            args: 'status',
+            blurb: "This session's Agent browser: where agent-browser runs, and why the last launch went there",
+            featureFlag: 'platinum_browser',
+          },
+          {
             name: 'goals',
             args: '<subcommand>',
             blurb: 'Work a goal through the Goals API until a verifier passes every criterion: transition, progress, verify, verdict, handover, check, ls, status',
@@ -268,12 +290,6 @@ export const TIERS: readonly CommandTier[] = [
             args: '<subcommand>',
             blurb: 'Run agents on Harbor-format tasks and score them: init, suites, tasks, run, jobs, show, compare, rerun, cancel',
             featureFlag: 'evals',
-          },
-          {
-            name: 'calendar',
-            args: '<subcommand>',
-            blurb: 'The shared calendar: dated items with the people on them and comments; @mention a person to ask them: ls, add, show, edit, done, comment, rm',
-            featureFlag: 'calendar',
           },
           {
             name: 'artifacts',

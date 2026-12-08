@@ -1,0 +1,185 @@
+/**
+ * The grant comparison behind non-escalation (`agent-grant-ceiling.ts`): what a
+ * written grant adds, and the first item a writer gives that it does not hold.
+ * No request, no Hono context: the Git proxy and the drive service read it
+ * without the HTTP layer.
+ */
+import { canonicalizeGrantActions } from './agent-scope';
+import type { AgentGrant } from '@kortix/db';
+import { AGENT_DEFAULT_CEILING } from './agent-principal';
+import { AgentGrantMap } from './agent-grant-map';
+
+/**
+ * `policy_sets` is not a list of things held: rule sets are not ordered by
+ * privilege, so ANY change to any agent's `policy_sets` (add, change, remove)
+ * needs the writer to hold `project.connector.write` — the trust that edits
+ * the rules themselves. Without it an agent with only `project.agent.write`
+ * could move itself to a looser set.
+ *
+ * `subagents` (an explicit list) lets a session with no person behind it start
+ * those agents (KRTX-5366). A writer may name only agents it may start that way
+ * itself: its own agent or one its own list names.
+ *
+ * `governance`: the write leaves a governed manifest ungoverned, so every
+ * agent runs with no grant (`agent-grant-ceiling.ts`); `item` is `agents`.
+ *
+ * The `default` session is the target `default` (no agent is ever named so).
+ */
+export type GrantDimension = 'permissions' | 'connectors' | 'secrets' | 'apps' | 'policy_sets' | 'subagents' | 'governance';
+export interface GrantEscalation {
+  target: string;
+  dimension: GrantDimension;
+  item: string;
+}
+type Items = string[] | 'all';
+
+type ListDimension = Exclude<GrantDimension, 'policy_sets' | 'subagents' | 'governance'>;
+const DIMENSIONS: ListDimension[] = ['permissions', 'connectors', 'secrets', 'apps'];
+/** The IAM permission that may change `policy_sets` (see `GrantDimension`). Not an audit action. */
+export const POLICY_SET_WRITE_PERMISSION = 'project.connector.write';
+// Secret identifiers match case-insensitively (agentMayUseEnv), App slugs lowercase (agentMayOpenApp).
+const KEY: Record<ListDimension, (item: string) => string> = {
+  permissions: (s) => s,
+  connectors: (s) => s,
+  secrets: (s) => s.toUpperCase(),
+  apps: (s) => s.toLowerCase(),
+};
+
+function dimensionsOf(grant: AgentGrant | undefined): Record<ListDimension, Items> {
+  if (!grant) return { permissions: [], connectors: [], secrets: [], apps: [] };
+  // An omitted `env` is `all` and an omitted `apps` is none: the same reading
+  // as agentMayUseEnv / agentMayOpenApp at use time.
+  const raw = { permissions: canonicalizeGrantActions(grant)?.permissions ?? [], connectors: grant.connectors, secrets: grant.env ?? 'all', apps: grant.apps ?? [] };
+  const out = {} as Record<ListDimension, Items>;
+  for (const d of DIMENSIONS) out[d] = raw[d] === 'all' || raw[d].includes('*') ? 'all' : raw[d];
+  return out;
+}
+
+/** What `after` holds that `before` did not, per dimension (`all` when it widens to all). */
+export function grantAdditions(before: AgentGrant | undefined, after: AgentGrant): Record<ListDimension, Items> {
+  const was = dimensionsOf(before);
+  const now = dimensionsOf(after);
+  const added = {} as Record<ListDimension, Items>;
+  for (const d of DIMENSIONS) {
+    const a = now[d];
+    const b = was[d];
+    if (a === 'all') added[d] = b === 'all' ? [] : 'all';
+    else if (b === 'all') added[d] = [];
+    else {
+      const had = new Set(b.map(KEY[d]));
+      added[d] = a.filter((item) => !had.has(KEY[d](item)));
+    }
+  }
+  return added;
+}
+
+/** The `default` target: no agent is ever named so (`DEFAULT_AGENT_SENTINEL`). */
+export const DEFAULT_TARGET = 'default';
+/** The grant of a session with no restriction (an ungoverned agent, a `default` session with no `default_agent`). */
+const UNRESTRICTED: AgentGrant = { agent: DEFAULT_TARGET, permissions: 'all', connectors: 'all', env: 'all', apps: 'all' };
+
+/** The first item some agent's grant gains that the writer does not hold, or null. */
+export async function findGrantEscalation(input: {
+  writer: AgentGrant;
+  writerMayPerform: (action: string) => Promise<boolean>;
+  /** What a permissions grant of `all` confers. */
+  allPermissions: Iterable<string>;
+  before: Map<string, AgentGrant>;
+  after: Map<string, AgentGrant>;
+}): Promise<GrantEscalation | null> {
+  const mine = dimensionsOf(input.writer);
+  const mayStart = new Set([input.writer.agent, ...(input.writer.subagents ?? [])]);
+  // What one target's grant gains from `was` to `now` that the writer does not hold.
+  const gains = async (target: string, was: AgentGrant | undefined, now: AgentGrant): Promise<GrantEscalation | null> => {
+    const added = grantAdditions(was, now);
+    const actions = added.permissions === 'all' ? [...input.allPermissions] : added.permissions;
+    for (const action of actions) {
+      if (!(await input.writerMayPerform(action))) return { target, dimension: 'permissions', item: action };
+    }
+    for (const d of ['connectors', 'secrets', 'apps'] as const) {
+      const held = mine[d];
+      if (held === 'all') continue;
+      if (added[d] === 'all') return { target, dimension: d, item: 'all' };
+      const keys = new Set(held.map(KEY[d]));
+      const missing = (added[d] as string[]).find((item) => !keys.has(KEY[d](item)));
+      if (missing !== undefined) return { target, dimension: d, item: missing };
+    }
+    const had = new Set(was?.subagents ?? []);
+    const named = (now.subagents ?? []).find((agent) => agent !== target && !had.has(agent) && !mayStart.has(agent));
+    if (named !== undefined) return { target, dimension: 'subagents', item: named };
+    const changed = changedPolicySet(was, now);
+    if (changed !== null && !(await input.writerMayPerform(POLICY_SET_WRITE_PERMISSION))) {
+      return { target, dimension: 'policy_sets', item: changed };
+    }
+    return null;
+  };
+  const governance = input.before instanceof AgentGrantMap && input.after instanceof AgentGrantMap ? { before: input.before.governance, after: input.after.governance } : null;
+  // Governed before, ungoverned after: every agent runs with no grant (a widening).
+  if (governance?.before.governed && !governance.after.governed && !(await holdsEveryGrant(input.writer, input.writerMayPerform))) {
+    return { target: [...input.before.keys()].sort()[0] ?? DEFAULT_TARGET, dimension: 'governance', item: 'agents' };
+  }
+  for (const [target, grant] of input.after) {
+    const escalation = await gains(target, input.before.get(target), grant);
+    if (escalation) return escalation;
+  }
+  // Removing an agent that runs under a set removes that set: without this,
+  // delete-then-declare-again moves the agent onto the base rules.
+  for (const [target, grant] of input.before) {
+    if (input.after.has(target)) continue;
+    const slug = Object.keys(grant.policySets ?? {}).sort()[0];
+    if (slug !== undefined && !(await input.writerMayPerform(POLICY_SET_WRITE_PERMISSION))) {
+      return { target, dimension: 'policy_sets', item: slug };
+    }
+  }
+  // The `default` session: the grant of `default_agent` before and after (no restriction when none resolves).
+  if (governance) return gains(DEFAULT_TARGET, governance.before.defaultGrant ?? UNRESTRICTED, governance.after.defaultGrant ?? UNRESTRICTED);
+  return null;
+}
+
+/** The first connector slug whose policy set differs between two grants, or null. */
+export function changedPolicySet(before: AgentGrant | undefined, after: AgentGrant): string | null {
+  const was = before?.policySets ?? {};
+  const now = after.policySets ?? {};
+  const slugs = new Set([...Object.keys(was), ...Object.keys(now)]);
+  for (const slug of [...slugs].sort()) {
+    // Every entry counts, also one on a connector the agent does not hold now:
+    // an un-grant keeps the entry, and it applies again on re-grant. Skipping
+    // un-granted slugs let un-grant, drop the entry, re-grant reach the base rules.
+    const a = Object.hasOwn(was, slug) ? was[slug] : undefined;
+    const b = Object.hasOwn(now, slug) ? now[slug] : undefined;
+    if (a !== b) return slug;
+  }
+  return null;
+}
+
+/**
+ * True when the writer holds everything a grant can confer, so nothing it
+ * writes can exceed it. Used where the written grant cannot be read before it
+ * lands (a push straight to the default branch).
+ */
+export async function holdsEveryGrant(
+  writer: AgentGrant,
+  writerMayPerform: (action: string) => Promise<boolean>,
+): Promise<boolean> {
+  // A writer bound by a policy set could push a commit that moves it off that
+  // set: it never holds everything.
+  if (writer.policySets && Object.keys(writer.policySets).length > 0) return false;
+  // `policySets` on the target makes the check ask for POLICY_SET_WRITE_PERMISSION.
+  // No `subagents`: a writer holding every grant above gives an agent it names nothing it lacks.
+  const everything: AgentGrant = {
+    agent: '*',
+    permissions: 'all',
+    connectors: 'all',
+    env: 'all',
+    apps: 'all',
+    policySets: { '*': '*' },
+  };
+  const escalation = await findGrantEscalation({
+    writer,
+    writerMayPerform,
+    allPermissions: AGENT_DEFAULT_CEILING,
+    before: new Map(),
+    after: new Map([['*', everything]]),
+  });
+  return escalation === null;
+}

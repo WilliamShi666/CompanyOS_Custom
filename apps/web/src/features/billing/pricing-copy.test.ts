@@ -113,20 +113,15 @@ describe('pricing copy', () => {
     expect(english.billing.pricing.faq.rollover.answer).toContain('roll over for one month');
   });
 
-  test('models are separate: three sources; Kortix models carry the fee, own keys 5% past $1,000 a month, ChatGPT nothing', () => {
+  // billing/services/byok-fee.ts: BYOK_FEE_FREE_MONTHLY_USD = 1000, BYOK_FEE_PERCENT = 5 (KRTX-5216).
+  test('models are separate from computer hours: BYOK fee allowance, ChatGPT and Kortix models', () => {
     const models = english.billing.pricing.models;
-    expect(Object.keys(models).filter((key) => typeof models[key] === 'object')).toEqual([
-      'keys',
-      'chatgpt',
-      'kortix',
-    ]);
-    // billing/services/byok-fee.ts: BYOK_FEE_FREE_MONTHLY_USD = 1000, BYOK_FEE_PERCENT = 5.
-    expect(models.keys.tag).toBe('Free to $1,000/mo');
-    expect(models.keys.body).toContain('The first $1,000 a month is free, then Kortix adds 5%');
-    expect(models.chatgpt.tag).toBe('No credits');
+    expect(models.keys.body).toContain('first $1,000 of list-price usage per UTC calendar month, then charges 5% per request');
+    expect(models.chatgpt.body).toContain('Running computer and storage charges still apply');
     expect(models.kortix.body).toContain('{fee}% platform fee');
-    expect(models.summary).toContain('5% of model usage past $1,000 a month');
-    expect(english.billing.pricing.faq.models.answer).toContain('{fee}% platform fee');
+    const answer = english.billing.pricing.faq.models.answer;
+    expect(answer).toContain('{fee}% platform fee');
+    expect(answer.match(/storage charges still apply/g)).toHaveLength(1);
   });
 
   // resolve-billing.ts `paysForManagedModels`: the free family never gets managed

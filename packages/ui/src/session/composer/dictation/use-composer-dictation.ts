@@ -9,16 +9,15 @@ import { isDesktop } from '../../../internal/lib/desktop-detect';
 import { useUpgradeDialogStore } from '../../../internal/stores/upgrade-dialog-store';
 import { errorToast, infoToast } from '../../../primitives/toast';
 import type { ComposerEditorHandle } from '../editor/composer-editor';
-import { DICTATION_BARS, dictationInsert, pushLevel } from './dictation-state';
+import { dictationInsert } from './dictation-state';
 import { DictationRecorder, MicrophoneError } from './recorder';
 
 export type DictationPhase = 'idle' | 'starting' | 'recording' | 'transcribing';
 
 export interface ComposerDictation {
   phase: DictationPhase;
-  /** Live meter levels (0..1), newest last. */
-  levels: number[];
-  elapsedMs: number;
+  /** The microphone level now (0..1), read by the meter and the glow on their own frames. */
+  level: () => number;
   maxSeconds: number;
   creditsPerMinute: number;
   start: () => void;
@@ -28,8 +27,6 @@ export interface ComposerDictation {
   cancel: () => void;
 }
 
-/** A new meter bar every 60 ms: 24 bars hold the last ~1.4 s. */
-const BAR_INTERVAL_MS = 60;
 const DEFAULT_MAX_SECONDS = 600;
 
 /**
@@ -56,8 +53,6 @@ export function useComposerDictation({
   });
 
   const [phase, setPhase] = useState<DictationPhase>('idle');
-  const [levels, setLevels] = useState<number[]>([]);
-  const [elapsedMs, setElapsedMs] = useState(0);
   const recorderRef = useRef<DictationRecorder | null>(null);
   const uploadRef = useRef<AbortController | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -65,6 +60,8 @@ export function useComposerDictation({
   const maxSeconds = info.data?.max_seconds ?? DEFAULT_MAX_SECONDS;
   const finishRef = useRef<() => void>(() => {});
   const uploadFnRef = useRef<(clip: Blob) => Promise<void>>(async () => {});
+
+  const level = useCallback(() => recorderRef.current?.level() ?? 0, []);
 
   const enter = useCallback((next: DictationPhase) => {
     phaseRef.current = next;
@@ -112,11 +109,15 @@ export function useComposerDictation({
         const retry = [{ label: t('retry'), onClick: () => void uploadFnRef.current(clip) }];
         if (status === 402 && code !== 'budget_exceeded') {
           const accountId = (error as ApiError).data?.account_id;
-          openUpgradeDialog({ reason: 'insufficient_credits', ...(accountId ? { accountId } : {}) });
+          openUpgradeDialog({ reason: 'insufficient_credits', ...(accountId ? { accountId } : {}), trigger: 'dictation' });
         } else if (code === 'budget_exceeded') {
           errorToast(error instanceof Error ? error.message : t('failed'));
         } else if (code === 'dictation_unavailable') {
           errorToast(t('unavailable'));
+          void info.refetch();
+        } else if (code === 'data_boundary') {
+          // The EU data boundary turned on after the mic showed: the server's sentence says why.
+          errorToast(error instanceof Error ? error.message : t('unavailable'));
           void info.refetch();
         } else if (status === 429 || code === 'dictation_busy') {
           errorToast(t('busy'), { actions: retry });
@@ -138,6 +139,9 @@ export function useComposerDictation({
     if (!recorder || phaseRef.current !== 'recording') return;
     recorderRef.current = null;
     stopMeter();
+    // Done is about to turn into a disabled spinner: keep focus in the text,
+    // whatever the transcription ends with.
+    editorRef.current?.getElement()?.focus();
     enter('transcribing');
     void recorder.stop().then((clip) => {
       if (phaseRef.current !== 'transcribing') return;
@@ -148,7 +152,7 @@ export function useComposerDictation({
       }
       void upload(clip);
     });
-  }, [enter, stopMeter, upload, t]);
+  }, [enter, stopMeter, upload, t, editorRef]);
   useEffect(() => {
     finishRef.current = finish;
     uploadFnRef.current = upload;
@@ -161,33 +165,28 @@ export function useComposerDictation({
     uploadRef.current?.abort();
     uploadRef.current = null;
     enter('idle');
-  }, [enter, stopMeter]);
+    // Discard unmounts the bar that held focus: hand it back to the text.
+    editorRef.current?.getElement()?.focus();
+  }, [enter, stopMeter, editorRef]);
 
   const start = useCallback(() => {
     if (phaseRef.current !== 'idle' || !projectId) return;
     const recorder = new DictationRecorder();
     recorderRef.current = recorder;
     enter('starting');
-    setLevels([]);
-    setElapsedMs(0);
     recorder
       .start()
       .then(() => {
         if (recorderRef.current !== recorder) return recorder.cancel();
         enter('recording');
+        // The mic button that held focus is gone: the text takes it, so Enter is Done.
+        editorRef.current?.getElement()?.focus();
         const startedAt = performance.now();
-        let lastBar = 0;
-        let bars: number[] = [];
+        // Only the cap runs here. The meter samples the microphone on its own
+        // animation frame (`DictationBar`), so a take re-renders nothing.
         const tick = (now: number) => {
           if (recorderRef.current !== recorder) return;
-          const elapsed = now - startedAt;
-          if (now - lastBar >= BAR_INTERVAL_MS) {
-            lastBar = now;
-            bars = pushLevel(bars, recorder.level(), DICTATION_BARS);
-            setLevels(bars);
-            setElapsedMs(elapsed);
-          }
-          if (elapsed >= maxSeconds * 1000) {
+          if (now - startedAt >= maxSeconds * 1000) {
             infoToast(t('limitReached', { minutes: Math.round(maxSeconds / 60) }));
             finishRef.current();
             return;
@@ -210,7 +209,7 @@ export function useComposerDictation({
                 : t('micUnsupported'),
         );
       });
-  }, [projectId, enter, maxSeconds, t]);
+  }, [projectId, enter, maxSeconds, t, editorRef]);
 
   // Escape drops the take while one runs, before the composer reads Escape as Stop.
   useEffect(() => {
@@ -231,8 +230,7 @@ export function useComposerDictation({
   if (!supported || !projectId || !info.data?.available) return null;
   return {
     phase,
-    levels,
-    elapsedMs,
+    level,
     maxSeconds,
     creditsPerMinute: info.data.credits_per_minute,
     start,

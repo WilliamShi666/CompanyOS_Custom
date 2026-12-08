@@ -21,7 +21,7 @@ export interface ConnectorHandoffRequest {
   projectName?: string | null;
   logoUri?: string | null;
   /** The tool's own `connect_url` — a `/connect/<token>` public page, opened
-   *  only when the project-scoped Pipedream connect can't start. */
+   *  only when the project-scoped connect can't start. */
   fallbackConnectUrl: string;
   /**
    * Called after a connect attempt with whether the app is connected now. A

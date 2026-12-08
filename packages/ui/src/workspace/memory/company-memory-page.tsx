@@ -7,7 +7,7 @@ import { MemoryView } from './memory-view';
 /**
  * The project's Memory page: the Company layer, what every agent in the
  * project knows. The titlebar row of a channel, then the same `MemoryView` a
- * channel's Memory tab draws. The host gates it on `chat`.
+ * channel's Memory tab draws. The host gates it on `config_volume` (`useWorkspaceMemory`).
  */
 export function CompanyMemoryPage({ projectId }: { projectId: string }) {
   const t = useTranslations('spaces.memory.company');

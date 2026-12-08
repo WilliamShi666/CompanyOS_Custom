@@ -81,8 +81,13 @@ describe('Workspace settings rail — the shared registry', () => {
   test('the rail is the registry: Workspace, Library, People, Billing, Advanced, Danger zone, Support', () => {
     expect(WORKSPACE_SETTINGS_GROUPS).toBe(REGISTRY_GROUPS);
     expect(WORKSPACE_SETTINGS_GROUPS.map((group) => [group.id, [...group.sections]])).toEqual([
-      ['workspace', ['general', 'security', 'branding', 'api-keys', 'capture']],
-      ['library', ['agents', 'models', 'connectors', 'secrets', 'skills', 'drives', 'apps', 'triggers', 'sandbox', 'git', 'repo']],
+      // Security folded into General on 2026-12-04.
+      ['workspace', ['general', 'branding', 'api-keys', 'capture']],
+      ['agents', ['agents', 'models', 'skills', 'apps']],
+      ['automation', ['triggers', 'events']],
+      ['data', ['connectors', 'secrets', 'drives']],
+      // Versions (Config Volume Plan P5.1) shows only with config_volume on.
+      ['infrastructure', ['sandbox', 'git', 'versions', 'repo']],
       ['evals', ['evals', 'eval-datasets', 'eval-tasks', 'eval-jobs']],
       ['people', ['members', 'groups', 'roles', 'identity', 'audit']],
       ['billing', ['plan', 'usage']],
@@ -101,7 +106,8 @@ describe('Workspace settings rail — the shared registry', () => {
   test('old section ids land on the section that owns them now', () => {
     expect(parseProjectAdminSection('access')).toBe('members');
     expect(parseProjectAdminSection('access-projects')).toBe('members');
-    expect(parseProjectAdminSection('settings')).toBe('security');
+    expect(parseProjectAdminSection('settings')).toBe('general');
+    expect(parseProjectAdminSection('security')).toBe('general');
     expect(parseProjectAdminSection('tokens')).toBe('api-keys');
     expect(parseProjectAdminSection('billing')).toBe('plan');
     expect(parseProjectAdminSection('credits')).toBe('plan');
@@ -113,12 +119,15 @@ describe('Workspace settings rail — the shared registry', () => {
     for (const tab of VALID_TABS) {
       const section = SECTION_FOR_ACCOUNT_TAB[tab];
       // Access merged into Members: its per-workspace grants render under the roster.
-      const back = tab === 'access-projects' ? 'members' : tab;
+      // The Settings pane (Security) folded into General: General draws its
+      // parts itself (the host's `generalExtras`), not through an account pane.
+      const back = tab === 'access-projects' ? 'members' : tab === 'settings' ? undefined : tab;
       expect({ tab, section, back: ACCOUNT_TAB_FOR_SECTION[section] }).toEqual({ tab, section, back });
     }
-    expect(SECTION_FOR_ACCOUNT_TAB.settings).toBe('security');
+    expect(SECTION_FOR_ACCOUNT_TAB.settings).toBe('general');
     expect(SECTION_FOR_ACCOUNT_TAB['access-projects']).toBe('members');
     expect(SECTION_FOR_ACCOUNT_TAB.billing).toBe('plan');
+    expect(SECTION_FOR_ACCOUNT_TAB.help).toBe('help');
   });
 
   test('the en catalog holds the registry labels, word for word', () => {

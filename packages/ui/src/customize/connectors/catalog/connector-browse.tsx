@@ -126,7 +126,9 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
   hrefFor,
   install,
   allowManagedPlazaConnectors,
+  selection,
 }: {
+  selection?: { keys: ReadonlySet<string>; onToggle: (entry: CatalogEntry) => void };
   entry: CatalogEntry;
   connectedKeys: ReadonlySet<string>;
   hrefFor: (entry: CatalogEntry) => string;
@@ -135,6 +137,7 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
 }) {
   const locale = useLocale();
   const displayName = formatConnectorDisplayName(entry, locale);
+  const t = useTranslations('connectorPages');
   const href = hrefFor(entry);
   const connected = isCatalogEntryConnected(entry, connectedKeys);
   const sourceTrust = entry.sourceTrust ?? entry.connector.sourceTrust;
@@ -164,6 +167,11 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
       />
     ),
   };
+  if (selection) {
+    return <CatalogCard {...shared} trailing={undefined}
+      onClick={() => selection.onToggle(entry)}
+      select={{ checked: selection.keys.has(entry.key), onCheckedChange: () => selection.onToggle(entry), label: t('selectNamed', { name: entry.name }) }} />;
+  }
   // Only the Install control needs to sit beside the link. The "Added" badge
   // stays inside it, so a click on the badge still opens the page.
   return (
@@ -257,7 +265,9 @@ export function ConnectorBrowse({
   emptyDescription,
   suppressNoMatch = false,
   allowManagedPlazaConnectors,
+  selection,
 }: {
+  selection?: { keys: ReadonlySet<string>; onToggle: (entry: CatalogEntry) => void };
   state: CatalogState;
   connectedKeys: ReadonlySet<string>;
   /** The card's app page. */
@@ -400,6 +410,7 @@ export function ConnectorBrowse({
                   hrefFor={hrefFor}
                   install={install}
                   allowManagedPlazaConnectors={managedPlazaAllowed}
+                  selection={selection}
                 />
               ))}
             </div>
@@ -422,6 +433,7 @@ export function ConnectorBrowse({
                   hrefFor={hrefFor}
                   install={install}
                   allowManagedPlazaConnectors={managedPlazaAllowed}
+                  selection={selection}
                 />
               ))}
               {/* Inside the grid, not under it, so the next page's cards land

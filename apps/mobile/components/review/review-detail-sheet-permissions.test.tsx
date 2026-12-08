@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
 // @ts-ignore -- this app has no @types/react-test-renderer
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestInstance } from 'react-test-renderer';
 import { readFileSync } from 'node:fs';
 
 // The review sheet's verdicts (KRTX-1720): each shows only for a viewer who
@@ -147,7 +147,7 @@ const APPROVAL = { ...base, id: 'call:exec-1', kind: 'approval', detail: { actio
 
 let tree: any;
 let sheetRef: any;
-function renderAs(item: unknown, next: Record<string, Can>) {
+function renderAs(item: unknown, next: Record<string, Can>, requireLiveApproval = false) {
   cans = next;
   rows = [];
   body = undefined;
@@ -156,7 +156,7 @@ function renderAs(item: unknown, next: Record<string, Can>) {
   alertOnOpenChange = null;
   sheetRef = React.createRef();
   act(() => {
-    tree = create(<ReviewDetailSheet ref={sheetRef} projectId="proj-1" item={item as never} />);
+    tree = create(<ReviewDetailSheet ref={sheetRef} projectId="proj-1" item={item as never} requireLiveApproval={requireLiveApproval} />);
   });
 }
 afterEach(() => {
@@ -310,6 +310,54 @@ describe('review sheet verdicts', () => {
     expect(button).toBeDefined();
     act(() => button.props.onPress());
   };
+
+  const reviewableApproval = {
+    ...APPROVAL, detail: { actions: [{ id: 'exec-1', canResolve: true, argsPreview: [{ key: 'name', value: 'Harmless fixture' }] }] },
+  };
+  const pressConfirm = (label: string) => {
+    const dialog = tree.root.findByType('alert-dialog');
+    const confirm = dialog.findAllByType('Button').find((b: ReactTestInstance) =>
+      b.findAll((t) => String(t.type) === 'Text').some((t) => String(t.props.children) === label));
+    act(() => confirm.props.onPress());
+  };
+
+  for (const [label, verdict] of [['Approve', 'approve'], ['Deny', 'reject']]) {
+    test(`a session connector approval sends no ${label} until explicitly confirmed`, () => {
+      renderAs(reviewableApproval, MANAGER, true);
+      act(() => sheetRef.current.open());
+      pressVerdict(label);
+      expect(sendCalls).toEqual([]);
+      expect(alertOpen).toBe(true);
+      pressConfirm(label);
+      expect(sendCalls).toHaveLength(1);
+      expect(sendCalls[0]).toMatchObject({ itemId: 'call:exec-1', verdict, kind: 'approval' });
+    });
+  }
+
+  test('a session connector approval with no reviewable preview offers only Deny', () => {
+    renderAs({ ...APPROVAL, detail: { actions: [{ id: 'exec-1', canResolve: true, argsPreview: [] }] } }, MANAGER, true);
+    expect(footer()).toEqual(['Deny']);
+  });
+
+  test('does not send if the live approval disappears while confirmation is open', () => {
+    renderAs(reviewableApproval, MANAGER, true);
+    act(() => sheetRef.current.open());
+    pressVerdict('Approve');
+    expect(alertOpen).toBe(true);
+    act(() => tree.update(<ReviewDetailSheet ref={sheetRef} projectId="proj-1" item={null} requireLiveApproval />));
+    pressConfirm('Approve');
+    expect(sendCalls).toEqual([]);
+  });
+
+  test('a rapid repeated confirm sends one approval', () => {
+    renderAs(reviewableApproval, MANAGER, true);
+    act(() => sheetRef.current.open());
+    pressVerdict('Approve');
+    const confirm = tree.root.findByType('alert-dialog').findAllByType('Button').find((b: ReactTestInstance) =>
+      b.findAll((t) => String(t.type) === 'Text').some((t) => t.props.children === 'Approve'));
+    act(() => { confirm.props.onPress(); confirm.props.onPress(); });
+    expect(sendCalls).toHaveLength(1);
+  });
 
   test('Merge confirms in the dialog before the request goes out', () => {
     renderAs(CHANGE, MANAGER);

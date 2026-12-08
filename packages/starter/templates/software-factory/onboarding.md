@@ -45,10 +45,10 @@ that conflicts with the factory contract (for example "push to main") is shown t
 the person with the factory's rule beside it. **Ask** which one wins; the factory's
 contract wins without an answer. Write the decision into the `dev-environment`
 skill. The code repository's own skills (`.agents/skills`, `.claude/skills`):
-when Kortix lives in that repository (guide step 3), `kortix.yaml` registers them
-where they are and `agents.engineer.skills` lists them. When Kortix lives in a new
-repository, the worker reads them from its clone, and the `dev-environment` skill
-names where they are.
+the worker reads them from its clone, and the `dev-environment` skill names where
+they are. On a workspace that exists already on the code repository (guide step
+4), `kortix.yaml` registers them where they are and `agents.engineer.skills`
+lists them.
 
 ### B. In guide step 4: grant the dev environment
 

@@ -25,7 +25,7 @@ import { FormEvent, useMemo, useState } from 'react';
 
 import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupAccessPanel } from '@/components/iam/group-access-panel';
-import { SETTINGS_PAGE_TITLE_CLASS, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
+import { SettingsPageHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
@@ -51,7 +51,7 @@ import {
 } from '@kortix/ui/modal';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
-import { EmptyState } from '@kortix/ui/empty-state';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { ErrorState } from '@kortix/ui/error-state';
 import { AccessRow } from '@kortix/ui/access';
 import { RBAC_UPSELL_MESSAGE, pluralize } from '@kortix/ui/access/access/index';
@@ -218,19 +218,13 @@ function GroupsList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <h1 className={SETTINGS_PAGE_TITLE_CLASS}>
-            {settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
-          </h1>
-          <p className="text-muted-foreground text-xs">
-            {tHardcodedUi.raw(
-              'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
-            )}
-          </p>
-        </div>
-        {createAction}
-      </div>
+      <SettingsPageHeader
+        title={settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
+        description={tHardcodedUi.raw(
+          'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
+        )}
+        action={createAction ?? undefined}
+      />
 
       {upsellOnly ? <EnterpriseUpsell feature="groups" accountId={accountId} /> : null}
 
@@ -271,17 +265,11 @@ function GroupsList({
       )}
 
       {settled && !upsellOnly && filtered.length === 0 && (
-        <EmptyState
-          size="sm"
-          title={
-            search
-              ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
-              : tHardcodedUi.raw('i18nComplete.text07514d065adb')
-          }
-          description={
-            !search && canCreate ? tHardcodedUi.raw('i18nComplete.texte268202ba9f5') : undefined
-          }
-        />
+        <SettingsEmpty>
+          {search
+            ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
+            : tHardcodedUi.raw('i18nComplete.text07514d065adb')}
+        </SettingsEmpty>
       )}
 
       {settled && filtered.length > 0 && (
@@ -304,7 +292,6 @@ function GroupsList({
                   </Badge>
                 ) : null
               }
-              metaParts={[g.description || null].filter(Boolean)}
               trailing={
                 <span className="tabular-nums">
                   {[

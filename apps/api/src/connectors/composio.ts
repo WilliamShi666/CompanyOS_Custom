@@ -8,6 +8,7 @@ import {
 import { HTTPException } from 'hono/http-exception';
 import { type ExecResult, parseRetryAfter } from './call';
 import {
+  composioCatalogLogo,
   composioHiddenToolkits,
   NATIVE_TOOLKITS,
   composioRestClient,
@@ -231,15 +232,43 @@ function toolkitUnsupportedError(toolkit: string, slugs: readonly string[]): HTT
   });
 }
 
+async function catalogToolSchemas(toolkit: string, catalogClient?: ComposioCatalogClient): Promise<ComposioToolLike[]> {
+  const client = catalogClient ?? composioRestClient();
+  if (!client.tools) throw new Error('Composio tool catalog is unavailable');
+  const tools: ComposioToolLike[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await client.tools.list({ toolkit_slug: toolkit, limit: 1000, ...(cursor ? { cursor } : {}) });
+    tools.push(...page.items.map((tool): ComposioToolLike => ({
+      type: 'function',
+      function: { name: tool.slug, description: tool.description, parameters: tool.input_parameters },
+    })));
+    cursor = page.next_cursor || undefined;
+    if (cursor && seen.has(cursor)) throw new Error('Composio tool catalog repeated a cursor');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return tools;
+}
+
 async function createToolkitSession(
   runtime: ComposioRuntime,
   userId: string,
   toolkit: string,
   config: ToolRouterCreateSessionConfig,
+  catalogClient?: ComposioCatalogClient,
 ): Promise<ComposioSessionLike> {
   try {
     return await runtime.sessions.create(userId, config);
   } catch (error) {
+    // The direct-tools preset implicitly preloads "all", capped at 1000.
+    // Keep the session's account/auth policy but read schemas from the catalog.
+    if (error instanceof Error && error.message.includes('supports up to 1000 tools.') &&
+        error.message.includes('preload.tools=')) {
+      const session = await runtime.sessions.create(userId, { ...config, preload: { tools: [] } });
+      session.tools = () => catalogToolSchemas(toolkit, catalogClient);
+      return session;
+    }
     const slugs = invalidToolkitSlugsFromError(error);
     if (slugs) throw toolkitUnsupportedError(toolkit, slugs);
     throw error;
@@ -306,7 +335,7 @@ async function createDirectSession(input: {
       return await createToolkitSession(input.runtime, input.userId, input.toolkit, {
         ...config,
         authConfigs: { [input.toolkit]: ownAppId },
-      });
+      }, input.catalogClient);
     } catch (error) {
       // An unknown slug is the same refusal on every path: answer its 422.
       if (error instanceof HTTPException) throw error;
@@ -318,7 +347,7 @@ async function createDirectSession(input: {
     }
   }
   try {
-    return await createToolkitSession(input.runtime, input.userId, input.toolkit, config);
+    return await createToolkitSession(input.runtime, input.userId, input.toolkit, config, input.catalogClient);
   } catch (error) {
     if (!isAuthConfigRequired(error)) throw error;
     const configured = await customAuthConfigIds({
@@ -330,7 +359,7 @@ async function createDirectSession(input: {
     return createToolkitSession(input.runtime, input.userId, input.toolkit, {
       ...config,
       authConfigs: { [input.toolkit]: authConfigId },
-    });
+    }, input.catalogClient);
   }
 }
 
@@ -491,18 +520,22 @@ async function toolkitMetaBySlug(runtime: ComposioRuntime): Promise<Map<string, 
  * logo. Served from the same 6-hour toolkit cache as the catalogue enrichment:
  * one provider request per process, not one per card.
  *
- * `null` when Composio is not configured, the toolkit is past the 1000-item
- * cache cap, or the provider fails. Never throws: a missing logo is a monogram,
- * not an error.
+ * That page stops at 1000 toolkits. A toolkit past it (`mobbin_mcp`) is read
+ * from the fully paged REST catalogue, which the Discover page already holds.
+ *
+ * `null` when Composio is not configured, does not list the toolkit, or the
+ * provider fails. Never throws: a missing logo is a monogram, not an error.
  */
 export async function composioToolkitLogo(toolkit: string): Promise<string | null> {
   if (!composioConfigured()) return null;
+  const key = toolkit.trim().toLowerCase();
   try {
-    const bySlug = await toolkitMetaBySlug(getComposioRuntime());
-    return bySlug.get(toolkit.trim().toLowerCase())?.logo ?? null;
+    const logo = (await toolkitMetaBySlug(getComposioRuntime())).get(key)?.logo;
+    if (logo) return logo;
   } catch {
-    return null;
+    // The paged catalogue below is a separate request and may still answer.
   }
+  return composioCatalogLogo(key);
 }
 
 /**
@@ -795,7 +828,9 @@ export async function composioSessionTools(input: {
     connectedAccountId: input.connectedAccountId,
     catalogClient: input.catalogClient,
   });
-  return session.tools();
+  const tools = await session.tools();
+  // A resumed no-preload session has no tool schemas to return.
+  return tools.length ? tools : catalogToolSchemas(input.toolkit, input.catalogClient);
 }
 
 /** Reason prefix of a call the Composio edge refused or could not serve (an HTML error page). */

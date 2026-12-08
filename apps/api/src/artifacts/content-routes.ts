@@ -1,26 +1,31 @@
 // The artifact content server — UNAUTHENTICATED, capability-gated. It serves an
 // artifact's files from Files (at a commit for an old version); a doc's Markdown is rendered with the doc
-// stylesheet, and `?print=1` on a doc opens the print dialog (Export as PDF). Forms:
+// stylesheet, and `?print=1` on a doc opens the print dialog (Export as PDF). `?download=1` sends
+// any file as an attachment, a doc's Markdown as written (Download). Forms:
 //   /v1/artifacts/s/:token/<path>   a signed view token (private, project and
 //                                   shared artifacts; minted by the
 //                                   authenticated routes, latest or one commit)
 //   /v1/artifacts/p/:artifactId/<path>  a public artifact's current version
-//   /v1/artifacts/meta/:artifactId      a public artifact's title and type
+//   /v1/artifacts/meta/:artifactId      a public artifact's title, type and top-level files
+// No form serves an artifact in the project folder while Kortix owns it
+// (`contentServed`): none names a caller whose repository access it could check.
 // Every response is a CSP sandbox. On the API origin it has no same-origin: the
 // page runs in an opaque origin and reaches no Kortix cookie, storage or API
 // session. On ARTIFACT_CONTENT_URL (another site) the page keeps that origin, so
 // an embedded player that needs an origin (YouTube, Vimeo) plays.
-import { Hono, type Context } from 'hono';
+import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { config } from '../config';
+import { errors, json, makeOpenApiApp } from '../openapi';
 import { verifyChannelState } from '../channels/core/signed-state';
 import { createArtifactContentRateLimitMiddleware } from '../middleware/rate-limit';
 import { PUBLIC_SHARE_SANDBOX_CSP } from '../sandbox-proxy/routes/public-share';
 import { isUuid } from '../shared/validate';
 import { DriveStorageError, driveStorageAvailable } from '../drives/volumes';
-import { renderDoc } from './formats';
-import { artifactPrivateFolder, artifactPublicContentUrl, contentTypeFor, getArtifactById, normalizeArtifactPath, readArtifactFile, type ArtifactRow } from './service';
+import { renderDoc, resolveArtifactKind } from './formats';
+import { artifactPrivateFolder, artifactPublicContentUrl, contentServed, contentTypeFor, getArtifactById, normalizeArtifactPath, readArtifactFile, topLevelFiles, type ArtifactRow } from './service';
 
-export const artifactContentApp = new Hono();
+export const artifactContentApp = makeOpenApiApp();
 
 function notFound(c: Context): Response {
   return c.html(
@@ -62,7 +67,7 @@ function sandboxCsp(c: Context): string {
 }
 
 async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string): Promise<Response> {
-  if (!row || !driveStorageAvailable()) return notFound(c);
+  if (!row || !driveStorageAvailable() || !(await contentServed(row))) return notFound(c);
   const wanted = rest === '' ? row.entry : normalizeArtifactPath(rest.endsWith('/') ? `${rest}index.html` : rest);
   if (!wanted) return notFound(c);
   const isEntry = wanted === row.entry;
@@ -79,7 +84,9 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
     'Cache-Control': cache,
     'Access-Control-Allow-Origin': '*',
   };
-  if (found.path === row.entry && row.type === 'doc') {
+  const download = c.req.query('download') === '1';
+  if (download) headers['Content-Disposition'] = attachmentDisposition(found.path);
+  if (found.path === row.entry && row.type === 'doc' && !download) {
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
   }
@@ -89,6 +96,13 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   }
   headers['Accept-Ranges'] = 'bytes';
   return new Response(found.response.body, { status: found.response.status === 206 ? 206 : 200, headers });
+}
+
+/** `attachment; filename=…` for a file's own name, any script safe (RFC 6266 / 5987). */
+export function attachmentDisposition(path: string): string {
+  const name = path.slice(path.lastIndexOf('/') + 1) || 'download';
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** A public route's bucket: the artifact id when it is one, else the client's. */
@@ -120,10 +134,30 @@ export function registerArtifactContentRoutes(): void {
 
   // The public page's chrome (title, type): a public artifact, else 404.
   artifactContentApp.use('/meta/:artifactId', createArtifactContentRateLimitMiddleware(publicKey));
-  artifactContentApp.get('/meta/:artifactId', async (c) => {
+  artifactContentApp.openapi(createRoute({
+    method: 'get',
+    path: '/meta/{artifactId}',
+    operationId: 'artifacts.public.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
+    tags: ['artifacts'],
+    summary: "A public artifact's title, type and content URL, without a login",
+    request: { params: z.object({ artifactId: z.string() }) },
+    responses: {
+      200: json(z.object({
+        artifact_id: z.string(),
+        title: z.string(),
+        description: z.string().nullable(),
+        type: z.string(),
+        updated_at: z.string(),
+        content_url: z.string().openapi({ description: 'The page itself, served as a CSP sandbox: embed it in an iframe.' }),
+      }), 'The public artifact'),
+      ...errors(404),
+    },
+  }), async (c) => {
     const id = c.req.param('artifactId');
     const row = isUuid(id) ? await getArtifactById(id) : null;
-    if (!row || row.visibility !== 'public' || (await artifactPrivateFolder(row)) || !driveStorageAvailable()) {
+    if (!row || row.visibility !== 'public' || (await artifactPrivateFolder(row)) || !(await contentServed(row)) || !driveStorageAvailable()) {
       return c.json({ error: 'Artifact not found' }, 404);
     }
     c.header('Cache-Control', 'no-store');
@@ -132,9 +166,14 @@ export function registerArtifactContentRoutes(): void {
       title: row.title,
       description: row.description,
       type: row.type,
+      // The public page opens a file artifact in the file viewer: it needs the file's name and kind.
+      kind: resolveArtifactKind(row),
+      entry: row.entry,
+      // The share page's downloads: a deck and its PDF copy, a doc's Markdown, a page's HTML.
+      files: await topLevelFiles(row),
       updated_at: row.updatedAt.toISOString(),
       content_url: artifactPublicContentUrl(row.artifactId),
-    });
+    }, 200);
   });
 
   artifactContentApp.get('/p/:artifactId/*', async (c) => {

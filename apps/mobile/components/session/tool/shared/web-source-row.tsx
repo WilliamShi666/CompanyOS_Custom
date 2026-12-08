@@ -10,7 +10,8 @@
  */
 
 import { useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 import { wsDomain, wsFavicon } from '@kortix/sdk';
 import { safeHttpUrl } from '@kortix/shared';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
@@ -40,7 +41,13 @@ export function FaviconAvatar({ value }: { value: string }) {
       }}
     >
       {favicon && !failed ? (
-        <Image source={{ uri: favicon }} style={{ width: size, height: size }} onError={() => setFailed(true)} />
+        <Image
+          source={{ uri: favicon }}
+          style={{ width: size, height: size }}
+          cachePolicy="memory-disk"
+          recyclingKey={favicon}
+          onError={() => setFailed(true)}
+        />
       ) : (
         <GlobeIcon size={webSpace(3)} color={palette.muted50} />
       )}

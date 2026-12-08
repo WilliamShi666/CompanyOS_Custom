@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { acquire, release } from './pool';
 import { DIALOG_GRACE_MS, Shim, type ShimHost, type TabInfo } from './shim';
 
 type Out = Record<string, any>;
@@ -9,6 +10,10 @@ function fake() {
   let next = 1;
   let scope: 'own' | 'all' = 'own';
   const hang = new Set<string>();
+  /** Tabs Chrome refuses to debug, with Chrome's own message. */
+  const deny = new Map<number, string>();
+  /** When set, attach waits for this promise (Stop or a detach can land meanwhile). */
+  let attachGate: Promise<void> | undefined;
   let paused = false;
   let onPointer: ((p: { type?: string }) => void) | undefined;
   const add =(url: string, groupId = 7): TabInfo => {
@@ -27,7 +32,11 @@ function fake() {
     activateTab: async (id) => { log.activated.push(id); },
     getWindow: async (windowId) => ({ windowId, bounds: { width: 800 } }),
     targets: async () => [...tabs.values()].map((t) => ({ id: `T${t.id}`, tabId: t.id, type: 'page', url: t.url, title: t.title })),
-    attach: async (id) => { log.attached.push(id); },
+    attach: async (id) => {
+      await attachGate;
+      if (deny.has(id)) throw new Error(deny.get(id));
+      log.attached.push(id);
+    },
     detach: async (id) => { log.detached.push(id); },
     send: async (tabId, child, method, params) => {
       sends.push({ tabId, child, method, params });
@@ -49,9 +58,13 @@ function fake() {
     return out[c]!.find((m) => m.id === id)!;
   };
   return {
-    shim, add, tabs, sends, log, out, call, hang,
+    shim, add, tabs, sends, log, out, call, hang, deny,
     setScope: (s: 'own' | 'all') => (scope = s), setPaused: (p: boolean) => (paused = p),
     onPointer: (fn: (p: { type?: string }) => void) => (onPointer = fn),
+    gateAttach: (g: Promise<void> | undefined) => {
+      attachGate = g;
+    },
+    useHost: (h: Partial<ShimHost>) => Object.assign(host, h),
   };
 }
 
@@ -410,5 +423,133 @@ describe('unattached activation cleanup', () => {
     f.shim.closeAll();
     expect(f.log.active).toHaveLength(2);
     expect(f.log.active.at(-1)).toBeUndefined();
+  });
+});
+
+describe('a tab Chrome refuses to debug', () => {
+  const FOREIGN = 'Cannot access a chrome-extension:// URL of different extension';
+  const attach = async (targetId: string): Promise<string> => (await f.call('1', 'Target.attachToTarget', { targetId, flatten: true })).result.sessionId;
+  const listed = async (): Promise<string[]> => (await f.call('1', 'Target.getTargets')).result.targetInfos.map((t: { url: string }) => t.url);
+
+  test.each([true, false])('denied tab first=%p: every tab gets a session, the denied one answers with the reason, the others work', async (deniedFirst) => {
+    f.setScope('all');
+    const [a, b] = [f.add('https://one.test', -1), f.add('https://two.test', -1)];
+    const [bad, ok] = deniedFirst ? [a, b] : [b, a];
+    f.deny.set(bad.id, FOREIGN);
+    const sids: Record<number, string> = {};
+    for (const t of [a, b]) sids[t.id] = await attach(`T${t.id}`); // agent-browser attaches every page, in order
+    expect(sids[bad.id]).toBeString();
+    expect(sids[ok.id]).toBeString();
+    expect(f.log.attached).toEqual([ok.id]);
+
+    const denied = await f.call('1', 'Runtime.evaluate', { expression: '1' }, sids[bad.id]);
+    expect(denied.error.code).toBe(-32000);
+    expect(denied.error.message).toMatch(/another extension/);
+    expect(denied.error.message).not.toContain('chrome-extension://');
+    expect(f.sends.some((s) => s.tabId === bad.id)).toBe(false);
+
+    const works = await f.call('1', 'Accessibility.getFullAXTree', {}, sids[ok.id]);
+    expect(works.result).toEqual({ ok: 'Accessibility.getFullAXTree' });
+  });
+
+  test('the session works once Chrome allows the tab again', async () => {
+    const t = f.add('https://a.test');
+    f.deny.set(t.id, FOREIGN);
+    const sid = await attach('T1');
+    expect((await f.call('1', 'Page.enable', {}, sid)).error.message).toMatch(/another extension/);
+    f.deny.delete(t.id); // the frame is gone
+    expect((await f.call('1', 'Page.enable', {}, sid)).result).toEqual({ ok: 'Page.enable' });
+    expect(f.log.attached).toEqual([1]);
+    await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+    expect(f.log.detached).toEqual([1]);
+  });
+
+  test('with the real pool: racing commands on a refused session release the Chrome debugger after the last session', async () => {
+    const chromeCalls: string[] = [];
+    const g = globalThis as { chrome?: unknown };
+    const old = g.chrome;
+    g.chrome = {
+      debugger: {
+        attach: async ({ tabId }: { tabId: number }) => void chromeCalls.push(`attach ${tabId}`),
+        detach: async ({ tabId }: { tabId: number }) => void chromeCalls.push(`detach ${tabId}`),
+      },
+    };
+    try {
+      const t = f.add('https://a.test');
+      f.deny.set(t.id, FOREIGN);
+      const sid = await attach('T1');
+      f.deny.delete(t.id);
+      f.useHost({ attach: acquire, detach: release }); // what attachment.ts wires in
+      await Promise.all([f.call('1', 'Page.enable', {}, sid), f.call('1', 'Runtime.enable', {}, sid)]);
+      await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+      await Bun.sleep(0);
+      expect(chromeCalls).toEqual(['attach 1', 'detach 1']);
+    } finally {
+      g.chrome = old;
+    }
+  });
+
+  test.each(['Stop', 'detach'])('%s while a refused session re-attaches: the command never reaches the tab and the debugger is released', async (how) => {
+    const t = f.add('https://a.test');
+    f.deny.set(t.id, FOREIGN);
+    const sid = await attach('T1');
+    f.deny.delete(t.id);
+    let open!: () => void;
+    f.gateAttach(
+      new Promise<void>((r) => {
+        open = r;
+      }),
+    );
+    const cmd = f.call('1', 'Runtime.evaluate', { expression: '1' }, sid);
+    if (how === 'Stop') f.shim.closeAll();
+    else await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+    open();
+    expect((await cmd).error?.code).toBe(-32001);
+    expect(f.sends).toEqual([]);
+    expect(f.log.attached).toEqual([1]);
+    expect(f.log.detached).toEqual([1]);
+  });
+
+  test('a denied session never detaches a debugger it does not hold', async () => {
+    const t = f.add('https://a.test');
+    f.deny.set(t.id, FOREIGN);
+    const sid = await attach('T1');
+    await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+    f.shim.closeAll();
+    expect(f.log.detached).toEqual([]);
+  });
+
+  test('a refused tab is not listed again until its page changes; a refused own tab gets a fresh own tab', async () => {
+    f.setScope('all');
+    const own = f.add('https://mine.test');
+    const user = f.add('https://user.test', -1);
+    f.deny.set(own.id, FOREIGN);
+    expect(await listed()).toEqual([own.url, user.url]);
+    await attach(`T${own.id}`);
+    // agent-browser restores its last tab by targetId: a listed refused tab would fail every command.
+    expect(await listed()).toEqual(['about:blank', user.url]);
+    f.tabs.set(own.id, { ...own, url: 'https://mine.test/next' });
+    expect((await listed())[0]).toBe('https://mine.test/next');
+  });
+
+  test('every tab denied: each command fails at once with the reason', async () => {
+    const t = f.add('https://a.test');
+    f.deny.set(t.id, 'Cannot access contents of url "https://a.test/private". Extension manifest must request permission to access this host.');
+    const sid = await attach('T1');
+    for (const m of ['Page.enable', 'Runtime.evaluate', 'Page.captureScreenshot']) {
+      const r = await f.call('1', m, {}, sid);
+      expect(r.error.code).toBe(-32000);
+      expect(r.error.message).toMatch(/Chrome does not let Kortix control this tab/);
+      expect(r.error.message).not.toContain('a.test');
+    }
+    expect(f.sends).toEqual([]);
+  });
+
+  test('an attach error that is not a permission refusal still fails the attach', async () => {
+    f.add('https://a.test');
+    f.deny.set(1, 'No tab with given id 1.');
+    const r = await f.call('1', 'Target.attachToTarget', { targetId: 'T1' });
+    expect(r.error.message).toBe('No tab with given id 1.');
+    expect(f.out['1']?.some((m) => m.method === 'Target.attachedToTarget')).toBe(false);
   });
 });

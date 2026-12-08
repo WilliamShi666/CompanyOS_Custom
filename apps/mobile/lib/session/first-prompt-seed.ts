@@ -10,14 +10,15 @@
  *
  * The server already holds this prompt (`initial_prompt` or
  * `pending_prompt`), so the seed never gets "Try again": a client re-send
- * would send it twice. The echo replaces the seed through the SDK store's
- * ordinary optimistic swap. Pure, so `bun test` runs it.
+ * would send it twice. The thread retires the seed when the log holds its
+ * echo (`useThreadWithoutEchoedSeed`).
  */
-import type { SessionLogMessage } from '@kortix/sdk';
+import { useEffect, useMemo } from 'react';
+import type { SessionLogMessage, SessionLogThread } from '@kortix/sdk';
 import type { AttachedFile } from './attachments';
 import { optimisticUserParts } from './optimistic-parts';
 import { parseUserMessageBlocks, parseUserMessageText } from './user-message';
-import type { OptimisticMessage } from './session-store';
+import { isOptimisticMessage, removeOptimisticMessage, type OptimisticMessage } from './session-store';
 import { mintWireMessageId } from './wire-message-id';
 
 /**
@@ -133,4 +134,38 @@ export function seededPromptOf(runtimeSessionId: string): SeededPrompt | undefin
 
 export function forgetSeededPrompt(runtimeSessionId: string): void {
   seededPrompts.delete(runtimeSessionId);
+}
+
+/**
+ * `thread` without the first prompt's seed once the log holds its echo. The
+ * log names the prompt by the server's id and the v2 stream sends no v1 echo,
+ * so the SDK's optimistic swap never fires for it: without this the thread
+ * shows the prompt twice, the seed under the reply. The seed is hidden from
+ * the first snapshot that holds the echo, then removed from the store.
+ */
+export function useThreadWithoutEchoedSeed(
+  runtimeSessionId: string,
+  thread: SessionLogThread | null
+): SessionLogThread | null {
+  const echoedSeedId = useMemo(() => {
+    const seed = seededPromptOf(runtimeSessionId);
+    if (!seed) return null;
+    const optimistic = (id: string) => isOptimisticMessage(runtimeSessionId, id);
+    return seedEchoed(thread?.messages, seed, optimistic) ? seed.id : null;
+  }, [runtimeSessionId, thread]);
+  useEffect(() => {
+    const seedId = seededPromptOf(runtimeSessionId)?.id;
+    if (!seedId) return;
+    if (!isOptimisticMessage(runtimeSessionId, seedId)) return void forgetSeededPrompt(runtimeSessionId);
+    if (seedId !== echoedSeedId) return;
+    removeOptimisticMessage(runtimeSessionId, seedId);
+    forgetSeededPrompt(runtimeSessionId);
+  }, [runtimeSessionId, echoedSeedId]);
+  return useMemo(
+    () =>
+      echoedSeedId && thread
+        ? { ...thread, messages: thread.messages.filter((m) => m.message_id !== echoedSeedId) }
+        : thread,
+    [thread, echoedSeedId]
+  );
 }

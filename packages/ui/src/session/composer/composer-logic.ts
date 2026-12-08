@@ -472,6 +472,8 @@ export interface ResolveEditorPlaceholderInput {
   lockForApproval: boolean;
   lockForQuestion: boolean;
   questionButtonLabel?: string | null;
+  /** The host's own placeholder while a question is open (clarifying it). */
+  questionPlaceholder?: string | null;
   /** The caller-supplied default placeholder (`SessionChatInputProps.placeholder`). */
   placeholder: string;
 }
@@ -495,10 +497,12 @@ export function resolveEditorPlaceholder({
   lockForApproval,
   lockForQuestion,
   questionButtonLabel,
+  questionPlaceholder,
   placeholder,
 }: ResolveEditorPlaceholderInput): string {
   if (lockForApproval) return 'Approve or deny the action above to continue…';
   if (lockForQuestion) {
+    if (questionPlaceholder) return questionPlaceholder;
     return questionButtonLabel ? 'Or type your own answer…' : 'Type your answer…';
   }
   return placeholder;

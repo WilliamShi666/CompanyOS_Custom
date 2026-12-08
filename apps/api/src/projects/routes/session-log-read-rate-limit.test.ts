@@ -22,7 +22,7 @@ const ORIGINAL_ENV = {
   SUPABASE_URL: process.env.SUPABASE_URL,
   KORTIX_SESSION_LOG_READS_PER_MIN: process.env.KORTIX_SESSION_LOG_READS_PER_MIN,
 };
-process.env.ALLOWED_SANDBOX_PROVIDERS = 'daytona';
+process.env.ALLOWED_SANDBOX_PROVIDERS = 'platinum';
 process.env.FRONTEND_URL = 'https://app.test.kortix.local';
 process.env.INTERNAL_KORTIX_ENV = 'dev';
 process.env.SUPABASE_URL = 'https://supabase.test.kortix.local';

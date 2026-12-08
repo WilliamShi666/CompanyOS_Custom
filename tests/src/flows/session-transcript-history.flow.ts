@@ -6,6 +6,7 @@ import type { FlowContext, FlowMeta, Principal } from "../core/types";
 import { CliSandbox, throwIfCliInfraFailure } from "../fixtures/cli";
 import { createDatabaseSession } from "../fixtures/database-project";
 import { seedSessionTranscript } from "../fixtures/session-transcript";
+import { dbSsl } from "../fixtures/db-ssl";
 
 /**
  * Registers `<id>` with the saved history in the session log, written through the journal
@@ -141,7 +142,7 @@ storeFlow(
           .body()
           .has("$.error", "Unknown feature flag 'session_transcript_history'");
         // What an older server wrote when a project turned the flag off.
-        const db = new Client({ connectionString: ctx.env.databaseUrl! });
+        const db = new Client({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
         // A dropped connection must fail the next query, not crash the runner.
         db.on("error", () => {});
         await db.connect();
@@ -325,7 +326,7 @@ storeFlow(
           userId: ctx.P.OWNER.userId!,
         });
         ctx.track("session", unsaved, { projectId: project.id });
-        const db = new Client({ connectionString: ctx.env.databaseUrl! });
+        const db = new Client({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
         // A dropped connection must fail the next query, not crash the runner.
         db.on("error", () => {});
         await db.connect();
@@ -428,7 +429,7 @@ storeFlow(
       async () => {
         // What an older server wrote when a project turned saved history off.
         // Saved history has no off switch now, so the upload still succeeds.
-        const db = new Client({ connectionString: ctx.env.databaseUrl! });
+        const db = new Client({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
         // A dropped connection must fail the next query, not crash the runner.
         db.on("error", () => {});
         await db.connect();
@@ -615,7 +616,7 @@ storeFlow(
           )
         ).status(200);
         (await owner.get(download, { params })).status(404);
-        const db = new Client({ connectionString: ctx.env.databaseUrl! });
+        const db = new Client({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
         // A dropped connection must fail the next query, not crash the runner.
         db.on("error", () => {});
         await db.connect();

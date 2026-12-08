@@ -1,6 +1,7 @@
 import { isMyKortixAgentName } from '@kortix/shared';
 
 import { resolveNetworkBoundaryBindings } from '../../secrets/network-boundary';
+import { myKortixDeliversHandles } from '../../secrets/strategy';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { intersectSecretGrants, listResolvedProjectSecrets } from '../secrets';
 import { secretAudienceSubject, type SecretAudienceSubject } from './secret-audience';
@@ -58,6 +59,11 @@ export async function resolveSessionNetworkBoundary(
     sessionId,
     agentGrantEnv: loaded.agentGrantEnv ?? null,
     sessionAllowlist: loaded.session.secretsAllowlist ?? null,
+    // The same decision the env sync makes: My Kortix's `'all'` receives handles.
+    unscopedGrantDeliversHandles: myKortixDeliversHandles(
+      loaded.session.agentName,
+      requestedAgent ?? loaded.session.agentName,
+    ),
   });
 }
 

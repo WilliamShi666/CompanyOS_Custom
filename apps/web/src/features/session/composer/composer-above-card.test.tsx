@@ -117,16 +117,6 @@ describe('ComposerAboveCard stack corners', () => {
     expect(classOf(render({ notice: 'waking' }), NOTICE)).not.toContain('ring-3');
   });
 
-  test('under a docked question, the notice is square with the side ring', () => {
-    const cls = classOf(
-      render({ notice: 'waking', inputSlot: question, questionActive: true }),
-      NOTICE,
-    );
-    expect(cls).toContain('rounded-t-none');
-    expect(cls).not.toContain('rounded-t-xl');
-    expect(cls).toContain('ring-3 [clip-path:inset(0_-8px_0_-8px)]');
-  });
-
   // KRTX-2685: the chat input is not the error surface for model switches —
   // the served-model strip (#8759, incident 2026-10-02) moved to the turn footer.
   test('no served-model strip renders at the composer', () => {

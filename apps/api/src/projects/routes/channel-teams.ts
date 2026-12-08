@@ -35,13 +35,16 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/teams/installation',
+      operationId: 'channels.teams.installation.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Get the Microsoft Teams installation',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -54,13 +57,16 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/teams/mode',
+      operationId: 'channels.teams.mode.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Get the Microsoft Teams connection mode',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -85,6 +91,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/teams/oauth/complete',
+      operationId: 'channels.teams.oauth.complete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['channels'],
       summary: 'Complete the Microsoft Teams OAuth connection',
       ...auth,
@@ -97,7 +106,7 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(400, 403, 404, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -131,13 +140,16 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/teams/manifest',
+      operationId: 'channels.teams.manifest.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Download the Microsoft Teams app manifest',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(404, 409) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -162,6 +174,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/teams/connect',
+      operationId: 'channels.teams.connect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Connect Microsoft Teams',
       ...auth,
@@ -171,7 +186,7 @@ export function registerChannelTeamsRoutes(): void {
       },
       responses: { 200: json(z.any(), 'OK'), ...errors(400, 403, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -253,13 +268,16 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/channels/teams/installation',
+      operationId: 'channels.teams.disconnect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Disconnect Microsoft Teams',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'OK'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -282,6 +300,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/teams/file',
+      operationId: 'channels.teams.file.download',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Download a Microsoft Teams file',
       ...auth,
@@ -297,14 +318,14 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(400, 403, 404, 413),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const result = await downloadTeamsFile(projectId, c.req.query('url') ?? '');
       if (!result.ok) return c.json({ error: result.error }, result.status as 400 | 403 | 404 | 413);
       c.header('Content-Type', result.contentType);
-      return c.body(result.body);
+      return c.body(new Uint8Array(result.body));
     },
   );
 
@@ -312,6 +333,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/teams/conversations',
+      operationId: 'channels.teams.conversations.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'List Microsoft Teams conversations the bot can post to',
       ...auth,
@@ -324,7 +348,7 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -336,6 +360,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/teams/message',
+      operationId: 'channels.teams.message.send',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Post a Microsoft Teams message',
       ...auth,
@@ -351,7 +378,7 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -383,6 +410,9 @@ export function registerChannelTeamsRoutes(): void {
       createRoute({
         method: 'post',
         path: `/{workspaceId}/channels/teams/message/${op}`,
+        operationId: `channels.teams.message.${op}`,
+        'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+        'x-kortix-exposure': 'agent',
         tags: ['channels'],
         summary: `${op === "edit" ? "Edit" : "Delete"} a Microsoft Teams bot message`,
         ...auth,
@@ -395,7 +425,7 @@ export function registerChannelTeamsRoutes(): void {
           ...errors(400, 403, 404, 502),
         },
       }),
-      async (c: any) => {
+      async (c) => {
         const projectId = workspaceIdParam(c);
         const loaded = await loadProjectForUser(c, projectId, 'read');
         if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -422,6 +452,9 @@ export function registerChannelTeamsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/teams/file/upload',
+      operationId: 'channels.teams.file.upload',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Upload a file to Microsoft Teams',
       description:
@@ -442,7 +475,7 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);

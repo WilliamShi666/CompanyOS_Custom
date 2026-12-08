@@ -21,11 +21,13 @@ import {
   performMerge,
   performReopen,
   performRequestChanges,
+  performRevert,
   type ChangeRequest,
   type ChangeRequestDetailResponse,
   type ChangeRequestDiffResponse,
   type ChangeRequestMergePreview,
   type ChangeRequestMergeResponse,
+  type ChangeRequestRevertResponse,
   type ChangeRequestStatus,
   type VersionDiffPreview,
 } from '../api/change-requests';
@@ -241,6 +243,26 @@ export function useSessionChangeRequests(
   });
 }
 
+/**
+ * How often an open detail reads its change request again by itself. Web
+ * turns refetch-on-focus off, so this is how a card sees a change made
+ * elsewhere.
+ *
+ * - No data yet (the first read has not answered, or it failed): 8 s.
+ * - Open: 8 s. A push, a conflict or an auto-merge run changes it often.
+ * - Merged and not reverted: 60 s. Another person or an agent can revert it
+ *   from another client; that is rare, so a slow read is enough.
+ * - Closed: 60 s. Another client can reopen it (the reopen route takes only
+ *   a closed request).
+ * - Reverted: never. A revert happens once, and nothing reopens a merged
+ *   request.
+ */
+function changeRequestPollMs(cr: ChangeRequest | undefined): number | false {
+  if (!cr || cr.status === 'open') return 8_000;
+  if (cr.status === 'merged' && cr.revert) return false;
+  return 60_000;
+}
+
 export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
@@ -253,7 +275,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    refetchInterval: 8_000,
+    refetchInterval: (query) => changeRequestPollMs(query.state.data?.change_request),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.
@@ -406,6 +428,32 @@ export function useMergeChangeRequest() {
   return useMutation<ChangeRequestMergeResponse, Error, string>({
     mutationFn: (crId) => performMerge(projectId, crId),
     onSuccess: invalidate,
+  });
+}
+
+/**
+ * Revert a merged change request (`POST …/revert`). The answer carries the
+ * request with its `revert` record: it replaces the cached detail at once, so
+ * the open card says "Reverted" before the refetch lands; then every change
+ * request read of the project refetches, as after a merge.
+ */
+export function useRevertChangeRequest() {
+  const ctx = useProjectContext();
+  const qc = useQueryClient();
+  const projectId = ctx?.projectId ?? '';
+  return useMutation<ChangeRequestRevertResponse, Error, string>({
+    mutationFn: (crId) => performRevert(projectId, crId),
+    onSuccess: (data, crId) => {
+      qc.setQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId), {
+        change_request: data.change_request,
+      });
+      invalidateAfterChangeRequestWrite(qc, projectId);
+    },
+    // The revert dialog shows the refusal (409/403) itself. A handler here
+    // also keeps the QueryClient's default mutation `onError` from adding a
+    // second, generic "Failed to perform action: …" toast. A refusal can mean
+    // the request changed (another person reverted it), so read it again.
+    onError: () => invalidateChangeRequestReads(qc, projectId),
   });
 }
 

@@ -40,10 +40,14 @@ test.describe("37 — A new user lands on create-or-join", () => {
         await expect(
           page.getByRole("heading", { name: "Create a workspace" }),
         ).toBeVisible({ timeout: 60_000 });
-        // The create form is on the page: a suggested name and one submit button.
-        await expect(page.getByTestId("selector-create-form")).toBeVisible();
+        // The create form `/workspaces/new` renders is on the page (KRTX-5440):
+        // a suggested name, one submit button, and Advanced collapsed.
+        const form = page.getByTestId("workspace-create-form");
+        await expect(form).toBeVisible();
         await expect(page.getByLabel("Workspace name")).not.toHaveValue("");
-        await expect(page.getByTestId("selector-create")).toHaveAttribute("type", "submit");
+        await expect(form.locator('button[type="submit"]')).toHaveCount(1);
+        await expect(page.getByTestId("new-workspace-advanced")).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByTestId("create-eu-data-boundary")).toHaveCount(0);
         await expect(page.getByText(`ask an admin to invite ${email}`)).toBeVisible();
         await expect(page.getByLabel("Account name")).toHaveCount(0);
         const members = await queryDatabaseRows<{ n: string }>(
@@ -58,10 +62,19 @@ test.describe("37 — A new user lands on create-or-join", () => {
         await expect(page).toHaveURL(/\/workspaces(\?|$)/);
       });
 
-      await test.step("More options is the user's own way to /workspaces/new", async () => {
-        await page.getByTestId("selector-create-more").click();
-        await expect(page).toHaveURL(/\/workspaces\/new(\?|$)/, { timeout: 60_000 });
-        await expect(page).not.toHaveURL(/account=/);
+      await test.step("Advanced opens in place and closes again, keeping the EU choice", async () => {
+        const advanced = page.getByTestId("new-workspace-advanced");
+        await advanced.focus();
+        await page.keyboard.press("Enter");
+        await expect(advanced).toHaveAttribute("aria-expanded", "true");
+        const eu = page.getByTestId("create-eu-data-boundary").getByRole("checkbox");
+        await eu.check();
+        await advanced.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByTestId("create-eu-data-boundary")).toHaveCount(0);
+        await advanced.click();
+        await expect(eu).toBeChecked();
+        await expect(page).toHaveURL(/\/workspaces(\?|$)/);
       });
     } finally {
       const rows = await queryDatabaseRows<{ account_id: string }>(

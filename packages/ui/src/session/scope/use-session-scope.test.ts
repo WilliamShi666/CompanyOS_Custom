@@ -27,7 +27,7 @@ const secret = (identifier: string): ProjectSecret => ({
 const connector = (slug: string): AdminConnector => ({
   slug,
   name: slug,
-  provider: 'pipedream',
+  provider: 'composio',
   status: 'active',
   credentialMode: 'shared',
   authorizationStrategy: 'project',

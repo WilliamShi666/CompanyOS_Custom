@@ -505,7 +505,7 @@ describe('Transport propagation across db-deps, gateway, and auth discovery', ()
     } as unknown as ConnectorRow;
 
     const gw = toGatewayConnector(baseRow);
-    expect(gw.transport).toBe('sse');
+    expect(gw?.transport).toBe('sse');
   });
 
   test('gateway handleCall forwards connector.transport to executeCall', async () => {

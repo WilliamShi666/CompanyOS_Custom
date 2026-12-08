@@ -33,7 +33,7 @@
 // file-scoped — batching many files into one `bun test a b c...` invocation
 // can leak mocks/cached module instances across files. See the same caveat
 // documented in ../../projects/sandbox-reaper.test.ts.
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import * as realComputeMetering from '../../billing/services/compute-metering';
@@ -48,7 +48,7 @@ const SANDBOX_ID = '00000000-0000-4000-a000-00000000a001';
 const ACCOUNT_ID = '00000000-0000-4000-a000-00000000a002';
 const PROJECT_ID = '00000000-0000-4000-a000-00000000a003';
 const USER_ID = '00000000-0000-4000-a000-00000000a004';
-const EXTERNAL_ID = 'ext-daytona-1';
+const EXTERNAL_ID = 'ext-platinum-1';
 
 // ── mutable test state, reset in beforeEach ─────────────────────────────────
 let insertedSandboxRows: Array<Record<string, unknown>> = [];
@@ -104,7 +104,7 @@ let activeRouting: {
 } | null = null;
 let agentGrantError: Error | null = null;
 const testConfig = {
-  ALLOWED_SANDBOX_PROVIDERS: ['platinum', 'daytona'],
+  ALLOWED_SANDBOX_PROVIDERS: ['platinum'],
   KORTIX_URL: 'http://localhost:8008',
   LLM_GATEWAY_PROXY_PORT: undefined,
   LLM_GATEWAY_PROXY_TARGET: undefined,
@@ -188,7 +188,7 @@ mock.module('../../shared/db', () => ({
           }
           const isRecoveryClaim =
             table === sessionSandboxes &&
-            updates.provider === 'daytona' &&
+            updates.provider === 'platinum' &&
             updates.status === 'provisioning' &&
             'config' in updates;
           if (isRecoveryClaim) {
@@ -202,7 +202,7 @@ mock.module('../../shared/db', () => ({
                       sessionId: SANDBOX_ID,
                       accountId: ACCOUNT_ID,
                       projectId: PROJECT_ID,
-                      provider: 'daytona',
+                      provider: 'platinum',
                       externalId: null,
                       status: 'provisioning',
                       baseUrl: null,
@@ -239,7 +239,7 @@ mock.module('../providers', () => ({
         throw new Error(createError);
       }
       return {
-        externalId: name === 'daytona' ? EXTERNAL_ID : `ext-${name}-1`,
+        externalId: `ext-${name}-1`,
         baseUrl: 'https://sandbox.test',
         metadata: {},
       };
@@ -405,6 +405,53 @@ mock.module('../../shared/session-failure-notifier', () => ({
   notifySessionProvisioningFailed: async () => {},
 }));
 
+// EU data boundary: the account's switch and a session's recorded /workspace volume.
+let accountBoundary: 'eu' | null = null;
+let workspaceVolumeForTest: { name: string; location: string | null } | null = null;
+const realBoundaryCore = await import('../../accounts/data-boundary-core');
+mock.module('../../accounts/data-boundary-core', () => ({
+  ...realBoundaryCore,
+  accountDataBoundary: async () => accountBoundary,
+  projectDataBoundary: async () => accountBoundary,
+}));
+const realWorkspaceVolume = await import('./workspace-volume');
+mock.module('./workspace-volume', () => ({
+  ...realWorkspaceVolume,
+  resolveWorkspaceVolume: async () => workspaceVolumeForTest,
+}));
+
+// The drive service: a test sets the mounts the create plans (else the real
+// plan, which mounts nothing here). The row write that ends a create
+// (`recordBootedBox`: the activation, or the stop of a session stopped
+// meanwhile) is recorded with the number of row writes around it; a test sets
+// the mounts the box keeps, or a refusal.
+const realDriveService = await import('../../drives/service');
+// Held before the mock: the mock rewrites the module's live exports.
+const realSessionVolumeMounts = realDriveService.sessionVolumeMounts;
+type BootedMount = { subdir: string };
+let drivePlanForTest: Awaited<ReturnType<typeof realSessionVolumeMounts>> | null = null;
+let bootRecords: Array<{ sessionId: string; externalId: string; subdirs: string[]; writesBefore: number; writesAfter: number }> = [];
+let keptOnRecord: ((booted: readonly BootedMount[]) => readonly BootedMount[]) | null = null;
+let recordRefusal: Error | null = null;
+mock.module('../../drives/service', () => ({
+  ...realDriveService,
+  sessionVolumeMounts: async (input: Parameters<typeof realSessionVolumeMounts>[0]) => drivePlanForTest ?? realSessionVolumeMounts(input),
+  recordBootedBox: async <T,>(
+    sessionId: string,
+    box: { externalId: string },
+    booted: readonly BootedMount[],
+    write: (kept: readonly BootedMount[]) => Promise<T | null>,
+  ): Promise<T | null> => {
+    const entry = { sessionId, externalId: box.externalId, subdirs: booted.map((m) => m.subdir), writesBefore: updateCalls.length, writesAfter: -1 };
+    bootRecords.push(entry);
+    if (recordRefusal) throw recordRefusal;
+    const written = await write(keptOnRecord ? keptOnRecord(booted) : booted);
+    entry.writesAfter = updateCalls.length;
+    return written;
+  },
+  refreshDriveNotes: async () => {},
+}));
+
 const { provisionSessionSandbox } = await import('./session-sandbox');
 const { SecretGrantResolutionError } = await import('../../projects/lib/secret-grant');
 
@@ -452,6 +499,12 @@ beforeEach(() => {
   providerSyncCalls = [];
   activeRouting = null;
   agentGrantError = null;
+  accountBoundary = null;
+  workspaceVolumeForTest = null;
+  drivePlanForTest = null;
+  bootRecords = [];
+  keptOnRecord = null;
+  recordRefusal = null;
 });
 
 function baseOpts() {
@@ -460,7 +513,7 @@ function baseOpts() {
     accountId: ACCOUNT_ID,
     projectId: PROJECT_ID,
     userId: USER_ID,
-    provider: 'daytona' as const,
+    provider: 'platinum' as const,
     gitProject: { defaultBranch: 'main' } as unknown as Parameters<
       typeof provisionSessionSandbox
     >[0]['gitProject'],
@@ -498,6 +551,28 @@ describe('provisionSessionSandbox — the secret boundary check', () => {
     for (let i = 0; i < 100 && !failed(); i++) await Bun.sleep(5);
     expect(failed()).toBe(true);
     expect(updateCalls.some((c) => c.table === projectSessions && c.updates.status === 'running')).toBe(false);
+  });
+});
+
+describe('provisionSessionSandbox — the EU data boundary', () => {
+  const failed = () => updateCalls.some((c) => c.table === sessionSandboxes && c.updates.status === 'error');
+
+  test('a /workspace volume recorded in another region before the switch fails the session before the provider create', async () => {
+    accountBoundary = 'eu';
+    workspaceVolumeForTest = { name: 'ws-before-the-switch', location: 'us-east' };
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    for (let i = 0; i < 100 && !failed(); i++) await Bun.sleep(5);
+    expect(failed()).toBe(true);
+    expect(providerCreateOpts).toHaveLength(0);
+  });
+
+  test('a /workspace volume in the home region boots inside the boundary', async () => {
+    accountBoundary = 'eu';
+    workspaceVolumeForTest = { name: 'ws-home', location: null };
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    for (let i = 0; i < 100 && providerCreateOpts.length === 0; i++) await Bun.sleep(5);
+    expect(providerCreateOpts).toHaveLength(1);
+    expect(providerCreateOpts[0]?.location).toBeUndefined();
   });
 });
 
@@ -784,8 +859,8 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
         built: false,
       },
     ];
-    providerCreateErrors.daytona = `snapshot ${legacyProjectImageName} not found`;
-    providerCreateErrorLimits.daytona = 3;
+    providerCreateErrors.platinum = `snapshot ${legacyProjectImageName} not found`;
+    providerCreateErrorLimits.platinum = 3;
     const opened = waitFor((resolve) => {
       onComputeOpened = resolve;
     });
@@ -793,7 +868,7 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ snapshotName: legacyProjectImageName, provider: 'daytona' }]);
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: legacyProjectImageName, provider: 'platinum' }]);
     expect(imageRequests).toHaveLength(2);
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-base-intact');
   });
@@ -815,8 +890,8 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
         built: true,
       },
     ];
-    providerCreateErrors.daytona = 'snapshot kortix-default-stale not found';
-    providerCreateErrorLimits.daytona = 3;
+    providerCreateErrors.platinum = 'snapshot kortix-default-stale not found';
+    providerCreateErrorLimits.platinum = 3;
     const opened = waitFor((resolve) => {
       onComputeOpened = resolve;
     });
@@ -824,7 +899,7 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'daytona' }]);
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'platinum' }]);
     expect(imageRequests).toHaveLength(2);
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
   });
@@ -934,7 +1009,10 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     expect(providerCreateCalls).toBe(3);
     expect(
       updateCalls.some(
-        (call) => call.table === sessionSandboxes && call.updates.provider === 'daytona',
+        (call) =>
+          call.table === sessionSandboxes &&
+          call.updates.provider !== undefined &&
+          call.updates.provider !== 'platinum',
       ),
     ).toBe(false);
   });
@@ -967,24 +1045,29 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     });
   });
 
-  test('automatic selection may use the admin-enabled one-shot provider fallback', async () => {
+  test('the admin-enabled one-shot fallback has no second provider: automatic selection fails on Platinum', async () => {
     providerFallbackEnabled = true;
     providerCreateErrors.platinum = 'Platinum unavailable';
-    const opened = waitFor((resolve) => {
-      onComputeOpened = resolve;
+    const failed = waitFor((resolve) => {
+      onProviderEvent = resolve;
     });
     // createProjectSession forwards the balancer's provider together with an
-    // explicit false lock. The provider's presence alone must not pin it.
+    // explicit false lock, so failover is allowed to run. Platinum is the only
+    // enabled provider, so it has nowhere to hand off to.
     await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum', providerLocked: false });
-    await opened;
+    await failed;
 
-    expect(providerNamesRequested).toEqual(['platinum', 'daytona']);
-    expect(providerCreateCalls).toBe(4);
+    expect(providerNamesRequested).toEqual(['platinum']);
+    expect(providerCreateCalls).toBe(3);
+    expect(computeSessionsOpened).toEqual([]);
     expect(
       updateCalls.some(
-        (call) => call.table === sessionSandboxes && call.updates.provider === 'daytona',
+        (call) =>
+          call.table === sessionSandboxes &&
+          call.updates.provider !== undefined &&
+          call.updates.provider !== 'platinum',
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test('authoritative row conflict fails closed before a second provider sandbox can be created', async () => {
@@ -1145,5 +1228,134 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     );
     expect(preserved?.updates.externalId).toBe(EXTERNAL_ID);
     expect(mergedMetadata(preserved?.updates)).toMatchObject({ stoppedDuringProvisioning: true });
+  });
+});
+
+// A change while the box is created finds no record in the row: a lowered
+// /Project level, or a share that takes the person's folders away. The row
+// write that ends the create (the activation, or the stop of a session
+// stopped meanwhile) runs through drives/service.ts recordBootedBox, which
+// keeps only what the session may use now.
+describe("provisionSessionSandbox — a new box's row records only what its session may use now", () => {
+  const projectFolderPlan = {
+    volumes: { '/drives/project': { volume: 'kd-synthetic', read_only: false, subdir: '/Project', share: 'node' as const } },
+    mounts: [{ driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/project', readOnly: false, subdir: '/Project' }],
+    slots: 8,
+    skipped: [],
+    region: null,
+  };
+  const refusal = 'The personal folders could not be removed from the new sandbox.';
+  const activationWrite = () => updateCalls.findIndex((c) => c.table === sessionSandboxes && 'externalId' in c.updates && 'config' in c.updates);
+  const stopWrite = () => updateCalls.findIndex((c) => c.table === sessionSandboxes && c.updates.status === 'stopped');
+  const runningFlip = () => updateCalls.findIndex((c) => c.table === projectSessions && c.updates.status === 'running');
+  const sessionFailure = () => updateCalls.find((c) => c.table === projectSessions && c.updates.status === 'failed')?.updates.error;
+
+  test('activation: the activation write runs inside recordBootedBox, before the session reads as running', async () => {
+    drivePlanForTest = projectFolderPlan;
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await opened;
+    expect(mergedMetadata(updateCalls[activationWrite()]?.updates)).toMatchObject({ driveMounts: projectFolderPlan.mounts });
+    expect(bootRecords).toHaveLength(1);
+    expect(bootRecords[0]).toMatchObject({ sessionId: SANDBOX_ID, externalId: 'ext-platinum-1', subdirs: ['/Project'] });
+    expect(activationWrite()).toBeGreaterThanOrEqual(bootRecords[0]!.writesBefore);
+    expect(activationWrite()).toBeLessThan(bootRecords[0]!.writesAfter);
+    expect(runningFlip()).toBeGreaterThanOrEqual(bootRecords[0]!.writesAfter);
+  });
+
+  test('the activation write records the mounts the box keeps', async () => {
+    drivePlanForTest = projectFolderPlan;
+    keptOnRecord = () => [];
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await opened;
+    expect(mergedMetadata(updateCalls[activationWrite()]?.updates)).toMatchObject({ driveMounts: [] });
+  });
+
+  test('a box that may not go live with its mounts: no activation write, the create removes the box, and the session fails', async () => {
+    drivePlanForTest = projectFolderPlan;
+    recordRefusal = new realDriveService.DriveMountError(refusal, []);
+    const failed = waitFor((resolve) => {
+      onProviderEvent = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await failed;
+    expect(activationWrite()).toBe(-1);
+    expect(removedIds).toEqual(['ext-platinum-1']);
+    expect(runningFlip()).toBe(-1);
+    expect(sessionFailure()).toBe(refusal);
+    expect(computeSessionsOpened).toEqual([]);
+  });
+
+  test('a session stopped during the create: the stop write runs inside recordBootedBox and records the mounts the box keeps', async () => {
+    drivePlanForTest = projectFolderPlan;
+    scenario.projectSessionStatusAtCheck = 'stopped';
+    keptOnRecord = () => [];
+    const eventRecorded = waitFor((resolve) => {
+      onProviderEvent = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await eventRecorded;
+    expect(stoppedIds).toEqual(['ext-platinum-1']);
+    expect(bootRecords).toHaveLength(1);
+    expect(bootRecords[0]).toMatchObject({ sessionId: SANDBOX_ID, externalId: 'ext-platinum-1', subdirs: ['/Project'] });
+    expect(stopWrite()).toBeGreaterThanOrEqual(bootRecords[0]!.writesBefore);
+    expect(stopWrite()).toBeLessThan(bootRecords[0]!.writesAfter);
+    expect(updateCalls[stopWrite()]?.updates.externalId).toBe('ext-platinum-1');
+    expect(mergedMetadata(updateCalls[stopWrite()]?.updates)).toMatchObject({ driveMounts: [], stoppedDuringProvisioning: true });
+    expect(activationWrite()).toBe(-1);
+    expect(removedIds).toEqual([]);
+  });
+
+  test('a session stopped during the create whose box may not keep its mounts: no stop write, the create removes the box, and the session fails', async () => {
+    drivePlanForTest = projectFolderPlan;
+    scenario.projectSessionStatusAtCheck = 'stopped';
+    recordRefusal = new realDriveService.DriveMountError(refusal, []);
+    const failed = waitFor((resolve) => {
+      onProviderEvent = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await failed;
+    expect(stopWrite()).toBe(-1);
+    expect(removedIds).toEqual(['ext-platinum-1']);
+    expect(sessionFailure()).toBe(refusal);
+  });
+
+  test('a box that mounted no drive goes live through recordBootedBox with none', async () => {
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+    await provisionSessionSandbox({ ...baseOpts(), provider: 'platinum' });
+    await opened;
+    expect(activationWrite()).toBeGreaterThanOrEqual(0);
+    expect(bootRecords).toMatchObject([{ subdirs: [] }]);
+  });
+});
+
+// Native Platinum mounts replace the retired provider's unconfirmed sync copy.
+describe('provisionSessionSandbox — native drive records do not enable sync', () => {
+  test.each([true, false])('personal and project folders present: %s', async (withFolders) => {
+    const mounts = withFolders ? [
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/me', readOnly: false, subdir: '/Users/synthetic', role: 'me' as const },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/shared', readOnly: false, subdir: '/Shared', role: 'drive' as const, viaPerson: true },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/project', readOnly: false, subdir: '/Project', role: 'drive' as const },
+    ] : [];
+    drivePlanForTest = {
+      volumes: Object.fromEntries(mounts.map((mount) => [mount.mountPath, { volume: 'kd-synthetic', read_only: mount.readOnly, subdir: mount.subdir, share: 'node' as const }])),
+      mounts, slots: 8, skipped: [], region: null,
+    };
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+    expect(providerNamesRequested).toEqual(['platinum']);
+    const activation = updateCalls.find((call) => call.table === sessionSandboxes && 'externalId' in call.updates && 'config' in call.updates);
+    expect(mergedMetadata(activation?.updates)).toMatchObject({ driveMounts: mounts });
+    expect(mergedMetadata(activation?.updates)).not.toHaveProperty('driveSync');
+    expect(providerCreateOpts[0]?.envVars).not.toHaveProperty('KORTIX_DRIVE_SYNC');
+    expect(bootRecords).toMatchObject([{ subdirs: mounts.map((mount) => mount.subdir) }]);
   });
 });

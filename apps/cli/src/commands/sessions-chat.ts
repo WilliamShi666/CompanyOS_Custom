@@ -79,7 +79,7 @@ export async function loadSessionForChat(
   const ctx = { client, projectId, auth };
   if (cliCommand === 'sessions chat') {
     try {
-      await requireConnectedModel(client, projectId);
+      await requireConnectedModel(client, projectId, session.agent_name);
     } catch (error) {
       surfaceApiError(error);
       return null;
@@ -384,7 +384,7 @@ async function queuePrompt(
   const { client, projectId, session } = located.located;
   let result: CreateSessionPromptResult;
   try {
-    await requireConnectedModel(client, projectId);
+    await requireConnectedModel(client, projectId, session.agent_name);
     result = await queueSessionPrompt(client, projectId, session, text, delivery);
   } catch (err) {
     return surfaceApiError(err);
@@ -449,7 +449,7 @@ async function resolveChatSessionId(
 
   if (wantNew) {
     try {
-      await requireConnectedModel(ctx.client, ctx.projectId);
+      await requireConnectedModel(ctx.client, ctx.projectId, agent);
     } catch (error) {
       surfaceApiError(error);
       return null;

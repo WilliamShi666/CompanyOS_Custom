@@ -65,6 +65,41 @@ export function useSettingsSearchLanding(
   }, [pending, projectId, section, rootRef, setPendingFind]);
 }
 
+/**
+ * Lands a `#<id>` link (`/admin/general#general-compliance`): once the
+ * section's pane renders the element with that id, scroll it to the top of
+ * the pane. An old section id that now names a part of another section
+ * (`/admin/security` → General's Sign-in) arrives here as such a link
+ * (`workspaceSettingsAnchor`). Waits for the lazy pane up to 4s, like a search.
+ */
+export function useSettingsAnchorLanding(section: string | undefined, rootRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const root = rootRef.current;
+    const id = typeof window === 'undefined' ? '' : decodeURIComponent(window.location.hash.slice(1));
+    if (!section || !root || !id) return;
+
+    const land = (): boolean => {
+      const target = root.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
+      if (!target) return false;
+      // Instant: a long smooth scroll is motion the person did not ask for.
+      target.scrollIntoView({ block: 'start', behavior: 'instant' });
+      return true;
+    };
+
+    if (land()) return;
+    const observer = new MutationObserver(() => {
+      if (land()) finish();
+    });
+    const timer = window.setTimeout(() => finish(), FIND_TIMEOUT_MS);
+    function finish() {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    }
+    observer.observe(root, { childList: true, subtree: true });
+    return finish;
+  }, [section, rootRef]);
+}
+
 /** The first visible element whose own text is exactly `text` (case-insensitive). */
 function findText(root: HTMLElement, text: string): HTMLElement | null {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

@@ -175,6 +175,9 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
         { source: `${retired}/:appId`, destination: '/workspaces/:id/apps?app=:appId', permanent: false },
         { source: retired, destination: '/workspaces/:id/apps', permanent: false },
       ]),
+      // The calendar was removed (2026-12-04). Its page, a notification's
+      // `?item=` link and the desktop tab land on the workspace home.
+      { source: `${prefix}/:id/calendar`, destination: '/workspaces/:id', permanent: false },
     ]),
     // `/new` (the create page) is `/workspaces/new` now.
     { source: '/new', destination: '/workspaces/new', permanent: true },

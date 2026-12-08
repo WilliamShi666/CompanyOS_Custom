@@ -50,6 +50,8 @@ describe('provider analytics: session resume (KRTX-1642)', () => {
     // A failed wake, and a runtime answer of a boot no recorded wake started.
     event({ kind: 'wake', outcome: 'error', sessionId: 'd', totalMs: 1_000, error: 'start_failed', marks: marks(['provider-start', 1_000]) }, 0),
     event({ kind: 'wake-ready', outcome: 'ok', sessionId: 'e', totalMs: 7_000, marks: [...marks(['runtime-ready', 7_000]), boot(500)] }, 7_500),
+    // A wake stored before Daytona's removal: a stored row keeps its provider,
+    // so the window reports it apart from Platinum's numbers.
     event({ kind: 'wake', outcome: 'ok', sessionId: 'e', totalMs: 1_000, provider: 'daytona', marks: [...marks(['provider-start', 1_000]), boot(90_000)] }, 90_000),
   ];
   const summary = summarizeProviderAnalytics(rows, 7);
@@ -112,6 +114,7 @@ describe('provider analytics: provisioning', () => {
         event({ kind: 'provision', outcome: 'ok', totalMs: 10_000, marks: marks(['row+tokens', 1_000], ['provider-create:1', 9_000]) }, 0),
         event({ kind: 'provision', outcome: 'ok', totalMs: 20_000, marks: marks(['row+tokens', 3_000], ['image-built', 17_000]) }, 0),
         event({ kind: 'provision', outcome: 'error', totalMs: 5_000 }, 0),
+        // A migration stored before Daytona's removal.
         event({ kind: 'migrate', outcome: 'ok', fromProvider: 'daytona' }, 0),
       ],
       1,

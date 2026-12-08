@@ -12,9 +12,6 @@ import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability'
 import type { ComposerCall } from '../voice/composer-call';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 
-const ICON_BUTTON =
-  'shrink-0 rounded-full p-0 hit-area-3 z-20 transition-[color,background-color,opacity,scale] active:scale-[0.96] active:duration-(--duration-normal) duration-(--duration-slow) ease-out';
-
 /**
  * Send ⇄ stop ⇄ pending cross-fade. The three states used to be three separate
  * `return`s, so the glyph hard-cut between them on every turn boundary — the
@@ -55,6 +52,12 @@ export interface SendStopControlProps {
    * project manager may. False shows Send while busy: the message queues.
    */
   canStop?: boolean;
+  /**
+   * Stop or nothing: a dictation take owns the row, so Send, Submit and the
+   * question action step aside. Stop shows under its usual guards, drawn as
+   * secondary because Done is the row's primary action.
+   */
+  stopOnly?: boolean;
   escCount: number;
   lockForQuestion: boolean;
   questionButtonLabel?: string | null;
@@ -95,6 +98,7 @@ export function SendStopControl({
   onStop,
   stopDisabled,
   canStop = true,
+  stopOnly = false,
   escCount,
   lockForQuestion,
   questionButtonLabel,
@@ -148,7 +152,7 @@ export function SendStopControl({
           most. */}
       <span className="inline-flex">
         <Button
-          size="icon-base"
+          size="icon"
           disabled={
             callOffered
               ? !!call?.inCall
@@ -164,7 +168,6 @@ export function SendStopControl({
           // Calling is another action, so it is another name.
           aria-label={callOffered ? tCall('start') : t('sendMessage')}
           title={callOffered ? undefined : (refusal ?? undefined)}
-          className={ICON_BUTTON}
         >
           <AnimatePresence mode="popLayout" initial={false}>
             <m.span key={disabled ? 'busy' : 'send'} className="flex items-center" {...ICON_SWAP}>
@@ -182,9 +185,12 @@ export function SendStopControl({
     </Hint>
   );
 
+  const canShowStop = !isSending && isBusy && canStop && !lockForQuestion;
+  if (stopOnly && !canShowStop) return null;
+
   if (isSending && !lockForQuestion) {
     return (
-      <Button size="icon-base" aria-label={t('sending')} disabled className={ICON_BUTTON}>
+      <Button size="icon" aria-label={t('sending')} disabled>
         <AnimatePresence mode="popLayout" initial={false}>
           <m.span key="pending" className="flex items-center" {...ICON_SWAP}>
             <Loading className="size-4" />
@@ -194,7 +200,7 @@ export function SendStopControl({
     );
   }
 
-  if (submitLabel && !lockForQuestion) {
+  if (submitLabel && !lockForQuestion && !stopOnly) {
     return (
       <Hint side="top" label={refusal ?? submitLabel}>
         <span className="inline-flex">
@@ -218,11 +224,11 @@ export function SendStopControl({
   // through to `return null` and the button VANISHED mid-turn. A disabled stop
   // says "working, cannot cancel yet"; nothing at all says "broken", and
   // `project-home.tsx:249` had to pass a dummy `stopDisabled` to work around it.
-  if (!isSending && isBusy && canStop && !lockForQuestion) {
+  if (canShowStop) {
     // A follow-up typed during the turn gets Send too (KRTX-2556): with Stop
     // alone, a click meant to send it ended the run and left it unsent. Send
     // goes out the way Enter does; Stop steps back to secondary beside it.
-    const followUp = hasText || canSubmit;
+    const followUp = !stopOnly && (hasText || canSubmit);
     const stop = (
       <div className="relative flex items-center">
         {escCount > 0 && (
@@ -268,12 +274,11 @@ export function SendStopControl({
           }
         >
           <Button
-            size="icon-base"
-            variant={followUp ? 'secondary' : 'default'}
+            size="icon"
+            variant={followUp || stopOnly ? 'secondary' : 'default'}
             aria-label={t('stop')}
             onClick={onStop}
             disabled={stopDisabled || !onStop}
-            className={ICON_BUTTON}
           >
             <AnimatePresence mode="popLayout" initial={false}>
               <m.span key="stop" className="flex items-center" {...ICON_SWAP}>

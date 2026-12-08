@@ -109,7 +109,7 @@ export function MobileAppPromo() {
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-5 sm:gap-5 lg:p-8">
             <header className="space-y-1.5 pr-10 sm:pr-0">
-              <Badge variant="info" size="xs" className="text-kortix-blue mb-2 ring-0">
+              <Badge variant="info" size="xs" className="text-kortix-blue mb-2">
                 {t('badge')}
               </Badge>
               <ModalTitle className="text-lg font-medium text-balance">{t('title')}</ModalTitle>

@@ -18,7 +18,11 @@ const LABEL: Record<NativeConnectorApp, string> = {
   dingtalk: 'DingTalk',
   wecom: 'WeCom',
   email: 'Email',
+  phone: 'Phone',
   computer: 'Computer',
+  vault: 'Kortix Vault',
+  payments: 'Kortix Agentic Payments',
+  browser: 'Browser',
 };
 
 /**

@@ -9,6 +9,8 @@ let myMemoryCalls = 0;
 mock.module('../../memory/turn-body', () => ({
   ...realTurnBody,
   memoryChannelsOn: async () => false,
+  workspaceMemoryOn: async () => false,
+  botMemoryOn: async () => false,
 }));
 
 mock.module('../../projects/surface', () => ({

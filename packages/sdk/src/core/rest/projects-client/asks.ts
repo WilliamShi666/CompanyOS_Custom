@@ -38,6 +38,8 @@ export interface SessionAsk {
       options: Array<{ label: string; description?: string }>;
       multiple?: boolean;
       custom?: boolean;
+      /** People who must pick the same option before it resolves (2-20). Absent: the first answer. */
+      quorum?: number;
     }>;
   };
   permission?: { tool: string; permission: string; patterns: string[]; args: unknown };

@@ -40,9 +40,14 @@ describe('restoreQueued', () => {
 });
 
 describe('queueHeaderLabel', () => {
-  test('reads "Up next · N"', () => {
-    expect(queueHeaderLabel(1)).toBe('Up next · 1');
-    expect(queueHeaderLabel(3)).toBe('Up next · 3');
+  test('counts queued messages', () => {
+    expect(queueHeaderLabel(1)).toBe('1 queued');
+    expect(queueHeaderLabel(3)).toBe('3 queued');
+    expect(queueHeaderLabel(3, 0)).toBe('3 queued');
+  });
+  test('counts queued and failed messages separately', () => {
+    expect(queueHeaderLabel(3, 1)).toBe('2 queued, 1 not sent');
+    expect(queueHeaderLabel(2, 2)).toBe('2 not sent');
   });
 });
 
@@ -66,6 +71,10 @@ describe('queueRowCaption', () => {
   test('a plain queued message, or one from an older server, has no caption', () => {
     expect(queueRowCaption({ delivery: 'queue', steer_fallback: null })).toBeNull();
     expect(queueRowCaption({})).toBeNull();
+  });
+
+  test('a row Stop paused reads Paused', () => {
+    expect(queueRowCaption({ state: 'waiting', reason: 'held', delivery: 'queue' })).toBe('Paused');
   });
 
   test('a row the server failed reads "Not sent", with its reason (web wording)', () => {

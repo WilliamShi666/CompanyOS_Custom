@@ -20,6 +20,7 @@ const haptic = { count: 0 };
 const fakes: Record<string, Record<string, unknown>> = {
   'react-native': {
     View: host('View'),
+    ScrollView: host('ScrollView'),
     Pressable: host('Pressable'),
     RefreshControl: Empty,
     FlatList: (props: any) => {

@@ -160,6 +160,81 @@ describe('Claude Code passthrough', () => {
     expect(calls.rateLimits).toEqual([['acc-1', 60]]);
   });
 
+  // Prod 2026-12-07: the host answered with the member's own Claude account
+  // alone. It hit its weekly limit (429), the list ended, and the session's
+  // step went to another model while a shared account at 0 % was never tried.
+  // The host skips the account it has just rested, so asked again it names the
+  // shared accounts.
+  test('the only account answers 429: the host, asked again, names the shared accounts and one serves', async () => {
+    const own = { secretId: 'own', apiKey: 'sk-ant-oat01-own' };
+    const { handle, seen, calls } = harness({
+      credentials: { credentials: [own] },
+      credentialsAgain: { credentials: [own, { secretId: 'shared-1', apiKey: 'sk-ant-oat01-shared' }] },
+      upstream: (attempt) => attempt === 1
+        ? new Response('{"type":"error","error":{"type":"rate_limit_error","message":"weekly limit"}}', { status: 429, headers: { 'retry-after': '124000' } })
+        : new Response('{"id":"msg"}', { headers: { 'content-type': 'application/json' } }),
+    });
+    const res = await handle(request());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"id":"msg"}');
+    expect(calls.rateLimits).toEqual([['own', 124000]]);
+    expect(calls.credentials).toHaveLength(2);
+    // The rested account is not sent again, even when the host still lists it.
+    expect(seen.map((entry) => entry.headers.authorization)).toEqual(['Bearer sk-ant-oat01-own', 'Bearer sk-ant-oat01-shared']);
+  });
+
+  test('the only account answers 401: the host, asked again, names another account and it serves', async () => {
+    const { handle, seen, calls } = harness({
+      credentials: { credentials: [{ secretId: 'own', apiKey: 'sk-ant-oat01-own' }] },
+      credentialsAgain: { credentials: [{ secretId: 'shared-1', apiKey: 'sk-ant-oat01-shared' }] },
+      upstream: (attempt) => attempt === 1 ? new Response('{"type":"error"}', { status: 401 }) : new Response('{"id":"msg"}'),
+    });
+    expect((await handle(request())).status).toBe(200);
+    expect(calls.refused).toEqual([['own', sha256('sk-ant-oat01-own')]]);
+    expect(seen).toHaveLength(2);
+  });
+
+  test('the host is asked again once: the new accounts also at their limit relay the last 429', async () => {
+    const { handle, seen, calls } = harness({
+      credentials: { credentials: [{ secretId: 'own', apiKey: 'sk-ant-oat01-own' }] },
+      credentialsAgain: { credentials: [{ secretId: 'shared-1', apiKey: 'sk-ant-oat01-shared' }] },
+      upstream: () => new Response('{"type":"error"}', { status: 429, headers: { 'retry-after': '90' } }),
+    });
+    const res = await handle(request());
+    expect(res.status).toBe(429);
+    expect(calls.credentials).toHaveLength(2);
+    expect(calls.rateLimits).toEqual([['own', 90], ['shared-1', 90]]);
+    expect(seen).toHaveLength(2);
+  });
+
+  test('the host, asked again, has no account left: the last 429 is relayed unchanged', async () => {
+    const { handle, seen } = harness({
+      credentials: { credentials: [{ secretId: 'own', apiKey: 'sk-ant-oat01-own' }] },
+      credentialsAgain: { error: { status: 429, code: 'provider_pool_rate_limited', message: 'Your Claude accounts are cooling down.', suggestion: 'Retry later.', restSeconds: 3600 } },
+      upstream: () => new Response('{"type":"error","error":{"type":"rate_limit_error","message":"weekly limit"}}', { status: 429, headers: { 'retry-after': '3600' } }),
+    });
+    const res = await handle(request());
+    expect(res.status).toBe(429);
+    expect(await res.text()).toBe('{"type":"error","error":{"type":"rate_limit_error","message":"weekly limit"}}');
+    expect(seen).toHaveLength(1);
+  });
+
+  test('a served answer needs no second answer from the host', async () => {
+    const { handle, calls } = harness({ credentials: { credentials: [{ secretId: 'own', apiKey: 'sk-ant-oat01-own' }] } });
+    expect((await handle(request())).status).toBe(200);
+    expect(calls.credentials).toHaveLength(1);
+  });
+
+  test('an error answer that is not an account refusal (a 500) is relayed without asking the host again', async () => {
+    const { handle, calls } = harness({
+      credentials: { credentials: [{ secretId: 'own', apiKey: 'sk-ant-oat01-own' }] },
+      credentialsAgain: { credentials: [{ secretId: 'shared-1', apiKey: 'sk-ant-oat01-shared' }] },
+      upstream: () => new Response('{"type":"error"}', { status: 500 }),
+    });
+    expect((await handle(request())).status).toBe(500);
+    expect(calls.credentials).toHaveLength(1);
+  });
+
   test('a 401 marks that account refused (by digest) and the request moves to the next one', async () => {
     const { handle, calls } = harness({
       upstream: (attempt) => attempt === 1 ? new Response('{"type":"error"}', { status: 401 }) : new Response('{}'),

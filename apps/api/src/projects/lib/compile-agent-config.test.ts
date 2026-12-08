@@ -29,7 +29,12 @@ let transientFailurePaths = new Set<string>();
 // So the stubs below are deliberately broader than this file needs: they keep
 // the barrel's shape intact for whoever loads next. Add to them rather than
 // letting a sibling suite break.
+// Spread the real barrel: the compile also loads `config-source`, whose git
+// store imports `listRepoFiles`, `prefetchRepoFiles` and `readRepoFileBytes`
+// from it. The overrides below replace only what this file drives.
+const realGit = await import('../git');
 mock.module('../git', () => ({
+  ...realGit,
   readManifestFromRepo: async (_project: unknown, _candidates: unknown, ref: string) => {
     refsRead.push(ref);
     return manifestFile;
@@ -56,6 +61,12 @@ mock.module('../git', () => ({
   invalidateProjectMirror: () => {},
 }));
 
+// The batched prompt-file fetch comes from `../git/files`, not the barrel
+// above. Real, it ran git against the fixture project: three resolver tests
+// waited ~5 s each. Spread the real module so its other exports stay.
+const realFiles = await import('../git/files');
+mock.module('../git/files', () => ({ ...realFiles, prefetchRepoFiles: async () => undefined }));
+
 const {
   CompileAgentConfigError,
   PromptFilesTooLargeError,
@@ -68,6 +79,7 @@ const {
   manifestPiPackages,
   resolveCompiledAgentConfigForSession,
   resolveSelectedAgentConfigForSession,
+  __resetCompiledAtCommitForTests,
 } = await import('./compile-agent-config');
 type CompiledAgents = ReturnType<typeof compileAgentConfig>;
 
@@ -363,7 +375,7 @@ describe('a compiled config over 128 KiB', () => {
     const delivered = JSON.parse(readCompiledAgentConfigEnv(env)!);
     // The set also compiles OpenCode's build/plan/general/explore as `disable: true` entries.
     expect(Object.keys(delivered.agent).filter((name) => !delivered.agent[name].disable)).toHaveLength(17);
-    expect(delivered.agent['worker-14']).toMatchObject({ mode: 'subagent', model: 'kortix/test-model', variant: 'high', prompt: prose(14) });
+    expect(delivered.agent['worker-14']).toMatchObject({ mode: 'all', model: 'kortix/test-model', variant: 'high', prompt: prose(14) });
     // `permission: allow` compiles to explicit rules; the omitted skills and subagents grants deny skill and task.
     expect(delivered.agent['worker-14'].permission).toMatchObject({ bash: 'allow', edit: 'allow', skill: 'deny', task: 'deny' });
   });
@@ -556,6 +568,23 @@ agents:
     expect((quiet!.permission as Record<string, unknown>).skill).toBe('deny');
   });
 
+  test('mode restricts nothing: a primary agent is in the Task pool, a subagent can be the default', () => {
+    const set = compileAgentConfig({
+      default_agent: 'helper',
+      agents: { lead: { mode: 'primary', prompt: 'Lead.' }, helper: { mode: 'subagent', prompt: 'Help.', subagents: 'all' } },
+    })!;
+    expect(set.default_agent).toBe('helper');
+    expect((set.agent.helper!.permission as Record<string, unknown>).task).toEqual({ lead: 'allow', '*': 'deny' });
+  });
+
+  test('the compiled `mode` is visibility only: `primary` for `primary: true` or `mode: primary`, `all` otherwise; `hidden` is dropped', () => {
+    const set = compileAgentConfig({
+      agents: { a: { primary: true, prompt: 'A.' }, b: { mode: 'primary', prompt: 'B.' }, c: { mode: 'subagent', hidden: true, prompt: 'C.' }, d: { prompt: 'D.' } },
+    })!;
+    expect(['a', 'b', 'c', 'd'].map((name) => set.agent[name]!.mode)).toEqual(['primary', 'primary', 'all', 'all']);
+    expect(set.agent.c).not.toHaveProperty('hidden');
+  });
+
   test('extensions and codemode compile per agent', () => {
     const { lead, researcher, quiet } = compile().agent;
     expect(lead!.extensions).toEqual(['audit', 'web', 'adapter']);
@@ -632,6 +661,29 @@ describe('the session resolvers read every prompt file at the session ref', () =
     expect(compiled.agent.lead!.prompt).toBe('Lead.');
     expect(compiled.commands).toBeUndefined();
     expect(compiled.manifest_issues).toEqual([expect.objectContaining({ path: 'commands.weekly.prompt_file', severity: 'error' })]);
+  });
+});
+
+describe('a compile at a commit compiled before', () => {
+  test('neither parses nor validates kortix.yaml again (KRTX-5222)', async () => {
+    __resetCompiledAtCommitForTests();
+    const commit = 'c'.repeat(40);
+    manifestFile = { path: 'kortix.yaml', content: 'default_agent: lead\nagents:\n  lead:\n    prompt: Lead.\n    tools: all\n', commit } as typeof manifestFile;
+    mdFileContent = {};
+    const seen: Array<Record<string, unknown>> = [];
+    const onManifest = (raw: Record<string, unknown>) => seen.push(raw);
+    const full = await resolveCompiledAgentConfigForSession(PROJECT, 'main', { onManifest });
+    const selected = await resolveSelectedAgentConfigForSession(PROJECT, 'lead', 'main', { onManifest });
+    // One commit holds one file: text that no longer parses shows that nothing parses it.
+    manifestFile = { ...manifestFile!, content: 'agents: [unclosed' };
+    expect(await resolveCompiledAgentConfigForSession(PROJECT, 'main', { onManifest })).toBe(full);
+    expect(await resolveSelectedAgentConfigForSession(PROJECT, 'lead', 'main', { onManifest })).toBe(selected);
+    expect(JSON.parse(full!).agent.lead.prompt).toBe('Lead.');
+    // The session still learns the manifest: the object the first compile applied.
+    expect(seen).toHaveLength(4);
+    expect(seen[2]).toBe(seen[0]);
+    expect(seen[3]).toBe(seen[1]);
+    __resetCompiledAtCommitForTests();
   });
 });
 

@@ -1,6 +1,7 @@
 import { accountInvitations } from '@kortix/db';
 import { and, gt, sql } from 'drizzle-orm';
 
+import type { AnalyticsSource } from '../../middleware/analytics-source';
 import { db } from '../../shared/db';
 import { captureProductEvent } from '../../shared/product-analytics';
 import { getSupabase } from '../../shared/supabase';
@@ -25,6 +26,9 @@ const SIGNUP_EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  * auth user is older than {@link SIGNUP_EVENT_WINDOW_MS} (an old user who left
  * every workspace) is not looked up again.
  *
+ * SOURCE. The client that made the call (`web`, `desktop`, `mobile`, `cli`):
+ * the funnels split sign-ups by the surface they started on.
+ *
  * INVITED OR SELF-SERVE. `invited` is true when an invitation to the person's
  * email was open at sign-up: that person joins a workspace someone else made
  * and never creates one, so the activation funnels count them apart. The same
@@ -32,7 +36,11 @@ const SIGNUP_EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  *
  * Fire-and-forget: never awaited, never throws, never delays the request.
  */
-export function reportSignupWithoutWorkspace(userId: string, now: () => number = Date.now): void {
+export function reportSignupWithoutWorkspace(
+  userId: string,
+  source: AnalyticsSource,
+  now: () => number = Date.now,
+): void {
   void (async () => {
     try {
       const { data } = await getSupabase().auth.admin.getUserById(userId);
@@ -47,7 +55,7 @@ export function reportSignupWithoutWorkspace(userId: string, now: () => number =
         userId,
         event: 'user_signed_up',
         dedupeKey: userId,
-        properties: { method, invited },
+        properties: { method, invited, source },
         personPropertiesOnce: { signup_kind: invited ? 'invited' : 'self_serve' },
       });
     } catch {

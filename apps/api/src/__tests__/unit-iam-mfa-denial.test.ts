@@ -61,3 +61,12 @@ describe('buildDenialError', () => {
     expect(text).toContain('made.up_action');
   });
 });
+
+ test('raw token denial teaches metadata-only interactive provisioning without changing money guidance', async () => {
+  const token = await buildDenialError('token.create', 'agent_human_only_action').getResponse().json();
+  expect(token.message).toContain('kortix secrets create-service-account');
+  expect(token.message).toContain('Scheduled and headless callers remain blocked');
+  const billing = await buildDenialError('billing.write', 'agent_human_only_action').getResponse().json();
+  expect(billing.message).toContain('payments in Billing');
+  expect(billing.message).not.toContain('create-service-account');
+});

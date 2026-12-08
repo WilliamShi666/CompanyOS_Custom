@@ -63,7 +63,7 @@ async function rateLimitExceededResponse(
   c: Context,
   result: RateLimitResult,
   auditContext: AuditContext,
-): Promise<Response> {
+) {
   await auditRateLimitHit(c, auditContext, result);
   return c.json(
     {

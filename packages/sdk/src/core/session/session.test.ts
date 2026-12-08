@@ -278,6 +278,18 @@ describe('session/url', () => {
     );
   });
 
+  it('leaves a link to the Kortix web app itself alone: workspaces, approvals, secret intake and invites are not sandbox ports', () => {
+    for (const url of [
+      'http://localhost:13700/workspaces/w1/sessions/s1',
+      'http://localhost:13700/approve/ksl_abc',
+      'http://localhost:3000/secret-intake/tok',
+      'http://localhost:3000/invites/inv1',
+    ]) {
+      expect(proxyLocalhostUrl(url, opts)).toBe(url);
+    }
+    expect(proxyLocalhostUrl('http://localhost:3000/checkout', opts)).toBe('https://api.kortix.cloud/v1/p/sbx1/3000/checkout');
+  });
+
   it('isPreviewUrl recognizes proxied urls only', () => {
     expect(isPreviewUrl('https://api.kortix.cloud/v1/p/sbx1/3000/foo')).toBe(true);
     expect(isPreviewUrl('http://localhost:3000/foo')).toBe(false);

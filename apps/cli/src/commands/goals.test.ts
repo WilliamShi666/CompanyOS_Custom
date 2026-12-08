@@ -407,7 +407,7 @@ test('wait sends the question and chase_at; stopped is refused without any reque
     const at = new Date(Date.now() + 2 * 3_600_000).toISOString();
     const waited = await cli(fake, root, 'owner', ['transition', 'waiting_on_user', '--reason', 'Which VAT id do we invoice from?', '--chase-at', at]);
     expect(waited.code).toBe(0);
-    expect(waited.out).toContain('No turn runs until the assigned user answers');
+    expect(waited.out).toContain("No turn runs until the goal's creator answers");
     expect(fake.writes().at(-1)).toMatchObject({ path: `/v1/workspaces/p1/goals/${GOAL_ID}/wait`, body: { revision: 5, question: 'Which VAT id do we invoice from?', chase_at: at } });
     // Found by owner_session_id: this session has no goal_id metadata.
     expect(fake.requests.some((r) => r.search === '?owner_session_id=owner')).toBe(true);

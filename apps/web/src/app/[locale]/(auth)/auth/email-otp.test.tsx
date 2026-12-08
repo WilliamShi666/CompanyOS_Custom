@@ -22,21 +22,47 @@ let calls: unknown[] = [];
 let failure: false | 'invalid' | 'missing' | 'network' = false;
 let destination = '';
 let resolvedDestination: string | undefined;
+const SESSION = {
+  access_token: 'synthetic-access',
+  token_type: 'bearer',
+  expires_in: 3600,
+  expires_at: 1_900_000_000,
+  user: { id: 'synthetic-user' },
+};
+let adopted: unknown[] = [];
+class AuthRouteError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null = null,
+  ) {
+    super(message);
+  }
+}
 mock.module('@/lib/supabase/client', () => ({
   fetchSamlEnabled: async () => true,
-  createClient: () => ({
-    auth: {
-      verifyOtp: async (payload: unknown) => {
-        calls.push(payload);
-        if (failure === 'network') throw new Error('private transport detail');
-        if (failure === 'missing') return { data: { session: null }, error: null };
-        if (failure === 'invalid') return { data: {}, error: { message: 'private upstream detail' } };
-        return { data: { session: { access_token: 'synthetic-access', refresh_token: 'synthetic-refresh' } }, error: null };
-      },
-      setSession: async (tokens: unknown) => { calls.push(tokens); return { error: null }; },
-      signInWithSSO: async () => ({ data: null, error: { message: 'SAML provider unavailable' } }),
-    },
-  }),
+}));
+mock.module('@/lib/auth/session-api', () => ({
+  AuthRouteError,
+  // The server answers the IdP URL; this Supabase has no SAML provider.
+  authorizeUrl: async () => {
+    throw new AuthRouteError('SAML provider unavailable', 400);
+  },
+  // POST /api/auth/verify-otp: the server verifies and sets the HttpOnly cookie.
+  verifyEmailCode: async (payload: unknown) => {
+    calls.push(payload);
+    if (failure === 'network') throw new Error('private transport detail');
+    if (failure === 'missing' || failure === 'invalid') throw new AuthRouteError('private upstream detail', 400);
+    return { session: SESSION, mobileHandoffUrl: null };
+  },
+  endServerSession: async () => ({ error: null }),
+}));
+mock.module('@/lib/auth/browser-session', () => ({
+  adoptBrowserSession: (session: unknown) => {
+    adopted.push(session);
+  },
+  getBrowserSession: async () => null,
+  invalidateBrowserSession: () => {},
 }));
 mock.module('./actions', () => ({
   resolveAuthMode: async () => ({ mode: 'unknown' }),
@@ -63,8 +89,8 @@ async function renderPage() {
   return tree;
 }
 
-test('email code verifies the sent address, establishes returned tokens, and navigates safely', async () => {
-  calls = []; destination = ''; failure = false; query = 'returnUrl=https://evil.test';
+test('email code verifies the sent address on the server, adopts the public session, and navigates safely', async () => {
+  calls = []; adopted = []; destination = ''; failure = false; query = 'returnUrl=https://evil.test';
   const tree = await renderPage();
   try {
     await act(async () => tree.root.findByProps({ autoComplete: 'email' }).props.onChange({ target: { value: 'synthetic@example.test' } }));
@@ -73,8 +99,9 @@ test('email code verifies the sent address, establishes returned tokens, and nav
     expect(digits).toHaveLength(6);
     await act(async () => digits[0].props.onChange({ target: { value: '123456' } }));
     await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
-    expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', type: 'email' });
-    expect(calls[1]).toEqual({ access_token: 'synthetic-access', refresh_token: 'synthetic-refresh' });
+    expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', mobileCallbackState: null });
+    expect(adopted[0]).toEqual(SESSION);
+    expect(JSON.stringify(adopted)).not.toContain('refresh');
     expect(destination).toBe('/workspaces/start');
   } finally { await act(async () => tree.unmount()); }
 });
@@ -89,7 +116,7 @@ test('the sixth digit verifies the code without a submit', async () => {
     await act(async () => digits()[0].props.onChange({ target: { value: '12345' } }));
     expect(calls).toHaveLength(0);
     await act(async () => digits()[5].props.onChange({ target: { value: '6' } }));
-    expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', type: 'email' });
+    expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', mobileCallbackState: null });
     expect(calls.filter((c) => (c as { token?: string }).token)).toHaveLength(1);
     expect(destination).toBe('/workspaces/start');
   } finally { await act(async () => tree.unmount()); }
@@ -143,7 +170,7 @@ for (const target of ['/workspaces/existing', '/invites/synthetic', '/workspaces
       expect(calls).toHaveLength(0);
       await act(async () => digits()[5].props.onChange({ target: { value: '5' } }));
       await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
-      expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '012345', type: 'email' });
+      expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '012345', mobileCallbackState: null });
       expect(destination).toBe(target);
     } finally { resolvedDestination = undefined; await act(async () => tree.unmount()); }
   });

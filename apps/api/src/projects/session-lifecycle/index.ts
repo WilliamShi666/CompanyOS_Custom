@@ -9,6 +9,7 @@ export {
   editInboxPrompt,
   enqueueReleasingHold,
   holdInboxPrompts,
+  inboxPromptOverrides,
   inboxSendState,
   interruptInboxPrompt,
   listInboxPrompts,
@@ -16,6 +17,7 @@ export {
   retryInboxPrompt,
 } from './inbox-rows';
 export { deleteSession, restartSession } from './actions';
+export { deliveredAgent } from './delivery-agent-grant';
 export { restoreSession } from './restore-session';
 export { stopSession } from './stop';
 export { reconcileUndeliveredPrompts } from './undelivered-prompts';

@@ -38,6 +38,35 @@ export const MY_KORTIX_RUNTIME_SPEC: SandboxImageSpec = Object.freeze({
 const myKortixImageBuilds = new Map<string, Promise<EnsureSandboxImageResult>>();
 let metaRuntimeFingerprint: Promise<string> | null = null;
 
+/**
+ * My Kortix images this process found active and resident for a project, and
+ * until when it trusts that. Both are provider reads on every session start
+ * (on dev ~180 ms, the last gate before the box create); neither turns false
+ * by itself within a minute: a superseded image is protected from the reap for
+ * an hour (RUNTIME_REAP_PROTECT_MS), and a copy into a region is not undone.
+ * The one path that removes a booted image, the missing-snapshot heal, calls
+ * `forgetReadyMyKortixImages` first.
+ *
+ * replica-local: a per-process cache of provider reads; another replica asks the provider itself.
+ */
+const readyMyKortixImages = new Map<string, { until: number; externalTemplateId?: string | null }>();
+const READY_MY_KORTIX_IMAGE_MS = 60_000;
+const READY_MY_KORTIX_IMAGE_MAX = 1_000;
+
+/** Stop trusting a ready image: one snapshot, or every one when no name is given. */
+export function forgetReadyMyKortixImages(snapshotName?: string): void {
+  if (!snapshotName) return readyMyKortixImages.clear();
+  for (const key of readyMyKortixImages.keys()) if (key.includes(`:${snapshotName}:`)) readyMyKortixImages.delete(key);
+}
+
+function rememberReadyMyKortixImage(key: string, now: number, externalTemplateId?: string | null): void {
+  if (readyMyKortixImages.size >= READY_MY_KORTIX_IMAGE_MAX) {
+    for (const [stale, entry] of readyMyKortixImages) if (entry.until <= now) readyMyKortixImages.delete(stale);
+    if (readyMyKortixImages.size >= READY_MY_KORTIX_IMAGE_MAX) readyMyKortixImages.clear();
+  }
+  readyMyKortixImages.set(key, { until: now + READY_MY_KORTIX_IMAGE_MS, externalTemplateId });
+}
+
 /** Every input of the My Kortix image, under the repository root `root`. */
 export function metaRuntimeArtifacts(root: string) {
   return [
@@ -98,7 +127,7 @@ const LEGACY_MY_KORTIX_SNAPSHOT_PREFIX = 'kortix-meta';
  * The meta image name, namespaced by environment.
  *
  * The namespace is not cosmetic — it is what makes the reap safe. dev,
- * staging and prod share one Daytona organisation (same API key), so an
+ * staging and prod share one provider organisation (same API key), so an
  * un-namespaced reap running on dev would happily delete the image prod is
  * booting meta sandboxes from. Each environment can only ever see, and
  * therefore only ever delete, its own.
@@ -237,6 +266,12 @@ export async function ensureMyKortixSandboxImage(
   const source = opts.source ?? 'session-start';
 
   if (canServeLastKnownGoodRuntime({ source })) {
+    const readyKey = `${buildKey}:${opts.projectId ?? ''}`;
+    const now = Date.now();
+    const cachedReady = readyMyKortixImages.get(readyKey);
+    if (!myKortixImageBuilds.has(buildKey) && cachedReady && cachedReady.until > now) {
+      return myKortixImageResult(snapshotName, contentHash, false, cachedReady.externalTemplateId);
+    }
     const ready =
       !myKortixImageBuilds.has(buildKey) &&
       (await provider.getSnapshotState(snapshotName).catch(() => 'unknown' as const)) === 'active' &&
@@ -244,6 +279,7 @@ export async function ensureMyKortixSandboxImage(
         (await regionResident(opts.projectId, opts.provider, snapshotName, MY_KORTIX_BOOT_REGION_WAIT_MS)));
     if (ready) {
       const externalTemplateId = await resolveCnE2bExternalTemplateId(provider, snapshotName);
+      rememberReadyMyKortixImage(readyKey, now, externalTemplateId);
       return myKortixImageResult(snapshotName, contentHash, false, externalTemplateId);
     }
     const fallback = await findServableMyKortixFallback(provider, {
@@ -511,7 +547,7 @@ type TemplateIdentity = Awaited<ReturnType<typeof computeTemplateIdentity>>;
  * Try the provider's agent-only swap instead of a full rebuild. Returns true iff
  * the new snapshot was produced by swapping just the kortix-agent binary into the
  * predecessor's rootfs. Conservative + CORRECT — fires ONLY when:
- *   • the provider supports it (Platinum; Daytona has no `swapAgent`),
+ *   • the provider supports it (Platinum has `swapAgent`),
  *   • a distinct predecessor snapshot exists (there's a real drift), and
  *   • the drift is provably agent-ONLY: the new identity's swapKey (user image +
  *     spec + NON-agent runtime layer) equals the predecessor's STORED swapKey, so

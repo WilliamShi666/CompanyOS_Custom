@@ -156,14 +156,14 @@ jobs:
       id-token: write
     uses: ./.github/workflows/terraform-apply.yml
     with:
-      tf_root: infra/terraform/environments/prod
+      tf_root: infra/terraform/environments/prod-eu-central-1
       # The release this run publishes. retag-images creates the tag in
       # parallel; nothing here pulls the image, and the ECS service ignores
       # task_definition changes, so the ordering is infrastructure-then-image as
       # documented. Planning the real version keeps the root from ever seeding a
       # task-definition that points at a stale release.
       api_image: kortix/kortix-api:${{ needs.version.outputs.version }}
-      aws_region: eu-west-2
+      aws_region: eu-central-1
       role_arn: ${{ vars.TF_APPLY_ROLE_ARN_PROD }}
       github_environment: prod
       trusted_branch: prod
@@ -1103,12 +1103,52 @@ jobs:
   # them). An unchanged desktop (desktop-plan): copies the latest release's
   # installers, latest*.yml and checksums byte for byte. Both write
   # DESKTOP-FINGERPRINT, which the next release's desktop-plan compares.
+  # /changelog and /changelog/releases cache GitHub's release list for an hour
+  # (CHANGELOG_REVALIDATE_SECONDS, fetch tag `changelog`). v0.18.2 was
+  # published at 19:49Z and the pages still showed v0.18.1 at 20:40Z. Mark the
+  # tag stale once the Release exists: the next visit rebuilds both pages.
+  # Best-effort: a Vercel hiccup never turns a shipped release red.
+  refresh-changelog:
+    name: Refresh /changelog
+    needs: [github-release]
+    if: needs.github-release.result == 'success'
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Read credentials from AWS Secrets Manager
+        uses: ./.aws-env/.github/actions/aws-env
+        with:
+          keys: |
+            VERCEL_ORG_ID=kortix-ci-env:VERCEL_TEAM_ID
+            VERCEL_TOKEN
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Invalidate the changelog cache tag on kortix.com
+        run: |
+          set -euo pipefail
+          npx --yes vercel@latest cache invalidate --tag changelog --yes \
+            --project prj_SoUUSNJPvOTDneE0E7faWHFuWMAY --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
+
   attach-desktop:
     name: Attach desktop installers
     needs: [version, github-release, desktop-plan, build-desktop]
     if: always() && needs.github-release.result == 'success' && needs.desktop-plan.result == 'success'
-    runs-on: ${{ vars.CI_RUNNER_M_2204 || 'ubuntu-22.04' }}
-    timeout-minutes: 15
+    # GitHub-hosted: this job pulls hundreds of MB of build artifacts from
+    # GitHub's storage, which a sandbox runner pulled at ~0.4 MB/s.
+    runs-on: ubuntu-latest
+    # v0.18.2: a self-hosted runner pulled the artifacts at ~0.4 MB/s, so the
+    # 480 MiB macOS one alone needed ~20 min and 15 min cancelled the job twice.
+    # The release then had no latest*.yml and installed apps saw no update.
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -1177,7 +1217,9 @@ jobs:
     name: Attach Kortix Capture installers
     needs: [version, github-release, build-capture]
     if: always() && needs.github-release.result == 'success'
-    runs-on: ${{ vars.CI_RUNNER_M_2204 || 'ubuntu-22.04' }}
+    # GitHub-hosted: this job pulls hundreds of MB of build artifacts from
+    # GitHub's storage, which a sandbox runner pulled at ~0.4 MB/s.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
@@ -1286,7 +1328,7 @@ jobs:
       id-token: write # OIDC → ECS deploy role
       contents: read
     env:
-      AWS_REGION: eu-west-2
+      AWS_REGION: eu-central-1
       ROLE: arn:aws:iam::935064898258:role/kortix-gha-ecs-deploy-prod
       VERSION: ${{ needs.version.outputs.version }}
       # Non-secret task environment. KORTIX_PREVIEW_BASE_DOMAIN is the wildcard
@@ -1321,7 +1363,7 @@ jobs:
       # kortix.com, and every project gets the `chrome` flag by default.
       # Rollback: remove the key and redeploy; every /v1/chrome route answers 404
       # again and the flag is unavailable.
-      KORTIX_ECS_ENV_OVERRIDES: '{"KORTIX_PREVIEW_BASE_DOMAIN":"p.kortix.com","KORTIX_CAPTURE_S3_BUCKET":"kortix-prod-capture-store","KORTIX_CAPTURE_S3_REGION":"eu-west-2","KORTIX_CAPTURE_SQS_QUEUE_URL":"https://sqs.eu-west-2.amazonaws.com/935064898258/kortix-prod-capture-store-manifests","KORTIX_CAPTURE_STS_ROLE_ARN":"arn:aws:iam::935064898258:role/kortix-prod-capture-store-device","AUDIT_ARCHIVE_BUCKET":"kortix-prod-audit-archive","AUDIT_ARCHIVE_REGION":"eu-west-2","AUDIT_ARCHIVE_ENABLED":"true","KORTIX_CONFIG_ARCHIVE_S3_BUCKET":"kortix-prod-project-snapshots","KORTIX_CONFIG_ARCHIVE_S3_REGION":"eu-west-2","KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT":"0","KORTIX_WORKSPACE_VOLUMES":"on","KORTIX_CHROME_ENABLED":"true"}'
+      KORTIX_ECS_ENV_OVERRIDES: '{"KORTIX_PREVIEW_BASE_DOMAIN":"p.kortix.com","KORTIX_CAPTURE_S3_BUCKET":"kortix-prod-euc1-capture-store","KORTIX_CAPTURE_S3_REGION":"eu-central-1","KORTIX_CAPTURE_SQS_QUEUE_URL":"https://sqs.eu-central-1.amazonaws.com/935064898258/kortix-prod-euc1-capture-store-manifests","KORTIX_CAPTURE_STS_ROLE_ARN":"arn:aws:iam::935064898258:role/kortix-prod-euc1-capture-store-device","AUDIT_ARCHIVE_BUCKET":"kortix-prod-euc1-audit-archive","AUDIT_ARCHIVE_REGION":"eu-central-1","AUDIT_ARCHIVE_ENABLED":"true","KORTIX_CONFIG_ARCHIVE_S3_BUCKET":"kortix-prod-euc1-project-snapshots","KORTIX_CONFIG_ARCHIVE_S3_REGION":"eu-central-1","KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT":"0","KORTIX_WORKSPACE_VOLUMES":"on","KORTIX_SHARED_DRIVES":"true","KORTIX_CHROME_ENABLED":"true"}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure AWS credentials (OIDC)
@@ -1339,14 +1381,14 @@ jobs:
         id: worker
         continue-on-error: true
         timeout-minutes: 17
-        run: bash infra/scripts/ecs-deploy.sh prod "kortix/kortix-api:${VERSION}" --service worker --version "${VERSION}" --database-migrated
+        run: bash infra/scripts/ecs-deploy.sh prod-euc1 "kortix/kortix-api:${VERSION}" --service worker --version "${VERSION}" --database-migrated
       - name: Report a failed worker roll
         if: steps.worker.outcome == 'failure'
         run: echo "::error title=Worker deploy::the prod worker did not roll onto kortix/kortix-api:${VERSION}. The API rolls with KORTIX_PROCESS_ROLE=all and runs the scheduled jobs; read the step 'Roll the prod worker service from the prod-env blob'."
       - name: Roll prod ECS (api + gateway) from the prod-env blob
         run: |
-          bash infra/scripts/ecs-deploy.sh prod "kortix/kortix-api:${VERSION}" --version "${VERSION}" --database-migrated
-          bash infra/scripts/ecs-deploy.sh prod "kortix/kortix-gateway:${VERSION}" --service gateway --version "${VERSION}" --database-migrated
+          bash infra/scripts/ecs-deploy.sh prod-euc1 "kortix/kortix-api:${VERSION}" --version "${VERSION}" --database-migrated
+          bash infra/scripts/ecs-deploy.sh prod-euc1 "kortix/kortix-gateway:${VERSION}" --service gateway --version "${VERSION}" --database-migrated
 
   # ── Deploy the prod API router Worker ───────────────────────────────────────
   # api.kortix.com and gateway.kortix.com are fronted by the Cloudflare Worker
@@ -1430,8 +1472,8 @@ jobs:
   #     api.kortix.com/v1/health          — the public API, via the router
   #     gateway.kortix.com/health/live    — the public gateway, via the router
   #   ORIGIN (wrong version ⇒ fails; unreachable ⇒ warns):
-  #     api-ecs-fargate.kortix.com
-  #     gateway-ecs-fargate.kortix.com
+  #     api-euc1.kortix.com      (Frankfurt, environments/prod-eu-central-1)
+  #     gateway-euc1.kortix.com
   #
   # Everything that announces success (github-release, announce, banner-off)
   # needs this job. A release whose live version does not match cannot be
@@ -1460,8 +1502,8 @@ jobs:
           ENDPOINTS=(
             "router-api|https://api.kortix.com/v1/health|required|1"
             "router-gateway|https://gateway.kortix.com/health/live|required|0"
-            "origin-api-ecs|https://api-ecs-fargate.kortix.com/v1/health|origin|1"
-            "origin-gateway-ecs|https://gateway-ecs-fargate.kortix.com/health/live|origin|0"
+            "origin-api-ecs|https://api-euc1.kortix.com/v1/health|origin|1"
+            "origin-gateway-ecs|https://gateway-euc1.kortix.com/health/live|origin|0"
           )
 
           declare -A live
@@ -1566,6 +1608,15 @@ jobs:
           keys: |
             SLACK_BOT_TOKEN?
             SLACK_RELEASE_CHANNEL?
+      # The digest + thread-reply rendering lives in a tested script; the
+      # notes are markdown, which Slack mrkdwn does not render.
+      - name: Check out the announce script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/ci
+          path: .release-scripts
+          persist-credentials: false
       - name: Announce to Slack
         env:
           SLACK_BOT_TOKEN: ${{ env.SLACK_BOT_TOKEN || secrets.SLACK_BOT_TOKEN }}
@@ -1574,80 +1625,15 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
           TITLE: ${{ needs.version.outputs.title }}
           NOTES: ${{ needs.version.outputs.notes }}
-          META_SHA: ${{ needs.version.outputs.source_sha }}
-          LIVE_COMMIT: ${{ steps.health.outputs.commit }}
-          ACTOR: ${{ github.actor }}
-          REPO: ${{ github.repository }}
-          SERVER: ${{ github.server_url }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -uo pipefail
-          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${SLACK_RELEASE_CHANNEL:-}" ]; then
-            echo "::notice::SLACK_BOT_TOKEN / SLACK_RELEASE_CHANNEL not set — skipping Slack."
-            exit 0
-          fi
-
           # Prefer the commit actually serving (/v1/health); fall back to the
-          # promoted source SHA. Truncate notes to a Slack-safe length.
-          SHA="${LIVE_COMMIT:-$META_SHA}"
-          SHA8="${SHA:0:8}"
-          [ -n "$SHA8" ] || SHA8="unknown"
-          NOTES="$(printf '%s' "${NOTES:-}" | head -c 1200)"
-          REL_URL="${SERVER}/${REPO}/releases/tag/${TAG}"
-          COMMIT_URL="${SERVER}/${REPO}/commit/${SHA}"
-
-          payload="$(jq -n \
-            --arg channel "$SLACK_RELEASE_CHANNEL" \
-            --arg header "🚀 Kortix ${TAG} is live (verified on api.kortix.com)" \
-            --arg title "${TITLE:-Release $TAG}" \
-            --arg notes "${NOTES:-}" \
-            --arg version "$VERSION" \
-            --arg sha8 "$SHA8" \
-            --arg commit_url "$COMMIT_URL" \
-            --arg actor "$ACTOR" \
-            --arg rel_url "$REL_URL" \
-            --arg run_url "$RUN_URL" \
-            '{
-              channel: $channel,
-              text: $header,
-              blocks: [
-                { type:"header", text:{ type:"plain_text", text:$header, emoji:true } },
-                ( { type:"section", text:{ type:"mrkdwn",
-                    text: ("*" + $title + "*" + (if $notes == "" then "" else ("\n" + $notes) end)) } } ),
-                { type:"section", fields: [
-                  { type:"mrkdwn", text: ("*Version*\n`" + $version + "`") },
-                  { type:"mrkdwn", text: ("*Commit*\n<" + $commit_url + "|`" + $sha8 + "`>") },
-                  { type:"mrkdwn", text: ("*Released by*\n" + $actor) },
-                  { type:"mrkdwn", text: "*Where*\nECS Fargate · CLI · Desktop · Web" }
-                ]},
-                { type:"actions", elements: [
-                  { type:"button", text:{ type:"plain_text", text:"📦 Release notes", emoji:true }, url:$rel_url },
-                  { type:"button", text:{ type:"plain_text", text:"🩺 API health", emoji:true }, url:"https://api.kortix.com/v1/health" },
-                  { type:"button", text:{ type:"plain_text", text:"🔧 Pipeline", emoji:true }, url:$run_url }
-                ]}
-              ]
-            }')"
-
-          for attempt in 1 2 3 4 5; do
-            resp="$(curl -sS --max-time 30 \
-              -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
-              -H "Content-type: application/json; charset=utf-8" \
-              --data "$payload" \
-              https://slack.com/api/chat.postMessage || true)"
-            ok="$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null || echo false)"
-            if [ "$ok" = "true" ]; then
-              echo "✓ Slack notified (${SLACK_RELEASE_CHANNEL})"; exit 0
-            fi
-            err="$(printf '%s' "$resp" | jq -r '.error // "no_response"' 2>/dev/null || echo no_response)"
-            echo "::warning::Slack attempt ${attempt}/5 failed: ${err}"
-            case "$err" in
-              invalid_auth|not_authed|account_inactive|token_revoked|channel_not_found|not_in_channel|is_archived|missing_scope)
-                echo "::error::Slack permanent error '${err}'. Check SLACK_BOT_TOKEN (xoxb + chat:write), SLACK_RELEASE_CHANNEL (channel ID), and that the bot is invited to the channel."
-                exit 1 ;;
-            esac
-            sleep $((attempt * 3))
-          done
-          echo "::error::Slack failed after 5 attempts (last: ${err})."; exit 1
+          # promoted source SHA.
+          SHA: ${{ steps.health.outputs.commit || needs.version.outputs.source_sha }}
+          ACTOR: ${{ github.actor }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REL_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.version.outputs.tag }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ steps.health.outputs.commit || needs.version.outputs.source_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .release-scripts/scripts/ci/slack-release-announce.mjs
 
   # ── Prod frontend (Vercel) ──────────────────────────────────────────────────
   # Deploy kortix.com (Vercel) ONLY after the API provably serves the release.

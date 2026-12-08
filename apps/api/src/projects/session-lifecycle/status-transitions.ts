@@ -143,6 +143,12 @@ export const SANDBOX_TRANSITIONS = {
    * retired row; the next open claims it for a fresh box on the same volume.
    */
   retireIdle: { from: ['stopped'], to: 'stopped' },
+  /**
+   * `retireRemovedProviderRow`: a live row on a provider this deployment no
+   * longer runs (Daytona, E2B). Its box is unreachable. It becomes a retired
+   * row; the next open claims it for a fresh box on the default provider.
+   */
+  retireRemovedProvider: { from: LIVE_SANDBOX, to: 'stopped' },
   /** A `provisioning` row of a deleted session whose owner lapsed. */
   archiveProvisioning: { from: ['provisioning'], to: 'archived' },
   /** A restart or recovery claimed the row. */

@@ -32,13 +32,17 @@ import {
   useProjectDrive,
 } from '@kortix/ui/files';
 import Hint from '@kortix/ui/hint';
+import { useOptionalSidebar } from '@kortix/ui/sidebar';
+import { SidebarToggle } from '@kortix/ui/workspace';
+import { sessionOversightQueryKey } from '@kortix/ui/access/iam/session-oversight-card';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
-import { type Drive, getProjectDetail } from '@kortix/sdk';
+import { type Drive, getProjectDetail, getSessionOversight } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import {
   FolderSimpleIcon,
   HardDriveIcon,
+  HardDrivesIcon,
   LockSimpleIcon,
   ShareNetworkIcon,
   TerminalWindowIcon,
@@ -55,6 +59,8 @@ import { DriveConflictsBar } from './drive-conflicts-bar';
 import {
   DriveFilesProvider,
   driveExplorerSource,
+  driveFolderTest,
+  heldDriveOf,
   parentDrivePath,
   toDrivePath,
 } from './drive-explorer-source';
@@ -93,9 +99,11 @@ export function FilesView({ projectId }: { projectId: string }) {
   }, [off, projectId, router]);
 
   let body: ReactNode;
+  // Loading and error have no action row, so the sidebar opener floats over
+  // them: on a phone it is the only way out of this page.
   if (availability.isLoading || (availability.enabled && drive.isLoading)) {
     body = (
-      <div className="space-y-2 p-4">
+      <div className="space-y-2 p-4 pt-12">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>
@@ -118,7 +126,14 @@ export function FilesView({ projectId }: { projectId: string }) {
     body = <FilesBrowser drive={drive.data} projectId={projectId} projectName={detail.data?.project.name ?? t('driveLabel')} />;
   }
 
-  return <div className="bg-background flex h-full min-h-0 flex-1 flex-col">{body}</div>;
+  // The browser draws its own opener in its action row.
+  const browsing = availability.enabled && !drive.isLoading && !drive.isError && Boolean(drive.data);
+  return (
+    <div className="bg-background relative flex h-full min-h-0 flex-1 flex-col">
+      {browsing ? null : <SidebarToggle placement="floating" />}
+      {body}
+    </div>
+  );
 }
 
 function FilesBrowser({ drive, projectId, projectName }: { drive: Drive; projectId: string; projectName: string }) {
@@ -204,19 +219,23 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   // (the folder-mount cap) is refused before any byte moves.
   const usage = useDriveUsage(drive.driveId);
   const maxUploadBytes = usage.data?.limits.fileBytes ?? null;
+  const isDrive = useMemo(() => driveFolderTest(drive.sharedWithMe), [drive.sharedWithMe]);
   const source = useMemo(
     () => ({
       ...driveExplorerSource,
-      capabilities: { ...driveExplorerSource.capabilities, write: canWrite, maxUploadBytes },
+      capabilities: { ...driveExplorerSource.capabilities, write: canWrite, maxUploadBytes, driveAt: isDrive },
     }),
-    [canWrite, maxUploadBytes],
+    [canWrite, maxUploadBytes, isDrive],
   );
   const open = (p: string) => navigateToPath(p.replace(/^\//, '') || '/');
   const boxPath = useBoxPaths(drive)(path);
   // People's own folders list under their names (`/Users/ana.lima` → "Ana Lima").
-  const people = useDriveFolder(drive.driveId, PEOPLE_ROOT);
-  const personNames = new Map((people.data?.entries ?? []).map((e) => [e.path, e.name] as const));
-  const here = locateInDrive(path, drive, t, projectName, personNames);
+  // A held drive lists under its own name (`/Users/ana.lima` → "Ana Lima",
+  // `/Spaces/<id>` → the space's name): its holder's listing knows it.
+  const heldDrive = heldDriveOf(path);
+  const holder = useDriveFolder(drive.driveId, heldDrive ? parentDrivePath(heldDrive) : PEOPLE_ROOT);
+  const heldNames = new Map((holder.data?.entries ?? []).map((e) => [e.path, e.name] as const));
+  const here = locateInDrive(path, drive, t, projectName, heldNames);
   const HereGlyph = here.icon;
   // My files or a shared folder reads as its own root: `Users/<name>` and the
   // folders above a share are storage paths, not places people go.
@@ -236,8 +255,16 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   // folder with who can open it.
   const leading = (
     <div className="flex min-w-0 items-center gap-1">
+      {/* Self-gating: drawn only where the sidebar is hidden (always on a
+          phone), so this page is never a dead end. From `md` the folder tree
+          is the first column and carries it (`DriveTreeColumn`). */}
+      <SidebarToggle className="md:hidden" />
       <DriveJump drive={drive} projectName={projectName} onOpen={open} />
-      {path === '/' ? <PlaceTitle icon={HardDriveIcon} title={projectName} /> : <FolderTitle drive={drive} path={path} label={nameOfPath(path, here)} />}
+      {path === '/' ? (
+        <PlaceTitle icon={HardDrivesIcon} title={projectName} />
+      ) : (
+        <FolderTitle drive={drive} path={path} label={nameOfPath(path, here)} isDrive={isDrive(path)} />
+      )}
     </div>
   );
   // Where sessions see the folder, then Share. A folder the caller only
@@ -250,7 +277,13 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
         {drive.sharedDrives ? (
         <Popover open={accessOpen} onOpenChange={setAccessOpen}>
           <PopoverTrigger asChild>
-            <Button type="button" variant="secondary" size="sm" className="gap-1.5 active:scale-[0.96]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={t('shareFolder')}
+              className="gap-1.5 active:scale-[0.96]"
+            >
               <ShareNetworkIcon className="size-3.5 shrink-0" />
               <span className="hidden sm:inline">{t('shareFolder')}</span>
             </Button>
@@ -274,13 +307,18 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   return (
     <FileExplorerSourceProvider value={source}>
       <div className="flex min-h-0 min-w-0 flex-1">
-      <DriveFolderTree drive={drive} rootLabel={projectName} path={path} onOpen={open} />
+      <DriveTreeColumn>
+        <DriveFolderTree drive={drive} rootLabel={projectName} path={path} onOpen={open} />
+      </DriveTreeColumn>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <DriveExplorer
           leading={leading}
           trailing={trailing}
+          // The top of the window: on the desktop app, the title-bar band.
+          // Below `md` the tree hides and the row clears the window controls.
+          actionRowClassName="kx-titlebar-row"
           rootLabel={projectName}
-          rootIcon={<HardDriveIcon className="text-muted-foreground" />}
+          rootIcon={<HardDrivesIcon className="text-muted-foreground" />}
           location={location}
           pathBase={base}
           onTeamFolderCreated={
@@ -316,6 +354,31 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   );
 }
 
+/**
+ * The folder tree's column, from `md`. While the project sidebar is hidden it
+ * is the window's first column, so its top row is the window's: the sidebar
+ * opener on the web, and on the desktop app the band under the window
+ * controls and the shell's toggle, Back and Forward. The row has the action
+ * row's height and rule, so the two read as one toolbar. The tree scrolls
+ * below it.
+ */
+function DriveTreeColumn({ children }: { children: ReactNode }) {
+  const sidebar = useOptionalSidebar();
+  // The icon rail stays on screen collapsed: it is the first column then.
+  const first = !!sidebar && !sidebar.isMobile && !sidebar.rail && sidebar.state === 'collapsed';
+  return (
+    <div className="kx-drive-tree-column border-border hidden w-64 shrink-0 flex-col border-r md:flex">
+      {first ? (
+        // `px-2.5`: the opener's glyph lines up with the tree's icons.
+        <div className="kx-titlebar-row kx-drive-tree-band border-border flex h-11 shrink-0 items-center border-b px-2.5">
+          <SidebarToggle />
+        </div>
+      ) : null}
+      <div className="relative min-h-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
 const PEOPLE_ROOT = '/Users';
 
 /** `/Users/<name>` for any path inside a person's own folder, else null. */
@@ -331,25 +394,27 @@ function isUnder(path: string, root: string): boolean {
 type DriveGlyph = ComponentType<{ className?: string }>;
 
 /**
- * Where a path is: My files, a shared Drive, or a folder of the tree.
- * `base` is the folder that reads as the root there (My files, a shared
- * Drive), so `Users/<name>` never shows as a crumb.
+ * Where a path is: My files, a shared Drive, a held drive (a person's, an
+ * agent's, a space's), or a folder of the tree. `base` is the folder that
+ * reads as the root there, so a holder (`Users`, `Agents`) never shows as a crumb.
  */
 function locateInDrive(
   path: string,
   drive: Drive,
   t: ReturnType<typeof useTranslations>,
   projectName: string,
-  personNames: ReadonlyMap<string, string>,
+  heldNames: ReadonlyMap<string, string>,
 ): { icon: DriveGlyph; label: string; base?: string } {
   const personal = drive.personalFolder;
   const person = personFolderOf(path);
-  const nameOf = (folder: string) => personNames.get(folder) ?? folder.split('/').pop() ?? folder;
+  const held = heldDriveOf(path);
+  const nameOf = (folder: string) => heldNames.get(folder) ?? folder.split('/').pop() ?? folder;
   if (person && person === personal) return { icon: Home, label: t('myDrive'), base: person };
   const shared = (drive.sharedWithMe ?? []).find((f) => isUnder(path, f.path));
   if (shared) return { icon: HardDriveIcon, label: shared.path.split('/').filter(Boolean).pop() ?? shared.path, base: shared.path };
   if (person) return { icon: UserIcon, label: nameOf(person), base: person };
-  return { icon: HardDriveIcon, label: projectName };
+  if (held) return { icon: HardDriveIcon, label: nameOf(held), base: held };
+  return { icon: HardDrivesIcon, label: projectName };
 }
 
 function nameOfPath(path: string, here: { label: string; base?: string }): string {
@@ -369,7 +434,7 @@ function DriveJump({ drive, projectName, onOpen }: { drive: Drive; projectName: 
     <div className="md:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="secondary" size="icon-sm" aria-label={t('folderTree')}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('folderTree')}>
             <ListIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -382,7 +447,7 @@ function DriveJump({ drive, projectName, onOpen }: { drive: Drive; projectName: 
           ) : null}
           {drive.sharedDrives && drive.access === 'manage' ? (
             <DropdownMenuItem onSelect={() => onOpen('/')}>
-              <HardDriveIcon className="size-4 shrink-0" />
+              <HardDrivesIcon className="size-4 shrink-0" />
               <span className="truncate">{projectName}</span>
             </DropdownMenuItem>
           ) : null}
@@ -415,15 +480,22 @@ function PlaceTitle({ icon: Glyph, title, meta }: { icon: DriveGlyph; title: str
 }
 
 /** A folder's name and who can open it: Everyone, Admins only, how many people, or its owner. */
-function FolderTitle({ drive, path, label }: { drive: Drive; path: string; label: string }) {
+function FolderTitle({ drive, path, label, isDrive }: { drive: Drive; path: string; label: string; isDrive: boolean }) {
   const t = useTranslations('drives');
   const access = useFolderAccess(drive.driveId, path);
   const audience = access.data ? folderAudience(access.data.grants) : null;
   const personal = drive.personalFolder;
   const inPeople = isUnder(path, PEOPLE_ROOT);
+  // Admins open a person's own folder only while an owner allows it (Security).
+  const oversight = useQuery({
+    queryKey: sessionOversightQueryKey(drive.accountId),
+    queryFn: () => getSessionOversight(drive.accountId),
+    enabled: !!personal && isUnder(path, personal),
+    staleTime: 30_000,
+  });
   let meta: ReactNode = null;
   if (path === PEOPLE_ROOT) return <PlaceTitle icon={UsersIcon} title={label} />;
-  if (personal && isUnder(path, personal)) meta = t('folderInfo.audienceYouAndAdmins');
+  if (personal && isUnder(path, personal)) meta = oversight.data?.enabled ? t('folderInfo.audienceYouAndAdmins') : t('audienceOnlyYou');
   else if (audience?.mode === 'specific' && audience.named.length > 0)
     meta = t('folderInfo.audienceAgentUsers', { agent: audience.named.map((n) => n.label).join(', ') });
   else if (inPeople) meta = (
@@ -438,7 +510,7 @@ function FolderTitle({ drive, path, label }: { drive: Drive; path: string; label
       {t('audienceAdmins')}
     </>
   );
-  const glyph = personal && path === personal ? Home : inPeople ? UserIcon : FolderSimpleIcon;
+  const glyph = personal && path === personal ? Home : inPeople ? UserIcon : isDrive ? HardDriveIcon : FolderSimpleIcon;
   return <PlaceTitle icon={glyph} title={label} meta={meta} />;
 }
 

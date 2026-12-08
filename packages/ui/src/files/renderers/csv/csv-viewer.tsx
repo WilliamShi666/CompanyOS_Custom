@@ -592,7 +592,7 @@ export function CsvViewer({
   return (
     <div className={cn('bg-background flex h-[560px] w-full flex-col overflow-hidden', className)}>
       {showToolbar ? (
-        <div className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
           <ViewerFileName fileName={fileName} fallback="CSV" />
           <TooltipProvider>
             <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">

@@ -48,6 +48,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'hardcodedUi.i18nComplete.textab66ce448ad0': 'a Docker Compose project',
   'hardcodedUi.i18nComplete.textc28e1cbeedd6': 'a Docker Compose project',
   'spaces.memory.group.workstreams': 'a memory group for workstreams',
+  'workspaceOnboarding.apps.meta.linear': "Linear's own projects, in the Linear connector's description",
   'goals.templates.prepareProjectHandoff.title': "a goal template about the customer's project",
   'goals.templates.prepareProjectHandoff.description':
     "a goal template about the customer's project",
@@ -84,6 +85,16 @@ describe('English copy says "workspace", not "project"', () => {
       .filter(([key, value]) => !(key in ALLOWED) && PROJECT_WORD.test(withoutCode(value)))
       .map(([key, value]) => `${key} = ${value}`);
     expect(offenders).toEqual([]);
+  });
+
+  test('app templates describe tasks and briefs without the retired container noun', () => {
+    for (const template of [en.appCreate.templates.projectBoard, en.appCreate.templates.projectBrief]) {
+      expect(template.title).not.toMatch(PROJECT_WORD);
+      expect(template.prompt).not.toMatch(PROJECT_WORD);
+      expect(template.prompt.length).toBeGreaterThan(40);
+    }
+    expect(en.appCreate.templates.projectBoard.prompt).toContain('Tasks sit in columns');
+    expect(en.appCreate.templates.projectBrief.prompt).toContain('milestones');
   });
 
   test('every allowed value still needs its entry', () => {

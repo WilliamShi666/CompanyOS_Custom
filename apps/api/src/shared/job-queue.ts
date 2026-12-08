@@ -52,14 +52,14 @@ export interface JobOrder {
   seq: number;
 }
 
-/** Insert a job unless `(queue, key)` exists. True when this call inserted it. */
+/** Insert a job unless `(queue, key)` exists. True when this call inserted it. `executor`: a transaction, so the job commits with the state change that produced it. */
 export async function enqueueJob(
   queue: string,
   key: string,
   payload: Record<string, unknown> = {},
-  opts: { runAt?: Date; maxAttempts?: number; order?: JobOrder } = {},
+  opts: { runAt?: Date; maxAttempts?: number; order?: JobOrder; executor?: Pick<typeof db, 'insert'> } = {},
 ): Promise<boolean> {
-  const inserted = await db
+  const inserted = await (opts.executor ?? db)
     .insert(jobQueue)
     .values({
       queue,

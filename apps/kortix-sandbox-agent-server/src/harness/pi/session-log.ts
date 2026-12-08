@@ -357,6 +357,9 @@ function deriveThread(input: {
       const m = message(threadId, id, msg.role === 'system' ? 'system' : 'user', isoOf(msg.timestamp || input.createdAt))
       if (msg.role === 'system') m.kind = 'context'
       if (msg.role === 'custom') m.origin = 'automation'
+      // An extension's hidden note (`display: false`: the reply and
+      // goal guards' notes) is model context, never a bubble from the person: its text is synthetic.
+      const hiddenNote = msg.role === 'custom' && msg.display === false
       if (input.child && msg.role === 'user' && !out.some((x) => x.message.role === 'user')) m.origin = 'subagent'
       m.model = v1Model(row)
       if (typeof row?.info.agent === 'string') m.agent = row.info.agent
@@ -374,7 +377,7 @@ function deriveThread(input: {
           // prompt part stays synthetic, so the turn model reads the prompt
           // as an internal continuation and the transcript never renders it
           // as a user bubble.
-          m.blocks.push({ type: 'text', id: (part?.id as string | undefined) ?? `${id}-n${i}`, text: display, ...(modelText !== display ? { model_text: modelText } : {}), ...(part?.synthetic === true ? { synthetic: true } : {}) })
+          m.blocks.push({ type: 'text', id: (part?.id as string | undefined) ?? `${id}-n${i}`, text: display, ...(modelText !== display ? { model_text: modelText } : {}), ...(part?.synthetic === true || hiddenNote ? { synthetic: true } : {}) })
         } else if (c.type === 'image') {
           const part = pool.take('file', (p) => String(p.mime).startsWith('image/'))
           const block: J = { type: 'attachment', id: (part?.id as string | undefined) ?? `${id}-n${i}`, ...attachment(c, input.images), ...(part?.filename ? { name: part.filename } : {}) }

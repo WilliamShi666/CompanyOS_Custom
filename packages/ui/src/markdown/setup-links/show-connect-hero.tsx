@@ -22,7 +22,7 @@ const COPY = {
 } as const;
 
 /** Provider-hosted sign-in pages an agent may show instead of a Kortix link. */
-const PROVIDER_HOSTS = /(^|\.)(composio\.dev|pipedream\.com)$/i;
+const PROVIDER_HOSTS = /(^|\.)composio\.dev$/i;
 
 export type ShowConnectTarget =
   | { kind: 'kortix'; token: string }

@@ -120,9 +120,9 @@ function StopButton({ row, stopping, onStop }: { row: AgentRow; stopping: boolea
           event.stopPropagation();
           onStop(row);
         }}
-        className="text-foreground shrink-0"
+        className="text-muted-foreground hover:text-foreground shrink-0"
       >
-        <SquareIcon weight="fill" className="size-3" />
+        <SquareIcon weight="fill" className="size-2.5" />
       </Button>
     </Hint>
   );

@@ -48,7 +48,12 @@ function configFixture(): ProjectConfigSummary {
     is_kortix_repo: true,
     signals: { manifest: true },
     manifest_raw: 'name: detail-config-test\nagents:\n  writer:\n    description: Writes.\n',
-    manifest: { name: 'detail-config-test' },
+    // The merged document the file scope reads: each agent's prompt file and each skill's folder.
+    manifest: {
+      name: 'detail-config-test',
+      agents: { writer: { prompt_file: 'agents/writer.md' }, reader: { prompt_file: 'agents/reader.md' } },
+      skills: { 'plain-skill': 'skills/plain-skill', 'costly-skill': 'skills/costly-skill' },
+    },
     manifest_health: manifestHealthOf('kortix.yaml', []),
     env: { required: [], optional: [] },
     default_agent: 'writer',
@@ -104,7 +109,6 @@ const FLAG_MAP: Record<string, string> = { 'costly-skill': 'costly_skill' };
 const realAccess = await import('../lib/access');
 const realGitModule = await import('../git');
 const realIam = await import('../../iam');
-const realIamActor = await import('../../iam/actor');
 const realFlagEnv = await import('../lib/feature-flag-env');
 const realCatalog = await import('../../skills/catalog');
 
@@ -159,12 +163,11 @@ mock.module('../../iam', () => ({
     const allowed = kind === 'agent' ? accessibleAgents : accessibleSkills;
     return allowed ? ids.filter((id) => allowed.includes(id)) : ids;
   },
-  hasAnyResourceGrants: async () => false,
-}));
-
-mock.module('../../iam/actor', () => ({
-  ...realIamActor,
-  actorForToken: async () => ({}),
+  // The same answer as the rule the file scope asks: no list = every object.
+  objectRuleFor: async (_actor: unknown, _projectId: string, kind: string) => {
+    const allowed = kind === 'agent' ? accessibleAgents : accessibleSkills;
+    return { usable: (id: string) => !allowed || allowed.includes(id), everyUsable: !allowed };
+  },
 }));
 
 mock.module('../lib/feature-flag-env', () => ({

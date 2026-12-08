@@ -5,6 +5,34 @@ const TICKET = 'Zm9vYmFyYmF6cXV4c2VjcmV0dGlja2V0dmFsdWU';
 const LIVE = `/v1/projects/p/artifacts/a/live?ticket=${TICKET}`;
 
 describe('URL secret redaction', () => {
+  test('the preview ticket, the WebSocket ticket and the App access link are credentials too', () => {
+    expect(redactUrlSecrets('GET /x?preview_ticket=abc&y=1')).toBe('GET /x?preview_ticket=<redacted>&y=1');
+    expect(redactUrlSecrets('GET /v1/p/sbx/8000/kortix/pty/1/connect?ws_ticket=abc.def&wake=1'))
+      .toBe('GET /v1/p/sbx/8000/kortix/pty/1/connect?ws_ticket=<redacted>&wake=1');
+    expect(redactUrlSecrets('GET /x?__kortix_access=abc')).toBe('GET /x?__kortix_access=<redacted>');
+  });
+
+  test('a credential in a path segment is redacted: setup, share, sign-in and approval links, signed assets, device codes', () => {
+    const cases: Array<[string, string]> = [
+      ['GET /v1/setup-links/secret/ksl_abc123 200', 'GET /v1/setup-links/secret/<redacted> 200'],
+      ['POST /v1/setup-links/connectors/ksl_x/finalize', 'POST /v1/setup-links/connectors/<redacted>/finalize'],
+      ['GET /v1/public/responses/tok_1', 'GET /v1/public/responses/<redacted>'],
+      ['GET /v1/artifacts/s/abc/index.html', 'GET /v1/artifacts/s/<redacted>/index.html'],
+      ['GET /v1/p/public-share/abc/8080/app.js', 'GET /v1/p/public-share/<redacted>/8080/app.js'],
+      ['DELETE /v1/p/share/abc', 'DELETE /v1/p/share/<redacted>'],
+      ['GET /v1/channels/slack/identity/login/abc', 'GET /v1/channels/slack/identity/login/<redacted>'],
+      ['GET /v1/channels/teams/identity/login/abc', 'GET /v1/channels/teams/identity/login/<redacted>'],
+      ['GET /v1/approval-links/abc', 'GET /v1/approval-links/<redacted>'],
+      ['GET /v1/apps/icons/abc.def', 'GET /v1/apps/icons/<redacted>'],
+      ['POST /v1/tunnel/device-auth/ABCD-1234/approve', 'POST /v1/tunnel/device-auth/<redacted>/approve'],
+      ['DELETE /v1/notifications/device-token/abc', 'DELETE /v1/notifications/device-token/<redacted>'],
+    ];
+    for (const [input, expected] of cases) expect(redactUrlSecrets(input)).toBe(expected);
+    // An id is not a credential: token ids and other paths stay readable.
+    expect(redactUrlSecrets('DELETE /v1/me/tokens/0b1c 204')).toBe('DELETE /v1/me/tokens/0b1c 204');
+    expect(redactUrlSecrets('GET /v1/projects/p1/sessions 200')).toBe('GET /v1/projects/p1/sessions 200');
+  });
+
   test('a ticket query value becomes <redacted>; the rest of the URL stays', () => {
     expect(redactUrlSecrets(`https://api.example.test${LIVE}&view=page`))
       .toBe('https://api.example.test/v1/projects/p/artifacts/a/live?ticket=<redacted>&view=page');

@@ -79,6 +79,26 @@ const REMOVED_V1_TRANSCRIPT_EXPORTS = [
   'pruneIDBCache',
 ];
 
+/**
+ * Removed with Pipedream (2026-12-04): the API serves no Pipedream catalogue
+ * route and no Pipedream connect. The two connection functions that were misnamed
+ * after Pipedream (they serve every managed and MCP account) are `connectionConnect`
+ * and `connectionFinalize`. A name that comes back fails this file.
+ */
+const REMOVED_PIPEDREAM_EXPORTS = [
+  'listPipedreamApps',
+  'listPipedreamSections',
+  'pipedreamConnect',
+  'pipedreamFinalize',
+  'pipedreamConnectConnection',
+  'pipedreamFinalizeConnection',
+  'PipedreamApp',
+  'PipedreamCatalogPage',
+  'PipedreamCatalogQuery',
+  'PipedreamCategory',
+  'PipedreamSection',
+];
+
 /** The marketplace was removed (2026-11-20): every `/v1/marketplace/**` route
  *  and `POST /workspaces/:id/marketplace/install-session` answer
  *  `410 ENDPOINT_RETIRED`. The client names stay exported until the next major. */
@@ -109,6 +129,34 @@ const MARKETPLACE_EXPORTS = [
   'AddMarketplaceSourceInput',
   'AddMarketplaceSourceResponse',
   'PublicMarketplaceQuery',
+];
+
+/** The workspace calendar was removed (2026-12-04): every
+ *  `/v1/workspaces/:id/calendar*` route answers `410 ENDPOINT_RETIRED`. The
+ *  client names and hooks stay exported until the next major. */
+const CALENDAR_EXPORTS = [
+  'listWorkspaceCalendarItems',
+  'getWorkspaceCalendarItem',
+  'createWorkspaceCalendarItem',
+  'updateWorkspaceCalendarItem',
+  'deleteWorkspaceCalendarItem',
+  'addWorkspaceCalendarComment',
+  'listWorkspaceCalendarPeople',
+  'useWorkspaceCalendarItems',
+  'useWorkspaceCalendarItem',
+  'useWorkspaceCalendarPeople',
+  'useWorkspaceCalendarActions',
+  'CalendarItemStatus',
+  'CalendarAuthor',
+  'CalendarParticipant',
+  'CalendarItem',
+  'CalendarComment',
+  'CalendarParticipantInput',
+  'CalendarPerson',
+  'CalendarPeople',
+  'CalendarListQuery',
+  'CreateCalendarItemInput',
+  'UpdateCalendarItemInput',
 ];
 
 /**
@@ -191,11 +239,28 @@ describe('deprecated exports', () => {
     expect(surface.has(name)).toBe(false);
   });
 
+  test.each(REMOVED_PIPEDREAM_EXPORTS)('%s is not exported (removed with Pipedream)', (name) => {
+    expect(surface.has(name)).toBe(false);
+  });
+
+  test.each(['connectionConnect', 'connectionFinalize'])('%s, the connection sign-in name, is current', (name) => {
+    expect(isDeprecated(name)).toBe(false);
+  });
+
   test.each(MARKETPLACE_EXPORTS)(
     '%s is @deprecated (the marketplace was removed) and removed in the next major',
     (name) => {
       const text = deprecation(name);
       expect(text).toContain('marketplace was removed');
+      expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
+    },
+  );
+
+  test.each(CALENDAR_EXPORTS)(
+    '%s is @deprecated (the calendar was removed) and removed in the next major',
+    (name) => {
+      const text = deprecation(name);
+      expect(text).toContain('calendar was removed');
       expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
     },
   );
@@ -230,4 +295,30 @@ describe('deprecated exports', () => {
   test.each(MESSAGE_ID_EXPORTS)('%s stays current (the Kortix message id format)', (name) => {
     expect(isDeprecated(name)).toBe(false);
   });
+
+  // Daytona was removed (2026-12-06): Platinum is the only sandbox provider.
+  // The names stay exported, because historical rows and older APIs can still
+  // carry the Daytona values.
+  test('SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE is @deprecated (Daytona was removed) and kept permanently', () => {
+    const text = deprecation('SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE');
+    expect(text).toContain('Daytona');
+    expect(text).toMatch(KEPT_PERMANENTLY);
+  });
+
+  test('SandboxTemplate.daytona_state is @deprecated for provider_state and kept permanently', () => {
+    expect(propertyDeprecation('SandboxTemplate', 'daytona_state')).toContain('`provider_state`');
+    expect(propertyDeprecation('SandboxTemplate', 'daytona_state')).toMatch(KEPT_PERMANENTLY);
+    expect(propertyDeprecation('SandboxTemplate', 'provider_state')).toBe('');
+  });
 });
+
+/** The `@deprecated` text of one property of a public interface; '' when it has no tag. */
+function propertyDeprecation(typeName: string, property: string): string {
+  const exported = surface.get(typeName);
+  if (!exported) throw new Error(`${typeName} is not exported from ${ENTRIES.join(', ')}`);
+  const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+  const member = checker.getDeclaredTypeOfSymbol(symbol).getProperty(property);
+  if (!member) throw new Error(`${typeName} has no property ${property}`);
+  const tag = member.getJsDocTags(checker).find((t) => t.name === 'deprecated');
+  return ts.displayPartsToString(tag?.text ?? []);
+}

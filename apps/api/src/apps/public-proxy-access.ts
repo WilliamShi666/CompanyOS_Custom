@@ -302,11 +302,23 @@ export function appViewerSessionAal(
   return session && session.userId === userId ? session.aal : undefined;
 }
 
+/** Unknown, legacy and bearer-only sessions never prove a human browser sign-in. */
+export function appViewerSessionProvenance(
+  request: Request,
+  url: URL,
+  app: Pick<AppAccessRow, 'appId' | 'accessMode' | 'accessRevision'>,
+  userId: string,
+): { sessionKind?: 'browser' | 'access_link'; authTime?: number } {
+  const session = resolveAppViewerSession(request, url, app);
+  if (!session || session.userId !== userId) return {};
+  return { sessionKind: session.sessionKind, authTime: session.authTime };
+}
+
 function resolveAppViewerSession(
   request: Request,
   url: URL,
   app: Pick<AppAccessRow, 'appId' | 'accessMode' | 'accessRevision'>,
-): { userId: string; aal?: 'aal2' } | null {
+): { userId: string; aal?: 'aal2'; sessionKind?: 'browser' | 'access_link'; authTime?: number } | null {
   // A PUBLIC App still recognises whoever the gate signed in.
   //
   // This used to bail here for `public`, so the cookie was never even read and
@@ -328,7 +340,7 @@ function resolveAppViewerSession(
   if (!raw) return null;
   const payload = verifyAppAccessToken(raw, app.appId, appAccessSecret());
   if (!payload || payload.kind !== 'kortix' || payload.revision !== app.accessRevision || !payload.userId) return null;
-  return { userId: payload.userId, ...(payload.aal === 'aal2' ? { aal: 'aal2' as const } : {}) };
+  return { sessionKind: payload.sessionKind, authTime: payload.authTime, userId: payload.userId, ...(payload.aal === 'aal2' ? { aal: 'aal2' as const } : {}) };
 }
 
 /**
@@ -523,7 +535,7 @@ export async function appTokenResponse(
   const identity = await resolveAppViewerIdentity(viewer.userId, app.accountId);
   const minted = await mintAppToken(
     { appId: audienceAppId, projectId: app.projectId, accountId: app.accountId },
-    { userId: viewer.userId, ...identity },
+    { userId: viewer.userId, ...identity, ...appViewerSessionProvenance(request, url, app, viewer.userId) },
     linked ? app.appId : undefined,
   );
   const renewed = renewedAppAccessCookie(request, url, app, viewer.userId);
@@ -534,6 +546,11 @@ export async function appTokenResponse(
 }
 
 const APP_SESSION_SECONDS = 8 * 60 * 60;
+
+/** A cookie's `aal2` holds for 8 h after the access link that proved it (`authTime`), and only when it records one. */
+function aalStillProven(payload: { aal?: 'aal2'; authTime?: number }, nowSeconds: number): boolean {
+  return payload.aal === 'aal2' && typeof payload.authTime === 'number' && nowSeconds < payload.authTime + APP_SESSION_SECONDS;
+}
 
 /**
  * Sliding gate session. An App open in a tab fetches a sign-in token about
@@ -557,16 +574,22 @@ export function renewedAppAccessCookie(
   if (!payload || payload.kind !== 'kortix' || payload.userId !== userId || payload.revision !== app.accessRevision) {
     return null;
   }
-  if (payload.exp - Math.floor(now.getTime() / 1000) > APP_SESSION_SECONDS / 2) return null;
+  const nowSeconds = Math.floor(now.getTime() / 1000);
+  if (payload.exp - nowSeconds > APP_SESSION_SECONDS / 2) return null;
   const token = createAppAccessToken(
     {
       appId: app.appId,
       kind: 'kortix',
       userId,
-      // No `aal`: a renewal drops the second factor. The level then lasts at
-      // most the 8 h of the cookie the access link was redeemed into, never
-      // past the browser session that proved it (Strix, 2026-11-11). Reopening
-      // the App from Kortix at aal2 marks a new cookie.
+      // The second factor lasts at most 8 h after the access link that proved
+      // it, never past it (Strix, 2026-11-11). A renewal runs at the half-life
+      // (4 h), so dropping `aal` here cut it to 4 h and the App's viewer token
+      // got 403 account_mfa_required mid-session. The renewal keeps it only
+      // inside that 8 h window; reopening the App from Kortix at aal2 marks a
+      // new cookie.
+      ...(aalStillProven(payload, nowSeconds) ? { aal: 'aal2' as const } : {}),
+      sessionKind: payload.sessionKind,
+      authTime: payload.authTime,
       revision: app.accessRevision,
       expiresAt: new Date(now.getTime() + APP_SESSION_SECONDS * 1000),
     },
@@ -603,6 +626,7 @@ export async function appViewerEndpointResponse(
           { aal: appViewerSessionAal(request, url, app, userId) },
         ),
   ]);
+  const provenance = appViewerSessionProvenance(request, url, app, userId);
   return Response.json(
     {
       app_id: app.appId,
@@ -610,6 +634,8 @@ export async function appViewerEndpointResponse(
       account_id: app.accountId,
       project_id: app.projectId,
       user_id: userId,
+      session_kind: provenance.sessionKind ?? null,
+      auth_time: provenance.authTime ?? null,
       email: identity.email,
       name: identity.name ?? null,
       picture: identity.picture ?? null,
@@ -747,6 +773,8 @@ export async function authorizeAppRequest(
         kind: verified!.kind,
         userId: verified!.userId,
         aal: verified!.aal,
+        sessionKind: verified?.sessionKind,
+        authTime: verified?.authTime,
         revision: app.accessRevision,
         expiresAt: new Date(Date.now() + 8 * 60 * 60_000),
       }, secret);
@@ -754,7 +782,8 @@ export async function authorizeAppRequest(
       return new Response(null, {
         status: 303,
         headers: {
-          location: `${url.pathname}${url.search}`,
+          // Only a path on this App: `//host/...` would send the visitor away.
+          location: safeAppReturnTo(`${url.pathname}${url.search}`),
           'set-cookie': appAccessCookie(session, 8 * 60 * 60, localHttp),
         },
       });

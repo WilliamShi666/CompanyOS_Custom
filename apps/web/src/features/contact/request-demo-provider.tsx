@@ -1,6 +1,9 @@
 'use client';
 
 import { createContext, useCallback, useContext, useState } from 'react';
+
+import { track } from '@/lib/track';
+
 import { DemoQualifierModal } from './demo-qualifier-modal';
 
 const CAL_LINK = 'team/kortix/demo';
@@ -27,8 +30,10 @@ export function RequestDemoProvider({ children }: { children: React.ReactNode })
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState(DEFAULT_SOURCE);
   const openDemo = useCallback((opts?: OpenDemoOptions) => {
-    setSource(opts?.source || DEFAULT_SOURCE);
+    const source = opts?.source || DEFAULT_SOURCE;
+    setSource(source);
     setOpen(true);
+    track('demo_opened', { source, location: window.location.pathname });
   }, []);
 
   return (

@@ -135,33 +135,14 @@ export {
   deleteConnector,
   setConnectorCredential,
   createConnector,
-  pipedreamFinalize,
-  listPipedreamApps,
+  // The hosted connect flow and its confirmation. The redirect URIs send the
+  // in-app browser back to the app (components/session/ConnectorAuthSheet.tsx).
+  connectorConnect,
+  connectorFinalize,
 } from '@kortix/sdk';
-
-export type { PipedreamApp } from '@kortix/sdk';
-/** Mobile-only page-cursor wrapper type (the SDK's `listPipedreamApps` returns
- *  this same shape inline rather than as a named export). */
-export interface PipedreamAppsPage {
-  apps: sdk.PipedreamApp[];
-  nextCursor?: string;
-  hasMore: boolean;
-}
 
 /** Disconnect a connector: remove its stored credential. */
 export { deleteConnectorCredential as disconnectConnector } from '@kortix/sdk';
-
-/**
- * Start the hosted connect flow. The redirect URIs send the in-app browser back
- * to the app once the OAuth flow finishes (components/session/ConnectorAuthSheet.tsx).
- */
-export function pipedreamConnect(
-  projectId: string,
-  slug: string,
-  redirects?: { successRedirectUri?: string; errorRedirectUri?: string },
-) {
-  return sdk.connectorConnect(projectId, slug, redirects);
-}
 
 // ── Project access (members) — full web parity (members-view) ────────────────
 
@@ -276,6 +257,7 @@ export {
   openChangeRequest,
   closeChangeRequest,
   reopenChangeRequest,
+  revertChangeRequest,
   listProjectBranches,
 } from '@kortix/sdk';
 

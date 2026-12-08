@@ -20,7 +20,9 @@ kinds:
    each agent that calls the tool (`agents.<name>.secrets`).
 4. Limit who may call it, if needed (`agents.<name>.tools`).
 5. `kortix validate` exits 0. `kortix tools ls` lists it as `project`.
-6. Commit, push, `kortix cr open`. New sessions load it after the merge.
+6. Save it with `kortix config push <dir> -m "<summary>"`, then do what it
+   prints (`SKILL.md`, "Change the config"). New sessions load it once it is
+   saved: a new config version, or a merged change request.
 
 ## Change a Kortix tool
 

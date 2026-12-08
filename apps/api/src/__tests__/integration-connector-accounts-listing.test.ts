@@ -13,11 +13,12 @@
  * The call-denial account list keeps only accounts a call can run as.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accounts, connectorConnections, connectors, projects } from '@kortix/db';
+import { accounts, connectorConnections, connectors, projectSecrets, projects } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 
 const { dbConnectorRouterDeps, makeDbGatewayDeps } = await import('../connectors/db-deps');
 const { db } = await import('../shared/db');
+const { writeSharedProjectSecret } = await import('../projects/secrets');
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
@@ -31,6 +32,8 @@ const SLOT = crypto.randomUUID();
 const SIGNED_IN = crypto.randomUUID();
 const PENDING_MINE = crypto.randomUUID();
 const PENDING_OTHER = crypto.randomUUID();
+const KEYED = crypto.randomUUID();
+const KEYED_SHARED = crypto.randomUUID();
 
 function list(slug: string) {
   return dbConnectorRouterDeps.listConnectorAccounts!({
@@ -78,7 +81,19 @@ beforeAll(async () => {
       providerType: 'composio',
       config: { app: 'linear' },
     },
+    // An API-key MCP server whose key is a project secret bound to it (`kortix connectors secret`).
+    {
+      connectorId: KEYED,
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      slug: 'keyed',
+      name: 'Keyed',
+      providerType: 'mcp',
+      config: { url: 'https://keyed.example.test/mcp', auth: { type: 'api_key', in: 'header', name: 'X-Api-Key' } },
+      authSecret: 'KEYED_API_KEY',
+    },
   ]);
+  await writeSharedProjectSecret({ projectId: PROJECT, name: 'KEYED_API_KEY', value: 'synthetic-key', scope: 'connector' });
   await db.insert(connectorConnections).values([
     // The workspace placeholder the server made with the connector.
     {
@@ -136,12 +151,25 @@ beforeAll(async () => {
       label: 'Linear',
       metadata: { connected_account_id: 'ca_test_theirs' },
     },
+    // The shared account the bound key runs on: no credential row of its own.
+    {
+      connectionId: KEYED_SHARED,
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      connectorId: KEYED,
+      ownerType: 'project',
+      ownerId: null,
+      label: 'Keyed',
+      isDefault: true,
+      metadata: { default_slot: 'project' },
+    },
   ]);
 });
 
 afterAll(async () => {
   await db.delete(connectorConnections).where(eq(connectorConnections.projectId, PROJECT));
   await db.delete(connectors).where(eq(connectors.projectId, PROJECT));
+  await db.delete(projectSecrets).where(eq(projectSecrets.projectId, PROJECT));
   await db.delete(projects).where(eq(projects.projectId, PROJECT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
 });
@@ -150,6 +178,11 @@ describe('connector accounts listing = the Settings → Connectors rule', () => 
   test('the empty workspace slot is not listed; a signed-in account is, as connected', async () => {
     const rows = await list('gmail');
     expect(rows.map((row) => [row.connection_id, row.status])).toEqual([[SIGNED_IN, 'connected']]);
+  });
+
+  test('a shared account that runs on the key bound to the connector is listed, as connected', async () => {
+    const rows = await list('keyed');
+    expect(rows.map((row) => [row.connection_id, row.owner_type, row.status])).toEqual([[KEYED_SHARED, 'project', 'connected']]);
   });
 
   test("the caller's own unfinished sign-in is listed; another member's is not", async () => {

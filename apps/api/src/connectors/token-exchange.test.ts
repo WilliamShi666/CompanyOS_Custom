@@ -562,8 +562,8 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
       authSecret: null,
       config: { url: 'https://dashscope.aliyuncs.com/api/v1/mcps/WebParser/mcp', transport: 'http' },
     } as unknown as ConnectorRow);
-    expect(dynamicBailian.sourceTrust).toBe('managed_plaza');
-    expect(dynamicBailian.plazaGroup).toBe('aliyun-bailian');
+    expect(dynamicBailian?.sourceTrust).toBe('managed_plaza');
+    expect(dynamicBailian?.plazaGroup).toBe('aliyun-bailian');
 
     const dynamicModelscope = toGatewayConnector({
       connectorId: 'c3',
@@ -576,8 +576,8 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
       authSecret: null,
       config: { url: 'https://mcp.api-inference.modelscope.net/abc123/sse', transport: 'sse' },
     } as unknown as ConnectorRow);
-    expect(dynamicModelscope.sourceTrust).toBe('managed_plaza');
-    expect(dynamicModelscope.plazaGroup).toBe('modelscope');
+    expect(dynamicModelscope?.sourceTrust).toBe('managed_plaza');
+    expect(dynamicModelscope?.plazaGroup).toBe('modelscope');
 
     const tencentLbsGw = toGatewayConnector({
       connectorId: 'c4',
@@ -590,10 +590,10 @@ describe('P1-T5 & P1-T6: plaza dual-mode key resolution and allowManagedPlazaCon
       authSecret: null,
       config: { url: 'https://mcp.map.qq.com/sse', transport: 'sse' },
     } as unknown as ConnectorRow);
-    expect(tencentLbsGw.sourceTrust).toBe('official_direct');
-    expect(tencentLbsGw.plazaGroup).toBeUndefined();
-    expect(gw.sourceTrust).toBe('managed_plaza');
-    expect(gw.plazaGroup).toBe('aliyun-bailian');
+    expect(tencentLbsGw?.sourceTrust).toBe('official_direct');
+    expect(tencentLbsGw?.plazaGroup).toBeUndefined();
+    expect(gw?.sourceTrust).toBe('managed_plaza');
+    expect(gw?.plazaGroup).toBe('aliyun-bailian');
   });
 
   test('P1-T6: allowManagedPlazaConnectors=false blocks managed_plaza on install, create, and call with 403 while allowing official_direct', async () => {

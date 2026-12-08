@@ -1,7 +1,9 @@
 import { connectors, projectSecrets, projectSecretTombstones } from '@kortix/db';
 import type { Database } from '@kortix/db';
 import { and, desc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { withholdUndeliverableEnv } from '@kortix/api-contract/secret-env-value';
 import { isGatewayManagedEnv } from '../llm-gateway/sandbox-credentials';
+import { logger } from '../lib/logger';
 import {
   type SecretConsumer,
   type SecretEgressPolicy,
@@ -87,11 +89,17 @@ export async function writeSharedProjectSecret(input: {
       },
       // A website login keeps its `{ username, password }` shape: a plain
       // value never overwrites it (`browser-logins.ts`). The intake refuses
-      // that case with a 409 before it gets here.
-      setWhere: notBrowserLogin(),
+      // that case with a 409 before it gets here. Locked App-only credentials
+      // likewise cannot be rotated or reclassified by a generic value write.
+      setWhere: and(notBrowserLogin(), or(
+        ne(projectSecrets.strategy, 'runtime'),
+        isNull(projectSecrets.consumer),
+        ne(projectSecrets.consumer, 'connector'),
+        eq(projectSecrets.strategyLocked, false),
+      )),
     })
     .returning({ secretId: projectSecrets.secretId });
-  if (!row) throw new Error(`${identifier} is a website login; a plain value cannot replace it`);
+  if (!row) throw new Error(`${identifier} is a protected credential; a plain value cannot replace it`);
   return row.secretId;
 }
 
@@ -211,6 +219,8 @@ export async function confineSharedProjectSecretToConnector(
         eq(projectSecrets.identifier, identifier),
         isNull(projectSecrets.ownerUserId),
         notBrowserLogin(),
+        // A locked App-only bearer may never become connector-broker usable.
+        or(eq(projectSecrets.strategyLocked, false), isNull(projectSecrets.strategyLocked)),
       ),
     );
 }
@@ -239,6 +249,8 @@ export async function listProjectSecrets(projectId: string): Promise<Record<stri
         name: projectSecrets.name,
         valueEnc: projectSecrets.valueEnc,
         scope: projectSecrets.scope,
+        consumer: projectSecrets.consumer,
+        strategyLocked: projectSecrets.strategyLocked,
         updatedAt: projectSecrets.updatedAt,
       })
       .from(projectSecrets)
@@ -250,9 +262,9 @@ export async function listProjectSecrets(projectId: string): Promise<Record<stri
   const winnerIsCanonical = new Set<string>();
   for (const row of rows) {
     if (row.name.toUpperCase().startsWith('KORTIX_')) continue;
-    // Connector credentials / Pipedream bindings are resolved server-side by the
+    // Connector credentials and account bindings are resolved server-side by the
     // Connector gateway — never injected into the sandbox env.
-    if (row.scope === 'connector') continue;
+    if (row.scope === 'connector' || (row.strategyLocked && row.consumer === 'connector')) continue;
     const canonical = row.identifier === row.name;
     if (row.name in env && winnerIsCanonical.has(row.name) && !canonical) continue;
     env[row.name] = decryptNamedProjectSecret(projectId, row.valueEnc, `Project secret ${row.identifier}`);
@@ -426,6 +438,8 @@ export async function materializeSecretDelivery(
   input: {
     sessionId: string | null;
     grantEnv: string[] | 'all' | undefined;
+    /** My Kortix: its `'all'` grant receives egress and broker rows (`resolveSecretDelivery`). */
+    unscopedGrantDeliversHandles?: boolean;
     mintHandleFor: SecretHandleMinter;
   },
 ): Promise<ResolvedProjectSecret[]> {
@@ -456,6 +470,7 @@ export async function materializeSecretDelivery(
       sessionId: input.sessionId,
       agentGrantEnv: input.grantEnv ?? null,
       sessionAllowlist: null,
+      unscopedGrantDeliversHandles: input.unscopedGrantDeliversHandles,
     });
     const consumer =
       row.consumer ??
@@ -531,6 +546,8 @@ export async function listProjectSecretsSnapshotForUser(
   userId: string | null,
   grantEnv?: string[] | 'all',
   sessionId?: string | null,
+  /** My Kortix runs the session: its `'all'` grant receives egress and broker rows. */
+  opts: { unscopedGrantDeliversHandles?: boolean } = {},
 ): Promise<{
   env: Record<string, string>;
   names: string[];
@@ -565,11 +582,26 @@ export async function listProjectSecretsSnapshotForUser(
   const delivered = await materializeSecretDelivery(selected, env, {
     sessionId: sessionId ?? null,
     grantEnv,
+    unscopedGrantDeliversHandles: opts.unscopedGrantDeliversHandles,
     mintHandleFor: async (row) => {
       if (!sessionId) throw new Error('Secret handle delivery requires a session');
       return mintSessionSecretHandle(projectId, sessionId, row);
     },
   });
+
+  // A value the sandbox environment cannot carry (a NUL byte, over the
+  // per-variable limit, past the total budget) makes every spawn in the box
+  // fail, not only the process that reads it. Withhold it and deliver the
+  // rest. The log names the variable, never the value.
+  const withheld = withholdUndeliverableEnv(env);
+  if (withheld.length > 0) {
+    logger.warn('[secrets] withheld values the sandbox environment cannot carry', {
+      projectId,
+      sessionId: sessionId ?? null,
+      withheld: withheld.map(({ name, issue, bytes }) => ({ name, issue, bytes })),
+    });
+  }
+  const deliverable = withheld.length > 0 ? delivered.filter((row) => row.key in env) : delivered;
 
   const names = Object.keys(env).sort();
   // From `delivered`, never `selected`: a row whose value materialization
@@ -577,9 +609,10 @@ export async function listProjectSecretsSnapshotForUser(
   // invariant — a name appears IFF a value is emitted for it — and building
   // capabilities from the pre-delivery set is exactly how the box came to be
   // told it held a `GITHUB_TOKEN` that was never in its env.
-  const capabilities = buildSecretCapabilities(delivered, {
+  const capabilities = buildSecretCapabilities(deliverable, {
     grantEnv,
     sessionId: sessionId ?? null,
+    unscopedGrantDeliversHandles: opts.unscopedGrantDeliversHandles,
   });
   return {
     env,

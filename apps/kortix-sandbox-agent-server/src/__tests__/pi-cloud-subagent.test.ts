@@ -16,6 +16,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { FRONT_TOOLS, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
+import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
   childToolAllowlist,
   cloudChildToolDetails,
@@ -192,6 +193,23 @@ describe('cloudSpawnSession — create', () => {
     expect(body.agent_name).toBe('engineering')
     expect(body.runtime_context).not.toHaveProperty('kortix.agent.instructions')
     expect(body).not.toHaveProperty('initial_context')
+  })
+
+  // KRTX-5325: My Kortix forks chat-made work to a named workspace agent. The child gets the
+  // conversation (fork_from_session_id), never My Kortix's agent, prompt or person-level access.
+  test('the coordinator forking to a workspace agent: the copy of the chat runs as that agent, on its own prompt', async () => {
+    const { impl, calls } = fakeApi({})
+    await cloudSpawnSession(
+      api(impl, { parentAgent: 'mykortix', coordinator: true }),
+      { title: 'Explainer', agent: 'worker', systemPrompt: 'unused', prompt: 'Make the explainer.', background: true, fork: true },
+      fast,
+    )
+    const body = calls.find((c) => c.method === 'POST')!.body
+    expect(body.agent_name).toBe('worker')
+    expect(body.fork_from_session_id).toBe(PARENT)
+    expect(body.runtime_context).not.toHaveProperty('kortix.agent.instructions')
+    // The named agent keeps its own prompt; the fork notice rides beside it.
+    expect(body.initial_context).toBe(FORK_PROMPT)
   })
 
   test('an inline spec: instructions, model and its tools inside the parent narrowing', async () => {
@@ -740,6 +758,24 @@ describe('cloudSpawnSession — names, teammates, forks', () => {
     })
   })
 
+  test('a fork sends this session\'s history before the API copies it; a plain spawn does not', async () => {
+    const order: string[] = []
+    const { impl } = fakeApi({})
+    const recording = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (init?.method === 'POST') order.push('create')
+      return impl(url, init)
+    }) as typeof fetch
+    const flushHistory = async () => {
+      order.push('flush')
+      return true
+    }
+    await cloudSpawnSession(api(recording, { flushHistory }), { title: 'Try B (fork)', agent: 'inline', systemPrompt: 'f', prompt: 'try B', background: true, fork: true }, fast)
+    expect(order).toEqual(['flush', 'create'])
+    order.length = 0
+    await cloudSpawnSession(api(recording, { flushHistory }), { title: 'Plain', agent: 'inline', systemPrompt: 'p', prompt: 'do it', background: true }, fast)
+    expect(order).toEqual(['create'])
+  })
+
   test('a fork names this session as fork_from_session_id and runs as the parent agent', async () => {
     const { impl, calls } = fakeApi({})
     await cloudSpawnSession(api(impl), { title: 'Try B (fork)', agent: 'inline', systemPrompt: 'You are a fork.', prompt: 'try B', background: true, fork: true }, fast)
@@ -752,6 +788,13 @@ describe('cloudSpawnSession — names, teammates, forks', () => {
       fork_from_session_id: PARENT,
       runtime_context: { 'kortix.subagent.depth': 1 },
     })
+  })
+
+  test('subagentContextFrom marks a Kortix Bot session (all skills) only for the string all', () => {
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': 'all' }))).toEqual({ depth: 0, allSkills: true })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.bot.skills': 'all' }))).toEqual({ depth: 1, allSkills: true })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': true }))).toEqual({ depth: 0 })
+    expect(subagentContextFrom(JSON.stringify({ 'kortix.bot.skills': 'deploy' }))).toEqual({ depth: 0 })
   })
 
   test('subagentContextFrom reads the handle and the team lead', () => {
@@ -878,7 +921,7 @@ describe('the router (front.ts) — routing', () => {
     expect(frontTaskName('!!!')).toBe('task')
   })
 
-  test('the roster: enabled, offered agents only; My Kortix and platform agents are left to the default line', () => {
+  test('the roster: enabled agents only (`hidden` restricts nothing); My Kortix and platform agents are left to the default line', () => {
     const detail = {
       config: {
         agents: [
@@ -891,7 +934,7 @@ describe('the router (front.ts) — routing', () => {
         ],
       },
     }
-    expect(frontAgentsFromDetail(detail)).toEqual([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])
+    expect(frontAgentsFromDetail(detail)).toEqual([{ name: 'researcher', description: 'Finds facts' }, { name: 'internal' }, { name: 'bare' }])
     expect(frontAgentsFromDetail({})).toBeNull()
     expect(frontAgentsFromDetail(null)).toBeNull()
   })

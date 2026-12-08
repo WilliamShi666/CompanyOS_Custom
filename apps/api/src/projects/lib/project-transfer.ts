@@ -25,7 +25,7 @@
  */
 import { and, eq, getTableName, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, apps, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
+import { artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, appDomains, apps, browserAccountRuns, browserAccounts, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionMessageReactions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
@@ -68,6 +68,7 @@ export const PROJECT_TRANSFER_TABLES: readonly PgTable[] = [
   sessionContentPurges,
   sessionRuntimeProjections,
   sessionPendingQuestions,
+  sessionMessageReactions,
   // A parked tool call waits in its session; a person of the project decides it.
   sessionPendingPermissions,
   // A colleague access ask and its allow: a person of the project decides it,
@@ -80,6 +81,14 @@ export const PROJECT_TRANSFER_TABLES: readonly PgTable[] = [
   gatewayApiKeys,
   apps,
   appArtifacts,
+  // A custom domain belongs to its App: the caps, the monthly charge and the
+  // funding check read its account_id, so it moves with the App. A period
+  // already charged stays charged to the source (the wallet ledger stays).
+  appDomains,
+  // Browser accounts (2026-12-05, #13788): a person's signed-in sites and their
+  // browser runs follow the workspace, like its connector connections.
+  browserAccounts,
+  browserAccountRuns,
   changeRequests,
   reviewItems,
   serviceAccounts,
@@ -315,6 +324,9 @@ export async function afterProjectMoved(input: { projectId: string; fromAccountI
       error: error instanceof Error ? error.message : String(error),
     });
   }
+  // A plain move drops the source's group, custom-role and pending grants: the
+  // boxes that hold the project folder follow now.
+  await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ projectId: input.projectId }));
 }
 
 /**

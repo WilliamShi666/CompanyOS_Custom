@@ -1,25 +1,112 @@
-// The two artifact types. An artifact is a path in the project's Files volume:
+// The three artifact types. An artifact is a path in the project's Files volume:
 //   doc   a Markdown file (`report.md`, or `index.md` in a folder). Kortix
 //         renders it with one stylesheet (`@kortix/shared/artifact-doc`) and
 //         people edit it in the app's doc editor
 //   html  an HTML page (`page.html`, or `index.html` in a folder with its
-//         assets) — a deck, a dashboard, a mockup, a tool — served as written
+//         assets) — a dashboard, a mockup, a tool — served as written
+//   file  a real document file (`deck.pptx`, `budget.xlsx`, `data.csv`,
+//         `report.pdf`, `memo.docx`), opened with the Files viewer; a PDF or
+//         other copy beside it in the folder is offered as a download
 // `format` is the contract agents follow (the kortix-artifacts skill and
 // `kortix artifacts types`); `starter` is a complete example.
 import { ARTIFACT_DOC_CSS, ARTIFACT_PAGE_CSS } from '@kortix/shared/artifact-doc';
 import { BRAND_FONTS_CSS, BRAND_TOKENS_CSS } from '@kortix/shared/brand-css';
 import { marked } from 'marked';
 
-export const ARTIFACT_TYPE_KEYS = ['doc', 'html'] as const;
+export const ARTIFACT_TYPE_KEYS = ['doc', 'html', 'file'] as const;
 
 const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs';
 export type ArtifactType = (typeof ARTIFACT_TYPE_KEYS)[number];
 
-/** The type of an entry file, or null when it is neither. */
+/**
+ * What an artifact is, for the gallery tabs. A finer label than `type`:
+ *   slides  a .pptx deck, or an html slide deck
+ *   sheet   a .xlsx / .xls / .csv / .tsv spreadsheet, or an html table page
+ *   pdf     a .pdf
+ *   doc     a Markdown doc, or a .docx
+ *   page    any other html page
+ * A file artifact's kind is its extension's (FILE_KINDS). An html artifact's
+ * is stored when the publisher names it; null means "derive" (resolveArtifactKind).
+ */
+export const ARTIFACT_KIND_KEYS = ['slides', 'sheet', 'doc', 'pdf', 'page'] as const;
+export type ArtifactKind = (typeof ARTIFACT_KIND_KEYS)[number];
+
+/**
+ * The documents a file artifact can be, by extension, in the order a folder
+ * picks its entry: the editable original before a PDF copy of it.
+ */
+const FILE_KINDS: ReadonlyArray<readonly [ext: string, kind: ArtifactKind]> = [
+  ['pptx', 'slides'], ['ppt', 'slides'],
+  ['xlsx', 'sheet'], ['xls', 'sheet'], ['csv', 'sheet'], ['tsv', 'sheet'],
+  ['docx', 'doc'],
+  ['pdf', 'pdf'],
+];
+export const ARTIFACT_FILE_EXTENSIONS = FILE_KINDS.map(([ext]) => ext);
+
+function extensionOf(name: string): string {
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+/** The kind of a document file (`deck.pptx` → slides), or null when it is not one. */
+export function fileKindOf(name: string): ArtifactKind | null {
+  const ext = extensionOf(name);
+  return FILE_KINDS.find(([e]) => e === ext)?.[1] ?? null;
+}
+
+/** The kind an artifact shows as: a file's by its extension; else the stored kind, else doc for a doc, pdf for a .pdf entry, else page. */
+export function resolveArtifactKind(row: { kind: string | null; type: string; entry: string }): ArtifactKind {
+  if (row.type === 'file') return fileKindOf(row.entry) ?? 'page';
+  if (row.kind && (ARTIFACT_KIND_KEYS as readonly string[]).includes(row.kind)) return row.kind as ArtifactKind;
+  if (row.type === 'doc') return 'doc';
+  if (/\.pdf$/i.test(row.entry)) return 'pdf';
+  return 'page';
+}
+
+/**
+ * `doc` goes with a doc; a file only with its own extension's kind; every
+ * other kind with html.
+ */
+export function kindFitsType(kind: ArtifactKind, type: string, entry: string): boolean {
+  if (type === 'file') return fileKindOf(entry) === kind;
+  return kind === 'doc' ? type === 'doc' : type === 'html';
+}
+
+/** The type of an entry file, or null when it is none of the three. */
 export function typeOfEntry(name: string): ArtifactType | null {
   if (/\.(md|markdown)$/i.test(name)) return 'doc';
   if (/\.html?$/i.test(name)) return 'html';
+  if (fileKindOf(name)) return 'file';
   return null;
+}
+
+/**
+ * The entry of a new artifact from the paths it holds (relative, `/`-separated).
+ * `explicit` names it. Otherwise index.md, then index.html; otherwise a
+ * document at the top of the folder: the first extension in FILE_KINDS order,
+ * so `deck.pptx` beside `deck.pdf` is the deck. Two documents of that
+ * extension are ambiguous. Null when nothing can be the entry.
+ */
+export function pickEntry(paths: readonly string[], explicit?: string): { entry: string } | { error: 'not_an_entry' | 'ambiguous_entry' | 'missing_entry' } {
+  if (explicit !== undefined) {
+    return paths.includes(explicit) && typeOfEntry(explicit) ? { entry: explicit } : { error: 'not_an_entry' };
+  }
+  for (const index of ['index.md', 'index.html']) if (paths.includes(index)) return { entry: index };
+  const top = paths.filter((p) => !p.includes('/') && fileKindOf(p));
+  for (const [ext] of FILE_KINDS) {
+    const found = top.filter((p) => extensionOf(p) === ext);
+    if (found.length === 1) return { entry: found[0]! };
+    if (found.length > 1) return { error: 'ambiguous_entry' };
+  }
+  return { error: 'missing_entry' };
+}
+
+/** A file artifact's default title: its file name without the extension. */
+export function fileTitle(name: string): string {
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return (dot > 0 ? base.slice(0, dot) : base).trim() || base;
 }
 
 const DOC_STARTER = `# Untitled doc
@@ -76,14 +163,27 @@ export const ARTIFACT_TYPES = [
   {
     type: 'html' as const,
     name: 'HTML',
-    description: 'Any page or bundle: a slide deck, a dashboard, a design mockup, a tool or an app.',
+    description: 'Any page or bundle: a dashboard, a design mockup, a tool or an app. A deck people download or present is a file artifact (.pptx).',
     format: [
       'A folder with index.html and its assets (scripts, styles, images, data, referenced by relative path). Publishing one .html file makes that folder for you. Served exactly as written: write the doctype, the viewport meta and the <title> yourself.',
       'The page runs sandboxed: no cookies, storage may throw (wrap it in try/catch), no access to Kortix. Load libraries from a CDN (cdnjs, jsdelivr, unpkg) at a pinned version when they do real work.',
       'Make it work from 400px wide to a large screen with no sideways scroll, and in light and dark: every color a token on :root, redefined under prefers-color-scheme: dark.',
       'The design method (treatment, token plan, charts, copy, naming) is in the kortix-artifacts skill, references/design.md.',
+      'Name what it is with `kind` (`--kind` in the CLI): slides for a deck, sheet for a spreadsheet-like table, page for a dashboard, tool or any other page. Default: page.',
     ].join('\n'),
     starter: HTML_STARTER,
+  },
+  {
+    type: 'file' as const,
+    name: 'File',
+    description: 'A real document: a deck (.pptx), a spreadsheet (.xlsx, .csv), a PDF or a Word file (.docx). Kortix opens it in its file viewer; people download the original.',
+    format: [
+      `One document file: ${ARTIFACT_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(', ')}. Its extension is its kind: .pptx slides, .xlsx/.xls/.csv/.tsv sheet, .pdf pdf, .docx doc.`,
+      'Publish the file itself (`kortix artifacts publish deck.pptx`). It keeps its name; the title defaults to the name without the extension.',
+      'A folder makes one artifact: its document is the entry (a .pptx before a .pdf), and the other files beside it are downloads. Put the PDF copy of a deck next to the .pptx: people get both in one click.',
+      'Build the file with the presentations (pptx), xlsx or docx skill. Never put an office file inside an html page.',
+    ].join('\n'),
+    starter: '',
   },
 ];
 

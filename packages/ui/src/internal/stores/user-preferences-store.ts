@@ -96,6 +96,11 @@ export interface UserPreferences {
    * `=== true`. See `internal/hooks/use-reduced-motion.ts`.
    */
   reduceMotion?: boolean;
+  /**
+   * Fold a finished turn's steps under one "Worked for" line, so only its answer stays open.
+   * Off by default. Legacy persisted preferences predate this key: read sites use `=== true`.
+   */
+  foldFinishedWork?: boolean;
 }
 
 // ============================================================================
@@ -149,6 +154,7 @@ interface UserPreferencesState {
 
   /** Turn the app-wide "Reduce motion" switch on or off */
   setReduceMotion: (reduce: boolean) => void;
+  setFoldFinishedWork: (fold: boolean) => void;
 
   /** Get the label for the current tab switch modifier (e.g. "Cmd" or "Ctrl") */
   getModifierLabel: () => string;
@@ -163,6 +169,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   conversationDensity: 'normal',
   genuiEnabled: true,
   reduceMotion: false,
+  foldFinishedWork: false,
 };
 
 export const useUserPreferencesStore = create<UserPreferencesState>()(
@@ -205,6 +212,8 @@ export const useUserPreferencesStore = create<UserPreferencesState>()(
       setGenuiEnabled: (enabled) => get().patchPreferences({ genuiEnabled: enabled }),
 
       setReduceMotion: (reduce) => get().patchPreferences({ reduceMotion: reduce }),
+
+      setFoldFinishedWork: (fold) => get().patchPreferences({ foldFinishedWork: fold }),
 
       getModifierLabel: () => {
         const mod = get().preferences.keyboard.tabSwitchModifier;

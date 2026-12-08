@@ -6,6 +6,7 @@ import {
   CubeIcon,
   GitBranchIcon,
   KanbanIcon,
+  ShieldCheckIcon,
   SquaresFourIcon,
   TicketIcon,
   UsersIcon,
@@ -47,6 +48,8 @@ const NAV_ITEMS: AdminNavItem[] = [
   { href: '/admin/workspaces', label: 'Workspaces', icon: KanbanIcon },
   { href: '/admin/analytics', label: 'Analytics', icon: ChartLineUpIcon },
   { href: '/admin/sandboxes', label: 'Sandboxes', icon: CubeIcon },
+  // Who administers this instance: server config + granted by user id.
+  { href: '/admin/admins', label: 'Admins', icon: ShieldCheckIcon },
   // The instance's ONE managed-git identity. It sits here, not on an account
   // page, because it is instance-global — see `app/admin/git/page.tsx`.
   { href: '/admin/git', label: 'Git', icon: GitBranchIcon },

@@ -250,12 +250,12 @@ function CriteriaList({ projectId, goal }: { projectId: string; goal: ProjectGoa
   );
 }
 
-/** The question the goal waits on, who it waits on, and the answer box (only for a person who may answer). */
+/** The question the goal waits on, who it waits on (its creator: only the creator answers), and the answer box (only for the creator). */
 function QuestionForYou({ projectId, goal, actions }: { projectId: string; goal: ProjectGoal; actions: GoalActions }) {
   const t = useTranslations('goals');
   const personOf = useGoalPerson(projectId);
   const question = text(goal.record.waiting_on);
-  const who = personOf(goal.record.assigned_user_id ?? goal.record.created_by_user_id);
+  const who = personOf(goal.record.created_by_user_id);
   return (
     // A callout, not a section: the one place the page asks a person for something.
     <section className="bg-kortix-orange/15 flex flex-col gap-3 rounded-xl p-4" aria-label={t('questionForYou')} data-testid="goal-needs-you">

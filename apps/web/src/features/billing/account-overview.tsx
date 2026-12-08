@@ -279,6 +279,8 @@ function planStatusDetail(
   if (sub?.status === 'active') {
     return periodEnd ? text.renews(periodEnd) : text.active;
   }
+  // A trial's period ends with its first charge.
+  if (sub?.status === 'trialing' && periodEnd) return text.trialEnds!(periodEnd);
   // Raw Stripe statuses are snake_case ('past_due', 'incomplete_expired').
   // Shown to a person, so they read as words.
   if (sub?.status) return text.status(sub.status);
@@ -296,7 +298,7 @@ export function describePlanStatus(
   const periodEnd = sub?.current_period_end
     ? formatDate(sub.current_period_end, text.locale)
     : null;
-  const isActive = sub?.status === 'active';
+  const isActive = sub?.status === 'active' || sub?.status === 'trialing';
   const graceEnds = formatIsoDate(state.grace?.ends_at, text.locale);
   // A cut waits for the renewal (an upgrade is instant), so the plan line
   // names what it changes to and when. The amount is a price: dollars.

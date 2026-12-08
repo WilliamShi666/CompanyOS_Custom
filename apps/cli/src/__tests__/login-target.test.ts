@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { remoteShell } from '../commands/login.ts';
 
 const entry = join(import.meta.dir, '..', 'index.ts');
 
@@ -54,6 +55,8 @@ describe('browser login target', () => {
       const proc = Bun.spawn([process.execPath, entry, ...args], {
         env: {
           PATH: process.env.PATH, HOME: tmpdir(),
+          // A desktop session: the browser runs here, so the callback flow.
+          DISPLAY: ':0',
           CI: '1',
           KORTIX_CONFIG_FILE: config,
           KORTIX_API_URL: '',
@@ -148,6 +151,18 @@ describe('token login target', () => {
       server.stop(true);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('remoteShell', () => {
+  test('SSH and a Linux machine with no display sign in with a device code; a desktop uses the callback', () => {
+    expect(remoteShell({ SSH_CONNECTION: '10.0.0.2 5000 10.0.0.1 22', DISPLAY: ':0' }, 'linux')).toBe(true);
+    expect(remoteShell({ SSH_TTY: '/dev/pts/1' }, 'darwin')).toBe(true);
+    expect(remoteShell({}, 'linux')).toBe(true);
+    expect(remoteShell({ DISPLAY: ':0' }, 'linux')).toBe(false);
+    expect(remoteShell({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBe(false);
+    expect(remoteShell({}, 'darwin')).toBe(false);
+    expect(remoteShell({}, 'win32')).toBe(false);
   });
 });
 

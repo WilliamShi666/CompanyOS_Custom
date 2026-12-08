@@ -46,7 +46,7 @@ import {
 } from '@kortix/ui/command';
 import { Button } from '@kortix/ui/button';
 import { GradientWallpaperStill } from '@kortix/ui/gradient-wallpaper';
-import { Separator } from '@kortix/ui/separator';
+import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Switch } from '@kortix/ui/switch';
 import {
@@ -111,6 +111,8 @@ interface AppearanceTabCopy {
   conversationDensityDescription: string;
   richAnswers: string;
   richAnswersDescription: string;
+  foldFinishedWork: string;
+  foldFinishedWorkDescription: string;
   wallpaper: string;
   wallpaperDescription: string;
   defaultWallpaper: string;
@@ -134,6 +136,9 @@ export const DEFAULT_APPEARANCE_TAB_COPY: AppearanceTabCopy = {
   richAnswers: 'Rich answers',
   richAnswersDescription:
     'Show comparisons, tables, charts, and maps as visuals in answers. When off, the same content appears as text.',
+  foldFinishedWork: 'Fold finished work',
+  foldFinishedWorkDescription:
+    'When a reply is done, its steps fold under one “Worked for” line. The answer and anything it made stay open.',
   wallpaper: 'Wallpaper',
   wallpaperDescription: 'The background behind your workspace.',
   defaultWallpaper: 'Default',
@@ -287,6 +292,8 @@ interface AppearanceTabViewProps {
   onConversationDensityChange?: (density: ConversationDensity) => void;
   genuiEnabled?: boolean;
   onGenuiEnabledChange?: (enabled: boolean) => void;
+  foldFinishedWork?: boolean;
+  onFoldFinishedWorkChange?: (fold: boolean) => void;
   copy?: AppearanceTabCopy;
 }
 
@@ -432,6 +439,8 @@ export function AppearanceTabView({
   onConversationDensityChange = () => {},
   genuiEnabled = true,
   onGenuiEnabledChange = () => {},
+  foldFinishedWork = false,
+  onFoldFinishedWorkChange = () => {},
   copy = DEFAULT_APPEARANCE_TAB_COPY,
 }: AppearanceTabViewProps) {
   const customGradient = useMemo(() => customGradientConfig(customWallpaper), [customWallpaper]);
@@ -440,21 +449,35 @@ export function AppearanceTabView({
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="appearance" />
 
-      {/* Theme */}
-      <section className="flex flex-col items-start justify-between gap-4 md:flex-row md:gap-10">
-        <SettingsSubsectionHeader title={copy.theme} description={copy.themeDescription} />
-        <ThemePicker
-          theme={theme}
-          themeChoice={themeChoice}
-          onThemeChange={onThemeChange}
-          copy={copy}
-        />
-      </section>
+      {/* One card of rows: a select or a switch beside each label. */}
+      <SettingsRowGroup>
+        <SettingsRow label={copy.theme} description={copy.themeDescription}>
+          <ThemePicker
+            theme={theme}
+            themeChoice={themeChoice}
+            onThemeChange={onThemeChange}
+            copy={copy}
+          />
+        </SettingsRow>
+        <SettingsRow label={copy.richAnswers} description={copy.richAnswersDescription}>
+          <Switch
+            checked={genuiEnabled}
+            onCheckedChange={onGenuiEnabledChange}
+            aria-label={copy.richAnswers}
+          />
+        </SettingsRow>
+        {/* Fold finished work: off by default, every step of a reply stays in view. */}
+        <SettingsRow label={copy.foldFinishedWork} description={copy.foldFinishedWorkDescription}>
+          <Switch
+            checked={foldFinishedWork}
+            onCheckedChange={onFoldFinishedWorkChange}
+            aria-label={copy.foldFinishedWork}
+          />
+        </SettingsRow>
+      </SettingsRowGroup>
 
-      <Separator />
-
-      {/* Conversation density */}
-      <section className="flex flex-col items-start justify-between gap-4 space-y-3 md:flex-row md:gap-10">
+      {/* Conversation density: two preview cards, too wide for a row's control slot. */}
+      <section className="space-y-3">
         <SettingsSubsectionHeader
           title={copy.conversationDensity}
           description={copy.conversationDensityDescription}
@@ -474,24 +497,6 @@ export function AppearanceTabView({
           ))}
         </div>
       </section>
-
-      <Separator />
-
-      {/* Rich answers — a switch stays beside its label at every width, so
-          this row does not stack on mobile like the pickers above. */}
-      <section className="flex items-start justify-between gap-4 md:gap-10">
-        <SettingsSubsectionHeader
-          title={copy.richAnswers}
-          description={copy.richAnswersDescription}
-        />
-        <Switch
-          checked={genuiEnabled}
-          onCheckedChange={onGenuiEnabledChange}
-          aria-label={copy.richAnswers}
-        />
-      </section>
-
-      <Separator />
 
       {/* Wallpaper */}
       <section className="space-y-3">
@@ -635,6 +640,9 @@ export function AppearanceTab() {
   const setConversationDensity = useUserPreferencesStore((s) => s.setConversationDensity);
   const genuiEnabled = useGenuiEnabled();
   const setGenuiEnabled = useUserPreferencesStore((s) => s.setGenuiEnabled);
+  // `=== true` — legacy persisted preferences predate this key.
+  const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
+  const setFoldFinishedWork = useUserPreferencesStore((s) => s.setFoldFinishedWork);
 
   const copy = useMemo(
     () =>
@@ -661,6 +669,8 @@ export function AppearanceTab() {
       onConversationDensityChange={setConversationDensity}
       genuiEnabled={genuiEnabled}
       onGenuiEnabledChange={setGenuiEnabled}
+      foldFinishedWork={foldFinishedWork}
+      onFoldFinishedWorkChange={setFoldFinishedWork}
     />
   );
 }

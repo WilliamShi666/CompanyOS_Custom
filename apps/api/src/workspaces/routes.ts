@@ -19,12 +19,15 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { supabaseAuth } from '../middleware/auth';
 import { auth, ErrorSchema, errors, json, lenientBody, makeOpenApiApp } from '../openapi';
 import {
+  DATA_BOUNDARY_FIELD,
+  WORKSPACE_REGION_FIELD,
   ProjectSchema,
   createWorkspace,
   listCallerWorkspaces,
   patchWorkspace,
   readWorkspace,
 } from '../projects';
+import { HELD_CHANGE_RESPONSE } from '../projects/surface';
 import type { AppEnv } from '../types';
 
 export const WorkspaceRoleSchema = z
@@ -116,6 +119,8 @@ const CREATE_FIELDS = {
   default_branch: z.string().optional().openapi({ description: 'Default branch. Default main.' }),
   seed_starter: z.boolean().optional().openapi({ description: 'Set false when the client makes the first commit itself.' }),
   idempotency_key: z.string().optional().openapi({ description: 'Makes a retry safe: the same key answers the workspace it created.' }),
+  data_boundary: DATA_BOUNDARY_FIELD,
+  region: WORKSPACE_REGION_FIELD,
 };
 
 export const workspacesRootApp = makeOpenApiApp<AppEnv>();
@@ -128,6 +133,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'get',
       path: '/',
+      operationId: 'workspaces.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'List workspaces',
       description:
@@ -143,6 +151,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'workspaces.create',
+      'x-kortix-action': 'project.create',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Create a workspace',
       description:
@@ -162,6 +173,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}',
+      operationId: 'workspaces.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Get a workspace',
       description:
@@ -178,6 +192,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}',
+      operationId: 'workspaces.update',
+      'x-kortix-action': 'project.settings.write',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Update a workspace',
       description:
@@ -193,7 +210,7 @@ export function registerWorkspaceRootRoutes(): void {
                 name: z.string().optional().openapi({ description: 'New workspace name.' }),
                 icon: z.string().optional().openapi({ description: 'Icon name. null clears it.' }),
                 icon_glyph: z.string().optional().openapi({ description: 'Icon glyph. null clears it.' }),
-                default_branch: z.string().optional().openapi({ description: 'New default branch.' }),
+                default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID.' }),
                 manifest_path: z.string().optional().openapi({ description: 'New manifest path.' }),
                 secret_default_strategy: z.enum(['runtime', 'egress', 'broker', 'denied']).optional().openapi({
                   description: 'How a secret with no strategy of its own reaches a session.',
@@ -203,7 +220,8 @@ export function registerWorkspaceRootRoutes(): void {
           },
         },
       },
-      responses: { 200: json(WorkspaceSchema, 'The updated workspace'), ...errors(400, 401, 403, 409), ...NotFound },
+      // 202: a rename on a workspace served from its config volume, by an agent whose change waits for a person.
+      responses: { 200: json(WorkspaceSchema, 'The updated workspace'), ...HELD_CHANGE_RESPONSE, ...errors(400, 401, 403, 409), ...NotFound },
     }),
     ((c: AnyHandler) => patchWorkspace(c)) as AnyHandler,
   );

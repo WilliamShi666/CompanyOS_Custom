@@ -219,8 +219,9 @@ function Sidebar({
           // background arrived instantly while the panel's CONTENT trailed
           // 300ms behind it, and the whole open read as laggy.
           //
-          // Timing on the branches that DO animate is asymmetric: undocking
-          // 240ms, peek-in 260ms, peek-out 200ms, all on the iOS sheet curve.
+          // Timing on the branches that DO animate is asymmetric: the exit
+          // slide (undocking and peek-out) 200ms (`duration-moderate`),
+          // peek-in 300ms (`duration-slow`), all on the iOS sheet curve.
           // ─────────────────────────────────────────────────────────────────
           slides
             ? cn(
@@ -250,9 +251,9 @@ function Sidebar({
                         ? cn(
                             // The extra 2rem parks the card's shadow off-screen too.
                             railed ? '-translate-x-[calc(100%+2rem+var(--sidebar-rail-width))]' : '-translate-x-[calc(100%+2rem)]',
-                            undocking ? 'duration-[240ms]' : 'duration-[200ms]',
+                            'duration-moderate',
                           )
-                        : 'translate-x-0 duration-[260ms]',
+                        : 'translate-x-0 duration-slow',
                       // ⌘B and Enter/Space collapse with no motion at all.
                       // Last in the `cn` on purpose: twMerge keeps the final
                       // `duration-*` in a class list, so this overrides

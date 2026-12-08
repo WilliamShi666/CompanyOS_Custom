@@ -3,8 +3,7 @@
 import { toSandboxAbsolutePath } from '../files/runtime-files';
 import { cn } from '../../lib/utils';
 import { splitTextByPaths } from '../lib/utils/path-detection';
-import { useFilePreviewStore } from '../stores/file-preview-store';
-import { getActivePanelSessionId, openFileInSessionPanel } from '../stores/session-browser-store';
+import { useFilePreview } from '../stores/file-preview-store';
 import React, { useCallback, useMemo } from 'react';
 
 // ---------------------------------------------------------------------------
@@ -63,7 +62,7 @@ export function ClickablePath({
   className,
   variant = 'inline',
 }: ClickablePathProps) {
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -73,13 +72,6 @@ export function ClickablePath({
       const resolved = resolveOpenablePath(filePath);
       if (!resolved) return;
 
-      // Inside a session → the panel opens the file in its detail layer.
-      // Elsewhere (no side-panel host) fall back to the app-level preview modal.
-      const sessionId = getActivePanelSessionId();
-      if (sessionId) {
-        openFileInSessionPanel(sessionId, resolved, lineNumber);
-        return;
-      }
       openPreview(resolved, lineNumber);
     },
     [filePath, lineNumber, openPreview],

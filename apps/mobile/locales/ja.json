@@ -953,7 +953,23 @@
     "every15Min": "15分ごと",
     "everyHour": "1時間ごと",
     "dailyAt9Am": "毎日午前 9 時",
-    "weekdays9Am": "平日午前9時"
+    "weekdays9Am": "平日午前9時",
+    "pausedNotice": {
+      "title": "トリガーは一時停止中です",
+      "bodyReminder": "このリマインダーは保存されていますが、このワークスペースのトリガーが再開されるまで実行されません。",
+      "bodyTrigger": "このトリガーは保存されていますが、このワークスペースのトリガーが再開されるまで実行されません。",
+      "bodyMany": "これらのスケジュールは保存されていますが、このワークスペースのトリガーが再開されるまで実行されません。",
+      "resume": "すべてのトリガーを再開",
+      "runThisOne": "これだけ実行",
+      "runThese": "これらだけ実行",
+      "askOwner": "オーナーまたは管理者が再開できます。",
+      "askManager": "このワークスペースを管理するメンバーなら誰でも再開できます。",
+      "runningWhilePaused": "トリガーの一時停止中も実行されます",
+      "confirmTitle": "すべてのトリガーを再開しますか？",
+      "confirmDescription": "このワークスペースで一時停止中のトリガーが再び実行されます。個別に一時停止したトリガーは停止したままです。一時停止中に逃したスケジュールは1回実行されます。",
+      "resumeFailed": "トリガーを再開できませんでした。もう一度お試しください。",
+      "exemptFailed": "これだけを実行できませんでした。もう一度お試しください。"
+    }
   },
   "files": {
     "title": "ファイル",
@@ -1146,6 +1162,7 @@
   "account": {
     "title": "アカウント",
     "preferences": "環境設定",
+    "personalPreferences": "個人設定",
     "sounds": "サウンド",
     "richAnswers": "リッチな回答",
     "workspace": "ワークスペース",
@@ -1200,7 +1217,9 @@
     "archivedView": "アーカイブ済み",
     "archivedEmpty": "アーカイブしたセッションはここに表示されます。",
     "stoppedBy": "{{name}} が停止しました",
-    "stopNotAllowed": "この実行を停止できるのは、開始したメンバー、セッションのオーナー、またはワークスペースのマネージャーのみです。"
+    "stopNotAllowed": "この実行を停止できるのは、開始したメンバー、セッションのオーナー、またはワークスペースのマネージャーのみです。",
+    "turnSources_one": "{{count}}件のソース",
+    "turnSources_other": "{{count}}件のソース"
   },
   "genui": {
     "call": "電話",
@@ -1331,6 +1350,8 @@
     "name": "ワークスペース名",
     "billing": "請求",
     "billingAndMembers": "請求とメンバー",
+    "access": "ワークスペースへのアクセス",
+    "management": "管理",
     "onWeb": "kortix.com で",
     "members": "メンバー",
     "git": "Git",
@@ -1350,7 +1371,9 @@
       "serverTitle": "ワークスペースを開けませんでした",
       "serverBody": "もう一度お試しいただくか、別のワークスペースを開いてください。",
       "signInAgain": "もう一度サインイン"
-    }
+    },
+    "restoreFailed": "このワークスペースを復元できませんでした",
+    "setUpFailed": "このワークスペースを設定できませんでした"
   },
   "artifacts": {
     "title": "アーティファクト",
@@ -1363,7 +1386,8 @@
     },
     "type": {
       "doc": "ドキュメント",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "ファイル"
     },
     "loadError": "アーティファクトを読み込めませんでした。",
     "retry": "再試行",
@@ -1398,6 +1422,64 @@
     "movedToFolder": "{{name}} に移動しました",
     "moveFailed": "成果物を移動できませんでした",
     "emptyFolder": "このフォルダにアーティファクトはありません",
-    "emptyUnfiled": "フォルダー未分類のアーティファクトはありません"
+    "emptyUnfiled": "フォルダー未分類のアーティファクトはありません",
+    "askAgent": "AI に聞く",
+    "askAgentRemove": "{{title}} を外す",
+    "askAgentLoadError": "「{{title}}」を添付できませんでした。タップして再試行するか、外してください。",
+    "askAgentLoading": "「{{title}}」はまだ添付中です。少し待ってからもう一度送信してください。",
+    "download": "ダウンロード",
+    "fileNoPreview": "このデバイスで開くには、ファイルをダウンロードしてください。"
+  },
+  "library": {
+    "title": "ライブラリ",
+    "search": "ライブラリを検索",
+    "kindSection": "種類",
+    "showSection": "表示",
+    "kind": {
+      "all": "すべて",
+      "doc": "ドキュメント",
+      "slides": "スライド",
+      "sheet": "シート",
+      "page": "ページ",
+      "app": "アプリ"
+    },
+    "empty": "ライブラリはまだ空です",
+    "emptyFiltered": "一致する項目はありません",
+    "loadError": "ライブラリを読み込めませんでした。",
+    "openAppError": "このアプリを開けませんでした",
+    "clearFilter": "すべてを再表示します"
+  },
+  "versions": {
+    "title": "バージョン",
+    "heldTitle": "担当者の対応待ち",
+    "heldAutomerge": "このエージェントは設定の変更を自分で適用できません。",
+    "historyTitle": "すべてのバージョン",
+    "current": "現在",
+    "noMessage": "メッセージなし",
+    "showMore": "さらに表示",
+    "gitOnly": "このワークスペースは設定を git に保存しています。履歴はリポジトリのコミットです。",
+    "loadFailed": "バージョンを読み込めませんでした",
+    "detailFailed": "このバージョンを読み込めませんでした",
+    "filesChanged": "変更されたファイル",
+    "status": {
+      "added": "追加",
+      "removed": "削除",
+      "changed": "変更"
+    },
+    "restoreVersion": "バージョンを復元",
+    "revertVersion": "バージョンを元に戻す",
+    "restoreTitle": "このバージョンを復元しますか？",
+    "restoreDescription": "設定がこのバージョンに戻り、新しいバージョンとして保存されます。すべてのバージョンは一覧に残ります。",
+    "restoreConfirm": "復元",
+    "revertTitle": "このバージョンを元に戻しますか？",
+    "revertDescription": "その変更が現在の設定で取り消され、新しいバージョンとして保存されます。すべてのバージョンは一覧に残ります。",
+    "revertConfirm": "元に戻す",
+    "restoredToast": "バージョンを復元しました",
+    "revertedToast": "バージョンを元に戻しました",
+    "heldToast": "担当者の対応待ち",
+    "noopToast": "変更はありません",
+    "restoreFailed": "バージョンを復元できませんでした",
+    "revertFailed": "バージョンを元に戻せませんでした",
+    "openReviewHint": "Review を開きます"
   }
 }

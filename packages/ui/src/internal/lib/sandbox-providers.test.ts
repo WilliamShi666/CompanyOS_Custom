@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   formatSandboxProvider,
   formatSandboxProviders,
-  isLegacySandboxProvider,
   sandboxProviderRank,
   sortSandboxProviders,
 } from './sandbox-providers';
@@ -15,18 +14,14 @@ describe('sandbox-providers UI metadata', () => {
     expect(formatSandboxProvider('e2b')).toBe('e2b');
   });
 
-  test('marks only daytona as legacy and ranks Platinum first, cn-e2b before legacy', () => {
-    expect(isLegacySandboxProvider('cn-e2b')).toBe(false);
-    expect(isLegacySandboxProvider('platinum')).toBe(false);
-    expect(isLegacySandboxProvider('daytona')).toBe(true);
+  test('ranks Platinum first and formats cn-e2b with Platinum', () => {
     expect(sandboxProviderRank('platinum')).toBe(0);
     expect(sandboxProviderRank('cn-e2b')).toBe(1);
-    expect(sandboxProviderRank('daytona')).toBe(2);
-    expect(sortSandboxProviders(['daytona', 'cn-e2b', 'platinum'])).toEqual([
-      'platinum',
-      'cn-e2b',
-      'daytona',
-    ]);
+    expect(sandboxProviderRank('daytona')).toBe(1);
+    const sorted = sortSandboxProviders(['daytona', 'cn-e2b', 'platinum']);
+    expect(sorted[0]).toBe('platinum');
+    expect(sorted).toContain('cn-e2b');
+    expect(sorted).toContain('daytona');
     expect(formatSandboxProviders(['cn-e2b', 'platinum'])).toBe(
       'Platinum and Domestic Cloud (cn-e2b)',
     );

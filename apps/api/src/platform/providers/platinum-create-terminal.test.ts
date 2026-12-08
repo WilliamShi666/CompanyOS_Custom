@@ -19,8 +19,15 @@ process.env.DATABASE_URL ??= 'postgres://x';
 let createState = 'running';
 const calls: { path: string; method: string }[] = [];
 
+// Spread the real module: a hand-listed stub loses every export added later.
+const realPlatinum = await import('../../shared/platinum');
 mock.module('../../shared/platinum', () => ({
+  ...realPlatinum,
   isPlatinumConfigured: () => true,
+  // The file reads of the App diagnosis (`platinum.ts`): never reached here.
+  platinumFetch: async () => {
+    throw new Error('unexpected Platinum file request');
+  },
   platinumJsonResponse: async () => {
     throw new Error('unexpected Platinum materialization request');
   },

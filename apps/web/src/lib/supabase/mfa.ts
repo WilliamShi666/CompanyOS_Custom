@@ -1,3 +1,4 @@
+import { verifyMfaCode } from '@/lib/auth/session-api';
 import { createClient } from './client';
 
 export interface FactorInfo {
@@ -275,18 +276,14 @@ export const supabaseMFAService = {
    * Verify SMS code for phone verification
    */
   async verifyChallenge(data: PhoneVerificationVerify): Promise<PhoneVerificationResponse> {
-    const supabase = createClient();
-
     try {
-      const response = await supabase.auth.mfa.verify({
+      // Server-side: GoTrue answers a new aal2 session, which belongs in the
+      // HttpOnly cookie, never in this page.
+      await verifyMfaCode({
         factorId: data.factor_id,
         challengeId: data.challenge_id,
         code: data.code,
       });
-
-      if (response.error) {
-        throw new Error(response.error.message);
-      }
 
       return {
         success: true,
@@ -303,17 +300,10 @@ export const supabaseMFAService = {
   async challengeAndVerify(
     data: PhoneVerificationChallengeAndVerify,
   ): Promise<PhoneVerificationResponse> {
-    const supabase = createClient();
-
     try {
-      const response = await supabase.auth.mfa.challengeAndVerify({
-        factorId: data.factor_id,
-        code: data.code,
-      });
-
-      if (response.error) {
-        throw new Error(response.error.message);
-      }
+      // Server-side: GoTrue answers a new aal2 session, which belongs in the
+      // HttpOnly cookie, never in this page.
+      await verifyMfaCode({ factorId: data.factor_id, code: data.code });
 
       return {
         success: true,

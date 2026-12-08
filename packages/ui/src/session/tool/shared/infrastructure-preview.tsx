@@ -10,7 +10,9 @@ import { useSandboxProxy } from '../../../internal/hooks/use-sandbox-proxy';
 import { useTranslations } from '../../../i18n';
 import { openSafeExternalUrl } from '../../../internal/lib/safe-url';
 import { cn } from '../../../lib/utils';
-import { isProxiableLocalhostUrl, parseLocalhostUrl } from '@kortix/sdk';
+import { isProxiableLocalhostUrl, parseLocalhostUrl, proxyLocalhostUrl } from '@kortix/sdk';
+import { useWorkspaceSession } from '@kortix/sdk/react';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { enrichPreviewMetadata, getActiveSessionContext } from '../../../internal/lib/utils/session-context';
 import { getActivePanelSessionId, sessionPreviewTabId } from '../../../internal/stores/session-browser-store';
 import { openTabAndNavigate, useTabStore } from '../../../internal/stores/tab-store';
@@ -73,21 +75,32 @@ export function useToolNavigation() {
   return { enabled, openTab, openExternal };
 }
 
+/**
+ * `localhostUrl` through the preview proxy of the computer that owns the
+ * transcript: the active one, or, inside an embedded child transcript, the
+ * child's own. Until the child's computer is known the URL stays unproxied
+ * (a frame waits), so it never shows the active session's service.
+ */
 export function useProxyUrl(localhostUrl: string): { proxyUrl: string; port: number } | null {
-  const { proxyUrl } = useSandboxProxy();
+  const { proxyUrl, subdomainOpts } = useSandboxProxy();
+  const { owner } = useFilePreview();
+  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner });
+  const ownerSandboxId = ownerRow.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1] ?? '';
 
   return useMemo(() => {
     if (!localhostUrl) return null;
     if (!isProxiableLocalhostUrl(localhostUrl)) return null;
     const parsed = parseLocalhostUrl(localhostUrl);
     if (!parsed) return null;
-    const resolvedProxyUrl = proxyUrl(localhostUrl);
+    const resolvedProxyUrl = owner
+      ? proxyLocalhostUrl(localhostUrl, { ...subdomainOpts, sandboxId: ownerSandboxId })
+      : proxyUrl(localhostUrl);
     if (!resolvedProxyUrl) return null;
     return {
       proxyUrl: resolvedProxyUrl,
       port: parsed.port,
     };
-  }, [localhostUrl, proxyUrl]);
+  }, [localhostUrl, proxyUrl, owner, subdomainOpts, ownerSandboxId]);
 }
 
 export function isLocalSandboxFilePath(value: string): boolean {

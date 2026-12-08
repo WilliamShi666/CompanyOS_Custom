@@ -7,8 +7,7 @@
  * so the common outcome was the agent re-minting a second link on its next run
  * and posting it again. The finalize call is the one place that knows BOTH that
  * the credential landed AND which session asked for it, so it owns the
- * notification — the same contract the Pipedream webhook deliberately opts out
- * of (see the comment on /webhook/pipedream).
+ * notification.
  *
  * Two finalize surfaces share this: the hosted setup-link page
  * (setup-links/public-app.ts) and the in-session Connect button, which reaches

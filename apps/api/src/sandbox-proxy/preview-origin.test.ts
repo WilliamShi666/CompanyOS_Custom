@@ -35,6 +35,18 @@ mock.module('./preview-auth', () => ({
     principalCalls.push(token);
     return token === 'good' ? { userId: 'user-1', sessionId: null } : null;
   },
+  authenticatePreviewPrincipalResult: async (token: string | null) => {
+    principalCalls.push(token);
+    return token === 'good' ? { principal: { userId: 'user-1', sessionId: null } } : { refusal: 'unauthorized' };
+  },
+}));
+// The path-form upgrade's computer credential (ws-proxy-computer-link.test.ts
+// proves it); a preview origin never takes it, and no case here reaches it.
+mock.module('./computer-link-socket', () => ({
+  computerCredentialOf: () => null,
+  prepareComputerLinkUpgrade: async () => {
+    throw new Error('not expected: a preview origin takes no computer credential');
+  },
 }));
 let wsUpstreamResolutions = 0;
 mock.module('./forward', () => ({
@@ -70,6 +82,16 @@ mock.module('../shared/session-public-shares', () => ({
   touchPublicShare: async () => {},
 }));
 
+// The shared list of opened ports (a database table): record what an open notes.
+const notes: Array<{ sandboxLabel: string; externalId: string; port: number; opener: string }> = [];
+mock.module('./preview-ports-in-use', () => ({
+  NEW_PREVIEW_PORTS_PER_WEEK: 8,
+  listOpenedPreviewPorts: async () => [],
+  notePreviewPortInUse: async (open: { sandboxLabel: string; externalId: string; port: number; opener: string }) => {
+    notes.push(open);
+    return true;
+  },
+}));
 const { handlePreviewOriginRequest } = await import('./preview-origin');
 const { preparePreviewHostWsUpgrade } = await import('./ws-proxy');
 const { mintPreviewSession } = await import('./preview-session');
@@ -141,6 +163,15 @@ describe('preview origin auth gate', () => {
     expect(cookies.length).toBe(2);
     expect(cookies.every((c) => c.includes('Secure'))).toBe(true);
     expect(cookies.some((c) => c.includes('Partitioned'))).toBe(true);
+  });
+
+  test('the bounce never leaves the preview, whatever the path starts with', async () => {
+    for (const path of ['//evil.example/x', '///evil.example/x', '/\\evil.example/x']) {
+      const [req, url] = request(`${path}?token=good`, { headers: { 'sec-fetch-dest': 'document' } });
+      const res = await handlePreviewOriginRequest(req, url);
+      expect(res?.status).toBe(302);
+      expect(res?.headers.get('location')).toBe('/evil.example/x');
+    }
   });
 
   test('a token in the URL is exchanged for a cookie and bounced off the address bar', async () => {
@@ -540,6 +571,16 @@ describe('a WebSocket to a preview origin', () => {
     expect(wsUpstreamResolutions).toBe(1);
   });
 
+  test("the daemon's /kortix/link on its own origin is refused 403: only a computer may link", async () => {
+    const [req, url] = request(
+      '/kortix/link?ticket=x',
+      { headers: { cookie: mintCookieFor('sbx-known', 8000), 'sec-fetch-site': 'same-origin' } },
+      'p8000-sbx-known.localhost:8008',
+    );
+    expect(await preparePreviewHostWsUpgrade(req, url)).toEqual({ ok: false, status: 403, message: 'only a computer may link' });
+    expect(wsUpstreamResolutions).toBe(0);
+  });
+
   test('a cross-site handshake is refused, even with a valid cookie', async () => {
     const [req, url] = request('/hmr', {
       headers: { cookie: mintCookieFor('sbx-known', 8081), 'sec-fetch-site': 'cross-site' },
@@ -749,3 +790,17 @@ describe('preview navigation tickets', () => {
     expect(forwarded).toBe(0);
   });
 });
+
+describe('the ports whose certificate the self-host TLS gate issues', () => {
+  test('a member opening a preview marks its port in use; a refused open does not', async () => {
+    notes.length = 0;
+    const [refusedReq, refusedUrl] = request('/?token=bad', {}, 'p8090-sbx-known.localhost:8008');
+    expect((await handlePreviewOriginRequest(refusedReq, refusedUrl))?.status).toBe(401);
+    expect(notes).toEqual([]);
+
+    const [req, url] = request('/?token=good', {}, 'p8090-sbx-known.localhost:8008');
+    expect((await handlePreviewOriginRequest(req, url))?.status).not.toBe(401);
+    expect(notes).toEqual([{ sandboxLabel: 'sbx-known', externalId: 'sbx_KNOWN', port: 8090, opener: 'user:user-1' }]);
+  });
+});
+

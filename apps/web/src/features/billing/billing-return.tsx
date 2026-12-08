@@ -177,7 +177,7 @@ export async function refreshModelAvailability(queryClient: QueryClient): Promis
  */
 const API_BILLING_CACHE_TTL_MS = 31_000;
 
-function stripParam(param: string) {
+export function stripParam(param: string) {
   const url = new URL(window.location.href);
   url.searchParams.delete(param);
   window.history.replaceState(null, '', url.toString());

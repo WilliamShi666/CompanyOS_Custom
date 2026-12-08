@@ -14,15 +14,19 @@
  *  1. A single-character binding (`?`) must stand down while a text input has
  *     focus, or it is a character the user cannot type.
  *  2. While the terminal panel has focus the app keeps exactly
- *     `TERMINAL_RESERVED_CHORDS` — Tab, Shift+Tab, Alt+T, Alt+P, Alt+L, Ctrl+Q — and nothing
- *     else. `Ctrl+C` is the shell's; a shell without `Ctrl+C` is not a shell.
+ *     `TERMINAL_RESERVED_CHORDS` — Alt+J, Alt+K, Alt+T, Alt+P, Alt+L, Ctrl+Q — and
+ *     nothing else. `Ctrl+C`, `Tab` and `Shift+Tab` are the shell's; a shell
+ *     without `Ctrl+C` or completion is not a shell. `Alt+J` is the way out.
  *  3. An open overlay owns the keyboard, except for quit: `?` must not be a
  *     room with no door.
  */
 
 import type { KeyEvent } from '@opentui/core';
 
-import { isReservedWhileTerminalFocused } from './features/terminal/keys.ts';
+import {
+  isReservedWhileTerminalFocused,
+  matchesTerminalBinding,
+} from './features/terminal/keys.ts';
 import { matchesBinding } from './keymap.ts';
 
 /** The screens the app routes between. Overlays are separate state. */
@@ -68,6 +72,8 @@ export type AppKeyAction =
   | { kind: 'arm-quit' }
   | { kind: 'focus'; step: 1 | -1 }
   | { kind: 'toggle-terminal' }
+  /** Alt+K: the session terminal on the person's own terminal, full screen. */
+  | { kind: 'full-terminal' }
   | { kind: 'toggle-sidebar' }
   | { kind: 'toggle-info' }
   /** Alt+[ / Alt+]: the previous or next session tab. */
@@ -80,7 +86,7 @@ export type AppKeyAction =
   | { kind: 'route'; route: Route }
   /** Leave the current screen for the session. */
   | { kind: 'back' }
-  /** Esc in the transcript hands the keyboard back to the composer. */
+  /** Esc in the transcript, or Alt+J in the terminal, hands the keyboard back to the composer. */
   | { kind: 'focus-composer' };
 
 export interface AppKeyState {
@@ -127,6 +133,11 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
 
   const terminalFocused = state.focus === 'terminal';
   if (terminalFocused && !isReservedWhileTerminalFocused(key)) return null;
+  // Tab is the shell's inside the panel, so the panel has a chord of its own
+  // to give the keyboard back. The panel stays open and its shell keeps running.
+  if (terminalFocused && matchesTerminalBinding(key, 'terminal.leave')) {
+    return { kind: 'focus-composer' };
+  }
 
   if (matchesBinding(key, 'quit')) {
     // Ctrl+Q leaves at once. Ctrl+C asks first — and inside the terminal it is
@@ -150,6 +161,7 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   if (matchesBinding(key, 'focus.next')) return { kind: 'focus', step: 1 };
   if (matchesBinding(key, 'focus.prev')) return { kind: 'focus', step: -1 };
   if (matchesBinding(key, 'panel.terminal')) return { kind: 'toggle-terminal' };
+  if (matchesBinding(key, 'panel.terminalFull')) return { kind: 'full-terminal' };
   // Ports (Alt+P) is reserved while the terminal is focused too — see
   // `TERMINAL_RESERVED_CHORDS` — so it is tested here, before the terminal
   // keeps the rest.

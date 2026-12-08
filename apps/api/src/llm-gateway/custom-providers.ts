@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import type { UpstreamDescriptor } from '@kortix/llm-gateway';
 import { config } from '../config';
+import { readCapped } from '../channels/core/download';
 import { safeEgressFetch } from '../shared/ssrf-guard';
 import { runtimeModelCatalog } from './models/runtime-catalog';
 
@@ -24,6 +25,10 @@ export interface CustomLlmProviderDefinition {
 export type ModelTraits = { context?: number; output?: number; attachment?: boolean; reasoning?: boolean };
 
 export const CUSTOM_PROVIDERS_METADATA_KEY = 'custom_llm_providers';
+/** The largest `GET /models` body the save reads. */
+const MODELS_RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
+/** The most models one custom provider holds: a full OpenRouter-size catalog fits. */
+export const CUSTOM_PROVIDER_MAX_MODELS = 500;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 // Synthetic providers the gateway owns. Catalog provider ids are checked live.
 const RESERVED_IDS = new Set(['kortix', 'codex', 'auto', 'aicodewith']);
@@ -45,7 +50,16 @@ export const CustomLlmProviderInputSchema = z.object({
     attachment: z.boolean().optional(),
     /** Reasons before it answers (takes `reasoning_effort`). Absent: read from the endpoint, else false. */
     reasoning: z.boolean().optional(),
-  })).min(1).max(50),
+  })).max(CUSTOM_PROVIDER_MAX_MODELS).default([]),
+  /**
+   * Add every model the endpoint's `GET /models` lists (read server-side with
+   * the provider's saved key) to `models`. An entry in `models` keeps its name
+   * and traits. Without it, `models` is the whole list and needs one entry.
+   */
+  import_models: z.boolean().optional(),
+}).refine((input) => input.import_models === true || input.models.length > 0, {
+  message: 'Pass at least one model, or import_models: true',
+  path: ['models'],
 });
 export type CustomLlmProviderInput = z.infer<typeof CustomLlmProviderInputSchema>;
 
@@ -88,7 +102,7 @@ interface CustomModelWire {
 }
 
 /**
- * What an OpenAI-compatible `GET /models` reports per model id. Window:
+ * What an OpenAI-compatible `GET /models` reports per model id, for every id it lists. Window:
  * `context_window` (Morph), `max_model_len` (vLLM), `context_length`
  * (OpenRouter). Output: `max_output_tokens`, `max_completion_tokens`. Images:
  * `architecture.input_modalities` (OpenRouter) or `modalities.input`. Reasoning:
@@ -105,8 +119,13 @@ export async function probeCustomModels(baseUrl: string, apiKey: string | null):
       allowPrivateHosts: config.KORTIX_LLM_CUSTOM_PROVIDER_ALLOW_HOSTS,
     });
     if (!res.ok) return out;
-    const body = await res.json() as { data?: CustomModelWire[] };
+    // The endpoint chooses the body size: read at most 8 MB (a 470-model
+    // public catalog is 0.9 MB) and keep at most one id past the cap.
+    const bytes = await readCapped(res, MODELS_RESPONSE_MAX_BYTES);
+    if (!bytes) return out;
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as { data?: CustomModelWire[] };
     for (const model of Array.isArray(body?.data) ? body.data : []) {
+      if (out.size > CUSTOM_PROVIDER_MAX_MODELS) break;
       if (typeof model?.id !== 'string') continue;
       const inputs = model.architecture?.input_modalities ?? model.modalities?.input;
       const params = model.supported_parameters;
@@ -118,7 +137,8 @@ export async function probeCustomModels(baseUrl: string, apiKey: string | null):
         attachment: Array.isArray(inputs) ? inputs.includes('image') : undefined,
         reasoning: Array.isArray(params) ? params.some((p: unknown) => p === 'reasoning' || p === 'reasoning_effort') : undefined,
       };
-      if (Object.values(traits).some((v) => v !== undefined)) out.set(model.id, traits);
+      // Every listed id, traits or not: `import_models` adds the whole list.
+      out.set(model.id, Object.fromEntries(Object.entries(traits).filter(([, v]) => v !== undefined)));
     }
   } catch {
     // A dead or slow endpoint saves anyway; its models get the defaults.

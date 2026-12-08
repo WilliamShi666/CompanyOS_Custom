@@ -15,12 +15,20 @@ mock.module('../config', () => ({ config }));
 mock.module('../channels/core/signed-state', () => ({ verifyChannelState: (_purpose: string, token: string) => token === 'valid' ? { a: artifactId } : token === 'commit' ? { a: artifactId, c: 'vc-fixed' } : null }));
 mock.module('../middleware/rate-limit', () => ({ createArtifactContentRateLimitMiddleware: () => (async (_c, next) => next()) as MiddlewareHandler }));
 mock.module('../sandbox-proxy/routes/public-share', () => ({ PUBLIC_SHARE_SANDBOX_CSP: csp }));
-mock.module('../drives/volumes', () => ({ DriveStorageError: StorageError, driveStorageAvailable: () => storageAvailable }));
-mock.module('./formats', () => ({ renderDoc: (text: string) => `<html><body><article>${text}</article></body></html>` }));
+mock.module('../drives/volumes', () => ({
+  DriveStorageError: StorageError,
+  driveStorageAvailable: () => storageAvailable,
+  // projects/config-volume/project-folder-import.ts imports these; never called here.
+  listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
+  readVolumeFile: async () => new Response(null, { status: 404 }),
+  writeVolumeFiles: async () => undefined,
+}));
+mock.module('./formats', () => ({ renderDoc: (text: string) => `<html><body><article>${text}</article></body></html>`, resolveArtifactKind: (r: { type: string }) => r.type === 'file' ? 'slides' : 'page' }));
 mock.module('./service', () => ({
-  artifactPrivateFolder: async () => null,
+  artifactPrivateFolder: async () => null, contentServed: async () => true,
   artifactPublicContentUrl: (id: string) => `https://content.example.test/p/${id}/`, contentTypeFor: mime,
   getArtifactById: async () => row, normalizeArtifactPath: (path: string) => path,
+  topLevelFiles: async (r: { type: string; entry: string }) => (r.type === 'file' ? ['deck.pdf', 'deck.pptx'] : [r.entry]),
   readArtifactFile: async (_row: unknown, path: string, at: string | null, range?: string) => {
     reads.push({ path, at, range });
     if (!files.has(path)) throw new StorageError(404);
@@ -84,4 +92,37 @@ test('a public page and its metadata are served while a Drive is stored', async 
 test('the dedicated content origin adds allow-same-origin', async () => {
   config.ARTIFACT_CONTENT_URL = 'http://api.example.test';
   expect((await signed()).headers.get('Content-Security-Policy')).toBe(`${csp} allow-same-origin`);
+});
+
+test('?download=1 sends any file as an attachment under its own name; a doc as its Markdown', async () => {
+  row!.type = 'file'; row!.entry = 'Q3 board deck.pptx'; files.set('Q3 board deck.pptx', 'PK-synthetic');
+  const deck = await signed(encodeURIComponent('Q3 board deck.pptx'), '?download=1');
+  expect(deck.status).toBe(200);
+  expect(await deck.text()).toBe('PK-synthetic');
+  expect(deck.headers.get('Content-Disposition')).toBe(`attachment; filename="Q3 board deck.pptx"; filename*=UTF-8''Q3%20board%20deck.pptx`);
+  // Without it the entry is served inline, as the viewer reads it.
+  expect((await signed(encodeURIComponent('Q3 board deck.pptx'))).headers.has('Content-Disposition')).toBe(false);
+  row!.type = 'doc'; row!.entry = 'report.md'; files.set('report.md', '# Report');
+  const doc = await signed('report.md', '?download=1');
+  expect(await doc.text()).toBe('# Report');
+  expect(doc.headers.get('Content-Disposition')).toContain('filename="report.md"');
+});
+
+test('a non-ASCII name keeps an ASCII fallback and its UTF-8 form', async () => {
+  row!.type = 'file'; row!.entry = 'Prévision "2027".xlsx'; files.set('Prévision "2027".xlsx', 'PK');
+  const sheet = await signed(encodeURIComponent('Prévision "2027".xlsx'), '?download=1');
+  expect(sheet.headers.get('Content-Disposition')).toBe(`attachment; filename="Pr_vision _2027_.xlsx"; filename*=UTF-8''Pr%C3%A9vision%20%222027%22.xlsx`);
+});
+
+test('a public file artifact names its entry, kind and files for the share page', async () => {
+  row!.type = 'file'; row!.entry = 'deck.pptx';
+  const meta = await (await artifactContentApp.request(`http://api.example.test/meta/${artifactId}`)).json();
+  // The files list the deck's PDF copy, so the share page offers both downloads.
+  expect(meta).toMatchObject({ type: 'file', kind: 'slides', entry: 'deck.pptx', files: ['deck.pdf', 'deck.pptx'] });
+});
+
+test('a public doc lists its files too: the share page offers its Markdown', async () => {
+  row!.type = 'doc'; row!.entry = 'report.md';
+  const meta = await (await artifactContentApp.request(`http://api.example.test/meta/${artifactId}`)).json();
+  expect(meta.files).toEqual(['report.md']);
 });

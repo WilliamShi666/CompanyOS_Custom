@@ -54,6 +54,18 @@ export class DriveStorageError extends Error {
 }
 
 /**
+ * Platinum's `409 head_moved`: the volume head is not the write's `base_id`,
+ * and nothing changed. `mergePending`: Platinum's body says a merge job is
+ * about to move the head (`merge_pending: true`, Platinum #4027).
+ */
+export class DriveHeadMovedError extends DriveStorageError {
+  constructor(readonly mergePending: boolean) {
+    super(409, mergePending ? 'The volume head is about to move: a merge is pending' : 'The volume head moved', 'head_moved');
+    this.name = 'DriveHeadMovedError';
+  }
+}
+
+/**
  * The status a route that predates the limit refusals answers (artifacts,
  * memory): the statuses it always had. A limit refusal reads as it did before
  * them: storage full 409, too large 413, busy 503.
@@ -91,6 +103,8 @@ export function formatBytes(bytes: number): string {
 export interface PlatinumRefusal {
   error?: string;
   code?: string;
+  /** On `409 head_moved`: a merge job is about to move the head. */
+  merge_pending?: unknown;
   limit?: string;
   max?: number;
   used?: number;
@@ -188,6 +202,10 @@ export async function assertDriveWritable(volume: DriveVolume): Promise<void> {
 
 export type VolumeType = 'block' | 'sharedfs';
 
+export type VolumeRetention =
+  | { mode: 'never_expire'; max_stored_bytes?: number }
+  | { mode: 'window'; days: number; keep_last: number };
+
 export interface VolumeInfo {
   id: string;
   logical_bytes: number;
@@ -202,6 +220,8 @@ export interface VolumeInfo {
    * was never written or storage could not read it; absent for a block volume.
    */
   head_stamp?: string | null;
+  /** The volume's history setting; null is storage's default policy. Absent from a storage version without the setting. */
+  retention?: VolumeRetention | null;
 }
 
 /**
@@ -259,16 +279,52 @@ export interface VolumeFileStat extends VolumeEntry {
   mode?: number;
 }
 
+export interface VolumeAttribution {
+  on_behalf_of: { kind: string; id: string; label: string };
+  message?: string;
+}
+
 export interface VolumeCommit {
   id: string;
   kind: string;
   author: { kind: string; id: string | null };
+  /** Who the write was for; absent from a Platinum without the feature, null when the write named none. */
+  on_behalf_of?: { kind: string; id: string; label: string } | null;
+  /** Why; absent from a Platinum without the feature, null when the write named none. */
+  message?: string | null;
   created_at: string;
   on_head?: boolean;
   parent_id?: string | null;
   base_id?: string | null;
   merged_from?: string[];
   stats?: { changed_paths?: number; deleted_paths?: number };
+}
+
+/** The most changes one page of Platinum's `GET /diff` holds: its `limit` cap. */
+export const VOLUME_DIFF_PAGE_LIMIT = 10_000;
+/** The most pages of one diff that {@link volumeChangesBetween} and {@link volumeCommitChangedPaths} read. */
+export const VOLUME_DIFF_MAX_PAGES = 10;
+/** The changes one page of the path index fill asks for (`fillPathIndex`): 10 versions of 10 pages each in one reconcile. */
+export const VOLUME_CHANGED_PATHS_PAGE = 1_000;
+
+export interface VolumeDiffSide {
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  size: number;
+  mode: number;
+  mtime: number;
+}
+
+export interface VolumeChange {
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  /** The path at `to` (at `from` for a delete). */
+  path: string;
+  /** The path at `from` of a rename; null for every other change. */
+  old_path: string | null;
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  /** The entry at `from`; null where `from` holds none. A rename's is the entry at `old_path`. */
+  before: VolumeDiffSide | null;
+  /** The entry at `to`; null where `to` holds none. */
+  after: VolumeDiffSide | null;
 }
 
 /** One mount of a volume on a sandbox, running or stopped. */
@@ -363,8 +419,13 @@ export interface DriveStorageBackend {
   readonly kind: DriveStorageBackendKind;
   isAvailable(): boolean;
 
-  openVolume(volume: DriveVolume, signal?: AbortSignal, opts?: { preferShared?: boolean }): Promise<VolumeInfo>;
+  openVolume(
+    volume: DriveVolume,
+    signal?: AbortSignal,
+    opts?: { preferShared?: boolean; create?: { type?: VolumeType } },
+  ): Promise<VolumeInfo>;
   getVolume(volume: DriveVolume, signal?: AbortSignal): Promise<VolumeInfo>;
+  setRetention(volume: DriveVolume, retention: VolumeRetention, signal?: AbortSignal): Promise<VolumeInfo>;
   deleteVolume(volume: DriveVolume): Promise<void>;
   getVolumeHead(volume: DriveVolume, signal?: AbortSignal): Promise<DriveVolumeHead>;
   getVolumeFolderUsage(volume: DriveVolume, path: string): Promise<{ bytes: number; complete: boolean } | null>;
@@ -374,9 +435,9 @@ export interface DriveStorageBackend {
   listFilesPage(
     volume: DriveVolume,
     path: string,
-    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string },
+    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string; limit?: number },
   ): Promise<{ entries: VolumeEntry[]; next_cursor: string | null }>;
-  readFile(volume: DriveVolume, path: string, range?: string, at?: string): Promise<Response>;
+  readFile(volume: DriveVolume, path: string, range?: string, at?: string, signal?: AbortSignal): Promise<Response>;
   writeFile(
     volume: DriveVolume,
     path: string,
@@ -385,21 +446,43 @@ export interface DriveStorageBackend {
   ): Promise<{ path: string; size: number; version?: string; commit?: VolumeWriteCommit }>;
   writeFiles(
     volume: DriveVolume,
-    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
     opts: { overwrite: boolean },
   ): Promise<VolumeWriteCommit | undefined>;
-  statFile(volume: DriveVolume, path: string, at?: string): Promise<VolumeFileStat>;
+  statFile(volume: DriveVolume, path: string, at?: string, opts?: { signal?: AbortSignal }): Promise<VolumeFileStat>;
   makeFolder(volume: DriveVolume, path: string): Promise<void>;
   moveFile(volume: DriveVolume, src: string, dst: string): Promise<void>;
   removeFile(volume: DriveVolume, path: string, recursive: boolean): Promise<void>;
 
   planUpload(volume: DriveVolume, plan: unknown): Promise<unknown>;
   putUploadBlock(volume: DriveVolume, uploadId: string, sha: string, body: Uint8Array<ArrayBuffer>): Promise<void>;
-  commitUpload(volume: DriveVolume, uploadId: string): Promise<unknown>;
+  commitUpload(volume: DriveVolume, uploadId: string, body?: Record<string, unknown>): Promise<unknown>;
+  cancelUpload(volume: DriveVolume, uploadId: string): Promise<void>;
 
-  listCommits(volume: DriveVolume, limit?: number, opts?: { includeSide?: boolean; before?: string }): Promise<VolumeCommit[]>;
-  getCommit(volume: DriveVolume, commitId: string): Promise<VolumeCommit>;
-  restoreVolume(volume: DriveVolume, to: string): Promise<void>;
+  listCommits(
+    volume: DriveVolume,
+    limit?: number,
+    opts?: { includeSide?: boolean; before?: string; signal?: AbortSignal },
+  ): Promise<VolumeCommit[]>;
+  getCommit(volume: DriveVolume, commitId: string, opts?: { signal?: AbortSignal }): Promise<VolumeCommit>;
+  commitChangedPaths(
+    volume: DriveVolume,
+    to: string,
+    opts?: { pageLimit?: number; maxPages?: number; signal?: AbortSignal },
+  ): Promise<string[]>;
+  commitFirstChangedPaths(
+    volume: DriveVolume,
+    to: string,
+    opts: { limit: number; signal?: AbortSignal },
+  ): Promise<{ paths: string[]; more: boolean }>;
+  changesBetween(
+    volume: DriveVolume,
+    from: string,
+    to: string,
+    opts?: { signal?: AbortSignal; maxPages?: number; eachPage?: <T>(call: () => Promise<T>) => Promise<T> },
+  ): AsyncGenerator<VolumeChange>;
+  restoreVolume(volume: DriveVolume, to: string, said?: VolumeAttribution): Promise<VolumeCommit | undefined>;
+  commitVolume(volume: DriveVolume): Promise<void>;
 
   getMountLimits(): Promise<PlatinumMountLimits>;
   listVolumeMounts(volume: DriveVolume): Promise<VolumeMount[]>;
@@ -417,7 +500,7 @@ export interface DriveStorageBackend {
 export function resolveDriveStorageBackendKind(): DriveStorageBackendKind | null {
   const mode = config.KORTIX_DRIVE_STORAGE_BACKEND ?? 'auto';
   const hasPlatinum = isPlatinumConfigured();
-  const hasObject = Boolean(config.KORTIX_DRIVE_S3_BUCKET.trim());
+  const hasObject = Boolean((config.KORTIX_DRIVE_S3_BUCKET ?? '').trim());
   if (mode === 'platinum') return hasPlatinum ? 'platinum' : null;
   if (mode === 'object') return hasObject ? 'object' : null;
   if (hasPlatinum && hasObject) {

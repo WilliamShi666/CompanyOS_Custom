@@ -97,16 +97,16 @@ export async function forwardToSandbox(
   // Effective upstream port: Platinum opencode(4096) → the in-box agent on 8000.
   // The AUTH/CONTROL guards below (session-visibility gate + /kortix/env block)
   // key on THIS via carriesSessionData(), which covers BOTH 8000 and opencode's
-  // 4096 — Platinum reroutes 4096→8000, Daytona does not, and gating on 8000
-  // alone left the direct-:4096 Daytona path ungated.
+  // 4096 — Platinum reroutes 4096→8000; a pass-through provider (Daytona, since
+  // removed) did not, and gating on 8000 alone left its direct-:4096 path ungated.
   //
   // EVERY TURN-START PREPARATION KEYS ON `upstreamPort` + `remainingPath`, and
   // there is now ONE predicate for all of them (`isTurnStartEnvSync`, built on
   // `isTurnStartRequest`). The previous rule — "env-sync stays on the
-  // client-addressed `port` ON PURPOSE, to behave identically to Daytona" — was
-  // wrong, and it made one request get different preparations on different
-  // providers: Platinum rewrote 4096→8000 so the sync ran, Daytona passed 4096
-  // through so it did not, and a prompt at :4096 got the config convergence and
+  // client-addressed `port` ON PURPOSE, to behave identically on every
+  // provider" — was wrong, and it made one request get different preparations
+  // on different providers: Platinum rewrote 4096→8000 so the sync ran, Daytona
+  // (since removed) passed 4096 through so it did not, and a prompt at :4096 got the config convergence and
   // the undeclared-agent drop but no secret refresh and no grant re-mint.
   // `redirectPrefix`/`X-Forwarded-Prefix` DO still key on the client-addressed
   // `port`, and that one is genuinely on purpose: the prefix must reflect the
@@ -182,9 +182,9 @@ export async function forwardToSandbox(
   // INC-2026-09-15. Before ANY gate reads the body's agent — authorization, the
   // connector gate, the env sync, the token re-mint — an agent this session's
   // project does not declare is removed from the body. Every consumer below
-  // then sees the session's own agent. Sandbox-authored turns included: they
-  // skip the authorization gate, which is exactly why the name must be gone
-  // before the re-mint reads it. See `undeclared-prompt-agent.ts`.
+  // then sees the session's own agent. Sandbox-authored turns included: the
+  // name must be gone before the authorization gate and the re-mint read it.
+  // See `undeclared-prompt-agent.ts`.
   // A client asking the runtime to abort is a stop somebody REQUESTED. Record it on
   // the open turn before the abort is forwarded: the end frame that follows is
   // the same "Aborted" as an abort nobody asked for. A sandbox-authored call is
@@ -224,7 +224,6 @@ export async function forwardToSandbox(
     const guardProjectId = record.projectId;
     const checked = await dropUndeclaredPromptAgent({
       body: requestBody,
-      headers: incomingHeaders,
       projectId: record.projectId,
       sessionId: record.sessionId,
       sandboxId,
@@ -242,8 +241,12 @@ export async function forwardToSandbox(
   // Was `isConnectorGatedTurn`, a byte-identical second copy of the predicate
   // below. One definition: "a USER turn", i.e. `isTurnStartRequest` minus
   // `/summarize`.
-  if (!sandboxAuthored && turnStartEnvSync) {
-    const promptAgent = requestedPromptAgent(requestBody, incomingHeaders);
+  //
+  // Every caller, the box's own credential included: the env sync, the grant
+  // re-mint and the box's mount plan all follow the agent the body names, so a
+  // box runs only an agent the person its token acts for may run.
+  if (turnStartEnvSync) {
+    const promptAgent = requestedPromptAgent(requestBody);
     // Authorization FIRST. The connector gate below reads this agent's manifest,
     // and its refusal names the connectors that agent requires — not something a
     // caller who may not run it should be able to enumerate by asking.

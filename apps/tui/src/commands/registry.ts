@@ -228,7 +228,7 @@ export const COMMANDS = [
     description: 'Pick the model.',
     group: 'selection',
     binding: 'composer.model',
-    needs: 'session',
+    needs: 'project',
   },
   {
     name: 'effort',
@@ -236,14 +236,14 @@ export const COMMANDS = [
     description: 'Pick the thinking effort.',
     group: 'selection',
     binding: 'composer.effort',
-    needs: 'session',
+    needs: 'project',
   },
   {
     name: 'agent',
     description: 'Pick the agent.',
     group: 'selection',
     binding: 'composer.agent',
-    needs: 'session',
+    needs: 'project',
   },
   // — panels —
   {
@@ -290,7 +290,9 @@ export const COMMANDS = [
   {
     name: 'terminal',
     aliases: ['shell'],
-    description: "Open or close a shell in this session's sandbox.",
+    args: '[full]',
+    description:
+      "Open or close a shell in this session's sandbox. `full` takes the whole terminal; Alt+J returns.",
     group: 'view',
     binding: 'panel.terminal',
     needs: 'session',
@@ -446,6 +448,12 @@ export const COMMANDS = [
     needs: 'account',
   },
   // — app —
+  {
+    name: 'computer',
+    description:
+      'Whether this computer serves your private sessions: its files, clipboard and localhost. Connect it.',
+    group: 'app',
+  },
   {
     name: 'status',
     aliases: ['doctor', 'whoami'],

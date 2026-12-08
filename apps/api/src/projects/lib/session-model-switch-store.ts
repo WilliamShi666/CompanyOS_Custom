@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { pickedModelMetadata } from '../../llm-gateway/resolution/session-model-fallback';
 import { buildContinueSessionCommandValues } from '../session-lifecycle/enqueue-commands';
-import { modelChangeNeedsLivePush } from './session-model-change';
+import { canChangeSessionModel, modelChangeNeedsLivePush } from './session-model-change';
 import { mintWireMessageId } from '../wire-message-id';
 
 /** Serialize switches per session, committing the pin and continuation in one transaction. */
@@ -28,6 +28,8 @@ export async function storeSessionModelSwitch(input: {
       }
       return { kind: 'stored', promptId: existing.commandId, model: typeof session.metadata?.model === 'string' ? session.metadata.model : input.model, needsPush: false, deduped: true } as const;
     }
+    const rejection = canChangeSessionModel(session);
+    if (rejection) return { kind: 'rejected', rejection } as const;
     // Bound unattended self-switch loops. Human model writes do not consume this budget.
     if (input.actorSessionId === input.sessionId) {
       const [count] = await tx.select({ count: sql<number>`count(*)::int` }).from(sessionLifecycleCommands)

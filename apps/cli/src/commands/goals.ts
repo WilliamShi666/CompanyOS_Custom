@@ -53,7 +53,7 @@ Owner session:
                       another way (a channel reply); an answer from the
                       Goals page does this by itself.
   transition waiting_on_user --reason "<question>" [--chase-at <iso>]
-                      Ask the assigned user. No turn runs until they answer,
+                      Ask the goal's creator. No turn runs until they answer,
                       or until --chase-at (60 min to 14 days ahead).
   progress [--met c1,c2] [--unmet c3] [--evidence c1=evidence/x.md]
            [--summary "<state of play>"]
@@ -444,7 +444,7 @@ async function transitionGoal(ctx: Ctx, to: string, flags: Flags): Promise<numbe
   if (to === 'verifying') return refuse(flags.json, '', to, ['Run kortix goals verify: the API checks the evidence and starts the verifier.']);
   if (to === 'done') return refuse(flags.json, '', to, ['Only the verifier ends a goal: kortix goals verdict, run in the verifier session.']);
   if (to !== 'active' && to !== 'waiting_on_user') return refuse(flags.json, '', to, [`"${to}" is not a move. Moves: active, waiting_on_user.`]);
-  if (!flags.reason.trim()) return refuse(flags.json, '', to, [to === 'waiting_on_user' ? 'Pass --reason "<the question for the assigned user>".' : 'Pass --reason "<why>": every move is logged.']);
+  if (!flags.reason.trim()) return refuse(flags.json, '', to, [to === 'waiting_on_user' ? 'Pass --reason "<the question for the goal\'s creator>".' : 'Pass --reason "<why>": every move is logged.']);
   const g = await resolveGoal(ctx, 'owner', flags.goal);
   return to === 'active' ? activate(ctx, g, flags) : wait(ctx, g, flags);
 }
@@ -508,7 +508,7 @@ async function wait(ctx: Ctx, g: Goal, flags: Flags): Promise<number> {
   });
   if (!flags.json) {
     process.stdout.write(`${status.ok(`${g.state} → ${next.state}`)}\n`);
-    process.stdout.write(`  ${C.dim}No turn runs until the assigned user answers${flags.chaseAt ? ` or ${flags.chaseAt}` : ''}. End the turn now.${C.reset}\n`);
+    process.stdout.write(`  ${C.dim}No turn runs until the goal's creator answers${flags.chaseAt ? ` or ${flags.chaseAt}` : ''}. End the turn now.${C.reset}\n`);
     return 0;
   }
   return done(true, g.state, next);
@@ -715,7 +715,7 @@ async function checkGoals(ctx: Ctx, flags: Flags): Promise<number> {
     const notes = [
       ...(g.paused_at ? [`paused by a person at ${g.paused_at}`] : []),
       ...(g.blocked_reason ? [`blocked: ${g.blocked_reason}`] : []),
-      ...(g.state === 'waiting_on_user' && g.waiting_on ? [`waiting on the assigned user: ${g.waiting_on}`] : []),
+      ...(g.state === 'waiting_on_user' && g.waiting_on ? [`waiting on the goal's creator: ${g.waiting_on}`] : []),
     ];
     const prev = wakes[g.goal_id] ?? { turn: null, report: '', unchanged: 0 };
     if (flags.enforce && turn && prev.turn === turn) {
@@ -885,7 +885,7 @@ async function goalStatus(ctx: Ctx, ref: string | undefined, flags: Flags): Prom
     const mark = c.verified ? 'verified' : c.reported_met ? 'reported met' : 'open';
     process.stdout.write(`  ${pad(c.id, 4)} ${pad(mark, 13)} ${c.text}${c.evidence ? ` ${C.dim}(${c.evidence})${C.reset}` : ''}\n`);
   }
-  if (g.waiting_on) process.stdout.write(`\n  ${C.dim}Waiting on the assigned user:${C.reset} ${g.waiting_on}${g.chase_at ? ` ${C.dim}(chase ${g.chase_at})${C.reset}` : ''}\n`);
+  if (g.waiting_on) process.stdout.write(`\n  ${C.dim}Waiting on the goal's creator:${C.reset} ${g.waiting_on}${g.chase_at ? ` ${C.dim}(chase ${g.chase_at})${C.reset}` : ''}\n`);
   if (g.summary) process.stdout.write(`\n  ${g.summary}\n`);
   process.stdout.write('\n');
   return 0;

@@ -1,6 +1,6 @@
 'use client';
 
-import { EnvelopeSimpleIcon, MonitorIcon, PlugIcon } from '@phosphor-icons/react';
+import { CreditCardIcon, EnvelopeSimpleIcon, GlobeIcon, MonitorIcon, PhoneIcon, PlugIcon, VaultIcon } from '@phosphor-icons/react';
 import { useState, type ComponentType } from 'react';
 
 import { DingTalk } from '../icons/dingtalk';
@@ -55,23 +55,37 @@ export const NATIVE_MARK: Record<NativeConnectorApp, { Mark: ComponentType<{ cla
   dingtalk: { Mark: DingTalk, brand: true },
   wecom: { Mark: WeCom, brand: true },
   email: { Mark: EnvelopeSimpleIcon, brand: false },
+  phone: { Mark: PhoneIcon, brand: false },
   computer: { Mark: MonitorIcon, brand: false },
+  vault: { Mark: VaultIcon, brand: false },
+  payments: { Mark: CreditCardIcon, brand: false },
+  browser: { Mark: GlobeIcon, brand: false },
 };
 
-/** The tile a mark sits on: the channel banner's (background, hairline border). */
+/**
+ * The tile a mark sits on: the channel banner's (background, hairline border).
+ * `bare` drops the tile: no fill, no border, and the mark fills the box.
+ */
 function MarkTile({
   size,
+  bare,
   className,
   children,
 }: {
   size: ConnectorLogoSize;
+  bare?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <span
       aria-hidden
-      className={cn('bg-background flex shrink-0 items-center justify-center border', TILE[size], className)}
+      className={cn(
+        'flex shrink-0 items-center justify-center',
+        !bare && 'bg-background border',
+        TILE[size],
+        className,
+      )}
     >
       {children}
     </span>
@@ -88,14 +102,20 @@ function MarkTile({
  * shape is the edge. In the dark theme it sits on a light tile (`DARK_LOGO_TILE`).
  * A URL that fails to load latches per URL (a swapped URL gets a fresh try)
  * and shows the neutral fallback, so "missing" and "broken" look identical.
+ *
+ * `bare` draws the logo alone, with no tile behind it in either theme: the
+ * mark or image fills the box with no inset. For a row whose own surface is
+ * the ground (the colleague access card).
  */
 export function ConnectorLogo({
   source,
   size = 'lg',
+  bare = false,
   className,
 }: {
   source: ConnectorLogoSource;
   size?: ConnectorLogoSize;
+  bare?: boolean;
   className?: string;
 }) {
   const logo = resolveConnectorLogo(source);
@@ -103,14 +123,14 @@ export function ConnectorLogo({
   if (logo.kind === 'native') {
     const { Mark, brand } = NATIVE_MARK[logo.app];
     return (
-      <MarkTile size={size} className={className}>
-        <Mark className={cn('shrink-0', MARK[size], !brand && 'text-muted-foreground')} />
+      <MarkTile size={size} bare={bare} className={className}>
+        <Mark className={cn('shrink-0', bare ? 'size-full' : MARK[size], !brand && 'text-muted-foreground')} />
       </MarkTile>
     );
   }
   if (logo.kind === 'none' || failedUrl === logo.src) {
     return (
-      <MarkTile size={size} className={className}>
+      <MarkTile size={size} bare={bare} className={className}>
         <PlugIcon className={cn('text-muted-foreground shrink-0', MARK[size])} />
       </MarkTile>
     );
@@ -118,7 +138,12 @@ export function ConnectorLogo({
   return (
     <span
       aria-hidden
-      className={cn('flex shrink-0 items-center justify-center overflow-hidden', TILE[size], DARK_LOGO_TILE, className)}
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden',
+        TILE[size],
+        !bare && DARK_LOGO_TILE,
+        className,
+      )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- third-party logos on arbitrary hosts; the Next loader adds nothing */}
       <img
@@ -128,7 +153,7 @@ export function ConnectorLogo({
         decoding="async"
         referrerPolicy="no-referrer"
         draggable={false}
-        className={cn('size-full object-contain select-none', TILE[size], DARK_LOGO_INSET[size])}
+        className={cn('size-full object-contain select-none', !bare && TILE[size], !bare && DARK_LOGO_INSET[size])}
         onError={() => setFailedUrl(logo.src)}
       />
     </span>

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# Kortix sandbox image — the base Daytona snapshot for every project
-# session. Bakes:
+# Kortix sandbox image — the reference base layout for every project
+# session's snapshot. Bakes:
 #   - git + ca-certificates + curl  (project repo materialization)
 #   - uv + uv-managed Python       (Python tools resolve dependencies per command)
 #   - pnpm + Node.js + npm         (pinned runtime toolchain)
@@ -23,9 +23,6 @@
 #
 # Build from the repo root:
 #   docker build -f apps/sandbox/Dockerfile -t kortix/kortix-sandbox:dev .
-#
-# To register with Daytona, push to a registry then point the snapshot
-# at the resulting image:tag.
 
 # ─── Stage 1: build the agent binary ────────────────────────────────────
 

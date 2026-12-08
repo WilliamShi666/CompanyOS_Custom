@@ -21,7 +21,11 @@ interface AudienceGrant {
 }
 
 /** One shared account's grants, resolved for one person and, optionally, the
- *  calling session's agent (its service account). The person wins. */
+ *  calling session's agent (its service account). A grant to the agent wins:
+ *  it reaches every session of that agent, shared ones included, while the
+ *  person's own grant reaches only a private session. Answering `in` when both
+ *  are named refused the account in a shared session of the very agent it was
+ *  shared with (`connector_not_shared`). */
 export function audienceReachOf(
   grants: readonly AudienceGrant[] | undefined,
   userId: string | null,
@@ -30,10 +34,10 @@ export function audienceReachOf(
 ): ConnectionAudienceReach {
   if (!grants || grants.length === 0) return 'open';
   if (grants.some((grant) => grant.principalType === 'project')) return 'open';
-  if (userId && grants.some((grant) => iamAuthorize.objectGrantReaches(grant, userId, groupIds))) return 'in';
   if (agentId && grants.some((grant) => grant.principalType === 'service_account' && grant.principalId === agentId)) {
     return 'agent';
   }
+  if (userId && grants.some((grant) => iamAuthorize.objectGrantReaches(grant, userId, groupIds))) return 'in';
   return 'out';
 }
 

@@ -102,7 +102,14 @@ const LAYER: Record<string, number> = {
 
 const KNOWN_UPWARD: string[] = [
   'access/access/agent-principals.ts -> customize/sections/view/agent-editor-catalog.ts',
+  // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
+  // and Workspace settings › Git; it composes the workspace repository picker.
+  'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',
+  'customize/sections/view/git-view.tsx -> workspace/git/git-destination-fields.tsx',
+  'customize/sections/view/git-view.tsx -> workspace/git/git-destination.ts',
+  'customize/sections/view/git-view.tsx -> workspace/git/github-app-repository-fields.tsx',
+  'customize/sections/view/git-view.tsx -> workspace/git/migrate-git-dialog.tsx',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/hooks/use-review-items.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/map.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/review-actions.ts',
@@ -115,10 +122,7 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
-  'customize/triggers/schedule-view.tsx -> workspace/projects/onboarding/app-logo.tsx',
-  'customize/triggers/schedule/event-apps-strip.tsx -> workspace/projects/onboarding/app-logo.tsx',
   'customize/triggers/schedule/use-event-app-connect.ts -> workspace/projects/onboarding/connect-app.ts',
-  'customize/triggers/schedule/when-event.tsx -> workspace/projects/onboarding/app-logo.tsx',
   // The workspace settings route resolves the admin sections it opens.
   'internal/account-hub/workspace-settings-route.ts -> customize/project-settings/project-admin-sections.ts',
   'internal/auth/auth-consent.tsx -> markdown/copy-button.tsx',

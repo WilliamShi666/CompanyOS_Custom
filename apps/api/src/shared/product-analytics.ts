@@ -12,6 +12,11 @@
  *   email, a prompt, a file or anything a customer typed.
  * - Off unless POSTHOG_PROJECT_KEY is set: self-host, tests and local runs send
  *   nothing. Never throws, never awaits on a request path.
+ * - Prod sends to the production project; dev and staging send to the dev
+ *   project in a separate PostHog organization (decision 2026-12-07,
+ *   `@kortix/shared/posthog-projects`). A key that belongs to the other
+ *   project turns events off and logs an error, so a copied secret cannot put
+ *   dev data into production.
  * - Events that two code paths can both report (a subscription activated by
  *   checkout and by its first invoice) carry `dedupeKey`. It becomes a fixed
  *   event uuid, and PostHog keeps one event per uuid.
@@ -23,6 +28,7 @@
 import { createHash } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
+import { type PostHogEnvironment, posthogKeyAllowed } from '@kortix/shared/posthog-projects';
 import { PostHog } from 'posthog-node';
 
 import { config } from '../config';
@@ -42,13 +48,19 @@ export type ProductEvent =
    * (invited | self_serve) once.
    */
   | 'user_signed_up'
+  /** An account and its owner were persisted. Once per account, not per signup or invited join. */
+  | 'account_created'
   /** A CLI or device login completed. `method`. */
   | 'user_logged_in'
   /** A project was created. `origin`: blank | template | github_import (`marketplace` until 2026-11-20). */
   | 'project_created'
   /** A person created a session (not a trigger, channel or agent). `source`. */
   | 'session_created'
-  /** A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`. */
+  /**
+   * A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`.
+   * Since 2026-12-07 also the boot's step timings (`path`, `settings_ms` … `ready_seen_ms`, projects/speed/session-timings.ts
+   * `START_STEPS`). Sent once the box reported its boot, at most a minute after the runtime answered, timestamped at the answer.
+   */
   | 'session_started'
   /** A person restarted a session. `provider`. */
   | 'session_restarted'
@@ -58,6 +70,12 @@ export type ProductEvent =
   | 'prompt_sent'
   /** An agent turn ended. `status`: ok | error | aborted, `end_reason`, `duration_ms`. */
   | 'turn_completed'
+  /**
+   * A prompt's reply started: the time from Enter to the first visible output, in steps (`client_send_ms` …
+   * `client_visible_ms`, projects/speed/session-timings.ts `PROMPT_STEPS`), plus `client`, `path`, `source`, `model`,
+   * `provider`. One per prompt of a person's session, timestamped when the prompt arrived; sent when the turn ends.
+   */
+  | 'reply_started'
   /** A composer dictation was transcribed. `seconds`, `latency_ms`, `bytes`, `surface`: web | desktop | mobile | other, `heard`: words came back. Never the text. */
   | 'dictation_transcribed'
   // Setup and adoption
@@ -69,16 +87,31 @@ export type ProductEvent =
   | 'provider_verified'
   /** A person switched a session's model. `from`, `to`. */
   | 'model_changed'
-  /** A connector was added to a project. `provider`, `slug` (the app, e.g. gmail). */
+  /** A connector was added through the API. `provider`, `app` (catalog app, e.g. gmail), `actor`. */
   | 'connector_added'
-  /** A connector finished connecting. `slug`, `method`: credential | oauth. */
+  /** A connector finished connecting. `method`: credential | oauth | oauth2_client, `provider`, `app`, `actor`. */
   | 'connector_connected'
-  /** A trigger was created. */
+  /** A trigger appeared. `type`, `via`: api | manifest (a kortix.yaml sync), `actor`. Once per workspace and trigger. */
   | 'trigger_created'
   /** A trigger fired. `fire_source`: manual | cron | webhook, `deduped`. */
   | 'trigger_fired'
   /** An app was deployed. `app_kind`, `hosting_provider`. */
   | 'app_deployed'
+  /** Files were published as an artifact. `type`: doc | html, `kind`, `visibility`, `via`: new_files | existing_path, `actor`. */
+  | 'artifact_published'
+  /** An artifact reached more people. `from`, `to` (visibility), `people_added`, `actor`. */
+  | 'artifact_shared'
+  /** A person other than its creator opened an artifact. `type`, `kind`, `visibility`, `by_agent`. Once per person, artifact and UTC day. */
+  | 'artifact_viewed'
+  // One summary per workspace and UTC day, from the database (analytics/usage-daily.ts): every path counts.
+  /** Trigger runs of one `kind` (cron, reminder, webhook, …): `runs`, `succeeded`, `failed`, `not_started`, `skipped`, `no_credits`, `no_model`; `enabled` on the latest day. */
+  | 'trigger_usage_daily'
+  /** Connector calls and adds of one `provider` and `app`: `calls`, `ok`, `denied`, `error`, `approval`, `added`; `installed` on the latest day. */
+  | 'connector_usage_daily'
+  /** App deploys: `deploys`, `ready`, `failed`, `by_agent`, `by_person`, `apps_created`; `apps`, `apps_running` on the latest day. */
+  | 'app_usage_daily'
+  /** Artifacts: `published`, `by_agent`, `docs`, `pages`, `visibility_changes`; `artifacts`, `shared`, `public` on the latest day. */
+  | 'artifact_usage_daily'
   /** A project feature flag was toggled. `key`, `enabled`. */
   | 'feature_flag_toggled'
   /** A person joined a workspace someone else created. `via`: invite | auto_claim | direct_add | project_invite | access_request, `role`. */
@@ -94,6 +127,8 @@ export type ProductEvent =
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'
+  /** A paying plan's monthly amount was raised and its prorated charge was paid. `charged_usd`, `monthly_usd` (the new amount), `store`. */
+  | 'plan_raised'
   // Guided setup (/setup.md), reported by the CLI through POST /v1/cli/setup-events (cli/setup-events.ts).
   // Every one carries `setup_id` (one run), `agent` (the coding agent running the guide) and `cli_version`.
   /** `kortix plan`, the guide's step 1. `has_workspace`, `has_manifest`. Once per setup_id. */
@@ -117,15 +152,33 @@ export interface ProductEventInput {
   dedupeKey?: string;
   /** Person properties PostHog sets only when the person has none yet (`$set_once`). */
   personPropertiesOnce?: Record<string, string>;
+  /** When it happened, for an event sent later (a daily summary). Default: now. */
+  timestamp?: Date;
 }
 
 // replica-local: one client per process, created on first use.
 let client: PostHog | null | undefined;
 
+/**
+ * The `environment` every event carries, in the web client's names. A local
+ * stack runs as INTERNAL_KORTIX_ENV=dev; `local` keeps it out of dev's numbers.
+ */
+function analyticsEnvironment(): PostHogEnvironment {
+  if (config.KORTIX_LOCAL_DEV) return 'local';
+  return config.INTERNAL_KORTIX_ENV === 'prod' ? 'production' : config.INTERNAL_KORTIX_ENV;
+}
+
 function analyticsClient(): PostHog | null {
   if (client !== undefined) return client;
-  client = config.POSTHOG_PROJECT_KEY
-    ? new PostHog(config.POSTHOG_PROJECT_KEY, {
+  const key = config.POSTHOG_PROJECT_KEY;
+  const environment = analyticsEnvironment();
+  if (key && !posthogKeyAllowed(environment, key)) {
+    logger.error('[product-analytics] POSTHOG_PROJECT_KEY belongs to the other PostHog project; events are off', {
+      environment,
+    });
+  }
+  client = key && posthogKeyAllowed(environment, key)
+    ? new PostHog(key, {
         host: config.POSTHOG_HOST,
         flushAt: 20,
         flushInterval: 10_000,
@@ -207,16 +260,11 @@ export function captureProductEvent(input: ProductEventInput): void {
       distinctId: input.userId,
       event: input.event,
       uuid: input.dedupeKey ? stableEventUuid(`${input.event}:${input.dedupeKey}`) : undefined,
+      ...(input.timestamp ? { timestamp: input.timestamp } : {}),
       properties: {
         ...input.properties,
         account_id: input.accountId,
-        // A local stack runs as INTERNAL_KORTIX_ENV=dev; keep it out of dev's numbers.
-        // The web client's names: `production`, `staging`, `dev`, `local`.
-        environment: config.KORTIX_LOCAL_DEV
-          ? 'local'
-          : config.INTERNAL_KORTIX_ENV === 'prod'
-            ? 'production'
-            : config.INTERNAL_KORTIX_ENV,
+        environment: analyticsEnvironment(),
         $lib_custom: 'kortix-api',
         ...(input.personPropertiesOnce ? { $set_once: input.personPropertiesOnce } : {}),
       },
@@ -228,6 +276,17 @@ export function captureProductEvent(input: ProductEventInput): void {
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/** True where events are sent (POSTHOG_PROJECT_KEY is set): a job that only reports can skip its reads. */
+export function productAnalyticsEnabled(): boolean {
+  return analyticsClient() !== null;
+}
+
+/** Send what is queued now, for a job that queued a batch. Never throws. */
+export async function flushProductAnalytics(): Promise<void> {
+  if (!client) return;
+  await client.flush().catch(() => {});
 }
 
 /** Send what is queued. Called once by the shutdown sequence. */

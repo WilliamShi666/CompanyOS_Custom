@@ -199,6 +199,8 @@ export function PptxRenderer({
         className="h-full flex-none"
         style={{
           width: stageScale < 1 ? PPTX_DESKTOP_STAGE_WIDTH : '100%',
+          // Taller by the same factor, so the scaled stage still fills the pane's height.
+          height: stageScale < 1 ? `${100 / stageScale}%` : undefined,
           transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
         }}
       >

@@ -14,6 +14,7 @@ import { parseVolumeWriteCommit, type VolumeWriteCommit } from './volume-commit'
 import {
   assertDriveWritable,
   bustVolumeListCache,
+  DriveHeadMovedError,
   type DriveStorageBackend,
   DriveStorageError,
   type DriveVolume,
@@ -33,13 +34,20 @@ import {
   type SandboxVolumeMount,
   SHARED_UPLOAD_ID,
   SHARED_UPLOADS_DIR,
+  VOLUME_DIFF_MAX_PAGES,
+  VOLUME_DIFF_PAGE_LIMIT,
+  type VolumeAttribution,
+  type VolumeChange,
   type VolumeCommit,
   type VolumeEntry,
   type VolumeFileStat,
   type VolumeInfo,
   type VolumeMount,
+  type VolumeRetention,
+  type VolumeType,
 } from './storage-backend';
 
+const CALL_TIMEOUT_MS = 20_000;
 const FILE_TIMEOUT_MS = 5 * 60_000;
 const RESENDS = 3;
 const SHARED_UPLOAD_TTL_MS = 6 * 60 * 60_000;
@@ -52,6 +60,29 @@ const SHARED_UPLOAD_SWEEP_EVERY_MS = 10 * 60_000;
 
 const PLATINUM_LIMITS_TTL_MS = 10 * 60_000;
 const PLATINUM_LIMITS_RETRY_MS = 30_000;
+
+const within = (ms: number, signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+
+const ID_PARENTS = new Set(['volumes', 'sandboxes', 'upload', 'blocks', 'commits']);
+
+function platinumRoute(method: string, path: string): string {
+  const segments = (path.split('?')[0] ?? '').split('/');
+  const route = segments.map((segment, i) => (i > 0 && ID_PARENTS.has(segments[i - 1]!) && segment !== 'limits' ? ':id' : segment));
+  return `${method} ${route.join('/')}`;
+}
+
+function isTransportFailure(err: unknown, signal: AbortSignal | null | undefined): boolean {
+  if (signal?.aborted) return true;
+  const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
+  if (name === 'TimeoutError' || name === 'AbortError') return true;
+  return typeof code === 'string' && !code.startsWith('ERR_INVALID');
+}
+
+function logPlatinumRefusal(method: string, path: string, status: number, code: string | undefined): void {
+  const route = platinumRoute(method, path);
+  const { log, suppressed } = logWindowDecision(`refusal ${status} ${route}`, Date.now());
+  if (log) logger.error('[drives] Platinum refused a call', { status, code: code ?? null, route, suppressed });
+}
 
 function fileTooLarge(body: PlatinumRefusal): DriveStorageError {
   const detail = limitDetail('file_bytes', body);
@@ -162,11 +193,12 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     const method = (init.method ?? 'GET').toUpperCase();
     if (volume && method !== 'GET' && !/\/files\/upload\/[^/]+\/blocks\//.test(path)) await assertDriveWritable(volume);
     const origin = volume ? volumeOrigin(volume) : undefined;
+    const resendable = !(init.body instanceof ReadableStream);
     let res: Response;
     try {
       res = await platinumFetch(path, init, origin);
       for (const delay of [2_000, 3_000]) {
-        if (res.status !== 503 || init.signal?.aborted) break;
+        if (res.status !== 503 || !resendable || init.signal?.aborted) break;
         if (method !== 'GET') {
           const head = await res.clone().json().catch(() => ({}) as { code?: string });
           if (head.code !== 'unavailable') break;
@@ -177,7 +209,7 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
         res = await platinumFetch(path, init, origin);
       }
       for (let attempt = 0; attempt < RESENDS; attempt++) {
-        if (res.status !== 429 || init.signal?.aborted) break;
+        if (res.status !== 429 || !resendable || init.signal?.aborted) break;
         const wait = Math.min(5, retryAfterSeconds(res.headers.get('retry-after'))) * 1_000;
         const head = await res.clone().json().catch(() => ({}) as { code?: string });
         const code = (head as { code?: string }).code;
@@ -189,6 +221,7 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
       }
     } catch (err) {
       if (volume && method !== 'GET') bustVolumeListCache(volume.name);
+      if (!isTransportFailure(err, init.signal)) throw err;
       const { log, suppressed } = logWindowDecision(callLogKey(init.method ?? 'GET', path), Date.now());
       if (log) logger.warn(`[drives] ${init.method ?? 'GET'} ${path} failed:`, { error: err instanceof Error ? err.message : String(err), suppressed });
       throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
@@ -211,10 +244,11 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
         throw new DriveStorageError(404, code === 'volume_not_found' ? 'Drive not found' : 'File or folder not found', code);
       case 403:
         if (code === 'quota_exceeded') throw quotaExceeded(refusal, path);
-        logger.warn(`[drives] ${init.method ?? 'GET'} ${path} -> 403 ${text.slice(0, 300)}`);
+        logPlatinumRefusal(method, path, res.status, code);
         throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', code);
       case 409:
         if (code === 'volume_busy') throw new DriveStorageError(409, 'The drive is attached to a running session', code);
+        if (code === 'head_moved') throw new DriveHeadMovedError(refusal.merge_pending === true);
         if (code === 'not_a_directory') throw new DriveStorageError(409, 'That path is a file, not a folder', code);
         if (code === 'read_point_gone') throw new DriveStorageError(404, 'That version is no longer available', code);
         if (code === 'sharedfs_writers_full') {
@@ -246,7 +280,8 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
           retryAfterSeconds(res.headers.get('retry-after')),
         );
       default:
-        logger.warn(`[drives] ${init.method ?? 'GET'} ${path} -> ${res.status} ${text.slice(0, 300)}`);
+        if (res.status === 401 || res.status === 500) logPlatinumRefusal(method, path, res.status, code);
+        else logger.warn(`[drives] ${init.method ?? 'GET'} ${path} -> ${res.status} ${text.slice(0, 300)}`);
         throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', code);
     }
   }
@@ -289,7 +324,11 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     return info;
   }
 
-  async openVolume(volume: DriveVolume, signal?: AbortSignal, opts: { preferShared?: boolean } = {}): Promise<VolumeInfo> {
+  async openVolume(
+    volume: DriveVolume,
+    signal?: AbortSignal,
+    opts: { preferShared?: boolean; create?: { type?: VolumeType } } = {},
+  ): Promise<VolumeInfo> {
     if (opts.preferShared) {
       const created = await this.createSharedDriveVolume(volume, signal);
       if (created) return created;
@@ -297,7 +336,7 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     try {
       const info = await this.callJson<VolumeInfo & { region?: string }>(volume, v(volume), {
         method: 'PUT',
-        body: JSON.stringify({ sync_mode: 'drive' }),
+        body: JSON.stringify({ sync_mode: 'drive', ...opts.create }),
         ...(signal ? { signal } : {}),
       });
       assertOwnRegion(volume, info);
@@ -309,6 +348,14 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
       }
       throw err;
     }
+  }
+
+  async setRetention(volume: DriveVolume, retention: VolumeRetention, signal?: AbortSignal): Promise<VolumeInfo> {
+    return this.callJson<VolumeInfo>(volume, v(volume), {
+      method: 'PATCH',
+      body: JSON.stringify({ retention }),
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async getVolume(volume: DriveVolume, signal?: AbortSignal): Promise<VolumeInfo> {
@@ -367,9 +414,9 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
   async listFilesPage(
     volume: DriveVolume,
     path: string,
-    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string },
+    opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string; limit?: number },
   ): Promise<{ entries: VolumeEntry[]; next_cursor: string | null }> {
-    const q = new URLSearchParams({ path, recursive: String(opts.recursive), limit: '5000' });
+    const q = new URLSearchParams({ path, recursive: String(opts.recursive), limit: String(opts.limit ?? 5000) });
     if (opts.cursor) q.set('cursor', opts.cursor);
     if (opts.at) q.set('at', opts.at);
     const r = await this.callJson<{ entries: VolumeEntry[]; next_cursor?: string | null }>(
@@ -380,13 +427,14 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     return { entries: r.entries ?? [], next_cursor: r.next_cursor ?? null };
   }
 
-  async readFile(volume: DriveVolume, path: string, range?: string, at?: string): Promise<Response> {
+  async readFile(volume: DriveVolume, path: string, range?: string, at?: string, signal?: AbortSignal): Promise<Response> {
     const q = new URLSearchParams({ path, ...(at ? { at } : {}) });
+    const timeout = AbortSignal.timeout(FILE_TIMEOUT_MS);
     return this.call(
       volume,
       `${v(volume)}/files/content?${q}`,
       {
-        signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: range ? { Range: range } : {},
       },
       true,
@@ -416,9 +464,9 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     };
   }
 
-  async statFile(volume: DriveVolume, path: string, at?: string): Promise<VolumeFileStat> {
+  async statFile(volume: DriveVolume, path: string, at?: string, opts: { signal?: AbortSignal } = {}): Promise<VolumeFileStat> {
     const q = new URLSearchParams({ path, ...(at ? { at } : {}) });
-    const r = await this.callJson<VolumeFileStat>(volume, `${v(volume)}/files/stat?${q}`, { signal: AbortSignal.timeout(30_000) });
+    const r = await this.callJson<VolumeFileStat>(volume, `${v(volume)}/files/stat?${q}`, { signal: within(30_000, opts.signal) });
     return {
       path: r.path,
       type: r.type,
@@ -454,11 +502,19 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     });
   }
 
-  async commitUpload(volume: DriveVolume, uploadId: string): Promise<unknown> {
+  async commitUpload(volume: DriveVolume, uploadId: string, body?: Record<string, unknown>): Promise<unknown> {
     if (isSharedUploadId(uploadId)) return this.commitSharedUpload(volume, uploadId);
     return this.callJson<unknown>(volume, `${v(volume)}/files/upload/${encodeURIComponent(uploadId)}/commit`, {
       method: 'POST',
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
+    });
+  }
+
+  async cancelUpload(volume: DriveVolume, uploadId: string): Promise<void> {
+    await this.call(volume, `${v(volume)}/files/upload/${encodeURIComponent(uploadId)}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(30_000),
     });
   }
 
@@ -567,7 +623,7 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
 
   async writeFiles(
     volume: DriveVolume,
-    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
     opts: { overwrite: boolean },
   ): Promise<VolumeWriteCommit | undefined> {
     if (!files.length) return;
@@ -581,7 +637,7 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
         blocks.set(sha, block);
         shas.push(sha);
       }
-      return { path: f.path, size: f.bytes.byteLength, blocks: shas };
+      return { path: f.path, size: f.bytes.byteLength, blocks: shas, ...(f.mode !== undefined ? { mode: f.mode } : {}) };
     });
     let plan: { upload_id: string; missing?: string[] };
     try {
@@ -603,12 +659,14 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
 
   private async writeSharedFiles(
     volume: DriveVolume,
-    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+    files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
     opts: { overwrite: boolean },
   ): Promise<undefined> {
     for (let i = 0; i < files.length; i += SHARED_WRITE_CONCURRENCY) {
       await Promise.all(
-        files.slice(i, i + SHARED_WRITE_CONCURRENCY).map((f) => this.writeFile(volume, f.path, f.bytes, { overwrite: opts.overwrite })),
+        files.slice(i, i + SHARED_WRITE_CONCURRENCY).map((f) =>
+          this.writeFile(volume, f.path, f.bytes, { overwrite: opts.overwrite, ...(f.mode !== undefined ? { mode: f.mode } : {}) }),
+        ),
       );
     }
     return undefined;
@@ -640,18 +698,101 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     await this.call(volume, `${v(volume)}/files?${q}`, { method: 'DELETE', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
   }
 
-  async listCommits(volume: DriveVolume, limit = 100, opts: { includeSide?: boolean; before?: string } = {}): Promise<VolumeCommit[]> {
+  async listCommits(
+    volume: DriveVolume,
+    limit = 100,
+    opts: { includeSide?: boolean; before?: string; signal?: AbortSignal } = {},
+  ): Promise<VolumeCommit[]> {
     const query = new URLSearchParams({
       limit: String(limit),
       ...(opts.includeSide ? { include_side: 'true' } : {}),
       ...(opts.before ? { before: opts.before } : {}),
     });
-    const r = await this.callJson<{ commits: VolumeCommit[] }>(volume, `${v(volume)}/commits?${query}`);
+    const r = await this.callJson<{ commits: VolumeCommit[] }>(
+      volume,
+      `${v(volume)}/commits?${query}`,
+      opts.signal ? { signal: within(CALL_TIMEOUT_MS, opts.signal) } : {},
+    );
     return r.commits ?? [];
   }
 
-  async getCommit(volume: DriveVolume, commitId: string): Promise<VolumeCommit> {
-    return this.callJson<VolumeCommit>(volume, `${v(volume)}/commits/${encodeURIComponent(commitId)}`);
+  async getCommit(volume: DriveVolume, commitId: string, opts: { signal?: AbortSignal } = {}): Promise<VolumeCommit> {
+    return this.callJson<VolumeCommit>(
+      volume,
+      `${v(volume)}/commits/${encodeURIComponent(commitId)}`,
+      opts.signal ? { signal: within(CALL_TIMEOUT_MS, opts.signal) } : {},
+    );
+  }
+
+  async commitChangedPaths(
+    volume: DriveVolume,
+    to: string,
+    opts: { pageLimit?: number; maxPages?: number; signal?: AbortSignal } = {},
+  ): Promise<string[]> {
+    const [pageLimit, maxPages] = [opts.pageLimit ?? VOLUME_DIFF_PAGE_LIMIT, opts.maxPages ?? VOLUME_DIFF_MAX_PAGES];
+    const paths = new Set<string>();
+    let cursor: string | null = null;
+    for (let page = 0; page < maxPages; page++) {
+      const q = new URLSearchParams({ to, limit: String(pageLimit), ...(cursor ? { cursor } : {}) });
+      const r = await this.callJson<{ changes?: Array<{ path: string; old_path?: string | null }>; next_cursor?: string | null }>(
+        volume,
+        `${v(volume)}/diff?${q}`,
+        { signal: within(30_000, opts.signal) },
+      );
+      for (const change of r.changes ?? []) {
+        for (const path of [change.path, change.old_path]) if (path) paths.add(path.replace(/^\/+/, ''));
+      }
+      cursor = r.next_cursor ?? null;
+      if (!cursor) return [...paths];
+    }
+    throw new DriveStorageError(503, `The changes of commit ${to} fill more than ${maxPages} pages of ${pageLimit}`, 'diff_too_large');
+  }
+
+  async commitFirstChangedPaths(
+    volume: DriveVolume,
+    to: string,
+    opts: { limit: number; signal?: AbortSignal },
+  ): Promise<{ paths: string[]; more: boolean }> {
+    const q = new URLSearchParams({ to, limit: String(opts.limit) });
+    const r = await this.callJson<{ changes?: Array<{ path: string; old_path?: string | null }>; next_cursor?: string | null }>(
+      volume,
+      `${v(volume)}/diff?${q}`,
+      { signal: within(30_000, opts.signal) },
+    );
+    const paths = new Set<string>();
+    for (const change of r.changes ?? []) {
+      for (const path of [change.path, change.old_path]) if (path) paths.add(path.replace(/^\/+/, ''));
+    }
+    return { paths: [...paths], more: !!r.next_cursor };
+  }
+
+  async *changesBetween(
+    volume: DriveVolume,
+    from: string,
+    to: string,
+    opts: { signal?: AbortSignal; maxPages?: number; eachPage?: <T>(call: () => Promise<T>) => Promise<T> } = {},
+  ): AsyncGenerator<VolumeChange> {
+    const maxPages = opts.maxPages ?? VOLUME_DIFF_MAX_PAGES;
+    const eachPage: <T>(call: () => Promise<T>) => Promise<T> = opts.eachPage ?? ((call) => call());
+    const strip = (path: string) => path.replace(/^\/+/, '');
+    let cursor: string | null = null;
+    for (let page = 0; page < maxPages; page++) {
+      if (page > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const q = new URLSearchParams({ from, to, limit: String(VOLUME_DIFF_PAGE_LIMIT), ...(cursor ? { cursor } : {}) });
+      const r = await eachPage(() =>
+        this.callJson<{ changes?: VolumeChange[]; next_cursor?: string | null }>(
+          volume,
+          `${v(volume)}/diff?${q}`,
+          { signal: within(30_000, opts.signal) },
+        ),
+      );
+      for (const change of r.changes ?? []) {
+        yield { ...change, path: strip(change.path), old_path: change.old_path ? strip(change.old_path) : null, before: change.before ?? null, after: change.after ?? null };
+      }
+      cursor = r.next_cursor ?? null;
+      if (!cursor) return;
+    }
+    throw new DriveStorageError(503, `The changes between ${from} and ${to} fill more than ${maxPages} pages of ${VOLUME_DIFF_PAGE_LIMIT}`, 'diff_too_large');
   }
 
   async listVolumeMounts(volume: DriveVolume): Promise<VolumeMount[]> {
@@ -665,8 +806,15 @@ export class PlatinumDriveStorageBackend implements DriveStorageBackend {
     }));
   }
 
-  async restoreVolume(volume: DriveVolume, to: string): Promise<void> {
-    await this.call(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to }) });
+  async restoreVolume(volume: DriveVolume, to: string, said?: VolumeAttribution): Promise<VolumeCommit | undefined> {
+    const res = await this.call(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to, ...said }) });
+    const body = (await res.json().catch(() => null)) as Partial<VolumeCommit> | null;
+    return body && typeof body.id === 'string' && body.id ? (body as VolumeCommit) : undefined;
+  }
+
+  /** Take a commit now (`POST /v1/volumes/:v/commit`). */
+  async commitVolume(volume: DriveVolume): Promise<void> {
+    await this.call(volume, `${v(volume)}/commit`, { method: 'POST', body: '{}' });
   }
 
   async getMountLimits(): Promise<PlatinumMountLimits> {

@@ -675,6 +675,7 @@ export async function handleDingTalkMessageEvent(
     dingtalkPort,
     {
       target,
+      senderTrust: 'untrusted',
       keys: {
         followUp: `dingtalk:${install.appKey}:${event.id}`,
         create: `dingtalk:create:${install.appKey}:${event.id}`,

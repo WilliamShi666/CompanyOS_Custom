@@ -103,7 +103,7 @@ export const FAQ = [
   },
   {
     q: 'Does it work with my existing repository?',
-    a: 'Yes. It reads how your repository builds and tests and writes an environment the agents use. Everything it adds is files in your repository, kortix.yaml first, so you review it like any other change.',
+    a: 'Yes. It reads how your repository builds and tests and writes an environment the agents use. Everything it adds is files in the workspace\'s own repository, kortix.yaml first, so you review it like any other change.',
   },
   {
     q: 'Which coding agents and models does it work with?',

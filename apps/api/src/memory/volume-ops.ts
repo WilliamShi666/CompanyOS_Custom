@@ -5,8 +5,10 @@
  */
 import { assertDriveFilesFit, forgetDriveUsage } from '../drives/limits';
 import { noteDriveWrite } from '../drives/conflicts';
+import { logger } from '../lib/logger';
 import { type DriveRow, readDriveVolume, writeDriveVolume } from '../drives/service';
 import {
+  commitVolume,
   DriveStorageError,
   driveStorageAvailable,
   isKortixInternalPath,
@@ -25,6 +27,15 @@ export interface FileRead {
   text: string;
   /** The version a conditional write names (`If-Match`). */
   etag: string | null;
+}
+
+/**
+ * Each save is a page version: page history reads Drive commits, and a shared
+ * volume commits on its own only every 10 minutes. The write already holds; a
+ * failed commit only delays its version to the next automatic commit.
+ */
+async function commitSave(volume: Parameters<typeof commitVolume>[0]): Promise<void> {
+  await commitVolume(volume).catch((error) => logger.warn('[memory] commit after save failed', { error: String(error) }));
 }
 
 /** The Drive operations memory uses, one object so a unit test swaps in a fake volume. */
@@ -76,12 +87,18 @@ const driveOps: VolumeOps = {
     const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
     // The project's Files limits hold for Memory as for any upload (drives/limits.ts).
     await assertDriveFilesFit(drive, [{ path, bytes: bytes.byteLength }], { overwrite: opts.overwrite });
-    await writeDriveVolume(drive, (volume) => writeVolumeFile(volume, path, bytes, opts));
+    await writeDriveVolume(drive, async (volume) => {
+      await writeVolumeFile(volume, path, bytes, opts);
+      await commitSave(volume);
+    });
     noteDriveWrite(drive.driveId);
     forgetDriveUsage(drive.platinumVolumeName);
   },
   remove: async (drive, path) => {
-    await writeDriveVolume(drive, (volume) => removeVolumeFile(volume, path, false));
+    await writeDriveVolume(drive, async (volume) => {
+      await removeVolumeFile(volume, path, false);
+      await commitSave(volume);
+    });
     noteDriveWrite(drive.driveId);
   },
   commits: (drive, limit) => readDriveVolume(drive, (volume) => listVolumeCommits(volume, limit), () => []),

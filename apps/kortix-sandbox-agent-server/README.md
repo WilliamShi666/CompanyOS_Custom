@@ -148,7 +148,7 @@ repository in `/workspace` or a non-fast-forward conflict returns `409`.
   the sandbox from outside; the daemon does not host them.
 - **Channels / connectors** — cloud API.
 - **Secrets** — cloud API decides which secrets a sandbox needs and sets them
-  as plain environment variables at create-time (via Daytona env injection).
+  as plain environment variables at create-time (via the provider's env injection).
   The daemon does not read them and has no `/kortix/secrets` route.
 - **User preferences** — deferred. pi has no runtime config document.
 

@@ -193,8 +193,8 @@ export function startPtyConnection(input: PtyConnectionLifecycleInput): () => vo
 
     // Bail out if a newer connection was requested while we were resolving the URL
     if (connectionIdRef.current !== myConnectionId || disposedRef.current) return;
-    // `wsUrl` carries the auth token as a query param (see getKortixPtyWebSocketUrl).
-    // Log the token-free origin+path only — never the query string.
+    // `wsUrl` carries a single-use ticket as a query param (see
+    // getKortixPtyWebSocketUrl). Log the origin+path only — never the query string.
     console.log('[PtyTerminal] Connecting WebSocket:', wsUrl.split('?')[0]);
 
     const ws = new WebSocket(wsUrl);

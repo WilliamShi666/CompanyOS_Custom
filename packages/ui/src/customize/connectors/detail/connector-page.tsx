@@ -50,6 +50,7 @@ import { accountNeverSignedIn, connectorNotice, noticeButton, noticeTarget } fro
 import { connectHandoff, connectorPageState } from './connector-page-state';
 import { connectorRunsOver, connectorTone } from './connector-status';
 import { CONNECTOR_TAB_LABEL_KEY, connectorTabs, type ConnectorTab } from './connector-tabs';
+import { connectorAppSlug, useConnectorDeclaredEvents } from './connector-events';
 import { useConnectorEventTriggers } from './connector-triggers';
 import { ProviderInfo, providerName } from './provider-info';
 import { ConnectorStatusBadge } from './status-badge';
@@ -256,6 +257,7 @@ export function ConnectorDetailView({
   app = null,
 }: ConnectorDetailViewProps) {
   const t = useTranslations('connectorPages');
+  const tEvents = useTranslations('connectorEvents');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSharing = useTranslations('accessSharing');
   const tSignIn = useTranslations('connectSignIn');
@@ -295,7 +297,12 @@ export function ConnectorDetailView({
 
   // The tab is in the URL, so a link opens the right one.
   const eventTriggers = useConnectorEventTriggers(projectId, connector);
-  const tabs = connectorTabs(connector, { canWrite, hasEvents: eventTriggers.hasEvents });
+  const declaredEvents = useConnectorDeclaredEvents(projectId, connector);
+  const tabs = connectorTabs(connector, {
+    canWrite,
+    hasEvents: eventTriggers.hasEvents,
+    declaresEvents: declaredEvents.events.length > 0,
+  });
   const [localTab, setLocalTab] = useState<ConnectorTab>('accounts');
   const requestedTab = urlState ? search?.get('tab') : localTab;
   const tab = tabs.find((value) => value === requestedTab) ?? tabs[0] ?? 'accounts';
@@ -457,8 +464,8 @@ export function ConnectorDetailView({
   // The banner's button fixes one of the caller's own accounts. With none it
   // opens "Add account" ("Only you" preselected), never the project's shared
   // account: a shared account is signed in from its own row.
-  // A Pipedream connector that can move: the move is the fix. A new Pipedream
-  // account would only have to sign in again after the move.
+  // A Composio connector that can move to its MCP server: the move is the fix.
+  // A new Composio account would only have to sign in again after the move.
   const move = useConnectorMove(projectId, connector);
   const fix = move?.to ? null : noticeButton(notice, target, isManagedProvider);
   const runFix = () => {
@@ -477,6 +484,9 @@ export function ConnectorDetailView({
     connector,
     connectionsQuery.isSuccess ? accounts.length : undefined,
   );
+  // An App connector (`provider: app`) runs on one of the workspace's Apps: it reads "App connector · <app slug>".
+  const appConnector = connector.provider === 'app';
+  const appSlug = appConnector ? connectorAppSlug(connector) : null;
   const providerManagedBy = isManagedConnectorProvider(connector.provider)
     ? connectorRunsOver(connector.provider)
     : null;
@@ -491,14 +501,20 @@ export function ConnectorDetailView({
       label: t('stripStatus'),
       value: <ConnectorStatusBadge tone={tone} />,
     },
-    {
-      key: 'provider',
-      // Who holds the login and who runs the actions; the info button explains it.
-      label: t('infoRunsThrough'),
-      labelAddon: <ProviderInfo appName={displayName} managedBy={providerManagedBy} />,
-      value: providerName(displayName, providerManagedBy),
-    },
-    ...(isManagedConnectorProvider(connector.provider)
+    appConnector
+      ? {
+          key: 'provider',
+          label: t('infoRunsThrough'),
+          value: appSlug ? tEvents('appConnectorWith', { app: appSlug }) : tEvents('appConnector'),
+        }
+      : {
+          key: 'provider',
+          // Who holds the login and who runs the actions; the info button explains it.
+          label: t('infoRunsThrough'),
+          labelAddon: <ProviderInfo appName={displayName} managedBy={providerManagedBy} />,
+          value: providerName(displayName, providerManagedBy),
+        },
+    ...(isManagedConnectorProvider(connector.provider) || appConnector
       ? []
       : [{ key: 'runs', label: t('infoRunsOver'), value: connectorRunsOver(connector.provider) }]),
   ];
@@ -673,6 +689,10 @@ export function ConnectorDetailView({
                   {value === 'triggers' ? (
                     <Badge variant="secondary" size="sm">
                       {eventTriggers.rows.length}
+                    </Badge>
+                  ) : value === 'events' ? (
+                    <Badge variant="secondary" size="sm">
+                      {declaredEvents.events.length}
                     </Badge>
                   ) : null}
                 </TabsTrigger>

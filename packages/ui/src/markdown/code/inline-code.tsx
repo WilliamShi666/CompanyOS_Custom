@@ -15,7 +15,7 @@ import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
 import { useOpenPreviewLink } from '../../internal/hooks/use-open-preview-link';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
-import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import { useUiLink } from '../../providers/ui-provider';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -60,12 +60,12 @@ export { HexColorCode, INLINE_CODE, isHexColor };
  */
 function FilePathCode({ text, children }: { text: string; children: React.ReactNode }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview, embedded } = useFilePreview();
   // Reactive: a path rendered before the session mounts must become probeable
   // once it does, without waiting for the message to re-render for other
   // reasons.
   const sessionId = useSessionBrowserStore((s) => s.activeSessionId);
-  const [status, setStatus] = useState<FileAvailability>(() => peekFileAvailability(text));
+  const [status, setStatus] = useState<FileAvailability>(() => embedded ? 'unknown' : peekFileAvailability(text));
 
   const alive = useRef(true);
   useEffect(() => {
@@ -79,7 +79,7 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
   // pages the target is the preview modal and there is nothing to probe — so
   // stay optimistic there rather than condemning every path on a network
   // error that says nothing about the file.
-  const canProbe = Boolean(sessionId);
+  const canProbe = Boolean(sessionId) && !embedded;
   const missing = status === 'missing';
 
   // Pointer/keyboard intent, not render. A message with forty paths in it
@@ -101,8 +101,8 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
         return;
       }
     }
-    openPreview(await resolveRuntimePath(text));
-  }, [canProbe, missing, openPreview, text]);
+    openPreview(embedded ? text : await resolveRuntimePath(text));
+  }, [canProbe, missing, openPreview, text, embedded]);
 
   if (missing) {
     // Inert: no `role`, no handler, no pointer. Losing the affordances IS the

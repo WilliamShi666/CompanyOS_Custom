@@ -123,17 +123,15 @@ export function EntityAvatar({
           : {
               backgroundColor: chalk.background,
               color: chalk.foreground,
-              borderColor: chalk.border,
             }
       }
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border font-semibold',
+        'inline-flex shrink-0 items-center justify-center font-semibold',
         sizes.box,
         fullBleed && FULL_BLEED_BORDER,
         // After `sizes.box`, so tailwind-merge resolves `sizes.emoji` over the
-        // initial's text size — and so `border-0` resolves over the base
-        // `border`, which is what stops a neutral hairline being drawn OUTSIDE
-        // the coloured inset ring.
+        // initial's text size. No tile carries a border: the initial tile is
+        // its chalk fill alone, and the tints below are fill-only too.
         //
         // `emojiTint()` is the picker's hovered-cell treatment (a pale
         // `--color-emoji-fill-*` under a 1px `--color-emoji-ring-*` inset ring)

@@ -2,8 +2,7 @@ import { platformSettings } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { config } from '../../config';
 import { db } from '../../shared/db';
-import { platinumHomeOrigin, platinumRegionControlPlane } from '../../shared/platinum';
-import { platinumUsRegion } from '../../shared/platinum-region';
+import { platinumListOrigins } from '../../shared/platinum-list';
 import { getCreditAccount } from '../repositories/credit-accounts';
 import { resolveAccountBilling } from './billing-cache';
 
@@ -50,9 +49,5 @@ export async function accountStorageBilled(accountId: string): Promise<boolean> 
 
 export function storageFeeds(): StorageFeed[] {
   if (!config.isPlatinumEnabled()) return [];
-  const region = platinumUsRegion();
-  const origin = region ? platinumRegionControlPlane(region) : null;
-  // A PLATINUM_API_URL that already is the region's control plane reads it as home.
-  const away = region && origin && origin !== platinumHomeOrigin() ? [{ name: region, origin }] : [];
-  return [{ name: 'home' }, ...away];
+  return platinumListOrigins();
 }

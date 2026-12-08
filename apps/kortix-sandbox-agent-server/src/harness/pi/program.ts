@@ -16,9 +16,10 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import type { Api, AssistantMessage, AssistantMessageEventStream, Message, Model, StreamOptions, TextContent } from '@earendil-works/pi-ai'
-import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, AssistantMessageEventStream, Message, Model, Provider, StreamOptions, TextContent } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream, createProvider, envApiKeyAuth } from '@earendil-works/pi-ai'
 import { logger } from '@/lib/log/logger'
+import type { SelectedModel } from './model'
 import { AGENT_SHELL_ENV } from '../shared/agent-env-file'
 import { WORKSPACE_SETUP_LOG_PATH, workspaceSetupStatus, type WorkspaceSetupStatus } from '../shared/workspace-setup'
 
@@ -64,6 +65,34 @@ export function programModel(agent: string): Model<Api> {
     contextWindow: 0,
     maxTokens: 0,
   }
+}
+
+/**
+ * The `program` provider, with one model per program agent. pi checks a turn's model has auth
+ * before the turn, so it sits beside the gateway's. Its streams never run: the runtime's step
+ * function runs the command.
+ */
+export function programProvider(agents: readonly string[]): Provider {
+  const unused = (): AssistantMessageEventStream => {
+    throw new Error('a program agent turn runs its command, never the program provider')
+  }
+  return createProvider({
+    id: PROGRAM_PROVIDER_ID,
+    name: 'Program',
+    auth: { apiKey: envApiKeyAuth('Program agent', []) },
+    models: agents.map((agent) => programModel(agent)),
+    api: { stream: unused, streamSimple: unused },
+  })
+}
+
+/**
+ * A program agent's selected model. Its turns never call a model, so a session boots with none
+ * (no `KORTIX_MODEL`, an empty catalog) and never switches to one. The window never fills: pi
+ * would otherwise compact the session, and compaction is a model call.
+ */
+export function programSelectedModel(agent: string): SelectedModel {
+  const model = { ...programModel(agent), contextWindow: Number.MAX_SAFE_INTEGER }
+  return { model, providerID: PROGRAM_PROVIDER_ID, modelID: agent, variants: [], images: false, contextWindow: model.contextWindow }
 }
 
 /** The text of every user message after the last assistant message: the turn's prompt (steered messages included). */

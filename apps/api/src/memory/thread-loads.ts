@@ -8,6 +8,7 @@ import { type MemoryThreadLoadLayer, memoryThreadLoads } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { pageIdOf } from './files';
+import { WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import { threadTurnLayers } from './turn-context';
 
 /** Record the layers and pages of a thread's first turn; later turns change nothing. */
@@ -61,13 +62,16 @@ export function usageOf(
 /**
  * The usage of `sessionId`; `loaded_at: null` before its first turn. Titles
  * and types come from the files as they are now (one listing per layer); a
- * file deleted since is left out. The caller checked the viewer may open the thread.
+ * file deleted since is left out. The caller checked the viewer may open the
+ * thread. Workspace memory is left out unless `mayReadWorkspace`: the viewer
+ * reads the project folder (asked only when the thread lists it).
  */
-export async function threadUsage(sessionId: string, viewerUserId: string): Promise<MemoryUsage> {
+export async function threadUsage(sessionId: string, viewerUserId: string, mayReadWorkspace: () => Promise<boolean> = async () => false): Promise<MemoryUsage> {
   const [load] = await db.select().from(memoryThreadLoads).where(eq(memoryThreadLoads.sessionId, sessionId)).limit(1);
   if (!load) return { loaded_at: null, layers: [] };
   const thread = await threadTurnLayers(sessionId, null);
-  const layers = thread?.layers ?? [];
+  let layers = thread?.layers ?? [];
+  if (layers.some((layer) => layer.key === WORKSPACE_MEMORY_LAYER_KEY) && !(await mayReadWorkspace())) layers = layers.filter((layer) => layer.key !== WORKSPACE_MEMORY_LAYER_KEY);
   return usageOf(
     load,
     layers.map((layer) => ({ layerId: layer.key, spaceId: layer.key === 'company' ? null : layer.key, dmUserId: layer.dmUserId })),

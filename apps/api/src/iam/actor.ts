@@ -112,6 +112,8 @@ export interface RequestContext {
   ip?: string;
   /** JWT's `aal` claim — 'aal1' = password-only, 'aal2' = MFA-verified. */
   mfaAal?: string;
+  /** The held call a person approved, when this request is its run: one HUMAN_ONLY action passes. */
+  approvedExecutionId?: string;
 }
 
 export interface Actor {
@@ -234,8 +236,10 @@ export type { TokenBinding } from '../types';
  * NOTE the pre-existing hazard this inherits: `project_id` is immutable after
  * mint, but `agent_grant` on the same row IS rewritten by
  * `remintSessionAgentGrant`, so a re-mint can lag one TTL window on a replica
- * that did not perform the write (engines.md §23). Unchanged here on purpose —
- * fixing it is a separate decision with its own latency cost.
+ * that did not perform the write (engines.md §23). The writing replica drops
+ * the rewritten tokens' entries before it re-plans the session's box from the
+ * new grant. The other replicas are unchanged here on purpose — fixing them
+ * is a separate decision with its own latency cost.
  */
 const loadTokenBinding = ttlMemo({
   ttlMs: TTL_MS,
@@ -400,13 +404,18 @@ export async function actorForToken(
   userId: string,
   accountId: string,
   tokenId: string | null | undefined,
-  opts: { sessionId?: string | null; ctx?: Actor['ctx'] } = {},
+  opts: {
+    sessionId?: string | null;
+    ctx?: Actor['ctx'];
+    /** The token's row as the caller just read it (`validateAccountTokenById`), instead of the memo. */
+    known?: TokenBinding;
+  } = {},
 ): Promise<Actor> {
   if (!tokenId) return actorForUser(userId, accountId, opts.ctx ?? {});
   return {
     userId,
     accountId,
-    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null),
+    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null, opts.known),
     ctx: opts.ctx ?? {},
   };
 }

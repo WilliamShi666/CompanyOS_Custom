@@ -270,7 +270,7 @@ function startAppsServer(appsEnabled = true, serverGate = false) {
           status: 'queued',
           source_kind: 'oci_image',
           hosting_type: 'sandbox',
-          hosting_provider: 'daytona',
+          hosting_provider: 'platinum',
           runtime_spec: {},
           build_spec: {},
           error_code: null,
@@ -578,8 +578,8 @@ describe('kortix CLI black-box behavior', () => {
       provider: 'platinum',
     });
 
-    // Retired providers (E2B support is discontinued) are rejected before any request.
-    for (const retiredProviderId of [['local', 'docker'].join('-'), 'e2b']) {
+    // Retired providers (Daytona and E2B were removed) are rejected before any request.
+    for (const retiredProviderId of [['local', 'docker'].join('-'), 'e2b', 'daytona']) {
       const retiredProvider = await runCli([
         'apps',
         'deploy',

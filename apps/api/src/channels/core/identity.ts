@@ -18,7 +18,7 @@ import { accountsView, projectsView, accountKeyOfWorkspace } from '../../workspa
  * every inbound action is authorized here, through one resolver, whatever the
  * platform.
  */
-export type ChatPlatform = 'slack' | 'teams';
+export type ChatPlatform = 'slack' | 'teams' | 'imessage';
 
 /** A person on a chat platform: the workspace (Slack team, Teams tenant) and their id there. */
 export interface ChatUser {
@@ -63,15 +63,16 @@ export type ChatLinkResult = { ok: true } | { ok: false; reason: 'linked_to_othe
  * (2026-09-29 permissions audit). `mfaVerified` records whether the Kortix
  * session making the link had passed a second factor. `createOnly`: link only
  * a chat identity that has no row yet, live or revoked (a link made by email
- * never revives one its person revoked with `/logout`).
+ * never revives one its person revoked with `/logout`). `executor`: a
+ * transaction, so the link commits with the pairing that made it.
  */
 export async function linkChatIdentity(
   user: ChatUser,
   userId: string,
-  opts: { mfaVerified?: boolean; createOnly?: boolean } = {},
+  opts: { mfaVerified?: boolean; createOnly?: boolean; executor?: Pick<typeof db, 'insert'> } = {},
 ): Promise<ChatLinkResult> {
   const now = new Date();
-  const rows = await db
+  const rows = await (opts.executor ?? db)
     .insert(chatUserIdentities)
     .values({
       platform: user.platform,
@@ -162,8 +163,9 @@ export async function completeChatLogin(input: {
   return { ok: true, hasAccess, fresh: true };
 }
 
-export async function revokeChatIdentity(user: ChatUser): Promise<boolean> {
-  const rows = await db
+/** Revoke a live link. `executor`: a transaction, so the revoke commits with the change that caused it. */
+export async function revokeChatIdentity(user: ChatUser, executor: Pick<typeof db, 'update'> = db): Promise<boolean> {
+  const rows = await executor
     .update(chatUserIdentities)
     .set({ revokedAt: new Date() })
     .where(linkRow(user))
@@ -251,6 +253,7 @@ export type ChatAccessRequestOutcome =
 const ACCESS_REQUEST_MESSAGE: Record<ChatPlatform, string> = {
   slack: 'Requested from Slack. Approve so they can run Kortix from Slack.',
   teams: 'Requested from Microsoft Teams. Approve so they can run Kortix from Teams.',
+  imessage: 'Requested from iMessage. Approve so they can text a Bot from iMessage.',
 };
 
 /**

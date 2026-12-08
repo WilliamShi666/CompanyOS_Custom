@@ -13,7 +13,6 @@ import {
   useSessionPrompts,
   useProjectSpaceMembers,
   useUpdateProjectSpace,
-  useVisibleAgents,
 } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import {
@@ -66,20 +65,21 @@ import { participantLabel } from '../../session/participants/session-participant
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { ComposerChatInput, type ComposerOptions } from '../../session/composer/composer-chat-input';
 import { ComposerAutoFocusContext } from '../../session/composer/composer-focus-context';
-import { FeaturedAgentsContext } from '../../session/composer/agent-selector';
 import { ComposerDropZone } from '../../session/composer/composer-drop-zone';
 import type { DraftScope } from '../../session/composer/draft/composer-draft';
 import { AfterFirstPromptContext } from '../../session/thread/after-first-prompt';
 import { SessionThread } from '../../session/thread/session-thread';
 import { type TranscriptAuthor, TranscriptRowsContext } from '../../session/thread/transcript-rows';
+import { MessageReactions, QuickReactions, SessionReactionsProvider } from './message-reactions';
+import { CopyThreadLinkButton, MessageCopyMenu } from './message-toolbar';
 import { useProjectHomeSend } from '../layout/use-project-home-send';
 import { ChannelSetup } from './channel-setup';
 import { ChannelsIntro, GeneralChatHead } from './channels-onboarding';
 import { CreateChannelDialog } from './create-channel-dialog';
-import { channelRunnableAgents, offeredChannelAgents } from './space-agents';
+import { channelRunnableAgents } from '../../session/composer/composer-agent-access';
 import { SpaceDetailsDialog, type SpaceDetailsTab } from './space-details-dialog';
 import { SpaceDetailsPanel } from './space-details-panel';
-import { CurrentSpaceContext, parseProfileParam, type Principal, PrincipalHover, ProfileContext, ProfilePanel, profileParam } from './principal-card';
+import { parseProfileParam, type Principal, PrincipalHover, ProfileContext, ProfilePanel, profileParam } from './principal-card';
 import { SpaceAvatar } from './space-avatar';
 import { useSpaceMentionSource } from './space-mention-source';
 import { autoOpenThread } from './space-auto-open';
@@ -467,7 +467,6 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
     // timeline panel and the divider hide, and the thread panel's flex-grow
     // fills the row.
     <ProfileContext.Provider value={openProfile}>
-    <CurrentSpaceContext.Provider value={space}>
     <SpaceMentionContext.Provider value={mentionSource}>
     <ResizablePanelGroup
       direction="horizontal"
@@ -549,7 +548,6 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
       ) : null}
     </ResizablePanelGroup>
     </SpaceMentionContext.Provider>
-    </CurrentSpaceContext.Provider>
     </ProfileContext.Provider>
   );
 }
@@ -683,21 +681,19 @@ function SpaceHeader({
   const update = useUpdateProjectSpace(projectId);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const channel = target.kind === 'channel' && space ? space : null;
-  // The channel's members and its agent list: the same roster for every
-  // viewer. The threads a viewer can load only add their thread counts.
+  // The channel's members: the same roster for every viewer. The threads a
+  // viewer can load only add their thread counts.
   const members = useProjectSpaceMembers(projectId, channel?.space_id);
   const roster = useMemo(() => {
-    const found = spaceRoster(sessions, space?.dm_agent_name);
-    const threads = new Map(found.people.map((person) => [person.id, person.threads]));
-    const people = (members.data?.members ?? []).map((member) => ({
+    const threads = new Map(spaceRoster(sessions).people.map((person) => [person.id, person.threads]));
+    return (members.data?.members ?? []).map((member) => ({
       id: member.user_id,
       name: member.name,
       email: null,
       avatarUrl: member.avatar_url,
       threads: threads.get(member.user_id) ?? 0,
     }));
-    return { people, agents: space?.agents ?? [], agentThreads: found.agentThreads };
-  }, [sessions, space?.dm_agent_name, space?.agents, members.data]);
+  }, [sessions, members.data]);
 
   const archive = () => {
     if (!channel) return;
@@ -751,8 +747,8 @@ function SpaceHeader({
       </div>
       {channel && channel.is_member === false && channel.visibility !== 'private' ? <JoinChannelButton projectId={projectId} space={channel} /> : null}
       {actions}
-      {channel && (roster.people.length > 0 || roster.agents.length > 0) ? (
-        <SpaceRosterButton projectId={projectId} roster={roster} onViewAll={onViewAllMembers} />
+      {channel && roster.length > 0 ? (
+        <SpaceRosterButton projectId={projectId} people={roster} onViewAll={onViewAllMembers} />
       ) : null}
       {channel ? (
         <>
@@ -908,51 +904,36 @@ function SpaceComposer({
   );
 
   const agent = space.dm_agent_name;
-  // A channel's agents lead its picker; the first one the project still offers starts a new thread.
-  const visible = useVisibleAgents({ projectId });
   const projectConfig = useProjectConfig(projectId);
   const projectDefault = projectConfig?.default_agent ?? null;
-  // A member with no agent grant still posts here with the channel's agents.
+  // A member with no agent grant still posts here with the project's default agent.
   const runnable = useMemo(() => channelRunnableAgents(space, projectDefault), [space, projectDefault]);
-  const offered = useMemo(
-    () => [...visible, ...runnable.filter((name) => !visible.some((a) => a.name === name)).map((name) => ({ name }))],
-    [visible, runnable],
-  );
-  const channelAgents = useMemo(() => offeredChannelAgents(space, offered), [space, offered]);
-  const channelName = space.slug ?? space.name;
-  const featured = useMemo(
-    () => (channelAgents.length > 0 ? { label: `#${channelName}`, restLabel: t('allAgents'), names: channelAgents } : null),
-    [channelAgents, channelName, t],
-  );
   return (
     <div data-space-composer="" className="shrink-0 pt-1 pb-4">
-      <FeaturedAgentsContext.Provider value={featured}>
-        <ComposerChatInput
-          defaultAgentName={channelAgents[0] ?? null}
-          channelAgentNames={runnable}
-          onSend={send}
-          onCommand={onCommand}
-          projectId={projectId}
-          draftScope={draftScope}
-          isSending={sending}
-          disabled={sending}
-          // The box empties at the keypress; the thread on the right draws the attachments.
-          clearOnSend="text-only"
-          boundAgentName={agent}
-          // A DM is with one agent: its composer never switches to another.
-          lockAgent={!!agent}
-          // `hint`, not `placeholder`: a placeholder is only the first frame of
-          // the rotating tips, and this box must always say where the message goes.
-          hint={
-            agent ? t('messageAgent', { agent: agentLabel(agent) }) : t('messageChannel', { name: space.slug ?? space.name })
-          }
-          prefill={prefill}
-          underbarPlacement="below"
-          slashMenuPlacement="above"
-          // The timeline's width and side margins, not the centred session column.
-          parentClassName="max-w-none px-5"
-        />
-      </FeaturedAgentsContext.Provider>
+      <ComposerChatInput
+        channelAgentNames={runnable}
+        onSend={send}
+        onCommand={onCommand}
+        projectId={projectId}
+        draftScope={draftScope}
+        isSending={sending}
+        disabled={sending}
+        // The box empties at the keypress; the thread on the right draws the attachments.
+        clearOnSend="text-only"
+        boundAgentName={agent}
+        // A DM is with one agent: its composer never switches to another.
+        lockAgent={!!agent}
+        // `hint`, not `placeholder`: a placeholder is only the first frame of
+        // the rotating tips, and this box must always say where the message goes.
+        hint={
+          agent ? t('messageAgent', { agent: agentLabel(agent) }) : t('messageChannel', { name: space.slug ?? space.name })
+        }
+        prefill={prefill}
+        underbarPlacement="below"
+        slashMenuPlacement="above"
+        // The timeline's width and side margins, not the centred session column.
+        parentClassName="max-w-none px-5"
+      />
     </div>
   );
 }
@@ -1241,6 +1222,18 @@ function ThreadPanel({
         </PrincipalHover>
       ),
       unknownAuthor: t('authorFallback'),
+      // Each message's hover toolbar matches the channel's: reactions first,
+      // then the row's own buttons, then the thread's link and More.
+      messageActions: ({ key, text, confirm }: { key: string; text: string; confirm: boolean }) => ({
+        lead: <QuickReactions sessionId={sessionId} messageKey={key} confirm={confirm} />,
+        trail: (
+          <>
+            <CopyThreadLinkButton sessionId={sessionId} />
+            <MessageCopyMenu text={text} />
+          </>
+        ),
+      }),
+      messageReactions: (key: string) => <MessageReactions sessionId={sessionId} messageKey={key} className="mt-1.5" />,
       // The composer's computer notices say "thread", never "session".
       notices: {
         unreachable: t('notice.unreachable'),
@@ -1257,7 +1250,7 @@ function ThreadPanel({
       // A talk-only thread: "Show work" opens its worker sessions.
       front: thread?.metadata?.kortix_front === true,
     }),
-    [agentName, thread, t, messagesOnly, projectId],
+    [agentName, thread, t, messagesOnly, projectId, sessionId],
   );
   return (
     <aside aria-label={t('threadTitle')} data-thread-panel="" className="bg-background flex min-h-0 w-full flex-1 flex-col">
@@ -1322,13 +1315,15 @@ function ThreadPanel({
       ) : null}
       {findOpen ? <ThreadFindBar scope={threadBodyRef} onClose={() => setFindOpen(false)} /> : null}
       <div ref={threadBodyRef} className="flex min-h-0 flex-1 flex-col">
-        <TranscriptRowsContext.Provider value={rows}>
-          <AfterFirstPromptContext.Provider value={afterFirstPrompt}>
-            <ComposerAutoFocusContext.Provider value={!quietFocus}>
-              <SessionThread session={session} hideHeader composerPlaceholder={t('replyPlaceholder')} className="min-h-0 flex-1" />
-            </ComposerAutoFocusContext.Provider>
-          </AfterFirstPromptContext.Provider>
-        </TranscriptRowsContext.Provider>
+        <SessionReactionsProvider projectId={projectId} sessionId={sessionId}>
+          <TranscriptRowsContext.Provider value={rows}>
+            <AfterFirstPromptContext.Provider value={afterFirstPrompt}>
+              <ComposerAutoFocusContext.Provider value={!quietFocus}>
+                <SessionThread session={session} hideHeader composerPlaceholder={t('replyPlaceholder')} className="min-h-0 flex-1" />
+              </ComposerAutoFocusContext.Provider>
+            </AfterFirstPromptContext.Provider>
+          </TranscriptRowsContext.Provider>
+        </SessionReactionsProvider>
       </div>
     </aside>
   );

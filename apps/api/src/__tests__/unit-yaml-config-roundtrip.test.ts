@@ -191,7 +191,7 @@ describe('a non-trigger edit keeps the file as written', () => {
     '  worker:',
     '    tools: [read, bash]',
     '    # Its own machine: the platform image.',
-    '    sandbox: default',
+    '    environment: default',
     '    secrets: all',
     '',
   ].join('\n');
@@ -206,7 +206,7 @@ describe('a non-trigger edit keeps the file as written', () => {
     const written = serializeManifest(manifest);
     for (const comment of SOURCE.match(/#.*/g) ?? []) expect(written).toContain(comment);
     expect(written).toContain('    tools: [read, bash]\n');
-    expect(written).toContain('    sandbox: default\n');
+    expect(written).toContain('    environment: default\n');
     expect(parseManifestString(written, 'kortix.yaml').raw).toEqual(manifest.raw);
   });
 });

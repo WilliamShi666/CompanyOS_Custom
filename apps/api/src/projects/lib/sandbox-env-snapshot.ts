@@ -1,3 +1,4 @@
+import { myKortixDeliversHandles } from '../../secrets/strategy';
 import { createHash } from 'node:crypto';
 import type { ProviderName } from '../../platform/providers';
 import {
@@ -111,8 +112,8 @@ function rememberNetworkBoundaryArm(externalId: string, digest: string, secretId
  *
  * There is nothing to register with a provider any more. One mechanism serves
  * every provider: the guest holds a HANDLE, the broker route substitutes the real value
- * server-side on an approved host, and the value never enters the sandbox on
- * platinum or daytona alike. The Platinum credential edge is gone, so this
+ * server-side on an approved host, and the value never enters the sandbox.
+ * The Platinum credential edge is gone, so this
  * is bookkeeping — it keeps the digest/skip and revocation accounting the
  * callers below still read, and it is async because it is awaited as a promise
  * everywhere.
@@ -252,6 +253,9 @@ async function resolveOwnerRawEnv(
     // Same session the boot path built for — boot and hot push must agree on
     // delivery or a prompt would re-push a value boot deliberately withheld.
     sessionId,
+    // My Kortix's `'all'` receives handles only when the session IS My Kortix
+    // and My Kortix runs this turn: the turn body alone cannot claim it.
+    { unscopedGrantDeliversHandles: myKortixDeliversHandles(row.agentName, requestedAgent ?? row.agentName) },
   );
   return {
     env: snapshot.env,

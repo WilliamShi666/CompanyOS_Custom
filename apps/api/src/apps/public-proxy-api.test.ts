@@ -190,6 +190,26 @@ describe('the App API path', () => {
     expect(forwarded).toHaveLength(1);
   });
 
+  test('the API\'s MFA refusal tells the App how to proceed, and keeps its code', async () => {
+    const request = new Request(`https://${HOST}/_kortix/api/v1/projects/p/sessions`, { headers: sameOrigin() });
+    const response = await appApiProxyResponse(request, new URL(request.url), HOST, appRow(), async () =>
+      Response.json(
+        { error: 'This workspace requires multi-factor authentication. Verify your second factor and retry.', code: 'account_mfa_required', action: 'project.sessions.read' },
+        { status: 403 },
+      ));
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body.code).toBe('account_mfa_required');
+    expect(body.action).toBe('project.sessions.read');
+    expect(body.reopen_required).toBe(true);
+    expect(body.error).toContain('Open the App again from Kortix');
+
+    // Any other 403 passes through unchanged.
+    const other = await appApiProxyResponse(request, new URL(request.url), HOST, appRow(), async () =>
+      Response.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 }));
+    expect(await other.json()).toEqual({ error: 'Forbidden', code: 'forbidden' });
+  });
+
   test('forwards /v1/* only, never /v1/oauth or an MCP endpoint', async () => {
     for (const path of ['/_kortix/api/health', '/_kortix/api/v1/oauth/token', '/_kortix/api/v1/%6fauth/token', '/_kortix/api/v1/mcp']) {
       const response = await call(path, { headers: sameOrigin() });

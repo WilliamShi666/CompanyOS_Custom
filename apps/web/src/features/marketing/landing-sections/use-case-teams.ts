@@ -21,7 +21,6 @@ export type TeamId =
   | 'customer-success'
   | 'people'
   | 'operations'
-  | 'security'
   | 'legal'
   | 'data'
   | 'product';
@@ -44,7 +43,6 @@ export const TAG_TO_TEAM: Record<string, TeamId> = {
   Recruiting: 'people',
   Operations: 'operations',
   Productivity: 'operations',
-  Security: 'security',
   Legal: 'legal',
   Data: 'data',
   Product: 'product',
@@ -138,16 +136,6 @@ export const TEAMS: Team[] = [
     result: 'Accounts ready, held for your approval',
     detail: '6 accounts · 4 groups · checklist filed',
     model: 'Sonnet',
-  },
-  {
-    id: 'security',
-    label: 'Security',
-    headline: 'Drift caught and the access queue cleared.',
-    body: 'It sweeps resources against policy, triages reported phishing, prepares least-privilege grants and runs offboarding. Every change waits for a human.',
-    prompt: 'Check today’s resources against policy and propose the fixes.',
-    result: 'Findings filed, fixes in review',
-    detail: '2 public buckets · 5 untagged · 1 role too broad',
-    model: 'Opus',
   },
   {
     id: 'legal',

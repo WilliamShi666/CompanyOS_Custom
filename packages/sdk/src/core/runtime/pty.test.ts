@@ -5,17 +5,40 @@ mock.module('../http/auth', () => ({
   getAuthToken: async () => 'test-token',
 }));
 
+const mints: unknown[][] = [];
+mock.module('../http/api-client', () => ({
+  backendApi: {
+    post: async (...args: unknown[]) => {
+      mints.push(args);
+      return { success: true, data: { ticket: `ticket-${mints.length}` } };
+    },
+  },
+}));
+
 import { classifyPtyClose, getKortixPtyWebSocketUrl, sanitizePtyChunk } from './pty';
 
 const BASE = 'https://api.example.com/v1/p/sbx_1/8000';
 
 describe('getKortixPtyWebSocketUrl', () => {
-  test('builds the wss attach url with the auth token', async () => {
+  // CASA ADA 2.1.1: the session token never goes in the socket URL. Each
+  // attach mints its own single-use ticket for this sandbox and port.
+  test('builds the wss attach url with a single-use ticket, never the token', async () => {
+    mints.length = 0;
     const url = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE));
     expect(url.protocol).toBe('wss:');
     expect(url.pathname).toBe('/v1/p/sbx_1/8000/kortix/pty/kpty_1/connect');
-    expect(url.searchParams.get('token')).toBe('test-token');
+    expect(url.searchParams.get('ws_ticket')).toBe('ticket-1');
+    expect(url.searchParams.has('token')).toBe(false);
+    expect(url.toString()).not.toContain('test-token');
     expect(url.searchParams.get('wake')).toBeNull();
+    expect(mints[0]?.slice(0, 2)).toEqual(['/p/ws-ticket', { sandbox_id: 'sbx_1', port: 8000 }]);
+  });
+
+  test('every attach gets a fresh ticket: a ticket opens one socket', async () => {
+    mints.length = 0;
+    const first = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE)).searchParams.get('ws_ticket');
+    const second = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE)).searchParams.get('ws_ticket');
+    expect(first).not.toBe(second);
   });
 
   // A parked sandbox refuses the upgrade with 503, which a browser can only
@@ -26,7 +49,8 @@ describe('getKortixPtyWebSocketUrl', () => {
   test('marks a user-initiated attach with wake=1', async () => {
     const url = new URL(await getKortixPtyWebSocketUrl('kpty_1', BASE, { wake: true }));
     expect(url.searchParams.get('wake')).toBe('1');
-    expect(url.searchParams.get('token')).toBe('test-token');
+    expect(url.searchParams.has('ws_ticket')).toBe(true);
+    expect(url.searchParams.has('token')).toBe(false);
   });
 
   test('an explicit non-wake attach stays unmarked', async () => {

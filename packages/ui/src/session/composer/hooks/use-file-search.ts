@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import { searchWorkspaceFiles } from '../../../files/runtime';
-import { searchWorkspaceFiles as searchWorkspaceRepoFiles } from '@kortix/sdk';
+import { listWorkspaceFiles, searchWorkspaceFiles as searchWorkspaceRepoFiles } from '@kortix/sdk';
 import { qk, runtimeKeys, useActiveSandboxProxyContext, useKortixRouteWorkspaceId } from '@kortix/sdk/react';
 import type { QueryKey } from '@tanstack/react-query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -67,9 +67,15 @@ const repoSearchDenied = new Set<string>();
 
 async function searchRepoFiles(workspaceId: string | null, query: string): Promise<string[]> {
   const q = query.trim();
-  if (!workspaceId || !q || repoSearchDenied.has(workspaceId)) return [];
+  if (!workspaceId || repoSearchDenied.has(workspaceId)) return [];
   // Silent: a member without file read gets a 403 here, and the runtime rows still list.
   try {
+    // Nothing typed yet (`@files:`): the repository's files, so the list is
+    // never empty where no session runs. The search needs a 1+ character `q`.
+    if (!q) {
+      const entries = await listWorkspaceFiles(workspaceId);
+      return entries.slice(0, REPO_SEARCH_LIMIT).map((entry) => entry.path);
+    }
     const { results } = await searchWorkspaceRepoFiles(workspaceId, q, { limit: REPO_SEARCH_LIMIT, showErrors: false });
     return results.map((match) => match.path);
   } catch (error) {
@@ -165,7 +171,7 @@ export function useFileSearch(query: string, enabled: boolean) {
   const repo = useQuery({
     queryKey: composerFileSearchKey(REPO_SOURCE, debounced, workspaceId),
     queryFn: () => searchRepoFiles(workspaceId, debounced),
-    enabled: enabled && Boolean(workspaceId) && debounced.trim().length > 0,
+    enabled: enabled && Boolean(workspaceId),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     // The same guard, scoped to the workspace: its repo rows never outlive a switch.

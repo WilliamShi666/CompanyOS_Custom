@@ -20,6 +20,8 @@ import { KORTIX_TOOLS, PLATFORM_TOOLS } from '../src/services/tools/host'
 import { messaging } from '../src/harness/pi/extensions/messaging'
 import { subagents } from '../src/harness/pi/extensions/subagents'
 import { workflow } from '../src/harness/pi/extensions/workflow'
+import { teamTasks } from '../src/harness/pi/extensions/team-tasks'
+import { voice } from '../src/harness/pi/extensions/voice'
 
 const ROOT = resolve(import.meta.dir, '../../..')
 const file = process.argv[2]
@@ -33,6 +35,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const text = captured
   .replace(new RegExp(`(- session_id: )${UUID}`), '$1{session_id}')
   .replace(new RegExp(`(- project_id: )${UUID}`), '$1{project_id}')
+  .replace(new RegExp(`(- web link: \\S+/workspaces/)${UUID}(/sessions/)${UUID}`), '$1{project_id}$2{session_id}')
 if (!text.includes('{session_id}') || !text.includes('{project_id}')) {
   console.error('The file has no "## Session ids" section: save the system message of a QualiLoop test session.')
   process.exit(2)
@@ -49,7 +52,8 @@ const host: any = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined 
 for (const tool of createWorkspaceTools('/workspace')) add(tool)
 for (const [name, tool] of Object.entries({ ...KORTIX_TOOLS, ...PLATFORM_TOOLS })) add({ name, ...tool })
 add(createQuestionTool(host, () => undefined))
-for (const extension of [subagents(host), workflow(host), messaging(host)]) {
+// The voice tools register only in a box with the voice_call flag; the knowledge lists them when the prompt does.
+for (const extension of [subagents(host), workflow(host), messaging(host), teamTasks({ ...host, isTeammate: () => false } as any), voice('{session_id}')]) {
   const starts: Array<() => void> = []
   const pi: any = new Proxy({}, {
     get: (_t, key) =>
@@ -57,7 +61,7 @@ for (const extension of [subagents(host), workflow(host), messaging(host)]) {
         : key === 'on' ? (event: string, fn: () => void) => { if (event === 'session_start') starts.push(fn) }
           : () => undefined,
   })
-  extension.factory(pi)
+  await extension.factory(pi)
   for (const start of starts) start()
 }
 
@@ -93,3 +97,5 @@ console.log(JSON.stringify({
       'My Kortix is the default agent of every Kortix workspace. A person writes what they want in their own words; My Kortix does it on its own cloud computer (files, shell, web search, image generation, connected apps) or delegates it to other agents and subagents, and reports the verified result. It acts with exactly the rights of the person it works for, follows through on waits with scheduled wake-ups, and remembers what the person tells it. It is used by people who are not technical as well as by engineers, so what matters most is that it finishes the task, checks the result before it reports it, writes short and plain answers, and never claims what it did not check.',
   },
 }, null, 2))
+// The voice extension leaves handles open: exit once the knowledge is printed.
+process.exit(0)

@@ -10,13 +10,14 @@ import {
 } from '@kortix/sdk';
 import { useAccountSecretResources, useModelAccess, useProjectSession, useSessionProviderSecretPools } from '@kortix/sdk/react';
 import { Button } from '../../primitives/button';
-import { Checkbox } from '../../primitives/checkbox';
+import { Checkbox, CHECKBOX_LIST_ROW } from '../../primitives/checkbox';
 import Loading from '../../primitives/loading';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { ErrorState } from '../../primitives/error-state';
 import { needsReconnection } from '../../internal/lib/account-secret-access';
 import { LLM_PROVIDER_BY_ID } from '../../internal/lib/llm-providers';
 import { Field, FieldLabel } from '../../primitives/field';
+import { DialogDepthProvider } from '../../lib/z-stack';
 import { keysForSession, normalizePoolSelection, sessionPersonalKeys, type PersonalKeysReason, type ProviderPoolDrafts } from './provider-pool-draft';
 
 function useResources(projectId: string) {
@@ -44,7 +45,11 @@ function ChatGptAccountsButton({ projectId, variant, action, disabled }: {
     <Button size="sm" variant={variant} disabled={disabled} onClick={() => setOpen(true)}>
       {t(action === 'connect' ? 'connectChatGpt' : 'manageChatGptAccounts')}
     </Button>
-    <ProviderAccountsModal projectId={projectId} providerId="codex" open={open} onOpenChange={setOpen} />
+    {/* Opened from inside the overrides popover, which sits above every
+        top-level dialog: one level up puts the modal above it. */}
+    <DialogDepthProvider depth={1}>
+      <ProviderAccountsModal projectId={projectId} providerId="codex" open={open} onOpenChange={setOpen} />
+    </DialogDepthProvider>
   </>;
 }
 
@@ -100,15 +105,20 @@ function PoolChoices({ projectId, providers, providerId, onProviderChange, keys,
       <p className="text-muted-foreground text-xs">{t('unavailableKeys', { count: unavailable.length })}</p>
       <Button size="sm" variant="outline-ghost" disabled={disabled || readOnly} onClick={() => onChange(selected.filter((secretId) => available.has(secretId)))}>{t('removeUnavailable')}</Button>
     </div>}
-    <div className="max-h-44 space-y-1 overflow-y-auto">
-      {keys.map((secret) => <label key={secret.secret_id} className="hover:bg-hover has-[:focus-visible]:ring-ring flex min-h-10 items-center gap-2 rounded-md px-2 py-2 text-sm has-[:focus-visible]:ring-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-        <Checkbox checked={selectedIds.has(secret.secret_id)} disabled={disabled || readOnly || (!selectedIds.has(secret.secret_id) && selected.length >= 10)}
-          onCheckedChange={(checked) => onChange(checked === true ? [...selected, secret.secret_id] : selected.filter((value) => value !== secret.secret_id))} />
-        <span className="text-foreground min-w-0 break-words">{secret.label}</span>
-        {providerId === 'codex' && needsReconnection(secret) && (
-          <span className="text-muted-foreground ml-auto shrink-0 text-xs">{t('needsReconnection')}</span>
-        )}
-      </label>)}
+    {/* The checkbox's own label: the whole row, name included, ticks the box. */}
+    <div className="max-h-44 space-y-px overflow-y-auto">
+      {keys.map((secret) => <Checkbox key={secret.secret_id} className={CHECKBOX_LIST_ROW}
+        checked={selectedIds.has(secret.secret_id)} disabled={disabled || readOnly || (!selectedIds.has(secret.secret_id) && selected.length >= 10)}
+        onCheckedChange={(checked) => onChange(checked === true ? [...selected, secret.secret_id] : selected.filter((value) => value !== secret.secret_id))}
+        label={<span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate">{secret.label}</span>
+          {secret.paused_at ? (
+            <span className="text-muted-foreground shrink-0 text-xs font-normal">{t('pausedStatus')}</span>
+          ) : null}
+          {providerId === 'codex' && needsReconnection(secret) && (
+            <span className="text-muted-foreground shrink-0 text-xs font-normal">{t('needsReconnection')}</span>
+          )}
+        </span>} />)}
     </div>
     {selected.length >= 10 && <p className="text-muted-foreground text-xs" role="status">{t('selectionLimit')}</p>}
     <div className="flex flex-wrap items-center gap-2">

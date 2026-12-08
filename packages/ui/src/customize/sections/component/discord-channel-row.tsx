@@ -24,6 +24,7 @@ import { errorToast, successToast } from '../../../primitives/toast';
 import { ChannelAccessPanel } from './channel-access-panel';
 import { DiscordThreadMock } from './channel-mocks';
 import { ChannelDisconnectButton, ChannelRow } from './channel-row';
+import { useChannelFailure } from '../../../internal/hooks/channels/use-channel-delivery-health';
 
 const DISCORD = CHANNELS.discord;
 
@@ -41,6 +42,7 @@ export function DiscordChannelRow({
   const tPages = useTranslations('connectorPages');
   const { data: mode } = useDiscordMode(projectId);
   const { data: install } = useDiscordInstall(projectId);
+  const failure = useChannelFailure(projectId, 'discord');
   const disconnect = useDisconnectDiscord();
   const [usersOpen, setUsersOpen] = useState(false);
   const installUrl = mode?.available ? mode.install_url : null;
@@ -52,6 +54,7 @@ export function DiscordChannelRow({
         name={DISCORD.label}
         connected={Boolean(install)}
         detail={install?.guild_name ?? null}
+        failure={failure}
         hero={{
           title: tPages('discordHeroTitle'),
           connectedTitle: tPages('channelConnectedTitle', { name: DISCORD.label }),

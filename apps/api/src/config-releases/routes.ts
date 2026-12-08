@@ -40,12 +40,14 @@ import { archiveQueryVariant, buildConfigRelease, CONFIG_RELEASE_FORMAT_V2, CONF
 import { BaseRefUnresolvedError, governanceForDaemon, resolveDesiredRelease } from './desired';
 import { notePublishedTip } from './publish';
 import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoint';
-import { serveConfigArchive } from './serve-archive';
+import { serveConfigArchive, serveVolumeArchive } from './serve-archive';
+import { VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
 import { configReleaseSnapshot } from './snapshot';
 import { workspaceIdParam } from '../shared/route-params';
 import { projectsView } from '../workspaces/rows';
 
 const HEX40 = /^[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
 
 interface ProjectRow {
   projectId: string;
@@ -53,6 +55,8 @@ interface ProjectRow {
   repoUrl: string;
   defaultBranch: string;
   manifestPath: string | null;
+  /** The project's `metadata`: the `config_volume` flag resolves from it with no query. */
+  metadata?: unknown;
 }
 
 interface SessionRow {
@@ -89,13 +93,14 @@ async function readDescriptorRequest(c: Context): Promise<{ format: ConfigReleas
 
 type Resolved<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404; error: string };
 
-function gitProject(row: ProjectRow): GitBackedProject {
+function gitProject(row: ProjectRow): GitBackedProject & { metadata?: unknown } {
   return {
     projectId: row.projectId,
     repoUrl: row.repoUrl,
     defaultBranch: row.defaultBranch,
     manifestPath: row.manifestPath ?? 'kortix.yaml',
     gitAuthToken: null,
+    ...('metadata' in row ? { metadata: row.metadata } : {}),
   };
 }
 
@@ -130,6 +135,7 @@ async function sandboxSession(
       repoUrl: projectsView.repoUrl,
       defaultBranch: projectsView.defaultBranch,
       manifestPath: projectsView.manifestPath,
+      projectMetadata: projectsView.metadata,
       projectStatus: projectsView.status,
     })
     .from(sessionSandboxes)
@@ -159,7 +165,14 @@ async function sandboxSession(
     ok: true,
     value: {
       sessionId: row.sessionId ?? sandboxId,
-      project: row,
+      project: {
+        projectId: row.projectId,
+        accountId: row.accountId,
+        repoUrl: row.repoUrl,
+        defaultBranch: row.defaultBranch,
+        manifestPath: row.manifestPath,
+        metadata: row.projectMetadata,
+      },
       session: {
         baseRef: row.baseRef,
         agentName: row.agentName,
@@ -176,6 +189,9 @@ export function registerConfigReleaseRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/config-release',
+      operationId: 'sessions.config_release.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: "A session's desired config release descriptor",
       ...auth,
@@ -257,7 +273,22 @@ export function registerConfigReleaseRoutes(): void {
           ownerUserId: session.createdBy,
         };
         const isDaemon = isSessionSandboxCredential(c);
-        const repositoryAccess = repositoryAccessFromSessionMetadata(session.metadata) && humanMayReadFiles;
+        // The box asks at boot, on a reload and on every convergence: its
+        // repository access is decided again here from the current kortix.yaml,
+        // both ways, so the release it gets matches its agent's grant of now.
+        // Loaded on use: projects/surface reaches back here through the session
+        // code (the import cycle desired.ts names for base-tip).
+        const sessionAccess = isDaemon
+          ? await (await import('../projects/surface')).refreshSessionRepositoryAccess({
+              sessionId,
+              projectId,
+              accountId: project.accountId,
+              agentName: session.agentName,
+              createdBy: session.createdBy,
+              metadata: session.metadata,
+            })
+          : repositoryAccessFromSessionMetadata(session.metadata);
+        const repositoryAccess = sessionAccess && humanMayReadFiles;
         const desired = await resolveDesiredRelease({
           project: gitProject(project),
           baseRef,
@@ -277,7 +308,8 @@ export function registerConfigReleaseRoutes(): void {
         if (isDaemon) notePublishedTip(projectId, baseRef, desired.baseSha);
         if (format === CONFIG_RELEASE_FORMAT_V3) {
           // The snapshot is the whole commit: never for a tools-only release.
-          descriptor.snapshot = descriptor.files && repositoryAccess
+          // A volume release (`source_version`) has no commit to snapshot: its `source_commit` is a stand-in.
+          descriptor.snapshot = descriptor.files && repositoryAccess && !descriptor.source_version
             ? await configReleaseSnapshot(project, baseRef, descriptor.source_commit)
             : null;
         }
@@ -294,6 +326,9 @@ export function registerConfigReleaseRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/config-archives/{configTreeId}',
+      operationId: 'config_archives.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'Download a config archive',
       ...auth,
@@ -302,19 +337,23 @@ export function registerConfigReleaseRoutes(): void {
         // Set on a composed release tree: the commit it is rebuilt from when
         // the store cannot serve it, and for a one-agent release the agent
         // (`agent`) and, for a `repo-agent` release, `scope=repo`.
-        query: z.object({ commit: z.string().optional(), agent: z.string().optional(), scope: z.enum(['repo']).optional() }),
+        // `version`: a release built from a config volume version (a 64-hex tree id): the version it is rebuilt from.
+        query: z.object({ commit: z.string().optional(), version: z.string().optional(), agent: z.string().optional(), scope: z.enum(['repo']).optional() }),
       },
       responses: {
         200: { description: 'The config archive', content: { 'application/gzip': { schema: z.any() } } },
         302: { description: 'Redirect to a signed store URL' },
-        ...errors(400, 403, 404, 409, 413),
+        ...errors(400, 403, 404, 409, 413, 503),
       },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
       const configTreeId = c.req.param('configTreeId');
       if (!isUuid(projectId)) return c.json({ error: 'Not found' }, 404);
-      if (!HEX40.test(configTreeId)) return c.json({ error: 'Not found' }, 404);
+      // A git tree is 40 hex; a config volume release's tree is 64 hex and names its `version`.
+      const version = c.req.query('version') ?? null;
+      const fromVolume = version !== null && HEX64.test(configTreeId) && VOLUME_VERSION_ID.test(version);
+      if (!HEX40.test(configTreeId) && !fromVolume) return c.json({ error: 'Not found' }, 404);
 
       let project: ProjectRow;
       if (isSessionSandboxCredential(c)) {
@@ -329,10 +368,16 @@ export function registerConfigReleaseRoutes(): void {
           // A repo-scoped tree (`repo-agent:<name>`) takes whole folders: never for this session.
           if (c.req.query('scope') !== undefined) return c.json({ error: 'repository access withheld' }, 403);
           const agent = resolved.value.session.agentName;
-          const commit = c.req.query('commit') ?? '';
-          const release = agent && c.req.query('agent') === agent && HEX40.test(commit)
-            ? await buildConfigRelease(gitProject(project), commit, `agent:${agent}`).catch(() => null)
+          const commit = fromVolume ? version! : (c.req.query('commit') ?? '');
+          const release = agent && c.req.query('agent') === agent && (fromVolume || HEX40.test(commit))
+            ? await buildConfigRelease(gitProject(project), commit, `agent:${agent}`).catch((error: unknown) => {
+                // A config volume outage is no refusal: it answers 503, which the box retries.
+                rethrowConfigVolumeUnavailable(error);
+                return null;
+              })
             : null;
+          // Its own agent's release, not built now (busy): the busy answer every session gets, never a refusal.
+          if (release?.tools_only && release.deferred) return c.json({ error: release.reason ?? 'The config archive is busy. Try again.' }, 503);
           if (!release?.tools_only || release.config_tree_id !== configTreeId) {
             return c.json({ error: 'repository access withheld' }, 403);
           }
@@ -351,6 +396,7 @@ export function registerConfigReleaseRoutes(): void {
       }
 
       const repo = gitProject(project);
+      if (fromVolume) return serveVolumeArchive(repo, configTreeId, version!, archiveQueryVariant(c.req.query('agent'), c.req.query('scope')));
       return serveConfigArchive(
         repo,
         configTreeId,

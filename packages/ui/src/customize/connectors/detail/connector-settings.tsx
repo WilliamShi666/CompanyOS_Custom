@@ -43,7 +43,7 @@ interface ConnectorSettingsProps {
  * `ConnectionsList` for a direct provider, same as a managed one, so this is
  * the only mount left — showing it on both tabs would print the same form
  * twice. A managed
- * (Composio/Pipedream), channel, or computer connector has no transport
+ * (Composio), channel, or computer connector has no transport
  * config to edit, so it is skipped here.
  *
  * The "Connects as" row is gone. `connectors.authorization_strategy` was a

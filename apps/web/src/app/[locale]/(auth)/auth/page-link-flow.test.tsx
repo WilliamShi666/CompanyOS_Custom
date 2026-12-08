@@ -21,17 +21,24 @@ let ssoProbes = 0;
 let ssoProbeMode: 'fail' | 'url' = 'fail';
 mock.module('@/lib/supabase/client', () => ({
   fetchSamlEnabled: async () => true,
-  createClient: () => ({
-    auth: {
-      signInWithSSO: async () => {
-        ssoProbes += 1;
-        if (ssoProbeMode === 'url') {
-          return { data: { url: 'https://idp.example.test/sso' }, error: null };
-        }
-        return { data: null, error: { message: 'SAML provider unavailable' } };
-      },
-    },
-  }),
+}));
+// POST /api/auth/authorize-url: the server probes the domain for a SAML provider.
+mock.module('@/lib/auth/session-api', () => ({
+  AuthRouteError: class extends Error {},
+  authorizeUrl: async () => {
+    ssoProbes += 1;
+    if (ssoProbeMode === 'url') return 'https://idp.example.test/sso';
+    throw new Error('SAML provider unavailable');
+  },
+  verifyEmailCode: async () => {
+    throw new Error('not used');
+  },
+  endServerSession: async () => ({ error: null }),
+}));
+mock.module('@/lib/auth/browser-session', () => ({
+  adoptBrowserSession: () => {},
+  getBrowserSession: async () => null,
+  invalidateBrowserSession: () => {},
 }));
 let emailFailure: string | null = null;
 let emailFailureStatus: number | null = null;

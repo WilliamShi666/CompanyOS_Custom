@@ -200,13 +200,13 @@ export const KEYMAP: readonly Binding[] = [
     scope: 'global',
     chords: [chord('tab')],
     description:
-      'Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal).',
+      'Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel.',
   },
   {
     id: 'focus.prev',
     scope: 'global',
     chords: [chord('tab', { shift: true })],
-    description: 'Focus the previous region.',
+    description: 'Focus the previous region. Inside the terminal panel it belongs to the shell.',
   },
   {
     id: 'switcher',
@@ -225,6 +225,19 @@ export const KEYMAP: readonly Binding[] = [
     scope: 'global',
     chords: [chord('t', { alt: true }), chord('t', { ctrl: true })],
     description: 'Toggle the terminal panel.',
+  },
+  {
+    // `Alt+K` by the same test as `Alt+J` (`features/terminal/keys.ts`): the
+    // default keymaps of bash, zsh, fish, Claude Code, Gemini CLI, OpenCode and
+    // pi leave it unbound (checked 2026-12-05), it is two plain bytes (`ESC k`)
+    // on a legacy terminal, and Option+K (`˚`) is not a dead key on a Mac. It
+    // sits next to `J`, the chord that comes back.
+    id: 'panel.terminalFull',
+    scope: 'global',
+    chords: [chord('k', { alt: true })],
+    description:
+      'Open the session terminal full screen: your own terminal, attached to the same shell ' +
+      'as the panel. Alt+J returns. Same as /terminal full.',
   },
   {
     id: 'panel.sidebar',

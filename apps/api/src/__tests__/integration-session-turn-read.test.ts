@@ -158,8 +158,8 @@ describe('GET .../turn against real Postgres', () => {
     // `prepareInitialSandboxTurn` + `initialSandboxTurnMetadata` write the turn
     // into `activeTurns` and issue NO ledger INSERT; the first `session_turns`
     // row appears only when `acceptSandboxTurn` runs, after the daemon confirms
-    // acceptance — 18.9s (daytona) / 24.5s (platinum) into a session start. A
-    // ledger-only read answers "idle" for that entire window.
+    // acceptance — 18.9s (Daytona, since removed) / 24.5s (Platinum) into a
+    // session start. A ledger-only read answers "idle" for that entire window.
     await setAuthority('provisioning', [
       {
         token: t('boot'),

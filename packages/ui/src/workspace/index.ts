@@ -62,6 +62,7 @@ export { agentLabel } from './spaces/space-timeline';
 export { MemoryView, type MemoryViewProps } from './memory/memory-view';
 export { type MemoryLayerRef, useMemoryPageHref } from '../internal/lib/memory-href';
 export { CompanyMemoryPage } from './memory/company-memory-page';
+export { useWorkspaceMemory } from '../internal/lib/workspace-memory';
 export { ProjectSessionList } from './sidebar/project-session-list';
 export { ProjectSidebar } from './sidebar/project-sidebar';
 export { ShareSessionModal } from './sidebar/modal/share-session-modal';

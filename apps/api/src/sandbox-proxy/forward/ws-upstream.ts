@@ -1,7 +1,8 @@
 import { sessionSharedThroughSpace } from '../../projects/surface';
 import { ingressTargetUrl } from '../../platform/providers/ingress-url';
 import { KORTIX_USER_CONTEXT_HEADER } from '../../shared/kortix-user-context';
-import { canAccessPreviewSandbox, canAccessSandboxSession } from '../../shared/preview-ownership';
+import { canAccessPreviewSandbox, canAccessSandboxSession, previewAdminMfaRequired } from '../../shared/preview-ownership';
+import { ADMIN_MFA_REQUIRED_CODE } from '../../shared/admin-mfa';
 import { sessionStreamAccessCheck } from '../../shared/space-access';
 import {
   buildSandboxUpstreamHeaders,
@@ -11,6 +12,8 @@ import {
 } from '../backend';
 import { canonicalProxyPath } from '../proxy-path';
 import { carriesSessionData } from '../session-data-ports';
+import { isTerminalConnectPath } from '../terminal-input';
+import { extendDeadlineOnTerminalInput } from './upstream';
 import { resumeAndReloadSandbox, shouldWakeStoppedSandboxForWsAttach } from './wake';
 
 // === WebSocket upstream resolution =============================================
@@ -36,6 +39,13 @@ export async function resolvePreviewWsUpstream(opts: {
    *  first connect, or "Reconnect now". Automatic backoff retries never set it.
    *  See `shouldWakeStoppedSandboxForWsAttach`. */
   wakeRequested?: boolean;
+  /** The credential is a browser session at `aal2` (a WebSocket ticket's or
+   *  preview cookie's claim): the only one that may use the platform-admin
+   *  override. Absent = read from the current request. */
+  adminMfaVerified?: boolean;
+  /** The credential is the sandbox's own (`isSandboxAuthored`). Only an explicit
+   *  `false` lets terminal input extend the deadline: absent fails closed. */
+  sandboxAuthored?: boolean;
 }): Promise<
   | {
       ok: true;
@@ -45,6 +55,8 @@ export async function resolvePreviewWsUpstream(opts: {
       keepaliveMs?: number;
       proactiveRotateMs?: number;
       refreshUpstream?: () => Promise<{ url: string; headers: Record<string, string> }>;
+      /** Set on a person's terminal socket: call it for each input frame. */
+      onTerminalInput?: () => void;
     }
   | { ok: false; status: number; message: string }
 > {
@@ -67,13 +79,16 @@ export async function resolvePreviewWsUpstream(opts: {
   };
   const upstreamPort = routeSandboxIngress(record, ingressRequest).effectivePort;
 
-  if (!(await canAccessPreviewSandbox({ previewSandboxId: sandboxId, userId }))) {
+  if (!(await canAccessPreviewSandbox({ previewSandboxId: sandboxId, userId, adminMfaVerified: opts.adminMfaVerified }))) {
+    if (await previewAdminMfaRequired(userId, opts.adminMfaVerified)) {
+      return { ok: false, status: 403, message: ADMIN_MFA_REQUIRED_CODE };
+    }
     return { ok: false, status: 403, message: 'not authorized' };
   }
   // Both session-data ports carry the conversation — gate on session visibility,
-  // not just account membership (see forwardToSandbox). This resolver forces
-  // opencode WebSockets to :4096 on Daytona, so keying on 8000 alone left the
-  // PTY/opencode WS leg ungated there — the same hole this PR closes on the HTTP
+  // not just account membership (see forwardToSandbox). A provider whose
+  // ingress passes :4096 through (Daytona did) would leave the PTY/opencode WS
+  // leg ungated if this keyed on 8000 alone — the same hole closed on the HTTP
   // side, one function further down the file.
   const { projectId: spaceProjectId, sessionId: spaceSessionId } = record;
   if (
@@ -142,6 +157,7 @@ export async function resolvePreviewWsUpstream(opts: {
     userId,
     serviceKey: record.serviceKey,
     providerHeaders: ingress.headers,
+    adminMfaVerified: opts.adminMfaVerified,
   });
   const target = buildUpstreamTarget(ingress, headers);
   const refreshUpstream = async () => {
@@ -169,11 +185,19 @@ export async function resolvePreviewWsUpstream(opts: {
       sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId),
     }),
   );
+  // A person typing in the terminal keeps the box, as a person using its
+  // preview does. The sandbox's own credential never extends its own deadline,
+  // and no other socket path counts: an app socket can send frames on a timer.
+  const onTerminalInput =
+    opts.sandboxAuthored === false && isTerminalConnectPath(remainingPath)
+      ? () => extendDeadlineOnTerminalInput(sandboxId)
+      : undefined;
   return {
     ok: true,
     url: target.url,
     headers: target.headers,
     accessCheck,
+    onTerminalInput,
     ...(ingress.websocket?.keepaliveMs !== undefined
       ? { keepaliveMs: ingress.websocket.keepaliveMs }
       : {}),

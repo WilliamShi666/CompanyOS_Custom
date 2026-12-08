@@ -25,6 +25,7 @@ const GROUPS = [
   'audit',
   'billing',
   'channels',
+  'computer',
   'connectors',
   'cr',
   'drive',

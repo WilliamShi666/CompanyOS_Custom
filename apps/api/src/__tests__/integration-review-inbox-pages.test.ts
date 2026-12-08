@@ -50,7 +50,7 @@ const asLauncher = async () => human({});
 const asManager = async () => human({ isManager: true, callerUserId: OTHER });
 const asMember = async () => human({ callerUserId: OTHER });
 // The manager read view (`projectReadView`): no row filter.
-const FULL_VIEW = { where: () => undefined, allows: async () => true };
+const FULL_VIEW = { where: () => undefined, allows: async () => true, refsWhere: () => undefined, refsVisible: async () => true };
 
 const NATIVE_PENDING: string[] = [];
 let tiedIds: string[] = [];

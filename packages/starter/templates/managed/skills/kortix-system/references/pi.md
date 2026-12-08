@@ -79,8 +79,8 @@ Arguments: `description`, `prompt`, `subagent_type` (a declared agent) or
 `agent` (an inline agent: `instructions`, optional `description`, `model`,
 `tools`), `session`, and `task_id` to continue an earlier child.
 
-- `subagent_type` is a declared, enabled agent with `mode: subagent` or
-  `all`, named in the caller's `subagents` grant. pi has no built-in
+- `subagent_type` is a declared, enabled agent other than the caller,
+  named in the caller's `subagents` grant. pi has no built-in
   `general` or `explore` subagent. An inline agent needs no grant: leave
   `agent` and `task` out of `tools` to stop an agent from delegating.
 - A subagent runs with its own prompt, model and permission. A call must pass both the subagent's rules and the caller's: a `deny` from either wins. A child never gets a tool its caller lacks.
@@ -150,6 +150,9 @@ export default function (pi) {
 - `pi.registerTool` adds a tool, `pi.on('<event>', handler)` a hook
   (`tool_call`, `before_agent_start`, `input`, …), `pi.registerCommand` a
   command. pi supplies `typebox` and the `@earendil-works/pi-*` packages.
+- A prompt `/<command> <args>` runs the command's handler, not a model turn.
+  Sent while the agent works (`kortix sessions chat --queue`, a message to
+  your own session), it runs after the running turn ends: end your turn.
 - The agent's permission rules run before any extension `tool_call` hook.
 - The session has no pi terminal UI: `ctx.ui` calls do nothing. Use the
   `question` tool.
@@ -158,12 +161,11 @@ export default function (pi) {
 
 ## When a change takes effect
 
-- A session reads its config from the default branch's config release. A
-  change on your session branch takes effect after its CR merges.
-- After the merge, running sessions pick up agents, skills, `AGENTS.md`,
-  tools and commands while idle.
-- Extensions and `codemode` load when the runtime starts. Test an extension
-  in a new session after the merge: ask the agent to call its tool by name.
+- A session reads its config from the default branch's config release: a
+  change on your session branch takes effect after its CR merges. Running
+  sessions then pick up agents, skills, `AGENTS.md`, tools and commands while
+  idle. Extensions and `codemode` load when the runtime starts: test an
+  extension in a new session after the merge, by calling its tool by name.
 - Compaction runs by itself near the context limit;
   `kortix sessions compact <id>` runs it now. The transcript keeps every
   message.

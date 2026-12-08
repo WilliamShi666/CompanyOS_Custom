@@ -7,7 +7,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { relayReviewCard } from '../../channels/turn-relay';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope } from '../../iam/agent-scope';
 import { auth, errors, json, lenientBody, queryText } from '../../openapi';
 import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
@@ -51,6 +50,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/review/summary',
+      operationId: 'review.summary.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Count the review items that need you',
       description:
@@ -97,6 +99,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/review/items',
+      operationId: 'review.items.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'List review items (approvals and change requests)',
       description:
@@ -124,7 +129,7 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -178,6 +183,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/review/items/{reviewItemId}',
+      operationId: 'review.items.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Get a review item',
       ...auth,
@@ -189,7 +197,7 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -220,6 +228,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/review/items',
+      operationId: 'review.items.submit',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_SUBMIT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Create a review item',
       ...auth,
@@ -240,7 +251,7 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -254,8 +265,6 @@ export function registerReviewItemsRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_REVIEW_SUBMIT,
       );
-      // Agent-side gate: submitting a reviewable is the agent's intended path.
-      assertAgentScope(c, 'project.review.submit');
 
       const kind = normalizeString(body.kind);
       if (!isSubmittableKind(kind)) {
@@ -317,6 +326,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/review/items/{reviewItemId}/act',
+      operationId: 'review.items.act',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Approve, reject or act on a review item',
       ...auth,
@@ -332,7 +344,7 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const reviewItemId = c.req.param('reviewItemId');
       const body = await readJsonObject(c);
@@ -377,6 +389,9 @@ export function registerReviewItemsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/review/bulk',
+      operationId: 'review.items.bulk_act',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      'x-kortix-exposure': 'agent',
       tags: ['review'],
       summary: 'Act on several review items at once',
       ...auth,
@@ -401,7 +416,7 @@ export function registerReviewItemsRoutes(): void {
         ...errors(400, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');

@@ -3,7 +3,6 @@ import { bodyLimit } from "hono/body-limit";
 import { MAX_SESSION_ATTACHMENT_BYTES } from "@kortix/shared";
 import { auth, errors, json } from "../../openapi";
 import { PROJECT_ACTIONS } from "../../iam";
-import { assertAgentScope } from "../../iam/agent-scope";
 import { projectsApp } from "../lib/app";
 import {
   assertProjectCapability,
@@ -42,6 +41,9 @@ export function registerSessionAttachmentsRoutes(): void {
     createRoute({
       method: "post",
       path,
+      operationId: 'sessions.attachments.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ["sessions"],
       summary: "Save a private session attachment before sandbox startup",
       ...auth,
@@ -68,7 +70,6 @@ export function registerSessionAttachmentsRoutes(): void {
       const { workspaceId: projectId, sessionId } = c.req.valid("param");
       const loaded = await loadProjectForUser(c, projectId, "session");
       if (!loaded) return c.json({ error: "Not found" }, 404);
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -143,6 +144,9 @@ export function registerSessionAttachmentsRoutes(): void {
     createRoute({
       method: "get",
       path: `${path}/{attachmentId}`,
+      operationId: 'sessions.attachments.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ["sessions"],
       summary: "Read private attachment bytes without starting the sandbox",
       ...auth,
@@ -170,11 +174,13 @@ export function registerSessionAttachmentsRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_SESSION_READ,
       );
+      // A message's attachment is chat: account session oversight reads it.
       const visible = await loadVisibleSession(
         loaded,
         sessionId,
         callerKortixSessionId(c),
         callerKortixSessionId(c),
+        { oversight: true },
       );
       if (!visible || sessionIsTombstoned(visible.row))
         return c.json({ error: "Not found" }, 404);

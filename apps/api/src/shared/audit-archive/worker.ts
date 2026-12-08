@@ -7,6 +7,7 @@ import type { ObjectLockMode } from '../../object-store/s3';
 import { db as mainDb } from '../db';
 import { type TickResult, runArchivePass } from './archive';
 import { auditArchiveStore } from './store';
+import { AUDIT_ARCHIVE_POOL_MAX } from '../database-capacity';
 
 const BUDGET_MS = 3 * 3_600_000;
 
@@ -16,7 +17,7 @@ let pool: typeof mainDb | null = null;
 /** The archive scans a week of rows: a pool of 2 with a 30 min statement timeout, not the API's 25 s. */
 function archiveDb(): typeof mainDb {
   if (process.env.NODE_ENV === 'test') return mainDb;
-  pool ??= createDb(config.DATABASE_URL, { max: 2, connection: { statement_timeout: 30 * 60_000, lock_timeout: 5_000 } });
+  pool ??= createDb(config.DATABASE_URL, { max: AUDIT_ARCHIVE_POOL_MAX, connection: { statement_timeout: 30 * 60_000, lock_timeout: 5_000 } });
   return pool;
 }
 

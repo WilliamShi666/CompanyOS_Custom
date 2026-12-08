@@ -50,6 +50,20 @@ function badTitle(title: string): boolean {
 }
 
 describe('route lookup', () => {
+  test('a workspace route links its emitted event across canonical and legacy templates', () => {
+    for (const route of [
+      '/v1/accounts/:workspaceId/iam/assignments',
+      '/v1/workspaces/:workspaceId/iam/assignments',
+      '/v1/accounts/:accountId/iam/assignments',
+    ]) {
+      const label = auditLabelForRoute('POST', route);
+      expect(label?.action).toBe('iam.assignment.grant');
+      expect(label?.events).toEqual(['iam.assignment.granted']);
+      expect(auditLabelForHttpAction(`POST ${route}`)).toEqual(label);
+      expect(auditLabelForAction('iam.assignment.granted')?.title).toBe(label?.title);
+      expect(auditLabelForRoute('PUT', route)).toBeNull();
+    }
+  });
   test('Space sharing and tab updates have distinct audit actions on both workspace paths', () => {
     for (const prefix of ['projects', 'workspaces']) {
       for (const [suffix, action, title] of [
@@ -300,6 +314,21 @@ describe('space mutation audit labels', () => {
         .toEqual({ action: 'project.session_group.sharing.update', title: 'Updated session group sharing' });
       expect(auditLabelForRoute('PUT', `/v1/${root}/:workspaceId/session-groups/:groupId/tabs`))
         .toEqual({ action: 'project.session_group.tabs.update', title: 'Updated session group tabs' });
+    });
+  }
+});
+
+test('service-account secret provisioning labels its route, alias and event', () => {
+  for (const path of ['/v1/projects/:workspaceId/secrets/service-account', '/v1/workspaces/:workspaceId/secrets/service-account']) {
+    expect(auditLabelForRoute('POST', path)?.action).toBe('secret.service_account.create');
+  }
+  expect(auditLabelForAction('iam.service_account.create_secret')?.title).toBe('Created service account in project secret');
+});
+
+test('channel health reads have one label across workspace route names', () => {
+  for (const path of ['/v1/projects/:workspaceId/channels/health', '/v1/workspaces/:workspaceId/channels/health']) {
+    expect(auditLabelForRoute('GET', path)).toMatchObject({
+      action: 'channel.health.read', title: 'Checked channel health',
     });
   }
 });

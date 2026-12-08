@@ -127,7 +127,8 @@ describe('bootedImageOf', () => {
 
   test('another template, another provider, or no machine size is not', () => {
     expect(bootedImageOf(artifact, 'gpu', 'platinum')).toBeNull();
-    expect(bootedImageOf(artifact, 'default', 'daytona')).toBeNull();
+    // A stored record from a removed provider (Daytona, since removed) never boots on Platinum.
+    expect(bootedImageOf({ ...artifact, provider: 'daytona' }, 'default', 'platinum')).toBeNull();
     expect(bootedImageOf({ ...artifact, spec: undefined }, 'default', 'platinum')).toBeNull();
     expect(bootedImageOf(null, 'default', 'platinum')).toBeNull();
   });

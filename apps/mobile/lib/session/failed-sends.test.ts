@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, sessionLogTurns, type SessionLogMessage, type SessionLogThread } from '@kortix/sdk';
 
 import { localUriOf } from './optimistic-parts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import {
+  autoRetryableSends,
+  FAILED_SEND_MAX_AGE_MS,
   failedSendMessages,
   sendIdsFor,
   serverHeldSendIds,
@@ -11,6 +15,7 @@ import {
   unsentFailedSends,
   useFailedSendStore,
   withFailed,
+  withoutExpired,
   withoutFailed,
   type FailedSend,
 } from './failed-sends';
@@ -193,7 +198,7 @@ describe('serverHeldSendIds and unsentFailedSends', () => {
     const held = serverHeldSendIds({
       // The request reached the server and only its answer was lost: the log holds the message.
       messages: [logMessage('msg_answered', 'user', 20_000, 7)],
-      // Still in the inbox (queued, delivering, or failed on the server: "Up next" shows it).
+      // Still in the inbox (queued, delivering, or failed on the server: the queue lists it).
       prompts: [{ client_message_id: 'c_queued', message_id: 'msg_queued_server' }],
       // Accepted by the runtime, not in the log yet; one re-minted, listed under its wire id.
       sent: [{ message_id: 'msg_sent' }, { message_id: 'msg_new_id', wire_message_id: 'msg_reminted' }],
@@ -204,5 +209,52 @@ describe('serverHeldSendIds and unsentFailedSends', () => {
   test('nothing held keeps every failed send, as the same object', () => {
     const none = serverHeldSendIds({ messages: [], prompts: [], sent: [] });
     expect(unsentFailedSends(failed, none)).toBe(failed);
+  });
+});
+
+describe('persisted failed sends', () => {
+  beforeEach(() => useFailedSendStore.setState({ bySession: {} }));
+
+  test('a failed send is written to device storage, so it survives the app being killed', async () => {
+    useFailedSendStore.getState().markFailed('s1', 'msg_1', { ...send, failedAtMs: 1 });
+    const raw = await AsyncStorage.getItem('kortix.failedSends');
+    expect(JSON.parse(raw ?? '{}').state.bySession).toEqual({ s1: { msg_1: { ...send, failedAtMs: 1 } } });
+  });
+
+  test('reset forgets every failed send (sign-out)', () => {
+    useFailedSendStore.getState().markFailed('s1', 'msg_1', send);
+    useFailedSendStore.getState().reset();
+    expect(useFailedSendStore.getState().bySession).toEqual({});
+  });
+
+  test('withoutExpired drops sends older than the upload lifetime and keeps the rest', () => {
+    const now = FAILED_SEND_MAX_AGE_MS + 10_000;
+    const state = {
+      s1: { old: { ...send, failedAtMs: 1 }, fresh: { ...send, failedAtMs: now - 1000 } },
+      s2: { old: { ...send, failedAtMs: 5 } },
+    };
+    expect(withoutExpired(state, now)).toEqual({ s1: { fresh: { ...send, failedAtMs: now - 1000 } } });
+  });
+
+  test('withoutExpired returns the same object when nothing expired', () => {
+    const state = { s1: { m: { ...send, failedAtMs: 100 } } };
+    expect(withoutExpired(state, 200)).toBe(state);
+  });
+
+  test('autoRetryableSends lists each send once, oldest first', () => {
+    const failed: Record<string, FailedSend> = {
+      b: { ...send, failedAtMs: 20 },
+      a: { ...send, failedAtMs: 10 },
+      done: { ...send, failedAtMs: 5, autoRetried: true },
+    };
+    expect(autoRetryableSends(failed, 30)).toEqual(['a', 'b']);
+  });
+
+  test('autoRetryableSends leaves a send older than the max age for a manual retry', () => {
+    const failed: Record<string, FailedSend> = {
+      old: { ...send, failedAtMs: 0 },
+      fresh: { ...send, failedAtMs: FAILED_SEND_MAX_AGE_MS },
+    };
+    expect(autoRetryableSends(failed, FAILED_SEND_MAX_AGE_MS + 1)).toEqual(['fresh']);
   });
 });

@@ -34,4 +34,11 @@ describe('SandBandHero characterization', () => {
     expect(html).toContain('Start for free');
     expect(html).toContain('id="demo"');
   });
+
+  test('the hero offers the coding-agent setup as a second way in (KRTX-5433)', () => {
+    const html = renderToStaticMarkup(<SandBandHero />);
+    expect(html).toContain('Set up with your coding agent');
+    // Sign-up stays the primary button; the setup link comes after it.
+    expect(html.indexOf('Start for free')).toBeLessThan(html.indexOf('Set up with your coding agent'));
+  });
 });

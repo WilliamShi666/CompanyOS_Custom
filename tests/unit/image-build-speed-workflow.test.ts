@@ -146,6 +146,12 @@ describe('every Linux job defaults to a free runner behind the runner switch', (
     'deploy-prod.yml:publish-sdk',
     'deploy-prod.yml:publish-ui',
     'deploy-prod.yml:publish-agent-tunnel',
+    // They pull hundreds of MB of build artifacts from GitHub's storage. A
+    // sandbox runner pulled them at ~0.4 MB/s: v0.18.2's desktop installers
+    // and four dev-latest publishes in a row hit their timeout.
+    'deploy-prod.yml:attach-desktop',
+    'deploy-prod.yml:attach-capture',
+    'deploy-dev.yml:publish-dev-release',
   ]);
   // Jobs that need a real VM (systemd, a login session). Every sandbox runner
   // behind a CI_RUNNER_* switch lacks one, so these pin a free GitHub-hosted label.
@@ -174,9 +180,8 @@ describe('every Linux job defaults to a free runner behind the runner switch', (
       }
       expect(value, `runs-on in ${name}`).toMatch(tiered);
     }
-    if (name === 'deploy-prod.yml') {
-      expect(seenGithubHostedRunnerJobs).toEqual(githubHostedRunnerJobs);
-    }
+    const expectedHere = new Set([...githubHostedRunnerJobs].filter((key) => key.startsWith(`${name}:`)));
+    expect(seenGithubHostedRunnerJobs).toEqual(expectedHere);
     for (const [, value] of source.matchAll(/^ {12}runner: (.+)$/gm)) {
       // macOS and Windows are GitHub-hosted labels with no tier variable.
       if (/^(macos|windows)-/.test(value)) continue;

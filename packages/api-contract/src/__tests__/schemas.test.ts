@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  SANDBOX_PROVIDERS,
+  STORED_SANDBOX_PROVIDERS,
   type SessionWorking,
   ConnectorAuthorizationStrategySchema,
   ConnectionSchema,
@@ -35,6 +37,7 @@ import {
   AGENT_LIVENESS_STATES,
   TASK_NODE_STATUSES,
   SessionUpdateInputSchema,
+  SESSION_GROUP_INSTRUCTIONS_MAX,
   SessionGroupAssignInputSchema,
   SessionGroupCreateInputSchema,
   SessionGroupListSchema,
@@ -42,6 +45,7 @@ import {
   SessionGroupSchema,
   SessionGroupSharingInputSchema,
   SessionGroupUpdateInputSchema,
+  SessionGroupMemoryUpdateResultSchema,
   SESSION_GROUP_DESCRIPTION_MAX,
   SESSION_GROUP_NAME_MAX,
   SessionScopeInputSchema,
@@ -174,14 +178,24 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       evals: false,
       desktop_tabs: false,
       review_swipe: false,
-      calendar: false,
       platinum_cache: false,
       sidebar_rail: false,
+      kortix_bot: false,
+      agent_rail: false,
+      config_volume: false,
+      change_request_automerge: false,
+      change_request_lifecycle: false,
+      agent_vault: false,
+      agent_payments: false,
+      platinum_browser: false,
+      phone_channel: false,
+      library: false,
+      untrusted_sessions: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
     default_reasoning_effort: null,
-    available_sandbox_providers: ['daytona', 'platinum'],
+    available_sandbox_providers: ['platinum'],
     ...overrides,
   };
 }
@@ -193,7 +207,7 @@ function sessionFixture(overrides: Record<string, unknown> = {}) {
     project_id: '11111111-2222-4333-8444-555555555555',
     branch_name: 'kortix/session-1',
     base_ref: 'main',
-    sandbox_provider: 'daytona',
+    sandbox_provider: 'platinum',
     sandbox_id: null,
     sandbox_url: null,
     runtime_session_id: 'ses_abc',
@@ -319,7 +333,7 @@ describe('ProjectSchema', () => {
     expect(parsed.project_role).toBeNull();
   });
 
-  test('accepts Platinum and Daytona and rejects retired sandbox providers in project pin fields', () => {
+  test('accepts Platinum and a stored Daytona pin and rejects retired sandbox providers in project pin fields', () => {
     expect(() =>
       ProjectSchema.parse(
         projectFixture({
@@ -486,6 +500,9 @@ describe('session group contracts', () => {
     group_id: '22222222-3333-4444-8555-666666666666',
     name: 'Store A',
     description: null,
+    instructions: null,
+    memory_auto_update: true,
+    memory_updated_at: null,
     icon: { glyph: { name: 'Storefront', color: 'blue' } },
     visibility: 'private' as const,
     member_ids: [],
@@ -524,6 +541,25 @@ describe('session group contracts', () => {
     expect(SessionGroupCreateInputSchema.safeParse({ name: 'A', description: 'x'.repeat(SESSION_GROUP_DESCRIPTION_MAX + 1) }).success).toBe(false);
     expect(SessionGroupUpdateInputSchema.parse({ description: null })).toEqual({ description: null });
     expect(SessionGroupUpdateInputSchema.safeParse({}).success).toBe(false);
+  });
+
+  test('memory_auto_update is a group field and alone is a valid update; the update result has its three fields', () => {
+    expect(SessionGroupUpdateInputSchema.parse({ memory_auto_update: false })).toEqual({ memory_auto_update: false });
+    expect(SessionGroupUpdateInputSchema.safeParse({ memory_auto_update: 'no' }).success).toBe(false);
+    expect(SessionGroupSchema.safeParse({ ...GROUP, memory_auto_update: undefined }).success).toBe(false);
+    expect(SessionGroupSchema.parse({ ...GROUP, memory_updated_at: '2026-11-28T12:00:00.000Z' }).memory_updated_at).toBe('2026-11-28T12:00:00.000Z');
+    expect(SessionGroupMemoryUpdateResultSchema.parse({ updated_pages: 2, sessions: 1, memory_updated_at: null })).toEqual({ updated_pages: 2, sessions: 1, memory_updated_at: null });
+    expect(SessionGroupMemoryUpdateResultSchema.safeParse({ updated_pages: -1, sessions: 1, memory_updated_at: null }).success).toBe(false);
+  });
+
+  test('instructions are trimmed, at most SESSION_GROUP_INSTRUCTIONS_MAX characters, null clears them, and alone are a valid update', () => {
+    expect(SESSION_GROUP_INSTRUCTIONS_MAX).toBe(8000);
+    expect(SessionGroupCreateInputSchema.parse({ name: 'A', instructions: '  Answer in German.  ' })).toEqual({ name: 'A', instructions: 'Answer in German.' });
+    expect(SessionGroupUpdateInputSchema.parse({ instructions: 'x'.repeat(SESSION_GROUP_INSTRUCTIONS_MAX) }).instructions).toHaveLength(8000);
+    expect(SessionGroupUpdateInputSchema.safeParse({ instructions: 'x'.repeat(SESSION_GROUP_INSTRUCTIONS_MAX + 1) }).success).toBe(false);
+    expect(SessionGroupUpdateInputSchema.parse({ instructions: null })).toEqual({ instructions: null });
+    expect(SessionGroupSchema.parse({ ...GROUP, instructions: 'Answer in German.' }).instructions).toBe('Answer in German.');
+    expect(SessionGroupSchema.safeParse({ ...GROUP, instructions: undefined }).success).toBe(false);
   });
 
   test('an icon is an emoji or a glyph, never both; null clears it on update', () => {
@@ -680,12 +716,25 @@ describe('session create from an old CLI', () => {
 });
 
 describe('ProjectSessionSandboxSchema', () => {
-  test('accepts every provider the platform can emit', () => {
-    for (const provider of ['platinum', 'daytona']) {
+  test('accepts every provider a stored row can name', () => {
+    for (const provider of ['platinum', 'cn-e2b', 'daytona']) {
       expect(() =>
         ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider })),
       ).not.toThrow();
     }
+    expect(() => ProjectSessionSandboxSchema.strict().parse(sandboxFixture({ provider: 'e2b' }))).toThrow();
+  });
+});
+
+describe('sandbox provider input and output enums', () => {
+  test('a request selects Platinum or cn-e2b; a response may still name a stored Daytona row', () => {
+    expect([...SANDBOX_PROVIDERS]).toEqual(['platinum', 'cn-e2b']);
+    expect([...STORED_SANDBOX_PROVIDERS]).toEqual(['platinum', 'cn-e2b', 'daytona']);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'platinum' }).success).toBe(true);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'cn-e2b' }).success).toBe(true);
+    expect(SessionCreateInputSchema.safeParse({ provider: 'daytona' }).success).toBe(false);
+    expect(ProjectSessionSchema.shape.sandbox_provider.safeParse('daytona').success).toBe(true);
+    expect(ProjectSessionSchema.shape.sandbox_provider.safeParse('cn-e2b').success).toBe(true);
   });
 });
 
@@ -959,6 +1008,7 @@ describe('envelopes', () => {
       'shared_drives',
       'goals',
       'email_channel',
+      'phone_channel',
       'session_groups',
       'agent_teams',
       'voice_call',
@@ -968,10 +1018,19 @@ describe('envelopes', () => {
       'program_agents',
       'evals',
       'desktop_tabs',
-      'calendar',
       'review_swipe',
       'platinum_cache',
       'sidebar_rail',
+      'kortix_bot',
+      'agent_rail',
+      'config_volume',
+      'change_request_automerge',
+      'change_request_lifecycle',
+      'agent_vault',
+      'agent_payments',
+      'platinum_browser',
+      'library',
+      'untrusted_sessions',
     ]);
   });
 
@@ -1017,7 +1076,7 @@ describe('SessionCreateInputSchema runtime_context', () => {
     const parsed = SessionCreateInputSchema.parse({
       session_id: '11111111-1111-4111-a111-111111111111',
       agent_name: 'veyris',
-      provider: 'daytona',
+      provider: 'platinum',
       branch_already_created: true,
       initial_prompt: 'Do the task.\n\n--- session contract ---\n…',
       title_source: 'Do the task.',

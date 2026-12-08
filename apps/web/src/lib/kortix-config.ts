@@ -11,8 +11,9 @@ import type { UiTranslator } from '@/i18n/translator';
 import { kortixGetToken } from '@/lib/auth-token';
 import { isBillingEnabled } from '@/lib/config';
 import { getEnv } from '@/lib/env-config';
+import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { handleApiError } from '@kortix/ui/internal/lib/error-handler';
-import { createClient } from '@/lib/supabase/client';
+import { getBrowserSession } from '@/lib/auth/browser-session';
 import {
   notifyPermissionRequest,
   notifyQuestion,
@@ -32,13 +33,14 @@ export function ensureKortixConfigured(tI18nComplete: UiTranslator): void {
   configureKortix({
     backendUrl: getEnv().BACKEND_URL,
     getToken: kortixGetToken,
-    clientVersion: getEnv().VERSION ? `web/${getEnv().VERSION}` : undefined,
+    // The desktop shell renders this app: its requests say `desktop/…`, so the
+    // API's product events report `source: desktop`, not `web`.
+    clientVersion: getEnv().VERSION
+      ? `${isDesktop() ? 'desktop' : 'web'}/${getEnv().VERSION}`
+      : undefined,
     getUserId: async () => {
       try {
-        const {
-          data: { session },
-        } = await createClient().auth.getSession();
-        return session?.user?.id ?? null;
+        return (await getBrowserSession())?.user?.id ?? null;
       } catch {
         return null;
       }

@@ -3,11 +3,12 @@
 // `ObjectDriveStorageBackend`). Nothing above this file speaks directly to
 // Platinum or S3.
 
-import { parseVolumeWriteCommit, type VolumeWriteCommit } from './volume-commit';
+import type { VolumeWriteCommit } from './volume-commit';
 import {
   assertDriveWritable,
   bustVolumeListCache,
   DRIVE_MOVING_MESSAGE,
+  DriveHeadMovedError,
   type DriveLimitDetail,
   type DriveStorageBackend,
   type DriveStorageBackendKind,
@@ -32,14 +33,21 @@ import {
   resolveDriveStorageBackendKind,
   retryAfterSeconds,
   type SandboxVolumeMount,
+  VOLUME_CHANGED_PATHS_PAGE,
+  VOLUME_DIFF_MAX_PAGES,
+  VOLUME_DIFF_PAGE_LIMIT,
+  type VolumeAttribution,
+  type VolumeChange,
   type VolumeCommit,
+  type VolumeDiffSide,
   type VolumeEntry,
   type VolumeFileStat,
   type VolumeInfo,
   volumeListLoader,
-  volumeListMemo,
   type VolumeMount,
+  type VolumeRetention,
   type VolumeType,
+  volumeListMemo,
 } from './storage-backend';
 import type { PlatinumDriveStorageBackend } from './platinum-storage-backend';
 
@@ -48,6 +56,7 @@ export {
   assertDriveWritable,
   bustVolumeListCache,
   DRIVE_MOVING_MESSAGE,
+  DriveHeadMovedError,
   type DriveLimitDetail,
   type DriveStorageBackend,
   type DriveStorageBackendKind,
@@ -72,12 +81,19 @@ export {
   resolveDriveStorageBackendKind,
   retryAfterSeconds,
   type SandboxVolumeMount,
+  VOLUME_CHANGED_PATHS_PAGE,
+  VOLUME_DIFF_MAX_PAGES,
+  VOLUME_DIFF_PAGE_LIMIT,
+  type VolumeAttribution,
+  type VolumeChange,
   type VolumeCommit,
+  type VolumeDiffSide,
   type VolumeEntry,
   type VolumeFileStat,
   type VolumeInfo,
   volumeListLoader,
   type VolumeMount,
+  type VolumeRetention,
   type VolumeType,
 };
 
@@ -88,9 +104,26 @@ export async function volumeFolderUsage(volume: DriveVolume, path: string): Prom
 export async function openDriveVolume(
   volume: DriveVolume,
   signal?: AbortSignal,
-  opts: { preferShared?: boolean } = {},
+  opts: {
+    preferShared?: boolean;
+    /**
+     * What a volume this open creates is created with: `type: 'block'` makes
+     * a block volume where an untyped open would get a shared one. An open of
+     * a volume that exists already ignores it.
+     */
+    create?: { type?: VolumeType };
+  } = {},
 ): Promise<VolumeInfo> {
   return getDriveStorageBackend(volume.backend).openVolume(volume, signal, opts);
+}
+
+/** Set a block volume's history setting (Platinum `PATCH /v1/volumes/{id}`). A storage version without the setting answers 400. */
+export async function setDriveVolumeRetention(
+  volume: DriveVolume,
+  retention: VolumeRetention,
+  signal?: AbortSignal,
+): Promise<VolumeInfo> {
+  return getDriveStorageBackend(volume.backend).setRetention(volume, retention, signal);
 }
 
 export async function getDriveVolume(volume: DriveVolume, signal?: AbortSignal): Promise<VolumeInfo> {
@@ -116,8 +149,15 @@ export async function listVolumeFiles(
   return getDriveStorageBackend(volume.backend).listFiles(volume, path, recursive, signal, at);
 }
 
-export async function readVolumeFile(volume: DriveVolume, path: string, range?: string, at?: string): Promise<Response> {
-  return getDriveStorageBackend(volume.backend).readFile(volume, path, range, at);
+/** A file's bytes; `at` reads it as it was at that commit. `signal` stops the read before its own timeout. */
+export async function readVolumeFile(
+  volume: DriveVolume,
+  path: string,
+  range?: string,
+  at?: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return getDriveStorageBackend(volume.backend).readFile(volume, path, range, at, signal);
 }
 
 export async function writeVolumeFile(
@@ -132,13 +172,19 @@ export async function writeVolumeFile(
 export async function listVolumeFilesPage(
   volume: DriveVolume,
   path: string,
-  opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string },
+  opts: { recursive: boolean; cursor?: string; signal?: AbortSignal; at?: string; limit?: number },
 ): Promise<{ entries: VolumeEntry[]; next_cursor: string | null }> {
   return getDriveStorageBackend(volume.backend).listFilesPage(volume, path, opts);
 }
 
-export async function statVolumeFile(volume: DriveVolume, path: string, at?: string): Promise<VolumeFileStat> {
-  return getDriveStorageBackend(volume.backend).statFile(volume, path, at);
+/** A file's metadata (a folder's too: `type: 'dir'`); `at` stats it as it was at that commit. Stops with `signal` or after 30 s. */
+export async function statVolumeFile(
+  volume: DriveVolume,
+  path: string,
+  at?: string,
+  opts: { signal?: AbortSignal } = {},
+): Promise<VolumeFileStat> {
+  return getDriveStorageBackend(volume.backend).statFile(volume, path, at, opts);
 }
 
 export async function planVolumeUpload(volume: DriveVolume, plan: unknown): Promise<unknown> {
@@ -149,13 +195,27 @@ export async function putVolumeUploadBlock(volume: DriveVolume, uploadId: string
   return getDriveStorageBackend(volume.backend).putUploadBlock(volume, uploadId, sha, body);
 }
 
-export async function commitVolumeUpload(volume: DriveVolume, uploadId: string): Promise<unknown> {
-  return getDriveStorageBackend(volume.backend).commitUpload(volume, uploadId);
+/** Commit a block upload. `body` rides as JSON when given (the config save's `base_id`); a shared-volume upload ignores it. */
+export async function commitVolumeUpload(
+  volume: DriveVolume,
+  uploadId: string,
+  body?: Record<string, unknown>,
+): Promise<unknown> {
+  return getDriveStorageBackend(volume.backend).commitUpload(volume, uploadId, body);
+}
+
+/**
+ * Drop a block upload that will not be committed. Storage holds an open
+ * upload, and one of the org's few upload slots, until it lapses (about 15
+ * minutes) otherwise.
+ */
+export async function cancelVolumeUpload(volume: DriveVolume, uploadId: string): Promise<void> {
+  return getDriveStorageBackend(volume.backend).cancelUpload(volume, uploadId);
 }
 
 export async function writeVolumeFiles(
   volume: DriveVolume,
-  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
   opts: { overwrite: boolean },
 ): Promise<VolumeWriteCommit | undefined> {
   return getDriveStorageBackend(volume.backend).writeFiles(volume, files, opts);
@@ -176,13 +236,42 @@ export async function removeVolumeFile(volume: DriveVolume, path: string, recurs
 export async function listVolumeCommits(
   volume: DriveVolume,
   limit = 100,
-  opts: { includeSide?: boolean; before?: string } = {},
+  opts: { includeSide?: boolean; before?: string; signal?: AbortSignal } = {},
 ): Promise<VolumeCommit[]> {
   return getDriveStorageBackend(volume.backend).listCommits(volume, limit, opts);
 }
 
-export async function getVolumeCommit(volume: DriveVolume, commitId: string): Promise<VolumeCommit> {
-  return getDriveStorageBackend(volume.backend).getCommit(volume, commitId);
+export async function getVolumeCommit(
+  volume: DriveVolume,
+  commitId: string,
+  opts: { signal?: AbortSignal } = {},
+): Promise<VolumeCommit> {
+  return getDriveStorageBackend(volume.backend).getCommit(volume, commitId, opts);
+}
+
+export async function volumeCommitChangedPaths(
+  volume: DriveVolume,
+  to: string,
+  opts: { pageLimit?: number; maxPages?: number; signal?: AbortSignal } = {},
+): Promise<string[]> {
+  return getDriveStorageBackend(volume.backend).commitChangedPaths(volume, to, opts);
+}
+
+export async function volumeCommitFirstChangedPaths(
+  volume: DriveVolume,
+  to: string,
+  opts: { limit: number; signal?: AbortSignal },
+): Promise<{ paths: string[]; more: boolean }> {
+  return getDriveStorageBackend(volume.backend).commitFirstChangedPaths(volume, to, opts);
+}
+
+export async function* volumeChangesBetween(
+  volume: DriveVolume,
+  from: string,
+  to: string,
+  opts: { signal?: AbortSignal; maxPages?: number; eachPage?: <T>(call: () => Promise<T>) => Promise<T> } = {},
+): AsyncGenerator<VolumeChange> {
+  yield* getDriveStorageBackend(volume.backend).changesBetween(volume, from, to, opts);
 }
 
 export async function volumeHealth(volume: DriveVolume): Promise<{ status: string; reason: string | null }> {
@@ -193,8 +282,26 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
   return getDriveStorageBackend(volume.backend).listVolumeMounts(volume);
 }
 
-export async function restoreVolume(volume: DriveVolume, to: string): Promise<void> {
-  return getDriveStorageBackend(volume.backend).restoreVolume(volume, to);
+/**
+ * Take a commit now (`POST /v1/volumes/:v/commit`). A shared volume commits on
+ * its own only every 10 minutes when something changed, so a caller whose
+ * writes are versions (Memory pages) commits after each one.
+ */
+export async function commitVolume(volume: DriveVolume): Promise<void> {
+  return getDriveStorageBackend(volume.backend).commitVolume(volume);
+}
+
+/**
+ * Restore the volume to a commit. Answers the restore's own commit, or
+ * undefined when storage's answer names none (not JSON, or no id): the
+ * restore landed either way.
+ */
+export async function restoreVolume(
+  volume: DriveVolume,
+  to: string,
+  said?: VolumeAttribution,
+): Promise<VolumeCommit | undefined> {
+  return getDriveStorageBackend(volume.backend).restoreVolume(volume, to, said);
 }
 
 export async function platinumVolumeLimits(): Promise<PlatinumMountLimits> {
@@ -234,6 +341,41 @@ export async function unmountInGuest(externalId: string, mountPath: string): Pro
   return getDriveStorageBackend('platinum').unmountInGuest?.(externalId, mountPath);
 }
 
+const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** How `/proc/self/mountinfo` writes a mount point: a space, a tab, a newline and a backslash as octal escapes. */
+const mountinfoPath = (path: string) => path.replace(/\\/g, '\\134').replace(/ /g, '\\040').replace(/\t/g, '\\011').replace(/\n/g, '\\012');
+
+/**
+ * Unmount in the guest every mount point under `root` that `keep` does not
+ * name, nested ones first: a VM resumed from memory keeps the mounts its
+ * kernel had, which Platinum no longer lists. Throws when one stays mounted.
+ */
+export async function unmountGuestMountsExcept(externalId: string, root: string, keep: readonly string[]): Promise<void> {
+  await execInSandbox(externalId, guestUnmountScript(root, keep));
+}
+
+/**
+ * The script of {@link unmountGuestMountsExcept}. It reads the mount points
+ * from `mountinfo` (the kernel's table; a test passes a file), unmounts each
+ * one under `root` that `keep` does not name, deepest first, and exits 1 when
+ * one stays mounted.
+ */
+export function guestUnmountScript(root: string, keep: readonly string[], mountinfo = '/proc/self/mountinfo'): string {
+  return (
+    `keep=${shellQuote(keep.map(mountinfoPath).join('\n'))}; ` +
+    `awk -v r=${shellQuote(`${root}/`)} 'index($5, r) == 1 { print $5 }' ${shellQuote(mountinfo)} | LC_ALL=C sort -r | { rc=0; while IFS= read -r p; do ` +
+    `printf '%s\\n' "$keep" | grep -Fxq -- "$p" && continue; ` +
+    // The mount point as the kernel escaped it: `\NNN` becomes `\0NNN`, which `printf %b` reads as one octal byte.
+    `t=$(printf '%b' "$(printf '%s' "$p" | sed 's/\\\\\\([0-7][0-7][0-7]\\)/\\\\0\\1/g')"); ` +
+    `umount "$t" 2>/dev/null || umount -l "$t" || rc=1; done; exit $rc; }`
+  );
+}
+
+/**
+ * Run a short script as root in a running sandbox (the sandbox exec runs as
+ * the runtime user, which has passwordless sudo). Throws on any failure.
+ */
 export async function execInSandbox(externalId: string, script: string, timeoutMs = 20_000): Promise<void> {
   const backend = getDriveStorageBackend('platinum') as PlatinumDriveStorageBackend;
   return backend.execInSandbox(externalId, script, timeoutMs);

@@ -17,7 +17,8 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -25,6 +26,7 @@ import { Text } from '@/components/ui/text';
 import { ArrowClockwiseIcon, type AppIcon } from '@/lib/icons';
 import { openArtifactLink } from '@/lib/artifacts/open-artifact-link';
 import { fileKeys } from '@/lib/files/hooks';
+import { IMAGE_FADE } from '@/lib/files/image-cache';
 import { showOpenTarget, type ShowRowModel } from '@/lib/session/tools/web-show';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
 import { SettingsRow } from '@/components/kortix/settings-list';
@@ -100,7 +102,10 @@ export function ShowResultRow({
             leading: (
               <Image
                 source={{ uri: imageUri }}
-                resizeMode="cover"
+                contentFit="cover"
+                // A sandbox file can change at the same path: only a direct URL is cached.
+                cachePolicy={directImageUrl ? 'memory-disk' : 'none'}
+                transition={IMAGE_FADE}
                 style={{ width: SHOW_ROW_THUMB, height: SHOW_ROW_THUMB, borderRadius: 6 }}
               />
             ),

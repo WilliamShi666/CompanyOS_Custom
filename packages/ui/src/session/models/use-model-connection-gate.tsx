@@ -5,7 +5,6 @@ import { useSessionIds } from '../../providers/session-ids';
 import { useUiComponents } from '../../providers/ui-provider';
 import { useCallback, useMemo, useState } from 'react';
 
-import { useAccountState } from '../../internal/billing/use-account-state';
 import { useOpenedOnce } from '../../internal/hooks/use-opened-once';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectPageCans } from '../../internal/lib/use-project-can';
@@ -13,7 +12,6 @@ import type { ProviderModalTab } from '../../internal/stores/provider-modal-stor
 import { useUpgradeDialogStore } from '../../internal/stores/upgrade-dialog-store';
 import { getProject, platformConfig } from '@kortix/sdk';
 import { contract, type FlatModel, type ModelKey, qk } from '@kortix/sdk/react';
-import { resolveEntitlementsPending } from '../composer/entitlements-pending';
 import { isRunnableModel } from './model-availability';
 
 /**
@@ -78,8 +76,7 @@ export function useModelConnectionGate(
 
   const projectId = resolveGateProjectId(options?.projectId, useSessionIds().projectId);
 
-  // The bare project row (~10 ms), not `/detail`, which reads git and held
-  // the picker spinner for up to 2.6 s on prod.
+  // The bare project row: `openUpgrade` names its account. Nothing waits on it.
   const projectRowQuery = useQuery({
     queryKey: qk.project.summary(projectId ?? ''),
     queryFn: () => getProject(projectId as string),
@@ -95,7 +92,6 @@ export function useModelConnectionGate(
   const [projectModalTab, setProjectModalTab] = useState<'providers' | 'models'>('providers');
   const [projectModalProviderId, setProjectModalProviderId] = useState<string | undefined>();
 
-  const accountStateQuery = useAccountState();
   // Availability is SERVER-resolved, never re-derived here. `/model-picker`
   // already applies plan entitlement (`freeManagedOnly`) and connected-BYOK
   // filtering, then stamps `enabled` on every model it serves. This gate must
@@ -132,21 +128,10 @@ export function useModelConnectionGate(
     },
     [modelsByKey, isModelOffered],
   );
-  // `hasSelectableModels` is only trustworthy once the inputs it reads have
-  // loaded. Connected keys are not one of them: `/model-picker` resolves them
-  // on the server, so the gate never waits on `/secrets` (it held the picker
-  // for 1.8 s on dev, inside the ~45 requests a project page fires at load).
-  //
-  // Each query is passed WHOLE. This used to restate every query's `enabled`
-  // inline, because a disabled react-query reports `isPending` forever; one
-  // such restatement went stale (`secretsQuery` gained `&& canReadSecrets`,
-  // this expression did not) and every project member got a model picker that
-  // spun over a catalog already sitting in the browser. `fetchStatus` answers
-  // the question without a copy to keep in sync — see `entitlements-pending`.
-  const entitlementsPending = resolveEntitlementsPending([
-    projectRowQuery,
-    accountStateQuery,
-  ]);
+  // The served catalog is the only input to the answers above, so nothing here
+  // waits on another request. The gate used to hold the picker on the project
+  // row and the billing account state, which neither answer reads, and the
+  // list spun until both settled (KRTX-5451).
 
   const canConnectProvider = !!(projectId && ProjectProviderModal);
   const openConnectProvider = useCallback(
@@ -163,6 +148,7 @@ export function useModelConnectionGate(
     openUpgradeDialog({
       reason: 'subscription_required',
       accountId: projectRowQuery.data?.account_id,
+      trigger: 'model_gate',
     });
   }, [openUpgradeDialog, projectRowQuery.data?.account_id]);
 
@@ -201,7 +187,8 @@ export function useModelConnectionGate(
     modal,
     hasSelectableModels,
     isSelectableModel,
-    entitlementsPending,
+    /** @deprecated Always false: nothing here waits on a request (KRTX-5451). Kept for `@kortix/ui` consumers. */
+    entitlementsPending: false,
     showUpgradeOption,
   };
 }

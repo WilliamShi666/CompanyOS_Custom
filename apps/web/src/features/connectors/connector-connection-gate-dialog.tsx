@@ -17,8 +17,8 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import { usePipedreamConnectMember } from '@kortix/ui/internal/hooks/connectors/use-pipedream-connect-member';
-import { usePipedreamConnectProject } from '@kortix/ui/internal/hooks/connectors/use-pipedream-connect-project';
+import { useConnectMemberAccount } from '@kortix/ui/internal/hooks/connectors/use-connect-member-account';
+import { useConnectProjectAccount } from '@kortix/ui/internal/hooks/connectors/use-connect-project-account';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { type ConnectorGateConnection, useConnectorGateStore } from '@kortix/ui/internal/stores/connector-gate-store';
 
@@ -142,8 +142,8 @@ function ConnectorConnectionAction({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const connected = useCallback(() => onConnected(connection.id), [onConnected, connection.id]);
-  const member = usePipedreamConnectMember(projectId, connection.slug, connected);
-  const project = usePipedreamConnectProject(projectId, connection.slug, connected);
+  const member = useConnectMemberAccount(projectId, connection.slug, connected);
+  const project = useConnectProjectAccount(projectId, connection.slug, connected);
   const mutation = connection.authorization_strategy === 'user' ? member : project;
 
   return (

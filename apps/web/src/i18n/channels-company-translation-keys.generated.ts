@@ -30,7 +30,6 @@ export const CHANNELS_COMPANY_TRANSLATION_KEYS: Readonly<Record<string, string>>
   '    name: Memory reflector': 'textf15873ea40d3',
   '    prompt: "{{ body.data.text }}"': 'texte2003685a26e',
   '    prompt: |': 'text2e32faf6b9f8',
-  '    provider: pipedream': 'textdb21fb39e064',
   '    sandbox: python': 'texte4855e715f70',
   '    secret_env: WEBHOOK_SECRET': 'text27edd873708d',
   '    secrets: [STRIPE_API_KEY]': 'texta148e2b6cb01',

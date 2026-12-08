@@ -74,11 +74,6 @@ describe('kortix connectors add provider matrix', () => {
       expectedLines: ['app: gmail'],
     },
     {
-      provider: 'pipedream',
-      flags: ['--app', 'github', '--allow-legacy-pipedream'],
-      expectedLines: ['app: github'],
-    },
-    {
       provider: 'mcp',
       flags: ['--url', 'https://mcp.example.test', '--transport', 'http'],
       expectedLines: ['url: https://mcp.example.test', 'transport: http'],
@@ -111,8 +106,8 @@ describe('kortix connectors add provider matrix', () => {
     });
   }
 
-  test('pipedream is rejected unless a human explicitly opts into legacy rollback', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'kortix-connector-pipedream-rejected-'));
+  test('an unknown provider is rejected and the manifest stays unchanged', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'kortix-connector-unknown-provider-'));
     tempDirectories.push(directory);
     const manifestPath = join(directory, 'kortix.yaml');
     await writeFile(manifestPath, 'name: Provider guard\n', 'utf8');
@@ -125,7 +120,7 @@ describe('kortix connectors add provider matrix', () => {
         'add',
         'gmail',
         '--provider',
-        'pipedream',
+        'zapier',
         '--app',
         'gmail',
       ],
@@ -147,9 +142,8 @@ describe('kortix connectors add provider matrix', () => {
       new Response(child.stderr).text(),
     ]);
 
-    expect(code).toBe(1);
-    expect(stderr).toContain('Pipedream is legacy rollback only');
-    expect(stderr).toContain('--provider composio');
-    expect(await readFile(manifestPath, 'utf8')).not.toContain('provider: pipedream');
+    expect(code).toBe(2);
+    expect(stderr).toContain('--provider must be one of composio, mcp, openapi, postman, graphql, http');
+    expect(await readFile(manifestPath, 'utf8')).toBe('name: Provider guard\n');
   });
 });

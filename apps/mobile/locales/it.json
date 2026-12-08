@@ -953,7 +953,23 @@
     "every15Min": "Ogni 15 minuti",
     "everyHour": "Ogni ora",
     "dailyAt9Am": "Tutti i giorni alle 9:00",
-    "weekdays9Am": "Giorni feriali 9:00"
+    "weekdays9Am": "Giorni feriali 9:00",
+    "pausedNotice": {
+      "title": "I trigger sono in pausa",
+      "bodyReminder": "Questo promemoria è salvato, ma non verrà eseguito finché i trigger di questo workspace non riprendono.",
+      "bodyTrigger": "Questo trigger è salvato, ma non verrà eseguito finché i trigger di questo workspace non riprendono.",
+      "bodyMany": "Queste pianificazioni sono salvate, ma non verranno eseguite finché i trigger di questo workspace non riprendono.",
+      "resume": "Riprendi tutti i trigger",
+      "runThisOne": "Esegui solo questo",
+      "runThese": "Esegui solo questi",
+      "askOwner": "Un proprietario o un amministratore può riprenderli.",
+      "askManager": "Chiunque gestisca questo workspace può riprenderli.",
+      "runningWhilePaused": "Viene eseguito mentre i trigger sono in pausa",
+      "confirmTitle": "Riprendere tutti i trigger?",
+      "confirmDescription": "I trigger in pausa per questo workspace riprendono a funzionare. Quelli messi in pausa uno per uno restano in pausa. Una pianificazione persa durante la pausa viene eseguita una volta.",
+      "resumeFailed": "Impossibile riprendere i trigger. Riprova.",
+      "exemptFailed": "Impossibile eseguire solo questo. Riprova."
+    }
   },
   "files": {
     "title": "File",
@@ -1146,6 +1162,7 @@
   "account": {
     "title": "Account",
     "preferences": "Preferenze",
+    "personalPreferences": "Preferenze personali",
     "sounds": "Suoni",
     "richAnswers": "Risposte arricchite",
     "workspace": "Workspace",
@@ -1200,7 +1217,9 @@
     "archivedView": "Archiviate",
     "archivedEmpty": "Le sessioni che archivi verranno mostrate qui.",
     "stoppedBy": "Interrotto da {{name}}",
-    "stopNotAllowed": "Solo il membro che ha avviato questa esecuzione, il proprietario della sessione o un gestore del workspace può interromperla."
+    "stopNotAllowed": "Solo il membro che ha avviato questa esecuzione, il proprietario della sessione o un gestore del workspace può interromperla.",
+    "turnSources_one": "{{count}} fonte",
+    "turnSources_other": "{{count}} fonti"
   },
   "genui": {
     "call": "Chiama",
@@ -1336,6 +1355,8 @@
     "name": "Nome del workspace",
     "billing": "Fatturazione",
     "billingAndMembers": "Fatturazione e membri",
+    "access": "Accesso al workspace",
+    "management": "Gestione",
     "onWeb": "Su kortix.com",
     "members": "Membri",
     "git": "Git",
@@ -1355,7 +1376,9 @@
       "serverTitle": "Impossibile aprire il tuo workspace",
       "serverBody": "Riprova, oppure apri un altro workspace.",
       "signInAgain": "Accedi di nuovo"
-    }
+    },
+    "restoreFailed": "Impossibile ripristinare questo spazio di lavoro",
+    "setUpFailed": "Impossibile configurare questo spazio di lavoro"
   },
   "artifacts": {
     "title": "Artefatti",
@@ -1368,7 +1391,8 @@
     },
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "loadError": "Impossibile caricare gli artefatti.",
     "retry": "Riprova",
@@ -1403,6 +1427,64 @@
     "movedToFolder": "Spostato in {{name}}",
     "moveFailed": "Impossibile spostare l’artefatto",
     "emptyFolder": "Nessun artefatto in questa cartella",
-    "emptyUnfiled": "Nessun artefatto senza cartella"
+    "emptyUnfiled": "Nessun artefatto senza cartella",
+    "askAgent": "Chiedi all’IA",
+    "askAgentRemove": "Rimuovi {{title}}",
+    "askAgentLoadError": "Impossibile allegare «{{title}}». Toccalo per riprovare o rimuovilo.",
+    "askAgentLoading": "«{{title}}» è ancora in allegato. Invia di nuovo tra un attimo.",
+    "download": "Scarica",
+    "fileNoPreview": "Scarica il file per aprirlo su questo dispositivo."
+  },
+  "library": {
+    "title": "Libreria",
+    "search": "Cerca nella libreria",
+    "kindSection": "Tipo",
+    "showSection": "Mostra",
+    "kind": {
+      "all": "Tutti",
+      "doc": "Documenti",
+      "slides": "Slide",
+      "sheet": "Fogli",
+      "page": "Pagine",
+      "app": "App"
+    },
+    "empty": "La tua libreria è ancora vuota",
+    "emptyFiltered": "Nessun risultato",
+    "loadError": "Impossibile caricare la libreria.",
+    "openAppError": "Impossibile aprire questa app",
+    "clearFilter": "Mostra di nuovo tutto"
+  },
+  "versions": {
+    "title": "Versioni",
+    "heldTitle": "In attesa di una persona",
+    "heldAutomerge": "L'agente non può applicare da solo le modifiche alla configurazione.",
+    "historyTitle": "Tutte le versioni",
+    "current": "Attuale",
+    "noMessage": "Nessun messaggio",
+    "showMore": "Mostra altro",
+    "gitOnly": "Questo workspace tiene la sua configurazione in git. La sua cronologia sono i commit del repository.",
+    "loadFailed": "Impossibile caricare le versioni",
+    "detailFailed": "Impossibile caricare questa versione",
+    "filesChanged": "File modificati",
+    "status": {
+      "added": "Aggiunto",
+      "removed": "Rimosso",
+      "changed": "Modificato"
+    },
+    "restoreVersion": "Ripristina versione",
+    "revertVersion": "Annulla versione",
+    "restoreTitle": "Ripristinare questa versione?",
+    "restoreDescription": "La configurazione torna a questa versione, come una nuova versione. Ogni versione resta nell'elenco.",
+    "restoreConfirm": "Ripristina",
+    "revertTitle": "Annullare questa versione?",
+    "revertDescription": "Le sue modifiche vengono annullate nella configurazione attuale, come una nuova versione. Ogni versione resta nell'elenco.",
+    "revertConfirm": "Annulla",
+    "restoredToast": "Versione ripristinata",
+    "revertedToast": "Versione annullata",
+    "heldToast": "In attesa di una persona",
+    "noopToast": "Nessuna modifica",
+    "restoreFailed": "Impossibile ripristinare la versione",
+    "revertFailed": "Impossibile annullare la versione",
+    "openReviewHint": "Apre Review"
   }
 }

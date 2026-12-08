@@ -347,11 +347,12 @@ The full list is generated: `pnpm --filter @kortix/tui keymap` (README
 | `/` | the command menu (in the input) |
 | `Ctrl+C` ×2 / `Ctrl+Q` | quit (first press shows "press again") |
 | `?` | help overlay (`/help`), not while a text input has focus |
-| `Tab` / `Shift+Tab` | cycle focus: sidebar → transcript → composer → terminal |
+| `Tab` / `Shift+Tab` | cycle focus: sidebar → transcript → composer → terminal; inside the terminal panel both go to the shell and `Alt+J` returns to the composer |
 | `Ctrl+P` | `/sessions` |
 | `Ctrl+N` | `/new` (the draft) |
 | `Alt+B` | `/sidebar` |
 | `Alt+T` | `/terminal` |
+| `Alt+K` | `/terminal full`: the session's shell on the whole terminal (the TUI suspends); `Alt+J` returns |
 | `Alt+F` `Alt+R` `Alt+A` `Alt+C` `Alt+U` | `/files` `/review` `/apps` `/customize` `/account` |
 | `Alt+H` | `/hosts` |
 | `Esc` | close the menu or picker / back / clear the input; ×3 on an empty busy input stops the turn |

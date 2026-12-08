@@ -33,7 +33,7 @@ const ACTIVE_RECORD = {
   accountId: 'acct-1',
   externalId: 'ext-1',
   agentName: 'default',
-  provider: 'daytona',
+  provider: 'platinum',
 };
 
 // The retry sleeps (250 ms / 1 s / 3 s) shrink to 1 ms: these cases assert the
@@ -114,7 +114,7 @@ const erroredSandboxIds: string[] = [];
 // not-running error, KRTX-4751).
 let ingressError: Error | null = null;
 
-// Daytona ingress is a pass-through: the effective port is the addressed port.
+// The ingress stub is a pass-through: the effective port is the addressed port.
 mock.module('../backend', () => ({
   loadSandbox: async () => ({ ...ACTIVE_RECORD }),
   routeSandboxIngress: (_record: unknown, request: { port: number }) => ({
@@ -168,6 +168,12 @@ mock.module('../../projects/surface', () => ({
   sessionModelPin: async () => null,
   // The turn's origin block ("## Where you are") reads the session row here; inert in this suite.
   sessionWhereTurn: async () => null,
+  // drives/project-folder.ts, drives/routes.ts and the project folder import load these; inert in this suite.
+  loadProjectFolderImport: async () => ({}),
+  projectCapabilityAllowed: async () => false,
+  refusesSelfMerge: () => false,
+  repositoryAccessFromSessionMetadata: () => true,
+  resolveChangeRequestBase: () => ({ ok: true, baseRef: 'main' }),
 }));
 
 const { forwardToSandbox } = await import('./preview');
@@ -401,20 +407,17 @@ describe('forwardToSandbox — idempotent GET retry is unchanged', () => {
   });
 });
 
-describe('forwardToSandbox — a sandbox-down 400 on the LAST attempt releases the claim', () => {
-  const sandboxDown = () =>
+describe('forwardToSandbox — an upstream 400 passes through and releases the claim', () => {
+  // The body Daytona's edge (since removed) sent for a stopped box. It is no
+  // longer a wake signal: every upstream 400 is a definitive answer.
+  const formerSandboxDown = () =>
     new Response('failed to get runner info: no IP address found', { status: 400 });
 
   test('the retry re-delivers instead of getting a bogus 200 duplicate', async () => {
-    // The reviewer's catch on this PR. The Daytona sandbox-down branch used to be
-    // `if (status === 400 && attempt < MAX_RETRIES)`, so on the FINAL attempt it
-    // fell through and returned the 400 to the client with the dedupe claim still
-    // held. The client's retry under the same Idempotency-Key then short-circuited
-    // to `{status:'duplicate'}` and the user's prompt was silently lost — the very
-    // message-loss this PR exists to stop, surviving in the one path it missed.
-    //
-    // Daytona rejects this BEFORE the runtime ("no IP address found" means the box has
-    // no runner at all), so delivery is provably not-delivered and releasing is safe.
+    // A 400 passed through to the client while the dedupe claim is still held
+    // makes the client's retry under the same Idempotency-Key short-circuit to
+    // `{status:'duplicate'}`, and the user's prompt is silently lost. A 400 is
+    // answered before the runtime enqueues anything, so releasing is safe.
     const args = [
       'sb-1',
       8000,
@@ -427,10 +430,11 @@ describe('forwardToSandbox — a sandbox-down 400 on the LAST attempt releases t
       'http://app.local',
     ] as const;
 
-    // MAX_RETRIES = 3 → four attempts, every one sandbox-down.
-    queueFetch(sandboxDown(), sandboxDown(), sandboxDown(), sandboxDown());
+    // One attempt: the 400 is passed through, never retried and never a wake.
+    queueFetch(formerSandboxDown(), formerSandboxDown());
     const first = await forwardToSandbox(...args);
     expect(first.status).toBe(400);
+    expect(fetchCalls).toBe(1);
 
     // THE ASSERTION: the retry must actually reach the sandbox again. Before the
     // fix this was 0 fetches and a 200 "duplicate".
@@ -446,7 +450,7 @@ describe('forwardToSandbox — the provider-confirmed not-running error marks th
   // Platinum's CP answers the expose inside resolveIngress with
   // `409 {"code":"sandbox_not_running"}` when the box is stopped. Every
   // attempt throws the typed error; the give-up must flip the row to 'error'
-  // (the Daytona confirmed-dead lane) so the NEXT request fast-fails with a
+  // so the NEXT request fast-fails with a
   // retryable `sandbox not ready` instead of burning the same 50 s retry
   // budget against a box the provider has already confirmed dead.
   test('a Platinum 409 sandbox_not_running from the ingress resolve errors the row at give-up', async () => {

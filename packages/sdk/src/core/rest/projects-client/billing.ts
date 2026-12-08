@@ -1088,6 +1088,41 @@ export async function setBillingPlan(params: SetBillingPlanParams): Promise<SetB
   );
 }
 
+export interface StartSignupTrialParams {
+  /** The workspace's account: the person's first workspace. */
+  accountId: string;
+  /** Where Checkout returns after the card is confirmed. */
+  successUrl: string;
+  /** Where Checkout returns when the person leaves it. */
+  cancelUrl: string;
+  locale?: string;
+}
+
+/**
+ * Result of {@link startSignupTrial}: a Checkout to send the person to, or
+ * `unavailable` (the trial is off, or this workspace may not start it).
+ */
+export type StartSignupTrialResult =
+  | { status: 'checkout_created'; checkout_url: string }
+  | { status: 'unavailable' };
+
+/**
+ * Start the signup trial: `POST /billing/trial`. A card-backed trial of the
+ * smallest plan for a person's first workspace; nothing is charged until the
+ * trial ends. The same request from the same page returns the same Checkout.
+ */
+export async function startSignupTrial(params: StartSignupTrialParams): Promise<StartSignupTrialResult> {
+  return unwrap(
+    await backendApi.post<StartSignupTrialResult>('/billing/trial', {
+      account_id: params.accountId,
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      locale: params.locale,
+    }),
+    'Failed to start the trial',
+  );
+}
+
 export interface AcceptEnterpriseOfferParams {
   successUrl: string;
   cancelUrl: string;

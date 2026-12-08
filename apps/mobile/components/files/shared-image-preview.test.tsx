@@ -25,7 +25,9 @@ mock.module('react-native', () => ({
 mock.module('react-native-webview', () => ({ WebView: host('webview') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'dark' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-mock.module('expo-file-system/legacy', () => ({}));
+/** Every cache file the preview deleted. */
+const deleted: string[] = [];
+mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
@@ -68,13 +70,20 @@ mock.module('@/lib/icons', () =>
   ),
 );
 mock.module('@/contexts/SandboxContext', () => ({ useSandboxContext: () => ({ sandboxUrl: SANDBOX }) }));
+/** The blob the next blob read returns, and whether converting it fails. */
+let blobData: Blob | undefined;
+let convertFails = false;
 /** Every file read the sheet started: the blob read and the text read, by path. */
 const reads: (string | undefined)[] = [];
 mock.module('@/lib/files/hooks', () => ({
   useSandboxFileContent: (_url: string | undefined, path: string | undefined) => (reads.push(path && `text:${path}`), { data: undefined, isLoading: false, error: null, refetch: none }),
-  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: undefined, isLoading: !!path, error: null, refetch: none }),
-  blobToDataURL: async () => 'data:',
+  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: path ? blobData : undefined, isLoading: !!path && !blobData, error: null, refetch: none }),
+  blobToDataURL: async () => {
+    if (convertFails) throw new Error('read failed');
+    return 'data:';
+  },
   downloadSandboxFileToCache: async () => 'file:///cache/fox.png',
+  downloadSandboxFileForPreview: async (_url: string, path: string) => (reads.push(`file:${path}`), { uri: `file:///cache/preview-${path.split('/').pop()}`, size: 2048 }),
 }));
 mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), usePinnedBarInset: () => 56 }));
 mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
@@ -129,6 +138,9 @@ afterEach(async () => {
   await act(async () => tree?.unmount());
   tree = undefined;
   reads.length = 0;
+  deleted.length = 0;
+  blobData = undefined;
+  convertFails = false;
   probes.length = 0;
   ownImage = undefined;
   opened.length = 0;
@@ -176,11 +188,36 @@ test('full screen opens without a loading state when the card already loaded the
   expect(reads.filter(Boolean)).toEqual([]);
 });
 
-test('a miss reads the file as before', async () => {
+test('a miss streams the image to a cache file and draws it from file://, with no blob read', async () => {
   await act(async () => {
     tree = create(<Sheet path="/workspace/other.png" />);
   });
-  expect(reads.filter(Boolean)).toEqual(['blob:/workspace/other.png']);
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/other.png']);
+  expect(tree!.root.findAll((node) => node.type === 'image').map((image) => image.props.source)).toEqual([
+    { uri: 'file:///cache/preview-other.png' },
+  ]);
+  // Closing the preview deletes its cache file.
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  expect(deleted).toEqual(['file:///cache/preview-other.png']);
+});
+
+test('a blob that fails to convert reports an error instead of loading forever', async () => {
+  blobData = new Blob(['x']);
+  convertFails = true;
+  let state: ReturnType<typeof useFilePreviewData> | undefined;
+  function Probe() {
+    state = useFilePreviewData({ name: 'notes.docx', path: '/workspace/notes.docx', type: 'file', size: 1, modified: 0 } as never, SANDBOX);
+    return null;
+  }
+  await act(async () => {
+    tree = create(<Probe />);
+  });
+  expect([...new Set(reads.filter(Boolean))]).toEqual(['blob:/workspace/notes.docx']);
+  expect(state!.isLoading).toBe(false);
+  expect(state!.blobUrl).toBeUndefined();
+  expect(String(state!.error)).toContain('read failed');
+  expect(state!.blobError).toBe(state!.error);
 });
 
 test('a show image with the same sha256 as a generated image renders from cache, with no probe', async () => {
@@ -276,6 +313,5 @@ test('local show keeps cached precedence, native failure fallback, navigation an
   ownImage = { ...loaded, attempt: 1 };
   await act(async () => { root().update(render()); });
   expect(image()).not.toBe(previous);
-  expect(image().props.resizeMode).toBe('contain');
-  expect(image().props.resizeMethod).toBe('resize');
+  expect(image().props.contentFit).toBe('contain');
 });

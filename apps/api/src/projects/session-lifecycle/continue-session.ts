@@ -9,12 +9,12 @@ import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import type { SandboxRecord } from '../../sandbox-proxy/backend';
-import { config } from '../../config';
 import {
   bindSessionTurnIdentity,
-  channelPrompterForOnBehalfOf,
   clearSessionOnBehalfOfForPrompt,
+  deliveryAuthorSessions,
 } from '../lib/on-behalf-of';
+import { deliveryPrompter, reachBeforeTurn } from './turn-reach';
 import { logger } from '../../lib/logger';
 import { confirmPromptLanded, promptNeedsLandingProof } from './prompt-landing-proof';
 import { db } from '../../shared/db';
@@ -31,6 +31,8 @@ import { effortVariantForPrompt } from '../lib/effort-default';
 import type { ContinueSessionCommand, SessionDeliveryOutcome } from './types';
 import { onDevTunnel, staleDevTunnelReason } from '../../platform/dev-tunnel-stamp';
 import { PromptNeverLandedError, postPrompt, readRuntimeMessage } from './runtime-client';
+import { deliveryCredentialBinding } from './delivery-credential';
+
 
 export async function continueSession(
   command: ContinueSessionCommand,
@@ -118,19 +120,18 @@ export async function continueSession(
   // source. A person binds `user_id` + `on_behalf_of`; a non-person (`null`)
   // clears `on_behalf_of` and keeps `user_id` — never the automation actor,
   // which is the account owner.
-  const turnPrompter = command.bindTurnIdentity
-    ? (command.userId ?? undefined)
-    : channelPrompterForOnBehalfOf({
-        source: command.source,
-        userId: command.userId ?? null,
-        slackRequiresUserIdentity: config.SLACK_REQUIRE_USER_IDENTITY !== false,
-        teamsRequiresUserIdentity: config.TEAMS_REQUIRE_USER_IDENTITY !== false,
-      });
+  const turnPrompter = deliveryPrompter({ source: command.source, userId: command.userId ?? null, bindTurnIdentity: command.bindTurnIdentity });
   // The clear lands BEFORE the wake: a wake that re-mints the token reads its
   // stamp and must not restore `on_behalf_of` for the automation actor.
   if (turnPrompter === null) {
     await clearSessionOnBehalfOfForPrompt({ accountId: session.accountId, sessionId, prompterUserId: null });
   }
+  // The reach mark and the drop of the creator's folders, before the box is
+  // asked (turn-reach.ts). A person's prompt marks in the bind below. A folder
+  // of the creator that does not leave the box throws here: the delivery is
+  // retried.
+  const fromSessions = deliveryAuthorSessions(sessionId, command);
+  await reachBeforeTurn({ sessionId, source: command.source, userId: command.userId ?? null, prompter: turnPrompter, fromSessions, steer: false });
   // The bind runs alongside the wake (a re-mint mints for this same person) and
   // is awaited before the prompt is posted: a failed bind fails the delivery,
   // so no turn runs as the previous prompter.
@@ -158,6 +159,19 @@ export async function continueSession(
   // pre-prompt env sync resolves that agent's grant. The delivery's env
   // prefetch must name the SAME string, or the sync cannot take it.
   const turnAgent = promptAgent(command.overrides?.agent, session.agentName);
+  // Null (the person alone) for every row but an agent's prompt to a session
+  // it spawned that the person may not reach: see `deliveryCredentialBinding`.
+  // Read once, alongside the wake; a failed read keeps null, as before.
+  const binding = command.authorSessionId
+    ? deliveryCredentialBinding({
+        authorSessionId: command.authorSessionId,
+        sessionId,
+        projectId: session.projectId,
+        accountId: session.accountId,
+        userId,
+        metadata: session.metadata,
+      }).catch(() => null)
+    : Promise.resolve(null);
   const sendPrompt = async (
     externalId: string,
     runtimeSessionId: string,
@@ -190,6 +204,7 @@ export async function continueSession(
         accountId: session.accountId,
         projectId: session.projectId,
         sandboxRecord,
+        boundCredentialSessionId: await binding,
         onBodyBytes: (bytes) => {
           bodyBytes = Math.max(bodyBytes, bytes);
         },

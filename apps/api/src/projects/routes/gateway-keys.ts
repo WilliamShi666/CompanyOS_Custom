@@ -19,13 +19,16 @@ export function registerGatewayKeysRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/gateway/keys',
+      operationId: 'gateway.keys.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['gateway'],
       summary: 'List project LLM gateway API keys',
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.any(), 'Gateway API keys'), ...errors(403, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       // Same escalation guard as project-credentials: a durable `kgw_` key minted
       // or revoked by an agent session outlives the session and carries no grant.
       if (isProjectSessionPrincipal(c)) throw buildDenialError(PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, 'agent_human_only_action');
@@ -62,6 +65,9 @@ export function registerGatewayKeysRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/gateway/keys',
+      operationId: 'gateway.keys.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['gateway'],
       summary: 'Create a project LLM gateway API key',
       ...auth,
@@ -75,7 +81,7 @@ export function registerGatewayKeysRoutes(): void {
       },
       responses: { 200: json(z.any(), 'Gateway API key created'), ...errors(400, 403, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       // A connected app's revocable `kortix_oat_` token must not mint a durable one.
       if (c.get('authType') === 'oauth') return c.json({ error: 'Connected apps cannot mint gateway keys.' }, 403);
       // Same escalation guard as project-credentials: a durable `kgw_` key minted
@@ -116,6 +122,9 @@ export function registerGatewayKeysRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/gateway/keys/{keyId}',
+      operationId: 'gateway.keys.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['gateway'],
       summary: 'Revoke a project LLM gateway API key',
       ...auth,
@@ -124,7 +133,7 @@ export function registerGatewayKeysRoutes(): void {
       },
       responses: { 200: json(z.any(), 'Gateway API key revoked'), ...errors(403, 404) },
     }),
-    async (c: any) => {
+    async (c) => {
       if (isProjectSessionPrincipal(c)) throw buildDenialError(PROJECT_ACTIONS.PROJECT_GATEWAY_KEYS_MANAGE, 'agent_human_only_action');
       const projectId = workspaceIdParam(c);
       const keyId = c.req.param('keyId');

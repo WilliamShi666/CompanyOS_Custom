@@ -21,6 +21,8 @@ function createSessionCommandPayload(command: CreateSessionCommand): QueuedCreat
     inSession: command.inSession,
     callerSessionId: command.callerSessionId,
     parentActor: command.parentActor,
+    analyticsSource: command.analyticsSource,
+    botChatId: command.botChatId,
   };
 }
 
@@ -39,6 +41,7 @@ export interface EnqueueContinueSessionCommandInput {
   text: string;
   executionId?: string | null;
   triggerSlug?: string | null;
+  capacityRouting?: { intendedModel: string; model: string; reason: string };
   availableAt?: Date;
   /** Dedupe key — a repeat enqueue (double-resolve race) is a no-op. */
   idempotencyKey?: string | null;
@@ -61,11 +64,15 @@ export interface EnqueueContinueSessionCommandInput {
   /** `actorUserId` is the person who sent this prompt — see
    *  `QueuedContinueSessionPayload.bindTurnIdentity`. */
   bindTurnIdentity?: boolean;
+  /** See `QueuedContinueSessionPayload.checkSenderAgent`. */
+  checkSenderAgent?: boolean;
   authorSessionId?: string | null;
   noReply?: boolean;
   directFollowUp?: boolean;
   /** See `QueuedContinueSessionPayload.resumesTurn`. */
   resumesTurn?: string;
+  /** See `QueuedContinueSessionPayload.bootClaimUntil`. The row is due then too. */
+  bootClaimUntil?: Date;
 }
 
 /** Build one durable callback row. Exported for transaction-bound outbox writes. */
@@ -75,6 +82,7 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     text: input.text,
     executionId: input.executionId ?? null,
     triggerSlug: input.triggerSlug ?? null,
+    ...(input.capacityRouting ? { capacityRouting: input.capacityRouting } : {}),
     // Omitted rather than nulled: absence is what tells every reader "this row
     // predates the inbox / did not come from it", and a null would read as
     // "came from the inbox with no id", which is a different thing.
@@ -87,10 +95,12 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.overrides ? { overrides: input.overrides } : {}),
     ...(input.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
+    ...(input.checkSenderAgent ? { checkSenderAgent: true } : {}),
     ...(input.authorSessionId ? { authorSessionId: input.authorSessionId } : {}),
     ...(input.noReply ? { noReply: true } : {}),
     ...(input.directFollowUp ? { directFollowUp: true } : {}),
     ...(input.resumesTurn ? { resumesTurn: input.resumesTurn } : {}),
+    ...(input.bootClaimUntil ? { bootClaimUntil: input.bootClaimUntil.toISOString() } : {}),
   };
   return {
     commandType: 'continue_session',
@@ -102,8 +112,8 @@ export function buildContinueSessionCommandValues(input: EnqueueContinueSessionC
     sessionId: input.sessionId,
     idempotencyKey: input.idempotencyKey ?? null,
     payload: payload as unknown as Record<string, unknown>,
-    result: input.held ? { held: true } : {},
-    availableAt: input.availableAt ?? now,
+    result: { ...(input.held ? { held: true } : {}), ...(input.capacityRouting ? { trigger_capacity_routing: input.capacityRouting } : {}) },
+    availableAt: input.bootClaimUntil ?? input.availableAt ?? now,
     updatedAt: now,
   };
 }

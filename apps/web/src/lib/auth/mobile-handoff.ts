@@ -14,6 +14,13 @@ type MobileSessionHandoffInput = {
  * Production mobile flows use the verified HTTPS app-link route first, so the
  * OS can open the installed app without relying on an async custom-scheme
  * navigation. Local development keeps the existing custom-scheme callback.
+ *
+ * The session tokens go in the URL fragment, never the query (CASA ADA 2.1.1):
+ * a browser sends no fragment to a server, so when the OS does not hand the
+ * link to the app, the tokens reach neither Vercel nor its logs. The browser
+ * fallback page forwards the fragment to the app (`desktop-bounce.ts`). Every
+ * app version above the production minimum (1.5.5) reads the tokens from the
+ * fragment (`apps/mobile/app/_layout.tsx`, `lib/auth/callback-tokens.ts`).
  */
 export function buildMobileSessionHandoffUrl({
   origin,
@@ -36,7 +43,6 @@ export function buildMobileSessionHandoffUrl({
 
   url.searchParams.set(MOBILE_CALLBACK_FLAG, '1');
   url.searchParams.set('state', state);
-  url.searchParams.set('access_token', accessToken);
-  url.searchParams.set('refresh_token', refreshToken);
+  url.hash = new URLSearchParams({ access_token: accessToken, refresh_token: refreshToken }).toString();
   return url.toString();
 }

@@ -89,6 +89,17 @@ describe('describePlanStatus', () => {
     expect(status.isWindingDown).toBe(true);
   });
 
+  test('a trial names its first charge and reads as live; a cancelled trial says it cancels', () => {
+    const trial = { status: 'trialing', cancel_at_period_end: false, current_period_end: 1790208000 };
+    const status = describePlanStatus(stateWith({ subscription: trial } as Partial<AccountState>));
+    expect(status.detail).toStartWith('Free trial · first charge ');
+    expect(status.isActive).toBe(true);
+    const cancelled = describePlanStatus(
+      stateWith({ subscription: { ...trial, cancel_at_period_end: true } } as Partial<AccountState>),
+    );
+    expect(cancelled.detail).toStartWith('Cancels ');
+  });
+
   test('a raw Stripe status is shown as words, not snake_case', () => {
     const status = describePlanStatus(
       stateWith({

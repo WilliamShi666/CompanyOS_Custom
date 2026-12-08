@@ -91,23 +91,23 @@ afterAll(async () => {
 
 describe('the event feed', () => {
   test('nothing is written while Proactive is off, or while the project lacks the flag', async () => {
-    expect(await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'member_joined', line: '- a', dedupeKey: 'a' })).toBeNull();
+    expect(await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'member_joined', line: '- a', dedupeKey: 'a' })).toBeNull();
     await store.writeWatcher({ projectId: OFF_PROJECT, spaceId: OFF_SPACE, ownerUserId: ANA, actorId: ANA, enabled: true });
-    expect(await store.recordSpaceEvent({ spaceId: OFF_SPACE, kind: 'member_joined', line: '- a', dedupeKey: 'a' })).toBeNull();
+    expect(await store.recordSpaceEvent({ projectId: OFF_PROJECT, spaceId: OFF_SPACE, kind: 'member_joined', line: '- a', dedupeKey: 'a' })).toBeNull();
     expect(await eventsOf(LAUNCH)).toEqual([]);
     expect(await eventsOf(OFF_SPACE)).toEqual([]);
   });
 
   test('with Proactive on: one row per event, a repeated key writes nothing', async () => {
     await store.writeWatcher({ projectId: PROJECT, spaceId: LAUNCH, ownerUserId: ANA, actorId: ANA, enabled: true });
-    const first = await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'turn_finished', line: '- thread finished', dedupeKey: 'turn:1' });
+    const first = await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'turn_finished', line: '- thread finished', dedupeKey: 'turn:1' });
     expect(first).toBeGreaterThan(0);
-    expect(await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'turn_finished', line: '- thread finished', dedupeKey: 'turn:1' })).toBeNull();
+    expect(await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'turn_finished', line: '- thread finished', dedupeKey: 'turn:1' })).toBeNull();
     expect((await eventsOf(LAUNCH)).map((e) => e.line)).toEqual(['- thread finished']);
   });
 
   test('a person added to a watched channel becomes a "joined" line with their name', async () => {
-    await insertSpaceMembers(LAUNCH, [BO], ANA);
+    await insertSpaceMembers(PROJECT, LAUNCH, [BO], ANA);
     for (let i = 0; i < 100 && (await eventsOf(LAUNCH)).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
     const joined = (await eventsOf(LAUNCH)).find((e) => e.kind === 'member_joined');
     expect(joined?.line).toMatch(/· joined · Bo Chen$/);
@@ -116,7 +116,7 @@ describe('the event feed', () => {
   test(`a space keeps its newest ${SPACE_EVENTS_KEEP} rows`, async () => {
     await store.writeWatcher({ projectId: PROJECT, spaceId: QUIET, ownerUserId: ANA, actorId: ANA, enabled: true });
     for (let i = 0; i < SPACE_EVENTS_KEEP + 3; i++) {
-      await store.recordSpaceEvent({ spaceId: QUIET, kind: 'turn_finished', line: `- line ${i}`, dedupeKey: `bulk:${i}` });
+      await store.recordSpaceEvent({ projectId: PROJECT, spaceId: QUIET, kind: 'turn_finished', line: `- line ${i}`, dedupeKey: `bulk:${i}` });
     }
     const rows = await eventsOf(QUIET);
     expect(rows).toHaveLength(SPACE_EVENTS_KEEP);
@@ -157,7 +157,7 @@ describe('the tick wakes the watcher', () => {
 
   test('nothing new: no wake. A new event 5 min later waits for the 10-min window, then wakes', async () => {
     expect((await runSpaceWatcherTick(at(2))).woken).toBe(0);
-    await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'turn_finished', line: '- second result', dedupeKey: 'turn:2' });
+    await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'turn_finished', line: '- second result', dedupeKey: 'turn:2' });
     expect(await runSpaceWatcherTick(at(5))).toMatchObject({ woken: 0, skipped: { debounce: 1 } });
     expect(notices).toHaveLength(1);
     expect((await runSpaceWatcherTick(at(config.KORTIX_SPACE_WATCH_DEBOUNCE_MS / 60_000))).woken).toBe(1);
@@ -166,14 +166,14 @@ describe('the tick wakes the watcher', () => {
   });
 
   test('an urgent event wakes inside the window', async () => {
-    await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'ask_overdue', line: '- waits for a person 3 h', dedupeKey: 'ask:1', urgent: true });
+    await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'ask_overdue', line: '- waits for a person 3 h', dedupeKey: 'ask:1', urgent: true });
     expect((await runSpaceWatcherTick(at(11))).woken).toBe(1);
     expect(notices.at(-1)!.text).toContain('Someone has waited for a person too long');
   });
 
   test(`the day's budget (${WATCH_DAILY_WAKES}) holds every wake until the next UTC day`, async () => {
     await db.update(projectSpaceWatchers).set({ wakesOnDay: WATCH_DAILY_WAKES }).where(eq(projectSpaceWatchers.spaceId, LAUNCH));
-    await store.recordSpaceEvent({ spaceId: LAUNCH, kind: 'ask_overdue', line: '- another ask', dedupeKey: 'ask:2', urgent: true });
+    await store.recordSpaceEvent({ projectId: PROJECT, spaceId: LAUNCH, kind: 'ask_overdue', line: '- another ask', dedupeKey: 'ask:2', urgent: true });
     const before = notices.length;
     expect(await runSpaceWatcherTick(at(30))).toMatchObject({ woken: 0, skipped: { budget: 1 } });
     expect(notices).toHaveLength(before);
@@ -196,4 +196,18 @@ describe('the tick wakes the watcher', () => {
     expect(await store.pruneSpaceEvents(at(0))).toBeGreaterThanOrEqual(SPACE_EVENTS_KEEP);
     expect(await eventsOf(QUIET)).toEqual([]);
   });
+});
+
+test('event writes stay in the caller project', async () => {
+  // Enable both projects so the feature flags cannot explain the denial.
+  await db.update(projects).set({ metadata: { experimental: { channels: true, spaces_proactive: true } } }).where(eq(projects.projectId, OFF_PROJECT));
+  await store.writeWatcher({ projectId: PROJECT, spaceId: QUIET, ownerUserId: ANA, actorId: ANA, enabled: true });
+  await store.writeWatcher({ projectId: OFF_PROJECT, spaceId: OFF_SPACE, ownerUserId: ANA, actorId: ANA, enabled: true });
+  const own: Parameters<typeof store.recordSpaceEvent>[0] = { projectId: PROJECT, spaceId: QUIET, kind: 'member_joined', line: '- local event', dedupeKey: 'scope:local' };
+  const foreign = { ...own, projectId: OFF_PROJECT, spaceId: OFF_SPACE, line: '- other project event', dedupeKey: 'scope:other' };
+  expect(await store.recordSpaceEvent(own)).toBeGreaterThan(0);
+  expect(await store.recordSpaceEvent(foreign)).toBeGreaterThan(0);
+  expect(await store.recordSpaceEvent({ ...own, spaceId: OFF_SPACE })).toBeNull();
+  expect((await eventsOf(QUIET)).map(({ spaceId, line }) => ({ spaceId, line }))).toEqual([{ spaceId: QUIET, line: own.line }]);
+  expect((await eventsOf(OFF_SPACE)).map(({ spaceId, line }) => ({ spaceId, line }))).toEqual([{ spaceId: OFF_SPACE, line: foreign.line }]);
 });

@@ -8,6 +8,9 @@
  *   1. the session's selected accounts (`session_provider_secret_pools`);
  *   2. the personal-key owner's own newest account (not for a gateway API key);
  *   3. the accounts shared with the project that the principal may use.
+ * Order 2 answers the own account alone. When it refuses a request (a limit,
+ * say), the gateway's passthrough marks it and asks again: the own account
+ * now rests, so the shared accounts answer that same request.
  * Skipped: a resting account (after a rate or usage limit), one whose token
  * Anthropic refused (401: needs reconnection), and one Anthropic forbade (403,
  * for example when its organization turned Claude Code off) within the last
@@ -32,6 +35,7 @@ import {
   type ResolvedAccountSecret,
 } from '../secrets/account-resource';
 import type { ProviderAccountKind } from '../secrets/provider-accounts';
+import { accountsHeldError } from '../secrets/accounts-held-error';
 
 export const CLAUDE_ACCOUNT: ProviderAccountKind = { providerId: 'claude-agent', name: 'CLAUDE_CODE_OAUTH_TOKEN', label: 'Claude' };
 
@@ -167,6 +171,8 @@ async function sharedCredentials(principal: ClaudeAccountPrincipal, probe?: bool
     sessionId: principal.sessionId, probe,
   });
   if (shared.secrets.length) return usableOrWhy(await usable(principal.accountId, shared.secrets), 'shared');
+  const held = accountsHeldError('All Claude accounts shared with this project', shared);
+  if (held) return held;
   if (shared.coolingDown) return accountsResting('All Claude accounts shared with this project', shared.retryAfterSeconds);
   return null;
 }
@@ -186,10 +192,10 @@ export async function resolveClaudeCredentials(principal: ClaudeAccountPrincipal
     });
     if (pool.configured) {
       if (!pool.secrets.length) {
-        throw pool.coolingDown
+        throw accountsHeldError('All selected Claude accounts', pool) ?? (pool.coolingDown
           ? accountsResting('All selected Claude accounts', pool.retryAfterSeconds)
           : new GatewayResolutionError('provider_not_connected', 'No usable Claude account is selected for this session.',
-            'Select a Claude account you may use in session settings.');
+            'Select a Claude account you may use in session settings.'));
       }
       const selected = usableOrWhy(await usable(principal.accountId, pool.secrets), 'selected');
       if (Array.isArray(selected)) return selected;
@@ -198,12 +204,14 @@ export async function resolveClaudeCredentials(principal: ClaudeAccountPrincipal
   }
   if (principal.personalUserId && !principal.keyId) {
     const own = await resolveDefaultProviderAccountSecret(principal.accountId, principal.projectId, principal.personalUserId, CLAUDE_ACCOUNT);
-    const ready = own && !own.restingSeconds && !own.needsReauth && own.value ? usableOrWhy(await usable(principal.accountId, [own]), 'own') : null;
+    const ready = own && !own.restingSeconds && !own.heldBy && !own.needsReauth && own.value ? usableOrWhy(await usable(principal.accountId, [own]), 'own') : null;
     if (Array.isArray(ready)) return ready;
     if (own) {
-      // Resting, refused or forbidden: an account shared with the project may serve instead.
+      // Resting, held, refused or forbidden: an account shared with the project may serve instead.
       const shared = await sharedCredentials(principal, options.probe);
       if (Array.isArray(shared)) return shared;
+      const held = accountsHeldError('Your Claude accounts', { heldBy: own.heldBy, retryAfterSeconds: own.restingSeconds });
+      if (held) throw held;
       if (own.restingSeconds) throw accountsResting('Your Claude accounts', own.restingSeconds);
       throw ready ?? needsReconnection([own.label], 'own');
     }

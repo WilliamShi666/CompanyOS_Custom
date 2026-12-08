@@ -1,21 +1,6 @@
 import { cors } from 'hono/cors';
 import { KORTIX_EXTENSION_ORIGIN } from '../shared/kortix-extension';
-
-const CLOUD_ORIGINS = [
-  'https://www.kortix.com',
-  'https://kortix.com',
-  'https://dev.kortix.com',
-  'https://staging.kortix.com',
-  'https://kortix.cloud',
-  'https://www.kortix.cloud',
-];
-
-const LOCAL_ORIGINS = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:3010',
-  'http://127.0.0.1:3010',
-];
+import { trustedWebOrigins } from '../shared/web-origins';
 
 const PREVIEW_ORIGIN = /^https:\/\/[a-z0-9-]+\.(vercel\.app|preview\.kortix\.com)$/i;
 /** `PREVIEW_ORIGIN` as CSP source expressions. */
@@ -26,10 +11,8 @@ interface CorsMiddlewareOptions {
   extraOrigins: string[];
 }
 
-/** The web app origins the API trusts: the cloud and local hosts, and `extraOrigins`. */
-export function trustedWebOrigins(extraOrigins: readonly string[]): Set<string> {
-  return new Set([...CLOUD_ORIGINS, ...LOCAL_ORIGINS, ...extraOrigins.map((origin) => origin.trim()).filter(Boolean)]);
-}
+// The origins live in shared/web-origins.ts: the App framing policy reads them too.
+export { trustedWebOrigins };
 
 /** The http(s) origin of `value`, or null when it is not an http(s) URL. */
 function httpOrigin(value: string): string | null {

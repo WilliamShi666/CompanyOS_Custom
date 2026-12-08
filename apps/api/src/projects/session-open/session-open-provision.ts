@@ -14,12 +14,14 @@ import { logger } from '../../lib/logger';
 import { exponentialBackoffMs } from '../../shared/backoff';
 import { endComputeSession } from '../../billing/services/compute-metering';
 import { classifySandboxProvisioningFailure } from '../../platform/services/sandbox-provisioning-error';
+import { accountDataBoundary } from '../../accounts/data-boundary';
 import { withProjectGitAuth } from '../lib/git';
+import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
 import { type ProjectRow } from '../lib/serializers';
 import { allocateSessionRuntime } from '../lib/session-runtime-allocator';
+import { refreshSessionRepositoryAccess } from '../lib/session-repository-access';
 import {
   projectImageAllowedForSession,
-  repositoryAccessFromSessionMetadata,
   sandboxSlugFromSessionMetadata,
 } from '../lib/session-sandbox-metadata';
 import { buildSessionSandboxEnvVars, sandboxCallbackUnreachableReason } from '../lib/sessions';
@@ -59,20 +61,65 @@ export async function allocateRuntimeOnOpen(
     metadata?: Record<string, unknown> | null;
     harness?: string | null;
     harnessOptions?: Record<string, unknown> | null;
+    /** `project_sessions.created_by`: the launcher half of repository access. */
+    createdBy?: string | null;
   },
   projectId: string,
   sessionId: string,
   /** Extra keys for the new sandbox row (an ephemeral wake carries its create attempt). */
   extraRuntimeMetadata?: Record<string, unknown>,
 ): Promise<void> {
-  const providerName = session.sandboxProvider as SandboxProviderName;
-  if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(providerName)) return;
+  const allowedProviders = config.ALLOWED_SANDBOX_PROVIDERS as readonly string[];
+  let providerName = session.sandboxProvider as SandboxProviderName;
+  if (
+    providerName !== EU_BOUNDARY_SANDBOX_PROVIDER &&
+    allowedProviders.includes(EU_BOUNDARY_SANDBOX_PROVIDER) &&
+    (await accountDataBoundary(loaded.row.accountId))
+  ) {
+    // Inside the EU data boundary a box starts only on Platinum in the EU. The
+    // provider the session stored is its old box's (a session from before the
+    // switch, or one restored from Recently deleted), not a choice made now:
+    // the new box starts on Platinum, and the session records it. A request
+    // that names another provider is still refused (session-create.ts).
+    providerName = EU_BOUNDARY_SANDBOX_PROVIDER;
+    await db.update(projectSessions).set({ sandboxProvider: providerName }).where(eq(projectSessions.sessionId, sessionId));
+  }
+  if (!allowedProviders.includes(providerName)) {
+    // A provider this deployment no longer runs (Daytona, E2B) or does not
+    // enable. The session's old box went with it, so the session is not tied
+    // to it: as in the EU branch, the new box starts on the default provider
+    // and the session records it. The box restores the conversation from the
+    // session log at boot.
+    const fallback = config.getDefaultProvider();
+    if (!allowedProviders.includes(fallback)) return;
+    logger.info('[start] session moves from a provider this deployment does not run', {
+      sessionId,
+      from: providerName,
+      to: fallback,
+    });
+    providerName = fallback;
+    await db.update(projectSessions).set({ sandboxProvider: providerName }).where(eq(projectSessions.sessionId, sessionId));
+  }
   if (sandboxCallbackUnreachableReason()) return;
   await transitionSession('provision', sessionId, { error: null });
+  // A new box takes its env and image from the agent's grant of NOW, both ways.
+  const repositoryAccess = await refreshSessionRepositoryAccess({
+    sessionId,
+    projectId,
+    accountId: loaded.row.accountId,
+    agentName: session.agentName,
+    createdBy: session.createdBy ?? null,
+    metadata: session.metadata,
+  });
   const sessionModel =
     typeof session.metadata?.model === 'string' ? session.metadata.model : null;
   const runtimeMetadata = { opened_at: new Date().toISOString(), ...(extraRuntimeMetadata ?? {}) };
-  const sessionMetadata = { ...(session.metadata ?? {}), ...runtimeMetadata };
+  const sessionMetadata = {
+    ...(session.metadata ?? {}),
+    repository_access: repositoryAccess,
+    workspace_mode: repositoryAccess ? 'branch' : 'runtime',
+    ...runtimeMetadata,
+  };
   // The daemon claims the initial prompt only from a `delivering` turn on the
   // sandbox row. A box that replaces one that never ran carries it again, or
   // the session boots idle with no message (same rule as a restart).
@@ -90,10 +137,7 @@ export async function allocateRuntimeOnOpen(
     providerName,
     baseRef: session.baseRef ?? loaded.row.defaultBranch,
     agentName: session.agentName ?? 'default',
-    allowProjectImage: projectImageAllowedForSession(
-      session.agentName,
-      repositoryAccessFromSessionMetadata(session.metadata),
-    ),
+    allowProjectImage: projectImageAllowedForSession(session.agentName, repositoryAccess),
     sandboxSlug: sandboxSlugFromSessionMetadata(session.metadata),
     runtimeMetadata,
     sessionMetadata,
@@ -112,7 +156,8 @@ export async function allocateRuntimeOnOpen(
         sessionModel,
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath,
-        repositoryAccess: repositoryAccessFromSessionMetadata(session.metadata),
+        projectMetadata: loaded.row.metadata,
+        repositoryAccess,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row),
   });

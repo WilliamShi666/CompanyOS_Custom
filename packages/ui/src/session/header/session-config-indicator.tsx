@@ -116,7 +116,7 @@ export function SessionConfigIndicator({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Hint side="bottom" sideOffset={4} delayDuration={300} label={label}>
+      <Hint side="bottom" sideOffset={4} label={label}>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"

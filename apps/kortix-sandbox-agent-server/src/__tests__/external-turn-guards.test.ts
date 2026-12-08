@@ -4,10 +4,13 @@ import { ExternalSessionLogAdapter } from '@/harness/shared/external-session-log
 import {
   FOLLOW_THROUGH_NOTE_TYPE,
   GOAL_NOTE_TYPE,
+  HIDDEN_NOTE_TYPES,
   MAX_NUDGES,
   NON_PERSON_GOAL_STOP_RULE,
+  REPLY_NOTE_TYPE,
   createExternalTurnGuardController,
   externalPromptOrigin,
+  isHiddenNote,
   openWait,
   sessionLogMessagesToGuardMessages,
   setWakeUp,
@@ -582,5 +585,14 @@ describe('ExternalSessionLogAdapter hidden-note filtering', () => {
     // Once Turn 2 activates, checkToolCall allows stop
     controller.setActiveTurnIsPerson(prep2.isPersonTurn)
     expect(controller.checkToolCall({ command: 'kortix goals stop --reason "x"' })).toBeNull()
+  })
+
+  test('isHiddenNote and HIDDEN_NOTE_TYPES hide REPLY_NOTE_TYPE (kortix-reply)', () => {
+    expect(REPLY_NOTE_TYPE).toBe('kortix-reply')
+    expect(HIDDEN_NOTE_TYPES.has(REPLY_NOTE_TYPE)).toBe(true)
+    expect(isHiddenNote({ type: 'custom_message', customType: REPLY_NOTE_TYPE })).toBe(true)
+    expect(isHiddenNote({ type: 'custom_message', customType: FOLLOW_THROUGH_NOTE_TYPE })).toBe(true)
+    expect(isHiddenNote({ type: 'custom_message', customType: GOAL_NOTE_TYPE })).toBe(true)
+    expect(isHiddenNote({ type: 'custom_message', customType: 'other' })).toBe(false)
   })
 })

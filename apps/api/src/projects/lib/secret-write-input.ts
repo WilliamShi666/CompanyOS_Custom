@@ -14,6 +14,7 @@
  * boolean, keeping this module free of Hono types.
  */
 import { SecretConsumerSchema, type SecretConsumer } from '@kortix/api-contract';
+import { secretValueWriteRefusal } from '@kortix/api-contract/secret-env-value';
 import type { SecretEgressPolicy } from '@kortix/db';
 import { networkBoundaryPolicyError } from '../../secrets/network-boundary';
 import { parseEgressPolicy } from '../../secrets/strategy';
@@ -125,6 +126,11 @@ export function resolveSecretWriteInput(
   }
 
   const value = typeof body.value === 'string' ? body.value : null;
+  // NUL is refused for every delivery; the size and budget checks need the
+  // existing row's delivery and run in the route (secret-env-budget.ts).
+  const nulRefusal =
+    value === null ? null : secretValueWriteRefusal({ label: identifier, name, value, envDelivered: false });
+  if (nulRefusal) return { ok: false, status: 400, body: nulRefusal };
   const requestedConsumer =
     body.consumer === undefined ? undefined : SecretConsumerSchema.nullable().safeParse(body.consumer);
   if (requestedConsumer && !requestedConsumer.success) {

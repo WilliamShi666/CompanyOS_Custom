@@ -14,7 +14,7 @@ export interface CustomLlmProvider {
   /** `http(s)` URL without credentials. `null` only when `configured` is false. */
   base_url: string | null;
   /**
-   * 1–50 models when configured. A model id has no whitespace. `context` and
+   * 1–500 models when configured. A model id has no whitespace. `context` and
    * `output` are the model's token limits, read from the endpoint's `GET /models`
    * on save; absent, the gateway serves a 128k window. `attachment` (reads
    * images) and `reasoning` (takes `reasoning_effort`) come from the same read

@@ -1,4 +1,5 @@
 import { Button } from '@kortix/ui/button';
+import { ButtonGroup } from '@kortix/ui/button-group';
 import type { Metadata } from 'next';
 
 import Link from '@/components/site-link';
@@ -9,6 +10,7 @@ import { SHARE_FILE_IFRAME_CLASS } from '../../session/[token]/share-layout';
 import { ShareChrome, ShareHeader, ShareUnavailable } from '../../share-chrome';
 
 import { loadPublicArtifact } from './public-artifact';
+import { PublicArtifactDeck, PublicArtifactDownload, PublicArtifactFile } from './public-artifact-file';
 
 type PublicArtifactRouteProps = {
   params: Promise<{ locale: string; id: string }>;
@@ -52,28 +54,45 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
   }
 
   const { artifact } = result;
+  // A real document (.pptx, .xlsx, .pdf, …) opens in the Files viewer, with its Download beside Try Kortix.
+  const file = artifact.type === 'file' && artifact.entry ? artifact.entry : null;
   return (
     <ShareChrome
       header={
         <ShareHeader
           title={artifact.title}
           actions={
-            <Button size="sm" variant="secondary" asChild>
-              <Link href="/">{t('tryKortix')}</Link>
-            </Button>
+            <ButtonGroup>
+              {artifact.entry ? (
+                <PublicArtifactDownload contentUrl={artifact.content_url} entry={artifact.entry} files={artifact.files} />
+              ) : null}
+              <Button size="sm" variant="secondary" asChild>
+                <Link href="/">{t('tryKortix')}</Link>
+              </Button>
+            </ButtonGroup>
           }
         />
       }
       sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-md border-x border-t"
     >
-      <iframe
-        src={artifact.content_url}
-        title={artifact.title}
-        className={SHARE_FILE_IFRAME_CLASS}
-        sandbox={ARTIFACT_IFRAME_SANDBOX}
-        allow={ARTIFACT_FRAME_ALLOW}
-        referrerPolicy="no-referrer"
-      />
+      {file ? (
+        <PublicArtifactFile contentUrl={artifact.content_url} entry={file} />
+      ) : artifact.kind === 'slides' ? (
+        <PublicArtifactDeck
+          contentUrl={artifact.content_url}
+          title={artifact.title}
+          frameKey={`public:${artifact.artifact_id}:${artifact.updated_at}`}
+        />
+      ) : (
+        <iframe
+          src={artifact.content_url}
+          title={artifact.title}
+          className={SHARE_FILE_IFRAME_CLASS}
+          sandbox={ARTIFACT_IFRAME_SANDBOX}
+          allow={ARTIFACT_FRAME_ALLOW}
+          referrerPolicy="no-referrer"
+        />
+      )}
     </ShareChrome>
   );
 }

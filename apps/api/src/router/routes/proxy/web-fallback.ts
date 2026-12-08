@@ -63,8 +63,13 @@ async function search(request: Record<string, unknown>): Promise<Response | null
   });
 }
 
-/** The page's readable text in Firecrawl's scrape shape (a failure for an HTTP error page), or null for a non-text page or one over 2 MB. */
-async function scrape(request: Record<string, unknown>): Promise<Response | null> {
+/**
+ * The page's readable text in Firecrawl's scrape shape (a failure for an HTTP
+ * error page), or null for a non-text page or one over 2 MB. Also the page
+ * reader inside the EU data boundary (eu-boundary.ts): the GET runs from the
+ * Kortix API, in the EU.
+ */
+export async function scrapePage(request: Record<string, unknown>): Promise<Response | null> {
   const url = String(request.url ?? '');
   if (!url) return null;
   const page = await safeEgressFetch(url, {
@@ -79,7 +84,7 @@ async function scrape(request: Record<string, unknown>): Promise<Response | null
     return Response.json({ success: false, error: `The page answered HTTP ${page.status}` }, { status: 424 });
   }
   const contentType = page.headers.get('content-type') ?? '';
-  if (contentType && !/^text\/|json|xml/i.test(contentType)) {
+  if (contentType && !/^(?:text\/|application\/(?:[a-z0-9!#$&^_.+-]+\+)?(?:json|xml)(?:\s*;|$))/i.test(contentType)) {
     await page.body?.cancel().catch(() => {});
     return null; // a PDF or an image: the provider's job
   }
@@ -114,7 +119,7 @@ export async function serveWebFallback(
     service.name === 'tavily' && subPath === '/search'
       ? { backend: 'serper', serve: search }
       : service.name === 'firecrawl' && (subPath === '/v1/scrape' || subPath === '/v2/scrape')
-        ? { backend: 'fetch', serve: scrape }
+        ? { backend: 'fetch', serve: scrapePage }
         : null;
   if (!fallback) return null;
   let request: Record<string, unknown>;

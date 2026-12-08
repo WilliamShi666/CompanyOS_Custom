@@ -81,6 +81,11 @@ describe('the /projects → /workspaces redirects', () => {
     });
   });
 
+  test('the removed calendar page lands on the workspace home, from either prefix', () => {
+    expect(redirectOf('/workspaces/p1/calendar')).toEqual({ location: '/workspaces/p1', status: 307 });
+    expect(redirectOf('/projects/p1/calendar')).toEqual({ location: '/workspaces/p1', status: 307 });
+  });
+
   test('the renamed tabs keep working under /workspaces', () => {
     expect(redirectOf('/workspaces/p1/config')).toEqual({ location: '/workspaces/p1/admin/general', status: 307 });
   });

@@ -177,7 +177,7 @@ function PreviousRepositoryNoticeCard({
         </Button>
       </div>
       <div className="flex items-center justify-end gap-2 px-3 py-2.5">
-        <Hint side="bottom" sideOffset={4} delayDuration={300} label={t('updateHint')}>
+        <Hint side="bottom" sideOffset={4} label={t('updateHint')}>
           <Button size="sm" onClick={update} disabled={updating}>
             {updating ? <Loading className="size-3.5 shrink-0" /> : null}
             {updating ? t('updating') : t('update')}

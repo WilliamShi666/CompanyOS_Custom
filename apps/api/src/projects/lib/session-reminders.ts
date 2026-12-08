@@ -12,13 +12,13 @@
  * (project_id, slug) key.
  */
 import { randomBytes } from 'node:crypto';
-import { projectTriggerRuntime } from '@kortix/db';
+import { accountDeletionRequests, projectTriggerRuntime } from '@kortix/db';
 import { reminderPromptText as sharedReminderPromptText } from '@kortix/shared';
 import { formatDurationSeconds, parseDurationSeconds } from '@kortix/manifest-schema';
 import { Cron } from 'croner';
-import { and, asc, count, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { REMINDER_ID_PREFIX } from '../../notifications/push-payload';
-import { db } from '../../shared/db';
+import { db, withDbTransaction } from '../../shared/db';
 import {
   nextTriggerScheduleSlot,
   triggerScheduleRevision,
@@ -26,7 +26,7 @@ import {
   validateTriggerTimezone,
 } from '../trigger-schedule';
 import type { GitTriggerSpec } from '../triggers';
-import { projectsView } from '../../workspaces/rows';
+import { accountsView, projectsView } from '../../workspaces/rows';
 
 /** A recurring reminder fires at most once per 5 minutes. Each fire is a model turn. */
 export const REMINDER_MIN_INTERVAL_SECONDS = 300;
@@ -230,6 +230,11 @@ export function serializeSessionReminder(row: RuntimeRow) {
     last_error: row.lastError,
     created_by: row.ownerUserId,
     created_at: spec.reminder?.createdAt ?? null,
+    // Fires while the project or account pauses every trigger ("Run just this one").
+    pause_exempt: row.pauseExemptAt != null,
+    // The row's own switches: "Run just this one" needs both off-pause (on, not auto-paused).
+    enabled: row.enabled,
+    auto_paused: row.autoPausedAt != null,
   };
 }
 
@@ -406,6 +411,97 @@ export async function setSessionReminderEnabled(row: RuntimeRow, enabled: boolea
     .where(and(eq(projectTriggerRuntime.projectId, row.projectId), eq(projectTriggerRuntime.slug, row.slug)))
     .returning();
   return updated ?? row;
+}
+
+/** The two pause switches, as the exemption write read them under lock. */
+export interface PauseSwitches {
+  accountPaused: boolean;
+  projectPaused: boolean;
+}
+
+/** Why an exemption was not set: the 409 codes, and the 403 a caller without the right for a switch gets. */
+export type PauseExemptRefusalCode =
+  | 'pause_exempt_not_paused'
+  | 'pause_exempt_workspace_closed'
+  | 'pause_exempt_row_inactive'
+  | 'pause_exempt_forbidden';
+
+export type PauseExemptWrite =
+  | { ok: true; row: RuntimeRow; switches: PauseSwitches }
+  | { ok: false; code: PauseExemptRefusalCode; message?: string };
+
+/**
+ * Let one runtime row fire while its project or account pauses every trigger
+ * ("Run just this one"), or take that back. Pausing or resuming the row keeps
+ * it; removing the row ends it, and so does the next time a pause is turned
+ * on (`clearTriggerPauseExemptions`). The route checks who may (`http-trigger-scheduling.ts`).
+ *
+ * Setting it runs in one transaction that reads the project row and then the
+ * account row `FOR SHARE`, the rows a pause (`setProjectTriggersPaused`,
+ * `setAccountAutomationsPaused`) and a close (`closeWorkspace`) lock `FOR
+ * UPDATE` before they clear exemptions. So a pause that commits first is seen
+ * here, and one that commits later clears this exemption. Refused when no
+ * switch is on (an exemption outlives no pause), when the workspace is closed,
+ * when the row is disabled or auto-paused (it fires on no switch), and when
+ * `refusal` names a switch the caller may not lift.
+ */
+export async function setTriggerPauseExempt(
+  row: RuntimeRow,
+  exempt: boolean,
+  userId: string,
+  now: Date,
+  refusal: (switches: PauseSwitches) => string | null = () => null,
+): Promise<PauseExemptWrite> {
+  const byRow = and(eq(projectTriggerRuntime.projectId, row.projectId), eq(projectTriggerRuntime.slug, row.slug));
+  if (!exempt) {
+    const [updated] = await db
+      .update(projectTriggerRuntime)
+      .set({ pauseExemptAt: null, pauseExemptBy: null, updatedAt: now })
+      .where(byRow)
+      .returning();
+    return { ok: true, row: updated ?? row, switches: { accountPaused: false, projectPaused: false } };
+  }
+  return withDbTransaction(async (): Promise<PauseExemptWrite> => {
+    const [project] = await db
+      .select({ accountId: projectsView.accountId, status: projectsView.status, metadata: projectsView.metadata })
+      .from(projectsView)
+      .where(eq(projectsView.projectId, row.projectId))
+      .for('share');
+    if (!project || project.status !== 'active') return { ok: false, code: 'pause_exempt_workspace_closed' };
+    const [account] = await db
+      .select({ pausedAt: accountsView.automationsPausedAt })
+      .from(accountsView)
+      .where(eq(accountsView.accountId, project.accountId))
+      .for('share');
+    const [closing] = await db
+      .select({ id: accountDeletionRequests.id })
+      .from(accountDeletionRequests)
+      .where(and(eq(accountDeletionRequests.accountId, project.accountId), inArray(accountDeletionRequests.status, ['pending', 'processing'])))
+      .limit(1);
+    if (closing) return { ok: false, code: 'pause_exempt_workspace_closed' };
+    const switches: PauseSwitches = {
+      accountPaused: account?.pausedAt != null,
+      projectPaused: isRecordValue(project.metadata) && project.metadata.triggers_paused === true,
+    };
+    if (!switches.accountPaused && !switches.projectPaused) return { ok: false, code: 'pause_exempt_not_paused' };
+    const refused = refusal(switches);
+    if (refused) return { ok: false, code: 'pause_exempt_forbidden', message: refused };
+    const [updated] = await db
+      .update(projectTriggerRuntime)
+      .set({
+        pauseExemptAt: sql`coalesce(${projectTriggerRuntime.pauseExemptAt}, ${now.toISOString()}::timestamptz)`,
+        pauseExemptBy: sql`coalesce(${projectTriggerRuntime.pauseExemptBy}, ${userId}::uuid)`,
+        updatedAt: now,
+      })
+      .where(and(byRow, eq(projectTriggerRuntime.enabled, true), isNull(projectTriggerRuntime.autoPausedAt)))
+      .returning();
+    if (!updated) return { ok: false, code: 'pause_exempt_row_inactive' };
+    return { ok: true, row: updated, switches };
+  });
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export async function deleteSessionReminder(projectId: string, id: string): Promise<void> {

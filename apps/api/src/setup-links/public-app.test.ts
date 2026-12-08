@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import { connectorConnections, connectors, projectSessions, projects } from '@kortix/db';
 import { mockConfigModule } from '../projects/reaping/test-support/mock-config';
 
@@ -39,7 +39,8 @@ mock.module('../shared/db', () => ({
   db: {
     select: () => ({
       from: (table: unknown) => ({
-        where: () => ({
+        // Awaited directly: the env budget read (secret-env-budget.ts); no other secret is stored.
+        where: () => Object.assign(Promise.resolve([]), {
           limit: () => {
             const rows =
             table === projectSessions
@@ -86,20 +87,17 @@ mock.module('../projects/session-lifecycle', () => ({
   drainSessionLifecycleQueue: async () => {},
 }));
 
-let pipedreamOn = false;
+// The connector routes need a hosted provider: Composio is on when its key is set.
+const realComposioKey = process.env.COMPOSIO_API_KEY;
+function setComposio(on: boolean): void {
+  if (on) process.env.COMPOSIO_API_KEY = 'not-a-real-composio-key';
+  else delete process.env.COMPOSIO_API_KEY;
+}
 let finalizeResult: { connected: boolean; accountId?: string; connectedAs?: string | null } = {
   connected: false,
 };
-let connectResult: Record<string, unknown> = { provider: 'pipedream', connectUrl: null, connected: false };
+let connectResult: Record<string, unknown> = { provider: 'composio', connectUrl: null, connected: false };
 const finalizeCalls: Array<Record<string, unknown>> = [];
-mock.module('../connectors/pipedream', () => ({
-  pipedreamConfigured: () => pipedreamOn,
-  pipedreamConnectUrl: async () => ({ connectUrl: null }),
-  finalizePipedreamConnection: async (opts: Record<string, unknown>) => {
-    finalizeCalls.push(opts);
-    return finalizeResult;
-  },
-}));
 
 let credentialAlreadySet = false;
 let credentialLandedSince = false;
@@ -115,8 +113,8 @@ mock.module('../connectors/credentials', () => ({
 }));
 
 // The connector half of these routes delegates to the provider-neutral deps, so
-// Composio and Pipedream reach their hosted page through one path. Mocked here
-// for the same reason the pipedream module is: this suite asserts the ROUTE's
+// Composio and MCP reach their hosted page through one path. Mocked here
+// because this suite asserts the ROUTE's
 // behaviour — what it persists and who it tells — not a provider client.
 mock.module('../connectors/db-deps', () => ({
   dbConnectorRouterDeps: {
@@ -129,7 +127,7 @@ mock.module('../connectors/db-deps', () => ({
       owner: unknown,
     ) => {
       finalizeCalls.push({ projectId, slug, uid, selector, owner });
-      return { provider: 'pipedream', ...finalizeResult };
+      return { provider: 'composio', ...finalizeResult };
     },
   },
 }));
@@ -217,10 +215,10 @@ beforeEach(() => {
   sessionRows = [];
   projectRows = [{ name: 'Kortix Company', status: 'active' }];
   connectorRows = [
-    { connectorId: CONNECTOR_ID, providerType: 'pipedream', authorizationStrategy: 'project' },
+    { connectorId: CONNECTOR_ID, providerType: 'composio', authorizationStrategy: 'project' },
   ];
   connectionRows = [];
-  pipedreamOn = false;
+  setComposio(false);
   credentialAlreadySet = false;
   credentialLandedSince = false;
   landedLookups.length = 0;
@@ -229,6 +227,11 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemTime();
+});
+
+afterAll(() => {
+  if (realComposioKey === undefined) delete process.env.COMPOSIO_API_KEY;
+  else process.env.COMPOSIO_API_KEY = realComposioKey;
 });
 
 describe('GET /secret/:token', () => {
@@ -519,7 +522,7 @@ describe('POST /secret/:token', () => {
 
 describe('POST /connectors/:token/finalize', () => {
   test('a secret token is the wrong link type → 400', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     const res = await finalize(mintToken());
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('Wrong link type');
@@ -527,14 +530,14 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('an unknown token → 404', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     const res = await finalize('ksl_bogus');
     expect(res.status).toBe(404);
     expect(finalizeCalls).toHaveLength(0);
   });
 
   test('an expired token → 410', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     const token = mintSetupLink(
       PROJECT_ID,
       { kind: 'connector', slug: 'smartlead', app: 'smartlead', uid: 'user-1', sid: SESSION_ID },
@@ -545,20 +548,20 @@ describe('POST /connectors/:token/finalize', () => {
     expect(res.status).toBe(410);
   });
 
-  test('Pipedream not configured on this deployment → 501', async () => {
-    pipedreamOn = false;
+  test('no hosted provider configured on this deployment → 501', async () => {
+    setComposio(false);
     const res = await finalize(mintConnectorToken());
     expect(res.status).toBe(501);
   });
 
-  test('a connector with no Pipedream app bound → 400', async () => {
-    pipedreamOn = true;
+  test('a connector with no provider app bound → 400', async () => {
+    setComposio(true);
     const res = await finalize(mintConnectorToken({ app: null }));
     expect(res.status).toBe(400);
   });
 
-  test('a non-pipedream / missing connector → 404', async () => {
-    pipedreamOn = true;
+  test('a connector with no hosted sign-in / missing connector → 404', async () => {
+    setComposio(true);
     connectorRows = [];
     expect((await finalize(mintConnectorToken())).status).toBe(404);
     connectorRows = [
@@ -573,9 +576,9 @@ describe('POST /connectors/:token/finalize', () => {
   // (default 'me') is what decides now, and mintConnectorToken's link carries
   // a uid, so it finalizes like any other.
   test('a (retired) per-user-strategy connector finalizes normally for the member the link names', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     connectorRows = [
-      { connectorId: CONNECTOR_ID, providerType: 'pipedream', authorizationStrategy: 'user' },
+      { connectorId: CONNECTOR_ID, providerType: 'composio', authorizationStrategy: 'user' },
     ];
     finalizeResult = { connected: true };
     const res = await finalize(mintConnectorToken());
@@ -585,7 +588,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('already connected → {connected:true}, no finalize, no notification', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     credentialAlreadySet = true;
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken());
@@ -598,7 +601,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('not connected yet → 200 {connected:false} so the client keeps polling', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: false };
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken());
@@ -610,7 +613,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('connected → persists and notifies the running requesting session', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: true, accountId: 'apn_1' };
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken());
@@ -618,7 +621,7 @@ describe('POST /connectors/:token/finalize', () => {
     expect(await res.json()).toEqual({ connected: true, connected_as: null });
     // The provider-neutral contract: the route names the project and the
     // connector, and the dep resolves the provider behind it. `app` /
-    // `connectorId` were arguments of the old Pipedream-only call.
+    // `connectorId` were arguments of the old provider-specific call.
     expect(finalizeCalls[0]).toMatchObject({ projectId: PROJECT_ID, slug: 'smartlead' });
     await flushNotification();
     expect(enqueued).toHaveLength(1);
@@ -633,7 +636,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('connected → names the identity the account was authorized as', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: true, accountId: 'ca_1', connectedAs: 'ops@example.test' };
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken());
@@ -645,7 +648,7 @@ describe('POST /connectors/:token/finalize', () => {
     // The enqueue writes a durable continue-session command; nothing here
     // boots a sandbox. Dev measured 3455 stopped sessions to 1 running at the
     // moment a connect lands, so `running` was the wrong gate.
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: true };
     sessionRows = [{ status: 'stopped', accountId: 'acct-1', metadata: {} }];
     expect((await finalize(mintConnectorToken())).status).toBe(200);
@@ -655,7 +658,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('does not notify a deleted session', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: true };
     sessionRows = [
       { status: 'running', accountId: 'acct-1', metadata: { deletedAt: '2026-08-01T00:00:00Z' } },
@@ -666,7 +669,7 @@ describe('POST /connectors/:token/finalize', () => {
   });
 
   test('a token minted without a session connects but notifies nobody', async () => {
-    pipedreamOn = true;
+    setComposio(true);
     finalizeResult = { connected: true };
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken({ sid: null }));
@@ -694,7 +697,7 @@ describe('POST /connectors/:token/finalize — one named account', () => {
   });
 
   beforeEach(() => {
-    pipedreamOn = true;
+    setComposio(true);
     sessionRows = [{ status: 'stopped', accountId: 'acct-1', metadata: {} }];
   });
 
@@ -793,9 +796,9 @@ describe('secretSubmittedPrompt', () => {
 
 describe('POST /connectors/:token/start', () => {
   beforeEach(() => {
-    pipedreamOn = true;
+    setComposio(true);
     connectorRows = [{ connectorId: CONNECTOR_ID, providerType: 'composio' }];
-    connectResult = { provider: 'pipedream', connectUrl: null, connected: false };
+    connectResult = { provider: 'composio', connectUrl: null, connected: false };
   });
 
   function start(token: string) {

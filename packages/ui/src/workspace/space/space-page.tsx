@@ -267,23 +267,26 @@ function AskMyKortix({ projectId, space }: { projectId: string; space: ManifestS
   const t = useTranslations('spaces');
   const configure = useConfigureThread(projectId);
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      aria-label={t('askMyKortix')}
-      disabled={configure.pending}
-      aria-busy={configure.pending || undefined}
-      onClick={() =>
-        configure.start({
-          text: t('askPrompt', { name: space.label || space.name, slug: space.name }),
-          agent: MY_KORTIX_AGENT_NAME,
-          model: null,
-          variant: null,
-        })
-      }
-    >
-      <AgentMark slug={MY_KORTIX_AGENT_NAME} />
-      <span className="hidden @3xl/space-header:inline">{t('askMyKortix')}</span>
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t('askMyKortix')}
+        disabled={configure.pending}
+        aria-busy={configure.pending || undefined}
+        onClick={() =>
+          configure.compose({
+            text: t('askPrompt', { name: space.label || space.name, slug: space.name }),
+            agent: MY_KORTIX_AGENT_NAME,
+            model: null,
+            variant: null,
+          })
+        }
+      >
+        <AgentMark slug={MY_KORTIX_AGENT_NAME} />
+        <span className="hidden @3xl/space-header:inline">{t('askMyKortix')}</span>
+      </Button>
+      {configure.composer}
+    </>
   );
 }

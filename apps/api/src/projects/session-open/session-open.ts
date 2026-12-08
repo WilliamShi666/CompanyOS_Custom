@@ -6,13 +6,13 @@
 import type { SessionStartResult } from '@kortix/api-contract';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
-import { type SandboxStatus, getProvider } from '../../platform/providers';
-import { type SandboxProviderName } from '../../config';
+import { type SandboxProvider, type SandboxStatus, tryGetProvider } from '../../platform/providers';
 import { db } from '../../shared/db';
 import { claimRetiredSandboxRow, isRetiredSandboxRow } from '../../platform/services/retired-sandbox-row';
 import { sandboxCallbackUnreachableReason } from '../lib/sessions';
 import { idleRetiredBoxRemoved } from '../reaping/idle-volume-retire';
 import { inspectSandboxRuntime } from '../runtime-inspection';
+import { onRemovedProvider, retireRemovedProviderRow } from '../session-lifecycle/removed-provider-row';
 import { createStartCallLog, withStartEnvelope, type StartCallLog } from '../session-lifecycle/start-envelope';
 import type {
   OpenSessionArgs,
@@ -135,6 +135,13 @@ async function runOpenSession(
             ),
           )
           .limit(1);
+
+  // A row on a provider this deployment no longer runs (Daytona, E2B) has no
+  // live box. It becomes a retired row, which the branch below claims for a
+  // fresh box on the default provider. `row` may be absent from here on, as it
+  // may be from the read above: a concurrent open that claimed the row leaves
+  // none, and the no-row path below allocates.
+  if (row && onRemovedProvider(row)) row = (await retireRemovedProviderRow(row)) as typeof row;
 
   // A retired row (a restored session) has no box: waking is a fresh box from
   // the session branch. The claim is an atomic delete of the retired row, so
@@ -339,7 +346,7 @@ async function observeProviderStatus(
   log: StartCallLog,
   row: OpenSessionRowWithExternalId,
   stoppedProviderStatus: SandboxStatus | null,
-): Promise<{ provider: ReturnType<typeof getProvider>; providerStatus: SandboxStatus }> {
+): Promise<{ provider: SandboxProvider | null; providerStatus: SandboxStatus }> {
   const { loaded } = args;
   // Active + external_id. The provider may have idle-auto-stopped the box while
   // the row still reads 'active' (the row lies until the next health probe), so
@@ -348,10 +355,12 @@ async function observeProviderStatus(
   // resolve) here — that would block this endpoint for ~8s on a still-booting box
   // and it's polled every second. Runtime readiness is the client health poll's
   // job; the canonical-pin hook resolves the root once the box reports healthy.
-  const provider = getProvider(row.provider as SandboxProviderName);
+  // A provider this deployment cannot construct (no API key) cannot be asked:
+  // `unknown`, never a throw out of /start.
+  const provider = tryGetProvider(row.provider);
   let providerStatus: SandboxStatus;
   try {
-    providerStatus = stoppedProviderStatus ?? (await provider.getStatus(row.externalId));
+    providerStatus = stoppedProviderStatus ?? (provider ? await provider.getStatus(row.externalId) : 'unknown');
   } catch {
     providerStatus = 'unknown';
   }

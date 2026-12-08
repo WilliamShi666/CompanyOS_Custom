@@ -220,8 +220,8 @@ export async function reconcileRuntimeWakeFences(now = new Date()): Promise<{
         // Platinum answers `removed` for a box it is about to hand back (a
         // transient failed-start mid-start-retry) — condemned live boxes in
         // prod on 2026-10-02/03. Ask the same recovery gate the parked sweep
-        // runs before this pass writes a loss. Providers without a recovery
-        // gate (Daytona) keep the historical single-read verdict.
+        // runs before this pass writes a loss. A provider without a recovery
+        // gate keeps the historical single-read verdict.
         recoverRemoved: provider.recoverInPlace
           ? async () => (await recoverRemovedParkedRuntime(row, externalId, now)).outcome
           : undefined,

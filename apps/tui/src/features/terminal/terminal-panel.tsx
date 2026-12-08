@@ -42,19 +42,21 @@ import { theme } from '../../theme.ts';
 import { Panel, type ToastKind } from '../../ui/index.ts';
 import { bootStatus } from '../session/transcript/boot-status.ts';
 import { ConnectHint, connectCommand } from './connect-hint.tsx';
-import { isReservedWhileTerminalFocused, matchesTerminalBinding } from './keys.ts';
+import { encodeTerminalKey } from './encode-key.ts';
+import { SESSION_PTY_BODY } from './full-screen.ts';
+import {
+  TERMINAL_PANEL_HINT,
+  isReservedWhileTerminalFocused,
+  matchesTerminalBinding,
+} from './keys.ts';
 import { openPtyWebSocket } from './open-socket.ts';
 import { PtySession, type PtySessionState, type PtySocket, ptyPanelTitle } from './pty-session.ts';
 import { registerEmbeddedTerminal } from './register.ts';
 
 registerEmbeddedTerminal();
 
-/** Same title + env the CLI's `sessions shell` creates, so all three surfaces
- *  reuse ONE ambient shell per session instead of spawning one each. */
-const PTY_CREATE_BODY = {
-  title: 'Session terminal',
-  env: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
-} as const;
+/** One ambient shell per session, shared with the full screen and the CLI. */
+const PTY_CREATE_BODY = SESSION_PTY_BODY;
 
 /** Rows the connect hint costs: heading, install, connect, keys, blank. */
 const HINT_ROWS = 5;
@@ -358,9 +360,19 @@ export function TerminalPanel({
     }
     // The app already handled these in this same (global) phase. Prevent the
     // default so the SECOND phase — the focused emulator — never sees them and
-    // the shell is not fed a stray Tab. Everything else falls through on
-    // purpose, Ctrl+C included.
-    if (isReservedWhileTerminalFocused(key)) key.preventDefault();
+    // the shell is not fed a stray `ESC j`.
+    if (isReservedWhileTerminalFocused(key)) {
+      key.preventDefault();
+      return;
+    }
+    // F1–F12 and Alt chords: OpenTUI describes them wrongly to its emulator
+    // (`encode-key.ts`), so the panel encodes them and sends the bytes itself.
+    // Everything else falls through on purpose, Ctrl+C and Tab included.
+    const terminal = terminalRef.current;
+    const bytes = terminal ? encodeTerminalKey(key, terminal) : null;
+    if (!bytes) return;
+    key.preventDefault();
+    if (bytes.byteLength > 0) ptySessionRef.current?.send(bytes);
   });
 
   const detail =
@@ -392,7 +404,8 @@ export function TerminalPanel({
       height={height}
     >
       <box flexDirection="column" flexGrow={1} paddingLeft={1} paddingRight={1}>
-        <ConnectHint sessionId={sessionId} hint="Alt+Y copy · Alt+X close · Alt+Enter reconnect" />
+        {/* Alt+Enter is named by the status line below, when it applies. */}
+        <ConnectHint sessionId={sessionId} hint={TERMINAL_PANEL_HINT} />
         {ready && ptyId ? (
           <embedded-terminal
             ref={attachTerminal}

@@ -22,6 +22,7 @@ import {
   enqueueContinueSessionCommand,
   resolveProjectAutomationActor,
 } from '../session-lifecycle';
+import { getOpenQuestion, renderAnswerPrompt, resolvePendingQuestion } from '../lib/pending-questions';
 import { turnReply } from './reply';
 import { buildTurnTrace, kortixSessionIdFor, type LogMessage } from './spans';
 
@@ -53,7 +54,7 @@ async function userTextsAfter(sessionId: string, afterSeq: number): Promise<stri
  * the session), it joins that turn. Waiting for a new turn token then waited
  * 570 s and answered QualiLoop with an empty reply (Core run 3, turn 6).
  */
-async function awaitAnswer(sessionId: string, lastSeq: number, prompt: string, deadline: number): Promise<void> {
+async function awaitAnswer(sessionId: string, lastSeq: number, prompt: string, deadline: number): Promise<'answered' | 'working'> {
   const head = prompt.trim().slice(0, 200);
   let settledAt: number | null = null;
   while (Date.now() < deadline) {
@@ -76,11 +77,15 @@ async function awaitAnswer(sessionId: string, lastSeq: number, prompt: string, d
         throw new QualiloopTurnError(`The agent's turn failed: ${last.endError?.message ?? 'no detail'}`);
       }
       settledAt ??= Date.now();
-      if (last?.logDurableAt || Date.now() - settledAt > LOG_WAIT_MS) return;
+      if (last?.logDurableAt || Date.now() - settledAt > LOG_WAIT_MS) return 'answered';
     }
     await sleep(POLL_MS);
   }
-  throw new QualiloopTurnError(`The agent did not finish the turn within ${TURN_TIMEOUT_MS / 1000} s.`);
+  // A turn that outlasts QualiLoop's reply timeout is still working, as the web chat shows it working: the
+  // reply is what it did so far, and the next message joins that turn. Answering with an error instead
+  // ended the conversation: QualiLoop failed the run after 30 min of silence (7 of 224 runs on dev,
+  // one turn there ran 20 min setting up, testing and fixing a schedule).
+  return 'working';
 }
 
 /** Where a turn starts: the last log message before its prompt. */
@@ -170,13 +175,21 @@ export async function runQualiloopTurn(input: { conversationId: string; turnInde
       mark = earlier;
     } else {
       const idempotencyKey = `qualiloop-prompt:${sessionId}:${input.turnIndex}`;
+      // A question card the last turn left open is answered by this message, as a person's click on it
+      // answers it in the chat: the question closes and its answer arrives quoting it. QualiLoop on dev:
+      // 16 of 49 conversations asked through a card the simulated person could not answer.
+      const asked = await getOpenQuestion(sessionId);
+      const answers = asked ? asked.questions.map(() => [input.prompt]) : null;
+      const answered = asked && answers ? await resolvePendingQuestion({ sessionId, requestId: asked.request_id, answers }) : false;
+      const text = answered && asked && answers ? renderAnswerPrompt(asked.questions, answers) : input.prompt;
       await enqueueContinueSessionCommand({
         source: SOURCE,
         projectId: project.projectId,
         accountId: project.accountId,
         sessionId,
         actorUserId: userId,
-        text: input.prompt,
+        text,
+        ...(answered ? { parts: [{ type: 'text' as const, text, synthetic: true }] } : {}),
         idempotencyKey,
       });
       drainSessionLifecycleQueue({ idempotencyKey, burst: false }).catch(() => {});
@@ -184,12 +197,14 @@ export async function runQualiloopTurn(input: { conversationId: string; turnInde
   }
   const { lastSeq } = mark;
 
-  await awaitAnswer(sessionId, lastSeq, input.prompt, startedAtMs + TURN_TIMEOUT_MS);
+  const state = await awaitAnswer(sessionId, lastSeq, input.prompt, startedAtMs + TURN_TIMEOUT_MS);
   const log = await logTail(sessionId);
   // The session's system prompt rides in a `context` message at the start: every model call of the turn saw it.
   const systemPrompt = log.find((m) => m.role === 'system')?.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('') ?? null;
   const messages = log.filter((m) => m.seq > lastSeq && m.role !== 'system');
-  const reply = turnReply(messages);
+  const reply = state === 'working'
+    ? [turnReply(messages), '[Kortix is still working on this request. Its next reply continues it.]'].filter(Boolean).join('\n\n')
+    : turnReply(messages);
 
   await sendTrace(buildTurnTrace({
     conversationId: input.conversationId,

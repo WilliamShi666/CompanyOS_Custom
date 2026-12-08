@@ -8,12 +8,14 @@ import { resolveTokenPrincipal } from '../../connectors/db-deps-principal';
 import { bearerToken } from '../../shared/bearer-token';
 import { channelOfSessionMetadata, isUnattendedSessionMetadata, releaseChannelQuestion, unattendedQuestionSentinel } from '../../channels/question-release';
 import { releaseRuntimeQuestion } from '../session-lifecycle/release-runtime-question';
+import { questionQuorum } from '../lib/question-answer';
 import { PROJECT_ACTIONS } from '../../iam';
 import { logger } from '../../lib/logger';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import {
   clearOpenQuestions,
   getOpenQuestion,
@@ -49,6 +51,9 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/turn-question',
+      operationId: 'turn_questions.ask',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Ask the user a question from a turn',
       ...auth,
@@ -62,7 +67,7 @@ export function registerTurnQuestionsRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
 
       // The session this credential is BOUND to, when it is a sandbox token.
@@ -154,6 +159,9 @@ export function registerTurnQuestionsRoutes(): void {
       }
 
       // Validate + coerce to RuntimeQuestion[]. A daemon built before W5 may send an option with only `value`.
+      // A quorum turns one person's answer into a single vote: only the
+      // session's own agent may ask for one, never a person's token.
+      const agentAsked = isProjectSessionPrincipal(c);
       const questions: QuestionInfo[] = [];
       for (const q of body.questions) {
         if (!q || typeof q !== 'object') continue;
@@ -171,12 +179,14 @@ export function registerTurnQuestionsRoutes(): void {
             label: String(o.label ?? o.value),
             description: typeof o.description === 'string' ? o.description : '',
           }));
+        const quorum = agentAsked ? questionQuorum(obj.quorum, !!obj.multiple) : null;
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',
           options,
           multiple: !!obj.multiple,
           custom: obj.custom === false ? false : true,
+          ...(quorum ? { quorum } : {}),
         });
       }
       if (questions.length === 0) {
@@ -280,6 +290,9 @@ export function registerTurnQuestionsRoutes(): void {
             sessionId,
             projectId,
             question: questions[0]?.question,
+            // Yes/No buttons on the phone: only a question the runtime named (`buttonsFor`) can be answered from them.
+            questions,
+            askId: buttonsFor ? `question:${buttonsFor}` : null,
             requestId: pendingRequestId,
             threadCarriesAsk: channel !== null && result.ok,
           },
@@ -361,13 +374,16 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get the pending agent question of a session',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), sessionId: z.string() }) },
       responses: { 200: json(AnyObject, 'Open question, or null'), ...errors(404) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -388,6 +404,7 @@ export function registerTurnQuestionsRoutes(): void {
         sessionId,
         c.get('sessionId') ?? null,
         callerKortixSessionId(c),
+        { oversight: true },
       );
       // A deleted session reads nothing (KRTX-2744): its open question is content
       // of a session the trash model advertises as gone. Restoring brings it back.
@@ -400,6 +417,9 @@ export function registerTurnQuestionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/question',
+      operationId: 'sessions.question.answer',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Answer the pending agent question of a session',
       ...auth,
@@ -407,9 +427,9 @@ export function registerTurnQuestionsRoutes(): void {
         params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
         body: { content: { 'application/json': { schema: AnyObject } } },
       },
-      responses: { 200: json(AnyObject, 'Answer delivered'), ...errors(400, 404, 409) },
+      responses: { 200: json(AnyObject, 'Answer delivered'), ...errors(400, 403, 404, 409) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');
       // The `question` tool exists so the agent YIELDS TO A HUMAN. An
@@ -443,6 +463,10 @@ export function registerTurnQuestionsRoutes(): void {
         return c.json({ error: 'answers must be a non-empty array' }, 400);
       }
 
+      // The answer runs the session's agent: the caller must be one who may
+      // run it, checked before the claim so a refusal leaves the question open.
+      await assertMayRunSessionAgent(c, loaded, projectId, sessionId);
+
       const open = await getOpenQuestion(sessionId);
       if (!open) return c.json({ error: 'no open question for this session' }, 409);
 
@@ -472,6 +496,8 @@ export function registerTurnQuestionsRoutes(): void {
         // Harness context, not the person's words: the transcript draws it as the answered question.
         parts: [{ type: 'text', text: renderAnswerPrompt(open.questions, answers), synthetic: true }],
         userId: loaded.userId,
+        // A person answered (session tokens are refused above): delivery re-checks the agent.
+        checkSenderAgent: true,
       });
 
       return c.json({ ok: outcome === 'delivered' || outcome === 'queued', delivery: outcome });

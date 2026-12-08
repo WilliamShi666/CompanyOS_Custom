@@ -12,6 +12,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 
 import { TITLEBAR_CONTROL_CLASS } from '@kortix/ui/internal/desktop/titlebar-control';
+import { DesktopHistoryControls } from '@kortix/ui/internal/desktop/desktop-history-controls';
 import { PersonalOnboardingWelcome } from '@/components/projects/personal-onboarding-welcome';
 import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
 import { Button } from '@kortix/ui/button';
@@ -26,8 +27,8 @@ import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
 import { openCommandPalette } from '@kortix/ui/internal/layout/open-command-palette';
 import { ProjectSidebar } from '@kortix/ui/workspace';
 import { HelpMenu } from '@/features/layout/help-menu/help-menu';
+import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { WorkspaceSwitcher } from '@/features/workspace/project-sidebar/workspace-switcher';
-import { DownloadModal } from '@/features/marketing/download/download-modal';
 import { SettingsPanel } from '@/features/workspace/settings/settings-panel';
 import {
   isAccountGraduatedSection,
@@ -58,6 +59,7 @@ import {
   useDesktopTabsEnabled,
 } from '@/features/desktop-tabs/desktop-tabs-gate';
 import { keepActivePreview } from '@/features/desktop-tabs/desktop-tabs-store';
+import { WORKSPACE_SETTINGS_RAIL_HOST } from '@/features/workspace/project-admin/workspace-settings-host';
 
 const CommandPalette = lazy(() =>
   import('@/features/workspace/command-palette').then((mod) => ({
@@ -83,6 +85,13 @@ interface ProjectShellProps {
  * the shell is gated behind client auth, so the provider never renders during
  * SSR and this cannot cause a hydration mismatch.
  */
+/**
+ * The sidebar's Download app and phone app cards open Apps and extensions,
+ * the app's one download surface (KRTX-5116). Module-level, so the sidebar
+ * gets one stable callback.
+ */
+const openAppsModal = () => useAppsModalStore.getState().setOpen(true);
+
 function readSidebarOpenCookie(): boolean | undefined {
   if (typeof document === 'undefined') return undefined;
   return parseSidebarStateCookie(document.cookie);
@@ -210,11 +219,6 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
     }
   }, []);
 
-  // The sidebar's Download app row opens this; a stable callback keeps the
-  // sidebar from re-rendering on every shell render.
-  const [downloadOpen, setDownloadOpen] = useState(false);
-  const openDownloadApp = useCallback(() => setDownloadOpen(true), []);
-
   // New-session navigation opens the project composer. The first send creates
   // the durable session.
   const newSession = useNewProjectSession(projectId);
@@ -266,9 +270,10 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
           <ProjectSidebar
             projectId={projectId}
             menu={<WorkspaceSwitcher projectId={projectId} />}
-            help={<HelpMenu onOpenDownloadApp={openDownloadApp} />}
+            help={<HelpMenu />}
             onOpenSearch={openCommandPalette}
-            onOpenDownloadApp={openDownloadApp}
+            onOpenDownloadApp={openAppsModal}
+            settingsHost={WORKSPACE_SETTINGS_RAIL_HOST}
           />
         }
       >
@@ -281,9 +286,6 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
         </div>
 
         <SettingsPanel projectId={projectId} />
-
-        {/* Outside the sidebar: on a phone the sidebar sheet unmounts its rows. */}
-        <DownloadModal open={downloadOpen} onOpenChange={setDownloadOpen} />
 
         {/* Drive uploads report here, on every page of the project, so a batch
             started in one folder still shows its progress after the user moves
@@ -387,6 +389,9 @@ const ProjectSheelLayout = ({
       // The sidebar navigates and the toggle below owns the band's corner, so
       // the window's desktop Back (root layout) steps aside on every project view.
       data-kx-titlebar-owner=""
+      // The toggle below is followed by Back and Forward: a collapsed view's
+      // title-bar row clears all three (globals.css, `[data-kx-titlebar-nav]`).
+      data-kx-titlebar-nav={desktopShell && !rail ? '' : undefined}
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With
@@ -442,6 +447,12 @@ const ProjectSheelLayout = ({
             <PanelLeft className="cn-rtl-flip size-4" />
           </Button>
         </Hint>
+      )}
+      {/* Back and Forward follow the toggle, as in the open sidebar's
+          title-bar row. Same gate as the toggle, so every view that clears
+          the toggle clears them too. */}
+      {desktopShell && !isExpanded && !rail && (
+        <DesktopHistoryControls className="fixed top-[var(--kx-titlebar-control-top)] left-[calc(var(--kx-titlebar-control-left)+var(--kx-titlebar-control-size)+2px)] z-50" />
       )}
       {/* On the web there is deliberately no shell-level opener: each view
           draws its own, in its own layout, gated by

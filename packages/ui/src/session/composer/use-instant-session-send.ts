@@ -27,7 +27,7 @@ import {
   usePendingFilesStore,
 } from './stores/session-composer-handoff-store';
 import { useTranslations } from '../../i18n';
-import type { SessionPromptOverrides, SessionPromptPart } from '@kortix/sdk';
+import { startReplyTiming, type SessionPromptOverrides, type SessionPromptPart } from '@kortix/sdk';
 import {
   mintSessionWireMessageId,
   readStartStash,
@@ -204,15 +204,20 @@ function buildPost(
   const { enqueue } = env;
   const post = async (attachmentParts: SessionPromptPart[]) => {
     const parts = [{ type: 'text' as const, text }, ...promptFileParts(files, attachmentParts)];
+    const requestAtMs = Date.now();
+    // Once the server holds the prompt, time its reply from the Enter key.
+    const timeReply = (messageId: string) =>
+      startReplyTiming({ projectId, sessionId, messageId, enterAtMs: sentAtMs, requestAtMs });
     if (first) {
-      await startSessionWithPrompt(projectId, sessionId, {
+      const created = await startSessionWithPrompt(projectId, sessionId, {
         parts,
         overrides,
         clientSentAtMs: sentAtMs,
       });
+      timeReply(created.message_id);
       return;
     }
-    await enqueue({
+    const created = await enqueue({
       clientMessageId,
       messageId,
       clientSentAtMs: sentAtMs,
@@ -221,6 +226,7 @@ function buildPost(
       placement,
       overrides,
     });
+    timeReply(created.message_id);
   };
   return post;
 }

@@ -118,10 +118,23 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
   const isAndroid = Platform.OS === 'android';
   const onShouldStartLoadWithRequest = usePreviewNavigationGuard({ allowFileUrls: !isAndroid });
 
+  // pdf.js themes its page from `isDark` (Android); the native iOS viewer
+  // does not, so a theme flip on iOS does not process the PDF again.
+  const htmlIsDark = isAndroid ? isDark : false;
+
   // Process the PDF data based on platform
   useEffect(() => {
     if (!blobUrl) return;
     let cancelled = false;
+
+    // iOS with a cache file (`useFilePreviewData`): the native viewer reads it
+    // as it is. The hook owns that file and deletes it.
+    if (!isAndroid && blobUrl.startsWith('file://')) {
+      setHasError(false);
+      setPdfFileUri(blobUrl);
+      setIsLoading(false);
+      return;
+    }
 
     const processPdf = async () => {
       try {
@@ -141,7 +154,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
 
         if (isAndroid) {
           // Android: Generate HTML with pdf.js
-          const html = generatePdfJsHtml(base64Data, isDark);
+          const html = generatePdfJsHtml(base64Data, htmlIsDark);
           setPdfHtml(html);
           setIsLoading(false);
         } else {
@@ -176,7 +189,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
         FileSystem.deleteAsync(tempFile, { idempotent: true }).catch(() => {});
       }
     };
-  }, [blobUrl, fileName, isAndroid, isDark]);
+  }, [blobUrl, fileName, isAndroid, htmlIsDark]);
 
   if (!blobUrl) {
     return (

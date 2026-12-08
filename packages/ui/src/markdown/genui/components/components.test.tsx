@@ -230,7 +230,8 @@ y = Badge("Heritage")`);
     expect(html).toContain('From 24,000 INR');
     expect(html).toContain('Colaba, South Mumbai');
     expect(html).not.toContain('Luxury · Heritage');
-    expect(html).toMatch(/<span data-slot="badge" class="[^"]*ring-0[^"]*">Luxury<\/span>/);
+    // A borderless badge: no ring class at all.
+    expect(html).toMatch(/<span data-slot="badge" class="(?![^"]*\bring-)[^"]*">Luxury<\/span>/);
     expect(html).not.toContain('fill-kortix-yellow');
     // A card without a photo has no photo column and no rating row.
     expect(html.match(/aspect-ratio:/g)).toHaveLength(1);
@@ -279,7 +280,8 @@ b = Card("Option B", "Cheaper.", "70 to 100 min")`);
     const badges = [...list.matchAll(/<span data-slot="badge" class="([^"]*)"/g)].map((m) => m[1]!.split(' '));
     expect(badges).toHaveLength(2);
     for (const cls of badges) {
-      expect(cls).toEqual(expect.arrayContaining(['bg-secondary/80', 'normal-case', 'font-sans', 'ring-0', 'px-2', 'py-0.5']));
+      expect(cls).toEqual(expect.arrayContaining(['bg-secondary/80', 'normal-case', 'font-sans', 'px-2', 'py-0.5']));
+      expect(cls.filter((c) => /^ring-/.test(c))).toEqual([]);
       expect(cls).not.toContain('uppercase');
       expect(cls).not.toContain('font-mono');
     }

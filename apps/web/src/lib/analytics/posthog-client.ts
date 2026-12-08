@@ -199,9 +199,9 @@ async function start(user: PostHogUser | null): Promise<PostHog | null> {
       recordHeaders: false,
       recordBody: false,
     },
-    // Kortix hosts drop bot traffic. A local run keeps it, tagged
-    // `$browser_type: bot`, so a scripted browser can verify events.
-    opt_out_useragent_filter: project.environment === 'local',
+    // Production drops bot traffic. Dev, staging and local runs keep it,
+    // tagged `$browser_type: bot`, so an agent's scripted browser can verify events.
+    opt_out_useragent_filter: project.environment !== 'production',
     disable_external_dependency_loading: true,
     opt_in_site_apps: false,
     disable_web_experiments: true,
@@ -246,6 +246,7 @@ function wantsRecording(posthog: PostHog): boolean {
   if (!project) return false;
   return shouldRecordSession({
     replay: project.replay,
+    environment: project.environment,
     consent,
     tier: replayTier(replayUser?.signedUpAt ?? null, Date.now()),
     sessionId: posthog.get_session_id(),

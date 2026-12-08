@@ -10,6 +10,7 @@
 // failed session pauses the reminder.
 
 import { backendApi } from '../../http/api-client';
+import type { SchedulingState } from './scheduling';
 import { unwrap } from './shared';
 
 /** `active` = scheduled; `paused` = off; `done` = a one-shot reminder that fired. */
@@ -39,6 +40,14 @@ export interface SessionReminder {
   /** User id of the creator. */
   created_by: string | null;
   created_at: string | null;
+  /** Fires while the workspace pauses its triggers ("Run just this one"). Absent on an older API. */
+  pause_exempt?: boolean;
+  /** The row itself is on. Absent on an older API. */
+  enabled?: boolean;
+  /** A failure or a run cap paused it. Absent on an older API. */
+  auto_paused?: boolean;
+  /** Whether it fires on its own now, and what the caller may do. Create, single read and update only. */
+  scheduling?: SchedulingState;
 }
 
 /**

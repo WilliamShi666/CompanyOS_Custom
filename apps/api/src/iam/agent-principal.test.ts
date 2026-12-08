@@ -56,6 +56,23 @@ describe('agentPrincipalDecision', () => {
     expect(decide('project.session.read', { grant: grant(['project.session.read']), ceiling: memberCeiling }).allowed).toBe(true);
   });
 
+  test('HUMAN_ONLY passes only on the run of a call a person approved', () => {
+    for (const action of HUMAN_ONLY_ACTIONS) {
+      expect(decide(action, { grant: grant('all') }).allowed).toBe(false);
+      expect(
+        agentPrincipalDecision({
+          action,
+          scope: 'project',
+          targetProjectId: PROJECT,
+          tokenProjectId: PROJECT,
+          grant: grant('all'),
+          humanApproved: true,
+          ceilingAllows: (a) => AGENT_DEFAULT_CEILING.has(a),
+        }),
+      ).toEqual({ allowed: true, reason: 'role' });
+    }
+  });
+
   test('HUMAN_ONLY is denied even when the grant lists it or is `all`', () => {
     for (const action of HUMAN_ONLY_ACTIONS) {
       expect(decide(action, { grant: grant([action]) })).toEqual({ allowed: false, reason: 'agent_human_only_action' });
@@ -125,13 +142,13 @@ describe('agentPrincipalDecision', () => {
 });
 
 describe('AGENT_DEFAULT_CEILING', () => {
-  test('holds every grantable action (administration included) and no HUMAN_ONLY action', () => {
+  test('holds every grantable action (administration included) and the HUMAN_ONLY ones, which a person approves per call', () => {
     expect(AGENT_DEFAULT_CEILING.has('project.file.read')).toBe(true);
     expect(AGENT_DEFAULT_CEILING.has('project.members.manage')).toBe(true);
     expect(AGENT_DEFAULT_CEILING.has('member.invite')).toBe(true);
     expect(AGENT_DEFAULT_CEILING.has('billing.read')).toBe(true);
-    for (const action of HUMAN_ONLY_ACTIONS) expect(AGENT_DEFAULT_CEILING.has(action)).toBe(false);
-    expect([...AGENT_DEFAULT_CEILING].sort()).toEqual([...GRANTABLE_KORTIX_PERMISSIONS].sort());
+    for (const action of HUMAN_ONLY_ACTIONS) expect(AGENT_DEFAULT_CEILING.has(action)).toBe(true);
+    expect([...AGENT_DEFAULT_CEILING].sort()).toEqual([...new Set([...GRANTABLE_KORTIX_PERMISSIONS, ...HUMAN_ONLY_ACTIONS])].sort());
   });
 
   test('HUMAN_ONLY is minting credentials and moving money, nothing else', () => {
@@ -169,6 +186,15 @@ describe('agentDelegationAllowed (spec §2.2: child session from an agent sessio
     expect(agentDelegationAllowed({ parentAgent: 'coordinator', target: 'coordinator', onBehalfOfUserId: null, humanMayRunTarget: false })).toBe(true);
     expect(agentDelegationAllowed({ parentAgent: 'coordinator', target: 'vault', onBehalfOfUserId: null, humanMayRunTarget: true })).toBe(false);
   });
+  test('with no human: also an agent the parent names in its explicit subagents list (KRTX-5366)', () => {
+    const named = { parentAgent: 'coordinator', onBehalfOfUserId: null, humanMayRunTarget: false, parentSubagents: ['reviewer'] };
+    expect(agentDelegationAllowed({ ...named, target: 'reviewer' })).toBe(true);
+    expect(agentDelegationAllowed({ ...named, target: 'vault' })).toBe(false);
+    expect(agentDelegationAllowed({ ...named, target: 'coordinator' })).toBe(true);
+  });
+  test('a person-backed session ignores the subagents list: only the person decides', () => {
+    expect(agentDelegationAllowed({ parentAgent: 'coordinator', target: 'reviewer', onBehalfOfUserId: 'u1', humanMayRunTarget: false, parentSubagents: ['reviewer'] })).toBe(false);
+  });
 });
 
 describe('agentEffectiveAllows (the helper surfaces outside authorize call)', () => {
@@ -195,4 +221,16 @@ describe('agentEffectiveAllows (the helper surfaces outside authorize call)', ()
       ),
     ).toBe(false);
   });
+});
+
+
+test('session.list is project fenced and grants neither content nor writes', () => {
+  const listGrant = grant(['project.session.list']);
+  expect(decide('project.session.list', { grant: listGrant }).allowed).toBe(true);
+  expect(decide('project.session.list', { grant: listGrant, target: OTHER }).allowed).toBe(false);
+  expect(decide('project.session.list', { grant: grant([]) }).allowed).toBe(false);
+  expect(decide('project.session.list', { grant: listGrant, ceiling: new Set(['project.read']) }).allowed).toBe(false);
+  for (const action of ['project.session.read', 'project.session.start', 'project.session.stop']) {
+    expect(decide(action, { grant: listGrant }).allowed).toBe(false);
+  }
 });

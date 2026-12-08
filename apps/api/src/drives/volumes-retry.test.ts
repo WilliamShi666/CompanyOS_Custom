@@ -4,7 +4,10 @@ let statuses: number[] = [];
 /** The body code per upstream answer; absent answers send the opaque-503 default `storage_unavailable`. */
 let codes: string[] = [];
 let calls = 0;
+// Spread the real module: a hand-listed stub loses every export added later.
+const realPlatinum = await import('../shared/platinum');
 mock.module('../shared/platinum', () => ({
+  ...realPlatinum,
   isPlatinumConfigured: () => true,
   platinumRegionControlPlane: () => null,
   platinumFetch: async () => {

@@ -4,8 +4,7 @@ import { stopWebPush } from '@kortix/ui/internal/notifications/web-push';
 import { finalizeServerSignOut } from '@/lib/auth/finalize-sign-out';
 import { stashSignOutNotice } from '@/lib/auth/sign-out-notice';
 import { runSignOut, SIGN_OUT_DESTINATION } from '@/lib/auth/sign-out-sequence';
-import { createClient } from '@/lib/supabase/client';
-import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
+import { dropServerSessionCookie, endServerSession } from '@/lib/auth/session-api';
 import { resetClientState } from '@/lib/utils/reset-client-state';
 import { withTimeBudget } from '@kortix/ui/internal/lib/utils/time-budget';
 
@@ -20,29 +19,16 @@ export { SIGN_OUT_DESTINATION };
 export const WEB_PUSH_SIGN_OUT_BUDGET_MS = 1_500;
 
 /**
- * Expire this browser's Supabase auth cookie, chunks included.
+ * Take this browser's session away without waiting for GoTrue: the server
+ * expires the HttpOnly session cookie (`DELETE /api/auth/session?scope=none`,
+ * a keepalive request that outlives the document load that follows) and this
+ * tab forgets its in-memory copy.
  *
- * `@supabase/ssr` splits a session that outgrows the ~4KB cookie limit across
- * `<name>.0`, `<name>.1`, … so clearing only the base name leaves a signed-in
- * browser whenever the JWT is large — which is the normal case once a user
- * carries app metadata. Every variant is expired, at the same `path: '/'` the
- * client writes them with (`lib/supabase/client.ts`, `cookieOptions`); a
- * mismatched path silently expires nothing.
- *
- * Not `httpOnly`, by design in `@supabase/ssr` — the browser client has to read
- * it — which is exactly what makes this possible from here.
+ * The cookie is HttpOnly (CASA ASVS 2.3.2), so the document cannot expire it
+ * itself any more; a server response is the only way.
  */
 function expireSupabaseAuthCookie(): void {
-  const names = [
-    KORTIX_SUPABASE_AUTH_COOKIE,
-    // Generous: `@supabase/ssr` has never needed more than a couple of chunks,
-    // and expiring a cookie that does not exist costs nothing.
-    ...Array.from({ length: 6 }, (_, index) => `${KORTIX_SUPABASE_AUTH_COOKIE}.${index}`),
-  ];
-
-  for (const name of names) {
-    document.cookie = `${name}=; Max-Age=0; path=/; SameSite=Lax`;
-  }
+  dropServerSessionCookie();
 }
 
 /**
@@ -90,10 +76,11 @@ export async function performSignOut(options?: { returnUrl?: string }): Promise<
     // First, while the access token still works: the next person on this
     // browser must not get this person's notifications (KRTX-1742).
     await withTimeBudget(stopWebPush(), WEB_PUSH_SIGN_OUT_BUDGET_MS);
-    const supabase = createClient();
     await runSignOut({
       finalizeServerSession: finalizeServerSignOut,
-      endSession: (scope) => (scope ? supabase.auth.signOut({ scope }) : supabase.auth.signOut()),
+      // The server revokes at GoTrue and expires the HttpOnly cookie, also
+      // when GoTrue fails; the error it relays drives the sequence's retry.
+      endSession: (scope) => endServerSession(scope ?? 'global'),
       resetClientState,
       dropAuthCookie: expireSupabaseAuthCookie,
       // The toast cannot live in THIS document (`leave` replaces it), so the
@@ -109,11 +96,9 @@ export async function performSignOut(options?: { returnUrl?: string }): Promise<
       },
     });
   } finally {
-    // `runSignOut` cannot fail to leave, but everything BEFORE it can:
-    // `createClient()` throws synchronously when the runtime env is
-    // unparseable (`lib/supabase/client.ts`). Callers say `void
-    // performSignOut()`, so that throw would strand the user. The invariant is
-    // "a sign-out always leaves", from any state of the world.
+    // `runSignOut` cannot fail to leave, but everything BEFORE it can throw.
+    // Callers say `void performSignOut()`, so a throw would strand the user.
+    // The invariant is "a sign-out always leaves", from any state of the world.
     //
     // The cookie goes with it. This path never reached `runSignOut`, so
     // `dropAuthCookie()` was never called — and landing on `/auth` with a live

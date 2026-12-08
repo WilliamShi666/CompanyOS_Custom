@@ -133,7 +133,7 @@ export const CONNECTOR_TOOLS = [
     name: 'upload_connector_attachment',
     title: 'Upload a connector attachment',
     description:
-      'Stage one file for a connector call and get back `ref`, the value {"$kortix_attachment": "<id>"}. Put `ref` in call_connector `args`: as an element of the action\'s `attachments` array (Microsoft Graph sendMail, SendGrid, Postmark, … : the gateway builds the provider\'s attachment item), or as the value of a string field such as `contentBytes` (it becomes the file\'s base64). Give the file as `content_base64` (small files: the bytes pass through you) or as `session_id` + `path` (a file in that session\'s sandbox, read server-side: prefer this for anything large). A staged file is single-use and expires (`expires_at`). Composio and legacy Pipedream connectors do not accept refs.',
+      'Stage one file for a connector call and get back `ref`, the value {"$kortix_attachment": "<id>"}. Put `ref` in call_connector `args`: as an element of the action\'s `attachments` array (Microsoft Graph sendMail, SendGrid, Postmark, … : the gateway builds the provider\'s attachment item), or as the value of a string field such as `contentBytes` (it becomes the file\'s base64). Give the file as `content_base64` (small files: the bytes pass through you) or as `session_id` + `path` (a file in that session\'s sandbox, read server-side: prefer this for anything large). A staged file is single-use and expires (`expires_at`). Composio connectors do not accept refs.',
     inputSchema: {
       type: 'object',
       properties: {

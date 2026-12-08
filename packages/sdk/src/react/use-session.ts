@@ -19,7 +19,6 @@
  * and the `/start` poll for `(projectId, sessionId)`.
  */
 
-import type { Message, Part } from '../core/runtime/runtime-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -104,6 +103,7 @@ import { useSessionCanStop, useSessionTurnOutcome, useSessionWorking } from './u
 import { cancelSessionTurn } from './session-stop';
 import { useTurnEndHandoff } from './turn-end-handoff';
 import { useVisibleAgents } from './use-visible-agents';
+import { addOptimisticUserMessage } from './optimistic-user-message';
 import { createKortix } from '../core/client/kortix';
 import { platformConfig } from '../core/http/config';
 
@@ -745,12 +745,6 @@ export function markDispatchedForPartIds(sessionId: string, parts: PromptPart[])
  * actually match, same root cause). With no id on the wire, neither path can
  * ever fire, and the user's text stayed doubled on screen until the next
  * idle sweep (`clearOptimisticMessages`).
- *
- * Mirrors `beginOptimisticSend` (`use-session-send.ts`) exactly — same store
- * calls, same stub-message shape, same "skip parts for empty/whitespace text"
- * rule — kept as a sibling here rather than imported, since
- * `use-session-send.ts` already imports FROM this module (`classifySendError`)
- * and a reverse import would make the two files mutually dependent.
  */
 export function beginOptimisticPlainTextSend(
   sessionId: string,
@@ -764,28 +758,7 @@ export function beginOptimisticPlainTextSend(
 ): { messageId: string; parts: PromptPart[] } {
   const messageId = wireMessageId ?? ascendingId('msg');
   const partId = ascendingId('prt');
-  const optimisticParts: Part[] = text.trim()
-    ? [
-        {
-          id: partId,
-          sessionID: sessionId,
-          messageID: messageId,
-          type: 'text' as const,
-          text,
-        },
-      ]
-    : [];
-  const info = {
-    id: messageId,
-    sessionID: sessionId,
-    role: 'user',
-    // No `time.created`: display order is by the BOX's `time.created`
-    // (`compareMessagesForDisplay`), and a stub stamped from the browser's
-    // clock sorted ABOVE real messages whenever the box ran behind it. An
-    // untimed stub is "the newest thing the user did", on every clock.
-    time: {},
-  } as unknown as Message;
-  useSyncStore.getState().optimisticAdd(sessionId, info, optimisticParts);
+  addOptimisticUserMessage(sessionId, messageId, text, partId);
   // No status write. `sessionStatus` is where the runtime's own SSE frames
   // land, and a fabricated `busy` there outranked a real `GET .../turn` read
   // stamped after it. `sendParts` files a `SendReceipt` instead — the claim
@@ -1885,7 +1858,7 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
   // Cleared when the send's echo lands — a real observation. The 30s timeout
   // that used to sit beside this is deleted: no in-repo consumer reads
   // `pending`, and where it could fire it fired wrongly — 30s is shorter than
-  // a legitimate inbox path (18.9s Daytona / 24.5s Platinum boot plus the
+  // a legitimate inbox path (24.5s Platinum boot plus the
   // drain). The sync store's optimistic message and the `SendReceipt` carry
   // the state it approximated, each with an honest bound.
   useEffect(() => {
@@ -1913,7 +1886,10 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
       messageId?: string;
     },
   ): Promise<void> => {
-    if (!runtimeActionReady) throw new RuntimeNotReadyError();
+    // No box gate: the prompt is a row in the session's inbox, an API call.
+    // The server wakes a stopped box to deliver it, and the session stream's
+    // `kortix.control.runtime` frames move this view to the box as it comes
+    // up. A box the idle reaper stopped used to drop every prompt here.
     const opts = resolveSendOptions(picks, override);
     // The prompt is going out, so the optimistic message stops being `pending`.
     // Hosts own the optimistic add (they build the message id themselves), so
@@ -1922,7 +1898,7 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
     // lands, `hydrate` refuses to supersede the message on an ordinal match —
     // which is what keeps it on screen for the whole of a slow upload instead
     // of being deleted by a rehydrate that only carries older turns.
-    markDispatchedForPartIds(ocSessionId, parts);
+    if (ocSessionId) markDispatchedForPartIds(ocSessionId, parts);
 
     const receipt: SendReceipt = {
       messageId: sendReceiptId(ocSessionId, parts, override?.clientMessageId),
@@ -1961,9 +1937,14 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
       variant?: string | null;
     },
   ) => {
-    if (!runtimeActionReady) return;
     pendingBaseCount.current = userMsgCount;
     setSendState(sendStateOnStart(text));
+    if (!ocSessionId) {
+      // No runtime id known yet (a box that never booted): no optimistic
+      // message to key, the server mints the wire id and the stream shows it.
+      void sendParts([{ type: 'text', text }], override).catch((error) => setSendState(sendStateOnError(error)));
+      return;
+    }
     // T15 — one user bubble: the optimistic message and the outgoing
     // part share one minted id, so the server's echo can be correlated back
     // to it instead of leaving both on screen until the idle sweep.

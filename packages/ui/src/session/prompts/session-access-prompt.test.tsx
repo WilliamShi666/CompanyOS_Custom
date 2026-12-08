@@ -1,5 +1,6 @@
 import type { SessionAsk, SessionAskAnswer } from '@kortix/sdk';
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -19,6 +20,23 @@ mock.module('@kortix/sdk/react', () => ({
     mutate: (variables: Variables, callbacks: Callbacks) => calls.push({ variables, callbacks }),
   }),
 }));
+const realSdkCore = await import('@kortix/sdk');
+mock.module('@kortix/sdk', () => ({
+  ...realSdkCore,
+  listConnectors: async () => ({ connectors: [] }),
+  // The catalogue answers a requested connector the project has no logo for.
+  listDiscoverConnectors: async (_projectId: string, query: { q?: string }) => ({
+    items:
+      query.q === 'gmail'
+        ? [{ id: 'composio:gmail', slug: 'gmail', icon: 'https://logos.example/gmail.svg', domain: 'gmail.com' }]
+        : [],
+    total: 0,
+    hasMore: false,
+  }),
+}));
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const withQuery = (node: ReactNode) => <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>;
 const realToast = await import('../../primitives/toast');
 mock.module('../../primitives/toast', () => ({
   ...realToast,
@@ -93,6 +111,22 @@ describe('SessionAccessNotice', () => {
     expect(html).not.toContain('1 / 1');
   });
 
+  test('draws a connector logo bare, with no tile behind it', () => {
+    const html = renderToStaticMarkup(
+      <SessionAccessNotice
+        asks={[accessAsk('a1')]}
+        current={null}
+        deciding={null}
+        connectorLogos={{ gmail: { icon: 'https://logos.example/gmail.svg' } }}
+        onSelect={() => undefined}
+        onDecide={() => undefined}
+      />,
+    );
+    expect(html).toContain('src="https://logos.example/gmail.svg"');
+    expect(html).not.toContain('dark:bg-white');
+    expect(html).not.toContain('dark:p-px');
+  });
+
   test('several asks show one at a time behind a pager', () => {
     const html = renderToStaticMarkup(
       <SessionAccessNotice
@@ -138,7 +172,7 @@ describe('SessionAccessPrompt', () => {
       const ask = accessAsk('a1');
       let renderer!: ReactTestRenderer;
       await act(async () => {
-        renderer = create(<SessionAccessPrompt projectId="project-1" asks={[ask]} onDockedChange={onDockedChange} />);
+        renderer = create(withQuery(<SessionAccessPrompt projectId="project-1" asks={[ask]} onDockedChange={onDockedChange} />));
       });
 
       await act(async () => {
@@ -149,7 +183,7 @@ describe('SessionAccessPrompt', () => {
 
       // The hook drops the ask from the cache at once; the card holds it, both buttons off.
       await act(async () => {
-        renderer.update(<SessionAccessPrompt projectId="project-1" asks={[]} onDockedChange={onDockedChange} />);
+        renderer.update(withQuery(<SessionAccessPrompt projectId="project-1" asks={[]} onDockedChange={onDockedChange} />));
       });
       expect(button(renderer, 'Allow').props.disabled).toBe(true);
       expect(button(renderer, 'Deny').props.disabled).toBe(true);
@@ -174,11 +208,23 @@ describe('SessionAccessPrompt', () => {
     });
   }
 
+  test('a requested connector the project has no logo for takes the catalogue logo', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(withQuery(<SessionAccessPrompt projectId="project-logo" asks={[accessAsk('a1')]} />));
+    });
+    // listConnectors, then the catalogue lookup, each settle on their own tick.
+    for (let i = 0; i < 3; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    const logos = renderer.root.findAllByType('img').map((img) => img.props.src);
+    expect(logos).toEqual(['https://logos.example/gmail.svg']);
+    await act(async () => renderer.unmount());
+  });
+
   test('a refusal shows the API error text and the card answers again', async () => {
     const ask = accessAsk('a1');
     let renderer!: ReactTestRenderer;
     await act(async () => {
-      renderer = create(<SessionAccessPrompt projectId="project-1" asks={[ask]} />);
+      renderer = create(withQuery(<SessionAccessPrompt projectId="project-1" asks={[ask]} />));
     });
     await act(async () => {
       button(renderer, 'Allow').props.onClick();

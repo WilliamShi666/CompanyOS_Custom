@@ -56,6 +56,7 @@ describe('pg-broadcast subscriber isolation', () => {
       broadcast.BILLING_BUST_CHANNEL,
       broadcast.SESSION_SEARCH_INDEX_CHANNEL,
       broadcast.GATEWAY_BREAKER_CHANNEL,
+      broadcast.WORKSPACE_EVENT_CHANNEL,
     ]);
   });
 
@@ -179,5 +180,19 @@ describe('pg-broadcast subscriber isolation', () => {
       fire(broadcast.GATEWAY_BREAKER_CHANNEL, JSON.stringify({ key: 'k', openUntilMs: 1 })),
     ).not.toThrow();
     broadcast.onGatewayBreakerHint(null);
+  });
+
+  test('workspace event: non-uuid dropped, throw swallowed, unsubscribe honored', () => {
+    const seen: string[] = [];
+    const unsub = broadcast.onWorkspaceEvent((id) => seen.push(id));
+    broadcast.onWorkspaceEvent(boom);
+    fire(broadcast.WORKSPACE_EVENT_CHANNEL, 'not-uuid');
+    expect(seen).toEqual([]);
+    expect(() => fire(broadcast.WORKSPACE_EVENT_CHANNEL, UUID)).not.toThrow();
+    expect(seen).toEqual([UUID]);
+    unsub();
+    seen.length = 0;
+    fire(broadcast.WORKSPACE_EVENT_CHANNEL, UUID);
+    expect(seen).toEqual([]);
   });
 });

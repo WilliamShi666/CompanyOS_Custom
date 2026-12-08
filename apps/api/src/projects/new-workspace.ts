@@ -146,7 +146,7 @@ export async function newWorkspaceRestriction(userId: string): Promise<Provision
   return {
     status: 403,
     body: {
-      error: 'Creating new workspaces is restricted to the server admin on this deployment. Ask an admin to invite you.',
+      error: 'Only admins create workspaces on this server. Ask an admin to invite you, or to make you an admin.',
       code: 'account_creation_restricted',
     },
   };

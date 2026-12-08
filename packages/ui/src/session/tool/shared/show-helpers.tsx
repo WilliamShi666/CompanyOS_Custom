@@ -14,6 +14,7 @@ import {
 import { getFileCategory } from '../../../files/viewer/preview-policy';
 import { binaryBlobKeys } from '../../../files/runtime/hooks/use-binary-blob';
 import { fileContentKeys } from '../../../files/runtime/hooks/use-file-content';
+import { sessionFilesKey } from '../../../files/runtime/session-file-source';
 import {
   ServicePreviewViewport,
   useProxyUrl,
@@ -25,7 +26,7 @@ import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { isAppRouteUrl, parseLocalhostUrl } from '@kortix/sdk';
 import { enrichPreviewMetadata } from '../../../internal/lib/utils/session-context';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { safeHttpUrl } from '@kortix/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -34,6 +35,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRe
 import { CopyButton } from '../../../markdown/copy-button';
 import { STATUS_BORDER } from '../../../primitives/status';
 import { buildStaticFileLocalUrl } from '@kortix/sdk';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import type { Icon as PhosphorIcon } from '@phosphor-icons/react';
 import {
   WarningIcon as AlertTriangle,
@@ -171,16 +173,21 @@ export function useShowOpenInTab(props: {
   title: string;
 }) {
   const { type, url, path, title } = props;
+  const { openPreview, embedded } = useFilePreview();
   const { enabled, openTab, openExternal } = useToolNavigation();
   const proxy = useProxyUrl(url);
   const hasLocalhostUrl = !!parseLocalhostUrl(url) && !isAppRouteUrl(url);
   const safeExternalUrl = safeHttpUrl(url);
 
-  const isHtmlFilePath = isShowHtmlFile(type, path);
+  // A page in a session drive mount (`/drives/bot/…`) is not under /workspace, which is
+  // all the static file server serves: it opens in the file preview, which reads it
+  // through the drive API (`HtmlPreview`).
+  const isHtmlFilePath = isShowHtmlFile(type, path) && !sessionDriveMountPath(path);
   const htmlStaticUrl = isHtmlFilePath ? buildStaticFileLocalUrl(path) : '';
   const htmlStaticProxy = useProxyUrl(htmlStaticUrl);
 
   return useCallback(() => {
+    if (embedded && path) { openPreview(path); return; }
     if (isHtmlFilePath && htmlStaticProxy) {
       const fileName = path.split('/').pop() || path;
       openTab({
@@ -215,10 +222,12 @@ export function useShowOpenInTab(props: {
       return;
     }
     if (path && enabled) {
-      useFilePreviewStore.getState().openPreview(path);
+      openPreview(path);
     }
   }, [
     enabled,
+    embedded,
+    openPreview,
     hasLocalhostUrl,
     htmlStaticProxy,
     htmlStaticUrl,
@@ -270,20 +279,22 @@ export function ShowFileActions({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  const { openPreview, embedded, owner } = useFilePreview();
 
   /**
    * A `show` reads its bytes through one of two caches depending on the file:
    * text goes through `fileContentKeys`, binaries through `binaryBlobKeys`.
    * The card doesn't know which one backs it, so refresh invalidates both —
-   * the miss is a no-op, and guessing wrong would silently do nothing.
+   * the miss is a no-op, and guessing wrong would silently do nothing. An
+   * embedded child's card reads its own session's files instead.
    */
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: fileContentKeys.all }),
-      queryClient.invalidateQueries({ queryKey: binaryBlobKeys.all }),
-    ]).finally(() => setRefreshing(false));
-  }, [queryClient]);
+    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all];
+    void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).finally(() =>
+      setRefreshing(false),
+    );
+  }, [queryClient, owner]);
 
   /**
    * `openPreview` already branches on where it is: inside a session it hands
@@ -292,16 +303,16 @@ export function ShowFileActions({
    * file-open in the app uses.
    */
   const openInPanel = useCallback(() => {
-    useFilePreviewStore.getState().openPreview(path);
-  }, [path]);
+    openPreview(path);
+  }, [path, openPreview]);
 
   const openFullScreen = useCallback(() => {
-    useFilePreviewStore.getState().openPreview(path);
+    openPreview(path);
     // Expand AFTER requesting the open: the detail's own `openDetail` resets
     // the panel split, and `isExpanded` outranks the split, so setting it here
     // survives that reset regardless of which lands first.
-    useKortixComputerStore.getState().setIsExpanded(true);
-  }, [path]);
+    if (!embedded) useKortixComputerStore.getState().setIsExpanded(true);
+  }, [path, openPreview, embedded]);
 
   const previewButton = !inPanel && (
     <Hint label={tI18nComplete.raw('textbb59775ca8ea')} side="top">

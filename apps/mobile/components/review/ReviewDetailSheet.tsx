@@ -93,9 +93,17 @@ import { openLink } from '@/lib/utils/open-link';
 import { useSessionPromptRequestStore } from '@/stores/session-prompt-request-store';
 import { approvalWaitingWhoKey, approvalWaitsOnOthers } from '@/lib/session/connector-handoff';
 
+function approvalHasPreview(item: ReviewItem): boolean {
+  const action = item.kind === 'approval' ? item.detail.actions[0] : undefined;
+  return !!action && (action.reviewComplete === true || action.argsPreview.length > 0 ||
+    Object.keys(action.resolvedPreview ?? {}).length > 0);
+}
+
 interface ReviewDetailSheetProps {
   projectId: string;
   item: ReviewItem | null;
+  requireLiveApproval?: boolean;
+  onApprovalResolved?: (itemId: string) => void;
   /** The sheet finished closing. */
   onDismiss?: () => void;
   /**
@@ -189,7 +197,7 @@ function VerdictFooter({
 }
 
 /** The verdict's confirm dialog: it opens from `onDismiss`, after the sheet
- * has closed, and Cancel sends nothing. */
+ * has closed. Cancel sends nothing and presents the sheet again. */
 function ConfirmVerdictDialog({
   confirming,
   onSend,
@@ -291,8 +299,9 @@ export interface ReviewDetailSheetRef extends SheetRef {
 
 export const ReviewDetailSheet = React.forwardRef<
 ReviewDetailSheetRef, ReviewDetailSheetProps>(
-  ({ projectId, item, onDismiss, onOpenSession }, ref) => {
+  ({ projectId, item, onDismiss, onOpenSession, requireLiveApproval, onApprovalResolved }, ref) => {
     const modalRef = React.useRef<BottomSheetModal>(null);
+    const submitting = React.useRef(false);
     const { height } = useWindowDimensions();
     const insets = useSafeAreaInsets();
     const sheetBottomInset = useContentSheetBottomInset();
@@ -301,18 +310,34 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     const toast = useToast();
     const { t } = useTranslation();
     const cans = useCans({ projectId }, REVIEW_CONTROL_ACTIONS);
+    // A typed "What should change?" note, per item, in memory: a swipe down
+    // keeps it, and only a sent request clears it.
+    const [drafts, setDrafts] = React.useState<Readonly<Record<string, string>>>({});
     const verdictMutation = useReviewVerdict(projectId, {
       onSuccess: (input) => {
+        submitting.current = false;
+        if (input.plan.call === 'resolve_approval') onApprovalResolved?.(input.itemId);
+        if (input.verdict === 'changes') {
+          setDrafts(({ [input.itemId]: _sent, ...rest }) => rest);
+        }
         haptics.success();
         toast.success(reviewVerdictToast(input.kind, input.verdict, input.number));
       },
       onError: (error) => {
+        submitting.current = false;
         haptics.warning();
         toast.error((error as Error)?.message ?? 'The review action failed');
       },
     });
 
-    const [feedback, setFeedback] = React.useState('');
+    const feedback = item ? (drafts[item.id] ?? '') : '';
+    const itemId = item?.id;
+    const setFeedback = React.useCallback(
+      (text: string) => {
+        if (itemId) setDrafts((prev) => ({ ...prev, [itemId]: text }));
+      },
+      [itemId],
+    );
     // The file whose diff is pushed over the details (a change's Files row).
     const [openFile, setOpenFile] = React.useState<string | null>(null);
     const [askingFeedback, setAskingFeedback] = React.useState(false);
@@ -357,8 +382,20 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // item back and toasts the server's sentence.
     const send = React.useCallback(
       (target: ReviewItem, verdict: ReviewVerdict, text?: string) => {
+        if (submitting.current) return;
         const plan = planReviewVerdict(target.id, verdict, text);
         if (!plan) return;
+        if (requireLiveApproval && plan.call === 'resolve_approval') {
+          if (item?.id !== target.id || item.status !== 'needs_you' ||
+            !reviewVerdictAllowed(item, verdict, cans) ||
+            (verdict === 'approve' && (!approvalHasPreview(item) ||
+              JSON.stringify(item.detail) !== JSON.stringify(target.detail)))) {
+            setConfirming(null);
+            toast.error('This approval is no longer available.');
+            return;
+          }
+        }
+        submitting.current = true;
         haptics.tap();
         setConfirming(null);
         closeSheet();
@@ -370,7 +407,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           number: target.kind === 'change' ? target.detail.number : undefined,
         });
       },
-      [verdictMutation, closeSheet],
+      [verdictMutation, closeSheet, requireLiveApproval, item, cans, toast],
     );
 
     const handleVerdict = React.useCallback(
@@ -393,7 +430,6 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
 
     const handleDismiss = React.useCallback(() => {
       presentedRef.current = false;
-      setFeedback('');
       setAskingFeedback(false);
       setOpenFile(null);
       const queued = takeAfterClose();
@@ -438,8 +474,9 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     const verdicts = React.useMemo<ReviewVerdict[]>(() => {
       if (!item) return [];
       const offered: ReviewVerdict[] = item.kind === 'decision' ? ['dismiss'] : reviewVerdictsFor(item.kind);
-      return offered.filter((verdict) => reviewVerdictAllowed(item, verdict, cans));
-    }, [item, cans]);
+      return offered.filter((verdict) => reviewVerdictAllowed(item, verdict, cans) &&
+        (!requireLiveApproval || verdict !== 'approve' || approvalHasPreview(item)));
+    }, [item, cans, requireLiveApproval]);
     const showFooter = !!item && actionable && verdicts.length > 0 && !askingFeedback && !openFile;
 
     // ── Resolve conflicts (in place of Merge while the preview reports any) ──
@@ -502,6 +539,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
               path={openFile}
               isLoading={diffQuery.isLoading}
               isError={diffQuery.isError}
+              onRetry={() => void diffQuery.refetch()}
               isDark={isDark}
               bottomInset={footerPadding}
             />
@@ -602,7 +640,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           confirming={confirming}
           onSend={send}
           onOpenChange={(open) => {
-            if (!open) setConfirming(null);
+            if (open) return;
+            // Cancel: the item is still undecided, so its sheet comes back.
+            setConfirming(null);
+            presentedRef.current = true;
+            modalRef.current?.present();
           }}
         />
       </>

@@ -80,6 +80,15 @@ export function bindSessionLifecycleResources(ctx: SessionBindingContext) {
       ctx.forgetReady();
       return P.reloadWorkspaceSessionConfigStream(ctx.projectId, ctx.sessionId, ...args);
     },
+    /**
+     * Switch this session's agent and keep the conversation. The runtime
+     * reloads, so readiness is resolved again, as after `reloadConfig`.
+     * Not `setAgent`: that one picks the agent `send` names, per prompt.
+     */
+    switchAgent: (agentName: string) => {
+      ctx.forgetReady();
+      return P.switchWorkspaceSessionAgent(ctx.projectId, ctx.sessionId, agentName);
+    },
     setSharing: (intent: Parameters<typeof P.setWorkspaceSessionSharing>[2]) =>
       P.setWorkspaceSessionSharing(ctx.projectId, ctx.sessionId, intent),
     previews: () => P.getSessionPreviewCandidates(ctx.projectId, ctx.sessionId),

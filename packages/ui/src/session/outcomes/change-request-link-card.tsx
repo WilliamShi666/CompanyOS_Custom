@@ -24,6 +24,7 @@ import {
   useCloseChangeRequest,
   useMergeChangeRequest,
 } from '../../files/project/hooks/use-change-requests';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../files/project/change-request-outcome';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { outcomeTint } from '../../internal/outcomes/outcome-vocabulary';
 import { cn } from '../../lib/utils';
@@ -61,8 +62,19 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
     open && preview.data && !preview.data.is_up_to_date && !preview.data.can_merge ? preview.data.conflicts : [];
   const hasConflicts = conflicts.length > 0;
   const busy = merge.isPending || close.isPending || startingCrId === crId;
+  const outcome = changeRequestOutcome(cr);
   const state =
-    cr.status === 'merged' ? t('merged') : cr.status === 'closed' ? t('closed') : hasConflicts ? t('conflicts', { count: conflicts.length }) : t('open');
+    outcome.kind === 'reverted'
+      ? t('reverted')
+      : outcome.kind === 'merged'
+        ? outcome.auto ? t('mergedAutomatically') : t('merged')
+        : outcome.kind === 'closed'
+          ? t('closed')
+          : hasConflicts
+            ? t('conflicts', { count: conflicts.length })
+            : outcome.kind === 'checking'
+              ? t('checking')
+              : t('open');
   const review = reviewHref(projectId);
   const href = review ? `${review.split('?')[0]}?id=cr:${encodeURIComponent(cr.cr_id)}` : null;
 
@@ -83,17 +95,27 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
     );
 
   const settled = cr.status === 'merged' || cr.status === 'closed';
-  const chipTone = cr.status === 'closed' ? 'neutral' : hasConflicts ? 'warning' : 'success';
-  // Merged reads purple, as a merged pull request does: the brand's purple at the tint strengths of `OUTCOME_TINT`.
-  const chip = cr.status === 'merged' ? { bg: 'bg-kortix-purple/15', fg: 'text-kortix-purple/85' } : outcomeTint(chipTone);
+  const chip = outcomeTint(
+    outcome.kind === 'closed' || outcome.kind === 'reverted'
+      ? 'neutral'
+      : hasConflicts
+        ? 'warning'
+        : outcome.kind === 'checking'
+          ? 'neutral'
+          : 'success',
+  );
   const facts = [
     t('openedAgo', { time: relativeTime(cr.created_at, locale, undefined, { style: 'long' }) }),
     diff.data ? t('files', { count: diff.data.files_changed }) : null,
     t('into', { branch: cr.base_ref }),
   ].filter(Boolean);
   const footerNote =
-    cr.status === 'merged'
+    outcome.kind === 'reverted'
+      ? t('revertedIn', { sha: shortCommitSha(outcome.commitSha) })
+      : cr.status === 'merged'
       ? t('mergedInto', { branch: cr.base_ref })
+      : outcome.kind === 'held'
+        ? [t(heldMessageKey(outcome)), outcome.reason].filter(Boolean).join(' ')
       : cr.status === 'closed'
         ? t('closedNote')
         : hasConflicts
@@ -107,7 +129,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
       data-testid="change-request-link-card"
       data-cr-id={cr.cr_id}
       aria-busy={busy || undefined}
-      className="border-strong bg-card mt-2 flex flex-col overflow-hidden rounded-lg"
+      className="bg-card mt-2 border flex flex-col overflow-hidden rounded-lg"
     >
       {/* What it is: its state and number, then the title with where it lands under it (one group, tight). */}
       <div className="flex flex-col gap-2 px-3 py-2.5">
@@ -131,7 +153,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
         </div>
       </div>
       {/* The decision: what it changes on the left, the action on the right. */}
-      <div className="border-border-strong bg-muted flex items-center justify-between gap-3 border-t px-3 py-2">
+      <div className="bg-muted flex items-center justify-between gap-3 border-t px-3 py-2">
         <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
           {diff.data ? (
             <>

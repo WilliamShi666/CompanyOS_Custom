@@ -1,5 +1,5 @@
 import { spawn as spawnChild } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ports } from './ports';
 import { portInUse, run, sh, type ShResult } from './exec';
@@ -47,9 +47,12 @@ export function renderSupabaseProject(name: string, worktreePath: string, projec
   for (const sub of ['seed.sql', 'functions', 'templates']) {
     const target = join(worktreePath, 'supabase', sub);
     const link = join(sbDir, sub);
-    if (existsSync(target) && !existsSync(link)) {
-      try { symlinkSync(target, link); } catch {}
-    }
+    if (!existsSync(target)) continue;
+    // A copy, not a symlink: `supabase start` copies the auth email templates into
+    // its container and fails on a symlinked folder ("destination … must be a
+    // directory"). Copied on every render, so a template change reaches the next start.
+    rmSync(link, { recursive: true, force: true });
+    cpSync(target, link, { recursive: true });
   }
   return wd;
 }

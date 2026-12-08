@@ -108,6 +108,10 @@ export {
  */
 export type { RuntimeCapability, SessionHealthResponse, SessionHealthResult } from './core/session/health';
 export { hasSessionDesktop, runtimeSupports } from './core/session/health';
+export type { ReplyTimingStart } from './core/session/reply-timing';
+export { observeReplyTiming, startReplyTiming } from './core/session/reply-timing';
+/** The person's own computer in a session: `session(pid, sid).computerStatus()`. */
+export type { SessionComputerStatus, SessionComputerUnavailableReason } from './core/session/computer-status';
 export {
   CREDIT_ACCOUNT_PAYMENT_STATUSES,
   RUNTIME_CAPABILITIES,
@@ -524,6 +528,13 @@ export * from './core/http/fresh-sessions';
 export * from './core/http/impersonation';
 export * from './core/http/instance-routes';
 export * from './core/http/runtime-errors';
+export {
+  callOperation,
+  listOperations,
+  type OperationCallArgs,
+  type OperationDescriptor,
+  type OperationId,
+} from './core/rest/operations';
 export * from './core/rest/platform-client';
 export * from './core/rest/projects-client';
 export * from './core/multi-agent/tool-data';
@@ -558,6 +569,29 @@ export * from './core/stream/event-stream';
 export * from './core/stream/fetch-sse';
 export * from './core/turns';
 export * from './transcript';
+
+/**
+ * The session terminal. `attachTerminal` is one attach that outlives its
+ * connection: it resumes at the exact byte and keeps the local terminal in the
+ * modes the remote program expects. The socket, the timers and the sinks are
+ * injected. The REST half (`createKortixPty`, …) is in `core/runtime/pty`.
+ */
+export {
+  attachTerminal,
+  type TerminalAttachEnd,
+  type TerminalAttachOptions,
+  type TerminalAttachStatus,
+  type TerminalAttachTimers,
+  type TerminalAttachment,
+  type TerminalSocketLike,
+} from './core/terminal/attach';
+export {
+  TERMINAL_RESUME_CAPABILITY,
+  TerminalModeTracker,
+  initialTerminalModes,
+  terminalModeDelta,
+  type TerminalModes,
+} from './core/terminal/protocol';
 
 /**
  * Kortix Apps — the viewer, in the browser. An App hosted by Kortix is opened

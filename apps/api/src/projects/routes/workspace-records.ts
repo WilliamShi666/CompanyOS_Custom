@@ -21,6 +21,7 @@ import {
   canonicalWorkspaceDecision,
   workspaceNotFound,
 } from '../../middleware/workspace-account';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { isRevokedSession } from '../../middleware/session-gate';
 import { readJsonObject } from '../../shared/http-body';
 import { impersonatedAccountFor } from '../../shared/impersonation';
@@ -355,7 +356,7 @@ export async function createWorkspace(c: Context<AppEnv>): Promise<Response> {
   }
   const built = await buildNewWorkspaceProvisionContext({ ...body, name: (body.name as string).trim(), new_workspace: true }, caller);
   if ('result' in built) return c.json(built.result.body as object, built.result.status, built.result.headers);
-  const { ctx } = built;
+  const ctx = { ...built.ctx, source: analyticsSource(c) };
   c.set('accountId', ctx.scope.accountId);
   if (!(await authorize(await actorOf(c, ctx.scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE)).allowed) {
     return c.json({ error: 'You cannot create a workspace' }, 403);

@@ -193,7 +193,16 @@ test('connector_not_shared names the agent, the remedy, and never a sign-in link
   expect(hint).toContain('Settings → Connectors');
   expect(hint).toContain('Do not start a new sign-in');
   expect(hint).not.toContain('kortix connectors connect');
+  // A person in the audience whose session is shared with the workspace is refused too: say why.
+  expect(hint).toContain('runs only in a private session');
 
   const sessionOnly = String(connectorDenialBody('connector_not_shared', { connector: 'gmail' }).hint);
   expect(sessionOnly).toContain('this session');
+});
+
+test('Kortix Vault is reachable by every agent without a grant: each caller reaches only its own vault', () => {
+  for (const slug of ['kortix-vault', 'kortix_vault', 'kortix-agent-authenticator']) {
+    expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, slug)).toBe(true);
+  }
+  expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, 'kortix-vault-2')).toBe(false);
 });

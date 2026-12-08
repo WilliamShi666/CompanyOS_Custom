@@ -1,8 +1,8 @@
 // IAM V2 routes: account session oversight.
 //
 // One account-level policy: when enabled, account owners and admins can open
-// EVERY session in the account, including members' private ones. Off by
-// default. Any member may READ it (the share dialog discloses it to them);
+// EVERY session and channel in the account, including members' private ones,
+// and every person's own Drive folder (`/Users/<name>`). Off by default. Any member may READ it (the share dialog discloses it to them);
 // only an account OWNER may change it — an admin must not be able to grant
 // themselves read access to everyone's work. Every flip is audit-logged, and
 // every read that only this policy allowed is audited by `loadVisibleSession`.
@@ -36,6 +36,9 @@ export function registerIamSessionOversightRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/iam/session-oversight',
+      operationId: 'iam.session_oversight.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Get whether account owners and admins can open every session',
       ...auth,
@@ -64,6 +67,9 @@ export function registerIamSessionOversightRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/iam/session-oversight',
+      operationId: 'iam.session_oversight.update',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['iam'],
       summary: 'Enable or disable owner/admin access to every session (owner only)',
       ...auth,

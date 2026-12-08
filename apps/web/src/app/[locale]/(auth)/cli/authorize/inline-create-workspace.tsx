@@ -26,13 +26,16 @@ import {
  * callback is called and no device code is approved here. The page's query
  * (callback, state, label, user_code) is never touched, so a failure or a
  * cancel leaves the sign-in where it was.
+ *
+ * "More options" always reaches Advanced on `/workspaces/new`, the same
+ * rule as the `/workspaces` chooser.
  */
 export function InlineCreateWorkspace({
   moreOptionsHref,
   onCreated,
   onCancel,
 }: {
-  /** `/workspaces/new` with a `returnUrl` back to this sign-in: the icon and the repository source. */
+  /** `/workspaces/new` with a `returnUrl` back to this sign-in: the GitHub choice where managed git is missing. */
   moreOptionsHref: string;
   onCreated: (project: KortixProject) => void;
   /** Absent when creating is the only way forward (no workspace yet). */

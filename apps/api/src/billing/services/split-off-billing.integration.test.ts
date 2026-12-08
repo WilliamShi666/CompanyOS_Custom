@@ -3,7 +3,7 @@
  * C6, K4). Real schema, real wallet functions. The clock is passed in, never
  * slept on.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { accounts, creditAccounts, creditLedger } from '@kortix/db';
 import { and, eq, inArray, like } from 'drizzle-orm';
 
@@ -56,6 +56,8 @@ async function ledger(accountId: string, keyPrefix: string) {
     .where(and(eq(creditLedger.accountId, accountId), like(creditLedger.stripeEventId, `${keyPrefix}%`)));
 }
 
+afterEach(() => setSystemTime());
+
 afterAll(async () => {
   await db.delete(creditLedger).where(inArray(creditLedger.accountId, created));
   await db.delete(creditAccounts).where(inArray(creditAccounts.accountId, created));
@@ -87,6 +89,7 @@ describe('split-off billing (C6)', () => {
   test('a paid source: the keeper plan is comped until its period end, with pro-rated expiring credits', async () => {
     // Anchor on the 1st: the period runs 2026-11-01 → 2026-12-01 (30 days), 20 days remain.
     const now = new Date('2026-11-11T00:00:00Z');
+    setSystemTime(now);
     const source = await account('Paid source');
     await db.insert(creditAccounts).values({
       accountId: source,

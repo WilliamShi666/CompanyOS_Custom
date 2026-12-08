@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranscriptPresence } from './use-transcript-presence';
+import dynamic from 'next/dynamic';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -589,9 +590,10 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     // loaded): hold the modal until an actual blocked turn asks for it.
     if (freeGrantUnspent !== false) return;
     billingGatedRef.current = true;
-    openUpgradeDialog(
-      billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
-    );
+    openUpgradeDialog({
+      ...billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
+      trigger: 'session_blocked',
+    });
   }, [
     billingBlocked,
     billingState,
@@ -1082,9 +1084,10 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
             action={
               <Button
                 onClick={() =>
-                  openUpgradeDialog(
-                    billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
-                  )
+                  openUpgradeDialog({
+                    ...billingDialogArgs(billingState, accountState, projectAccountId, tI18nComplete),
+                    trigger: 'session_gate_card',
+                  })
                 }
               >
                 {isNoPlan
@@ -1376,6 +1379,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
               failure={session.failure}
             />
           )}
+        {AuditLabPageState ? <AuditLabPageState projectId={projectId} sessionId={sessionId} /> : null}
       </div>
     );
   })();
@@ -1389,6 +1393,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{inner}</div>
         </PreviousRepositoryNoticeProvider>
       </SandboxLoadingBoundary>
+      {SessionAuditLab ? <SessionAuditLab projectId={projectId} sessionId={sessionId} /> : null}
       <SessionDeleteModal
         projectId={projectId}
         sessionId={sessionId}
@@ -1520,6 +1525,19 @@ function SessionBootSurface({
     />
   );
 }
+
+/* ─── Audit lab (development only) ─────────────────────────────────────── */
+
+// The session audit lab forces transcript and page states for a design audit.
+// Next inlines NODE_ENV, so a production build drops both imports.
+const SessionAuditLab =
+  process.env.NODE_ENV === 'production'
+    ? null
+    : dynamic(() => import('@/features/session/audit-lab/session-audit-lab').then((m) => m.SessionAuditLab), { ssr: false });
+const AuditLabPageState =
+  process.env.NODE_ENV === 'production'
+    ? null
+    : dynamic(() => import('@/features/session/audit-lab/audit-lab-page-state').then((m) => m.AuditLabPageState), { ssr: false });
 
 /* ─── Inline error card (used inside the project shell) ────────────────── */
 

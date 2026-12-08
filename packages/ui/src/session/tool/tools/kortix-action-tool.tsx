@@ -100,7 +100,7 @@ const TOOL_META: Record<KortixPlatformTool, { icon: Icon; object: ObjectKey }> =
 
 /** Row badge words that name a state with a hue (color.md status table). Any other word stays neutral. */
 const SUCCESS_WORDS = new Set(['running', 'active', 'connected', 'enabled', 'done', 'live', 'merged', 'on']);
-const ATTENTION_WORDS = new Set(['paused', 'expired', 'not signed in', 'disconnected', 'needs you']);
+const ATTENTION_WORDS = new Set(['paused', 'held', 'expired', 'not signed in', 'disconnected', 'needs you']);
 
 function badgeVariant(badge: string): 'success' | 'warning' | 'muted' {
   const word = badge.toLowerCase();

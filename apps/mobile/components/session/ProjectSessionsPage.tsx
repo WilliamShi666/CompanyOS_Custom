@@ -69,7 +69,7 @@
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import * as React from 'react';
-import { FlatList, RefreshControl, View, type ListRenderItem } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, View, type ListRenderItem } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
@@ -79,6 +79,7 @@ import { useSessionsNeedingInput } from '@kortix/sdk/react';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { ArchiveIcon, FunnelIcon as Funnel, NavigationArrowIcon, PlusIcon, XIcon } from '@/lib/icons';
+import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -392,11 +393,14 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
   // No haptic on a row tap: ProjectScreen's open handler fires the one tap.
 
   // ── Clock for grouping and relative time ──
+  // Ticks only while the page is in front; coming back catches up at once.
   const [now, setNow] = React.useState(tickNow);
   React.useEffect(() => {
+    if (!isFocused) return undefined;
+    setNow(tickNow());
     const id = setInterval(() => setNow(tickNow()), NOW_TICK_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [isFocused]);
   React.useEffect(() => {
     setNow(tickNow());
   }, [sessionsQuery.dataUpdatedAt]);
@@ -675,10 +679,20 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                 value={query}
                 onChangeText={setQuery}
                 placeholder="Search sessions"
-                inputProps={{ accessibilityLabel: 'Search sessions', autoFocus: autoFocusSearch }}
+                inputProps={{
+                  accessibilityLabel: 'Search sessions',
+                  autoFocus: autoFocusSearch,
+                  returnKeyType: 'search',
+                }}
               />
             ) : null}
-            <View className="flex-row gap-2 px-4 pb-2" accessibilityRole="tablist">
+            {/* Scrolls sideways when large text makes the chips wider than the screen. */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="grow-0"
+              contentContainerClassName="gap-2 px-4 pb-2"
+              accessibilityRole="tablist">
               {SESSION_SCOPES.map(({ value, label }) => (
                 <Button
                   key={value}
@@ -691,10 +705,10 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                   }}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: storedFilter.scope === value }}>
-                  <Text>{label}</Text>
+                  <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>{label}</Text>
                 </Button>
               ))}
-            </View>
+            </ScrollView>
             {sheetFilterActive ? (
               // The active status filter and the Archived view, visible
               // without opening the sheet. Tap = Reset (search, statuses,

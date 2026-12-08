@@ -167,7 +167,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { UiLink, useUiPathname, useUiRouter, useUiSearchParams, useUiViewerId } from '../../providers/ui-provider';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
@@ -179,6 +179,8 @@ interface ProjectSessionListProps {
   spacesOnly?: boolean;
   /** Set (the rail's panel title row, `sidebar_rail`): the view options button draws there, not on the Sessions row. */
   filterSlot?: HTMLElement | null;
+  /** Set (the agent rail, `agent_rail`): only this agent's sessions, pinned ones included. */
+  agent?: string;
   projectId: string;
   /**
    * The list below Channels and Direct messages (`chat` on): closed until the
@@ -233,7 +235,7 @@ function ProjectSessionListSkeleton() {
   );
 }
 
-export function ProjectSessionList({ projectId, secondary = false, hideSpaces = false, spacesOnly = false, filterSlot }: ProjectSessionListProps) {
+export function ProjectSessionList({ projectId, secondary = false, hideSpaces = false, spacesOnly = false, filterSlot, agent }: ProjectSessionListProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sidebar');
   const tPinArchive = useTranslations('sidebar.pinArchive');
@@ -307,6 +309,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
     // sections below, each its own paged query.
     parent: 'root',
     startedBy: 'me',
+    agent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -341,6 +344,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   const sharedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'others',
+    agent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -351,6 +355,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   const automatedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'automated',
+    agent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -362,6 +367,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   // depth: a pin is the viewer's choice. A pinned row is not repeated below.
   const pinnedQuery = useProjectSessions(projectId, {
     view: 'pinned',
+    agent,
     labels,
     limit: SIDEBAR_PAGE_SIZE,
     refetchOnWindowFocus: true,
@@ -386,30 +392,16 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
     if (activeSection) setExpanded(projectId, `section:${activeSection}`, true);
   }, [projectId, activeParentId, activeSection, setExpanded]);
 
-  // The session you are in opens when it spawns a session, so the new row is
-  // in view. Only a rise while you watch opens it: a row you closed stays
-  // closed on every later read.
-  const activeChildCount =
-    [sessions, pinnedQuery.sessions, sharedQuery.sessions, automatedQuery.sessions]
-      .flat()
-      .find((session) => session.session_id === activeSessionId)?.child_count ?? null;
-  const seenChildCount = useRef<{ sessionId: string | null; count: number | null }>({
-    sessionId: null,
-    count: null,
-  });
+  // Reveal a runtime child on navigation, not on every render: the viewer
+  // can then fold the tree without leaving the child they are reading.
   useEffect(() => {
-    const seen = seenChildCount.current;
-    if (
-      activeSessionId &&
-      seen.sessionId === activeSessionId &&
-      seen.count !== null &&
-      activeChildCount !== null &&
-      activeChildCount > seen.count
-    ) {
+    if (activeSessionId && activeRuntimeSessionId) {
       setExpanded(projectId, activeSessionId, true);
     }
-    seenChildCount.current = { sessionId: activeSessionId ?? null, count: activeChildCount };
-  }, [projectId, activeSessionId, activeChildCount, setExpanded]);
+  }, [projectId, activeSessionId, activeRuntimeSessionId, setExpanded]);
+
+  // A session that starts sub-agents stays as the reader left it: its children open only on a
+  // click (KRTX-5238). The count beside the row says they exist.
 
   // The brief is a session record, not a Review Center inbox. It therefore
   // loads every CR state, not only the ones awaiting review: the newest
@@ -537,34 +529,44 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
   // sessions it spawned, loaded when the row opens. `nested` marks a spawned
   // row: the connector already carries the link, and it has no children of its
   // own to show.
+  // A row skips its render when its data is unchanged (`ProjectSessionRowMemo`): its callbacks
+  // read the list's current state here, so a row that skipped a render never acts on stale state.
+  const act = useRef({
+    switchingToSessionId, activeSessionId, cancelSessionSwitch, router, beginSessionSwitch, toggleExpanded,
+    listActions, groupActions, startSessionDrag, restartMutation, stopMutation, forkSession, tI18nComplete,
+  });
+  useLayoutEffect(() => {
+    act.current = {
+      switchingToSessionId, activeSessionId, cancelSessionSwitch, router, beginSessionSwitch, toggleExpanded,
+      listActions, groupActions, startSessionDrag, restartMutation, stopMutation, forkSession, tI18nComplete,
+    };
+  });
   const renderSessionNode = (session: ProjectSession, nested: boolean, inSharedGroup = false) => {
     const href = uiRoutes().session(session.project_id, session.session_id);
     const isActive = sessionIdFromPath(pathname, session.project_id) === session.session_id;
     const isSwitchTarget = switchingToSessionId === session.session_id;
     const children = directSubsessions(session);
     const spawnedCount = nested ? 0 : (session.child_count ?? 0);
-    // Sub-agents and spawned sessions open together, under one toggle. A row
-    // whose sub-agent is the open page stays open, so that row stays visible.
+    // Sub-agents and spawned sessions share the viewer's one saved toggle.
     const childRunsOpen =
-      children.length + spawnedCount > 0 &&
-      (expandedIdSet.has(session.session_id) ||
-        (!!isActive && children.some((child) => child.id === activeRuntimeSessionId)));
+      children.length + spawnedCount > 0 && expandedIdSet.has(session.session_id);
     return (
       <div key={session.session_id} className="space-y-px">
-        <ProjectSessionRow
+        <ProjectSessionRowMemo
           session={session}
           href={href}
           isActive={!!isActive && !activeRuntimeSessionId}
           isSwitching={isSwitchTarget}
           onNavigate={(event) => {
-            if (switchingToSessionId && session.session_id === activeSessionId) {
+            const now = act.current;
+            if (now.switchingToSessionId && session.session_id === now.activeSessionId) {
               event.preventDefault();
-              cancelSessionSwitch();
-              router.replace(href, { scroll: false });
+              now.cancelSessionSwitch();
+              now.router.replace(href, { scroll: false });
               return;
             }
-            if (shouldBeginSessionSwitch(event, session.session_id, activeSessionId)) {
-              beginSessionSwitch(session.session_id);
+            if (shouldBeginSessionSwitch(event, session.session_id, now.activeSessionId)) {
+              now.beginSessionSwitch(session.session_id);
             }
           }}
           displayTitle={nested ? subagentTitle(getSessionDisplayTitle(session)) : getSessionDisplayTitle(session)}
@@ -573,32 +575,32 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
           subagentCount={children.length}
           spawnedCount={spawnedCount}
           childRunsOpen={childRunsOpen}
-          onToggleChildRuns={() => toggleExpanded(projectId, session.session_id)}
+          onToggleChildRuns={() => act.current.toggleExpanded(projectId, session.session_id)}
           reviewCount={needsYouBySession[session.session_id] ?? 0}
           awaitingAnswer={awaitingAnswer.has(session.session_id)}
-          changeRequests={changeRequestsBySession.get(session.session_id) ?? []}
+          changeRequests={changeRequestsBySession.get(session.session_id) ?? NO_CHANGE_REQUESTS}
           canShowHoverCard={canShowSessionHoverCard}
           onDelete={(id, label) => setSessionToDelete({ id, label })}
-          onPin={(id, pinned) => void listActions.setPinned(id, pinned)}
-          onArchive={(id, archived) => void listActions.setArchived(id, archived)}
+          onPin={(id, pinned) => void act.current.listActions.setPinned(id, pinned)}
+          onArchive={(id, archived) => void act.current.listActions.setArchived(id, archived)}
           onShare={(s) => setSessionToShare(s)}
           onRename={(id, name) => setSessionToRename({ id, name })}
           onEditLabels={setSessionToLabel}
           // Top-level sessions only: a spawned session stays with its parent,
           // also where it shows on its own (Pinned).
           groups={groupsEnabled && !nested && sessionParentId(session) === null ? groups : undefined}
-          onMoveToGroup={(id, groupId) => void groupActions.move(id, groupId, { toast: true })}
+          onMoveToGroup={(id, groupId) => void act.current.groupActions.move(id, groupId, { toast: true })}
           onNewGroupFor={(id) => setGroupCreate({ fileSessionId: id })}
           onDragStart={
             groupsEnabled && !nested && sessionParentId(session) === null
-              ? (event) => startSessionDrag(event, session.session_id)
+              ? (event) => act.current.startSessionDrag(event, session.session_id)
               : undefined
           }
-          onRestart={(id, label) => restartMutation.mutate({ sessionId: id, label })}
+          onRestart={(id, label) => act.current.restartMutation.mutate({ sessionId: id, label })}
           isRestarting={
             restartMutation.isPending && restartMutation.variables?.sessionId === session.session_id
           }
-          onStop={(id, label) => stopMutation.mutate({ sessionId: id, label })}
+          onStop={(id, label) => act.current.stopMutation.mutate({ sessionId: id, label })}
           isStopping={
             stopMutation.isPending && stopMutation.variables?.sessionId === session.session_id
           }
@@ -613,16 +615,16 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
               session.session_id
           }
           onFork={() =>
-            forkSession.mutate(
+            act.current.forkSession.mutate(
               { sessionId: session.session_id },
               {
                 onSuccess: (fork) => {
-                  successToast(tI18nComplete.raw('text95de71e25038'));
-                  router.push(uiRoutes().session(projectId, fork.session_id));
+                  successToast(act.current.tI18nComplete.raw('text95de71e25038'));
+                  act.current.router.push(uiRoutes().session(projectId, fork.session_id));
                 },
                 onError: (err) => {
                   errorToast(
-                    err instanceof Error ? err.message : tI18nComplete.raw('text32ad3abe4479'),
+                    err instanceof Error ? err.message : act.current.tI18nComplete.raw('text32ad3abe4479'),
                   );
                 },
               },
@@ -664,18 +666,13 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
       const message = error instanceof Error ? error.message : undefined;
       return (
         <div className="space-y-1.5 px-2 py-2">
-          <p className="text-destructive/80 text-xs">{t('sessionList.loadError')}</p>
+          <p className="text-muted-foreground text-sm">{t('sessionList.loadError')}</p>
           {message && (
             <p className="text-muted-foreground truncate text-xs" title={message}>
               {message}
             </p>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-6 px-2 text-xs"
-            onClick={() => refetch()}
-          >
+          <Button variant="outline" size="xs" onClick={() => refetch()}>
             {t('retry')}
           </Button>
         </div>
@@ -1105,6 +1102,7 @@ function SessionListSection({
     wecom: 'wecom',
     teams: 'teams',
     email: 'email',
+    phone: 'phone',
     schedule: 'scheduled',
     webhook: 'webhook',
     event: 'event',
@@ -1245,9 +1243,12 @@ function ChildRunsToggle({
         'flex shrink-0 items-center gap-0.5 rounded-sm',
         open ? 'text-sidebar-foreground' : 'text-muted-foreground hover:text-sidebar-foreground',
         'focus-visible:ring-kortix-base focus-visible:ring-[0.6px] focus-visible:outline-none',
-        // Reserve the `⋯` slot at rest. A toggle that slid out of the way on
-        // hover moved away from the pointer and put the menu under the click.
-        clearOfMenu && 'mr-6',
+        // At rest the count ends on the row's edge, the column every badge,
+        // `+`, filter and `⋯` in the sidebar shares. When the row's `⋯` shows
+        // (hover, focus, its menu open, or a touch screen where it always
+        // shows) the count steps left of it instead of sitting under it.
+        clearOfMenu &&
+          'group-hover/session-list:mr-6 group-focus-within/session-list:mr-6 group-has-data-[state=open]/session-list:mr-6 pointer-coarse:mr-6 [@media(hover:none)]:mr-6',
       )}
     >
       {/* The count alone is the toggle: it says how many and, darker while
@@ -1486,6 +1487,23 @@ interface ProjectSessionRowProps {
   /** The row sits under the Shared group header, which already says it: no share icon. */
   inSharedGroup?: boolean;
 }
+
+const NO_CHANGE_REQUESTS: ProjectSessionRowProps['changeRequests'] = [];
+
+/** A row re-renders only when its data changes: the list re-renders on every background read,
+ *  and its callbacks are new each time but read the list's current state (`act` in the list). */
+const ProjectSessionRowMemo = memo(function ProjectSessionRowMemo(props: ProjectSessionRowProps) {
+  return <ProjectSessionRow {...props} />;
+}, (a, b) => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof ProjectSessionRowProps>;
+  for (const key of keys) {
+    const x = a[key];
+    const y = b[key];
+    if (typeof x === 'function' && typeof y === 'function') continue;
+    if (x !== y) return false;
+  }
+  return true;
+});
 
 function ProjectSessionRow({
   session,
@@ -1744,12 +1762,12 @@ function ProjectSessionRow({
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-xs"
               type="button"
               aria-label={t('sessionList.actionsFor', { title: displayTitle })}
               className={cn(
                 SESSION_MENU_TRIGGER_CLASS,
-                'absolute top-1/2 right-1 z-10 -translate-y-1/2',
+                'absolute top-1/2 right-2 z-10 -translate-y-1/2',
                 'bg-(--session-row-surface)',
                 'pointer-events-none opacity-0',
                 'group-hover/session-list:pointer-events-auto group-hover/session-list:opacity-100',

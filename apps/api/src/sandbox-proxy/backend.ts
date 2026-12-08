@@ -4,7 +4,7 @@
  *
  * Both proxy data paths (HTTP forward in forward/ and the WebSocket
  * upstream resolver) used to duplicate this: each loaded the session-sandbox
- * row, resolved the service key, fetched the Daytona preview link, and built
+ * row, resolved the service key, fetched the provider preview link, and built
  * the signed X-Kortix-User-Context header with slightly different code. The
  * HTTP path even queried the *same* row twice per request (ownership gate +
  * forward). This module collapses all of that into one place:
@@ -65,7 +65,7 @@ export interface SandboxRecord {
 }
 
 // ── Caches ───────────────────────────────────────────────────────────────────
-// One cache per distinct cost: the Daytona preview link (a network call, keyed
+// One cache per distinct cost: the provider preview link (a network call, keyed
 // per port) and the service key (cheap, but lets callers skip a row fetch). The
 // row status is intentionally NOT cached — the proxy must see active/stopped
 // transitions immediately so auto-wake and "not ready" responses stay correct.
@@ -143,6 +143,20 @@ const HOST_LABEL_CACHE_MAX = 10_000;
 // A DNS label: at most 63 octets of [a-z0-9-]. Anything else cannot be a sandbox
 // host label, so it never costs a table scan (the TLS-check gate is anonymous).
 const HOST_LABEL_SHAPE = /^[a-z0-9-]{1,63}$/;
+
+/**
+ * The host label of every sandbox a preview can still open: provisioning,
+ * active or stopped (opening a stopped one wakes it). An archived or failed
+ * sandbox serves nothing. The on-demand TLS gate issues preview certificates
+ * for these.
+ */
+export async function listLiveSandboxHostLabels(): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ label: sql<string>`replace(lower(${sessionSandboxes.externalId}), '_', '-')` })
+    .from(sessionSandboxes)
+    .where(sql`${sessionSandboxes.externalId} is not null and ${sessionSandboxes.status} in ('provisioning', 'active', 'stopped')`);
+  return rows.map((row) => row.label);
+}
 
 export async function resolveExternalIdFromHostLabel(label: string): Promise<string | null> {
   const key = label.toLowerCase();
@@ -268,10 +282,10 @@ export async function resolveServiceKey(sandboxId: string): Promise<string | nul
 }
 
 // ── Preview link (provider-resolved upstream, cached per port) ────────────────
-// Delegates to the sandbox's provider — NOT hardcoded to Daytona. The proxy is
-// provider-agnostic: a Platinum sandbox resolves to its edge URL, Daytona to a
-// preview link. (This is the fix for the 502/503 every non-Daytona sandbox hit
-// through `/v1/p/`.)
+// Delegates to the sandbox's provider — NOT hardcoded to one. The proxy is
+// provider-agnostic: a Platinum sandbox resolves to its edge URL. (This was
+// the fix for the 502/503 every non-Daytona sandbox hit through `/v1/p/`
+// when the proxy was hardcoded to Daytona, since removed.)
 
 export async function resolveSandboxIngress(
   // An App machine has no session row, so it passes the two fields used.
@@ -341,8 +355,8 @@ export function invalidatePreviewLink(sandboxId: string, port: number): void {
 
 /**
  * Build the auth/identity headers every upstream sandbox call needs:
- *   - Daytona preview-warning bypass + CORS-disable flags
- *   - the per-link Daytona preview token (when present)
+ *   - the provider's preview-warning bypass + CORS-disable flags
+ *   - the per-link provider preview token (when present)
  *   - Authorization: Bearer <service key> (replaces the user's JWT)
  *   - a signed X-Kortix-User-Context so the daemon can enforce per-user ACLs
  *     without calling back to the API (only when we have both a real user and
@@ -353,13 +367,17 @@ export async function buildSandboxUpstreamHeaders(opts: {
   userId: string;
   serviceKey: string | null;
   providerHeaders?: Record<string, string>;
+  /** The caller is a browser session at `aal2` (a preview cookie's or ticket's
+   *  claim): only then may the signed context name a `platform_admin`. Absent =
+   *  read from the current request (`requestAdminMfaVerified`). */
+  adminMfaVerified?: boolean;
 }): Promise<Record<string, string>> {
   const { sandboxId, userId, serviceKey, providerHeaders } = opts;
   const headers: Record<string, string> = { ...providerHeaders };
   if (serviceKey) headers['Authorization'] = `Bearer ${serviceKey}`;
 
   if (userId && serviceKey) {
-    const payload = await resolvePreviewUserContext(sandboxId, userId);
+    const payload = await resolvePreviewUserContext(sandboxId, userId, opts.adminMfaVerified);
     if (payload) {
       headers[KORTIX_USER_CONTEXT_HEADER] = encodeKortixUserContext(payload, serviceKey);
     }

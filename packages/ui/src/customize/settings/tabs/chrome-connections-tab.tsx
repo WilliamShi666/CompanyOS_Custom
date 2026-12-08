@@ -5,6 +5,7 @@ import { useChromeConnections, useDeleteChromeConnection, useUpdateChromeConnect
 import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
+import { Alert, AlertActions, AlertDescription } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { InlineMeta } from '../../../primitives/inline-meta';
@@ -119,27 +120,32 @@ export function ChromeConnectionsTab() {
   );
 }
 
-/** No browser yet: the steps stand inline, the one action is in the header. */
+/**
+ * No browser yet. In a browser that runs the extension the steps stand inline
+ * and the one action is in the header. In any other browser (or the desktop
+ * app) the page says so first, with the link to carry over.
+ */
 function ChromeEmptyTab() {
+  const t = useTranslations('chrome');
   const state = useChromeConnect();
+  const unsupported = state.environment === 'unsupported';
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <SettingsTabHeader
-        tab="chrome"
-        action={
-          state.environment === 'unsupported' ? (
-            <ChromeCopyLink />
-          ) : (
-            <ChromeInstallActions state={state} />
-          )
-        }
-      />
-      <div className="space-y-4">
-        <ChromeMock className="mx-auto max-w-md" />
+      <SettingsTabHeader tab="chrome" action={unsupported ? undefined : <ChromeInstallActions state={state} />} />
+      {unsupported ? (
+        <Alert>
+          <AlertDescription>{t('unsupported')}</AlertDescription>
+          <AlertActions>
+            <ChromeCopyLink variant="outline" />
+          </AlertActions>
+        </Alert>
+      ) : null}
+      <ChromeMock />
+      {unsupported ? null : (
         <div className="bg-popover flex flex-col gap-5 rounded-md border px-4 py-5">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
-      </div>
+      )}
     </div>
   );
 }

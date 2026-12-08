@@ -4,8 +4,11 @@
  * the browser state; everything here is a value in, a value out.
  */
 
-/** Bars in the live level meter, newest on the right. */
-export const DICTATION_BARS = 24;
+/**
+ * Bars of history in the live level meter, newest on the right. The meter
+ * spans the composer's width at 4 px a bar, so 400 bars fill a 1600 px card.
+ */
+export const DICTATION_BARS = 400;
 
 /**
  * The containers a browser may record, best first. Chrome, Edge, Firefox and
@@ -43,12 +46,6 @@ export function levelFromRms(rms: number): number {
 export function pushLevel(history: readonly number[], level: number, bars = DICTATION_BARS): number[] {
   const next = [...history, level];
   return next.length > bars ? next.slice(next.length - bars) : next;
-}
-
-/** `m:ss` for the recording timer: `0:07`, `1:05`, `10:00`. */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /**

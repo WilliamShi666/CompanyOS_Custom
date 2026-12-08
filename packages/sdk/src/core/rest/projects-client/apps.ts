@@ -6,8 +6,18 @@ import { appendQuery } from '../../http/url';
 import { unwrap } from './shared';
 import { appsPath, appPath } from './apps-paths';
 
-/** Platinum is the reference App host. Daytona is a legacy fallback. */
-export type AppHostingProvider = 'platinum' | 'daytona';
+/**
+ * The App host. Platinum is the only host. `'daytona'` stays in the union
+ * because an App deployed before the removal can still report it.
+ */
+export type AppHostingProvider =
+  | 'platinum'
+  /**
+   * @deprecated Daytona was removed (2026-12-06). The API refuses it as a
+   * deploy input and returns it only on historical Apps. Use `'platinum'`.
+   * Kept permanently.
+   */
+  | 'daytona';
 export type AppDesiredState = 'running' | 'stopped';
 export type AppAccessMode = 'private' | 'project' | 'restricted' | 'public' | 'password';
 export type AppArtifactKind = 'archive' | 'oci_image';
@@ -24,6 +34,7 @@ export type AppSourceKind = 'static' | 'bundle' | 'dockerfile' | 'oci_image';
  * - `sleep`: a server that stops when idle (`start` / `stop`).
  * - `static`: served from storage, no runtime.
  * - `member_tokens`: Kortix sign-in tokens for the App ({@link createAppToken}).
+ * - `custom_domains`: answers on domains its owner connects (`listAppDomains`).
  */
 export type AppCapability =
   | 'deployments'
@@ -36,7 +47,8 @@ export type AppCapability =
   | 'scale'
   | 'exec'
   | 'volumes'
-  | 'snapshots';
+  | 'snapshots'
+  | 'custom_domains';
 
 /* ─── The release config (kortix.yaml `apps.<name>`) ─── */
 
@@ -156,12 +168,26 @@ export interface App {
   /** Where the App is reached: its Kortix host, or `external_url` for an external App. */
   url: string;
   /**
+   * The App's icon: the image its own browser tab shows. A static App's is the
+   * file its `index.html` links as `rel="icon"`, else its `favicon.ico`, served
+   * by a signed URL valid for at least 24 h; an external App's is its site's
+   * own icon. Load it with a plain `<img src>`: it needs no bearer token. Null:
+   * a server App, or an App with no icon. Optional for wire compatibility.
+   */
+  icon_url?: string | null;
+  /**
    * Set: the App is hosted elsewhere at this https URL. Kortix lists and frames
    * it and never deploys it. Its `capabilities` are `['preview']` when the site
    * allows framing, else `[]` (open it in a new tab). Optional for wire
    * compatibility with a server that predates it.
    */
   external_url?: string | null;
+  /**
+   * The custom domains that serve the App over HTTPS now (`app.acme.com`);
+   * `listAppDomains` lists them all, with their state. Optional for wire
+   * compatibility with a server that predates it.
+   */
+  custom_domains?: string[];
   access_mode: AppAccessMode;
   access_revision: number;
   desired_state: AppDesiredState;
@@ -221,6 +247,13 @@ export interface App {
   labels?: string[];
   /** Where Kortix shows the App. Optional for wire compatibility; absent means the defaults. */
   display?: AppDisplay;
+  /**
+   * The gallery folder the App is filed in (`listArtifactFolders`): the same
+   * folders artifacts use. `null`: the gallery root. Grouping only: it never
+   * changes who may open the App, and it is not in `kortix.yaml`. Optional for
+   * wire compatibility with a server that predates it.
+   */
+  folder_id?: string | null;
   /** Machines per process group; a group not listed runs one. Optional for wire compatibility. */
   scale?: Record<string, number>;
   /** The active release's services and their URLs. Optional for wire compatibility. */
@@ -282,6 +315,12 @@ export interface UpdateAppInput {
   display?: AppDisplay;
   /** Moves an external App to another https URL (`409 app_not_external` for an App Kortix runs). */
   external_url?: string;
+  /**
+   * Files the App in a gallery folder; `null` moves it to the root. Needs
+   * `project.app.write`, like any App update. `404 folder_not_found` for a
+   * folder of another workspace. Alone it does not change `updated_at`.
+   */
+  folder_id?: string | null;
 }
 
 /**

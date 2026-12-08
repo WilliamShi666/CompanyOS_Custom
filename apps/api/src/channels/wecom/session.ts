@@ -483,6 +483,7 @@ export async function handleWeComMessageEvent(
     wecomPort,
     {
       target,
+      senderTrust: 'untrusted',
       keys: {
         followUp: `wecom:${scopeId}:${event.id}`,
         create: `wecom:create:${scopeId}:${event.id}`,

@@ -49,3 +49,26 @@ test('concurrent retry stores one continuation and refuses a changed payload', a
     await removeSeeded([project]);
   }
 });
+
+test('a session deleted during admission rejects the switch under the row lock without writing', async () => {
+  localTestDatabaseUrl();
+  const project = await seedProject('deleted-model-switch');
+  const actor = crypto.randomUUID();
+  const sessionId = await seedSession(project, actor);
+  try {
+    // deleteSession() stamps metadata.deletedAt and leaves the row 'stopped'.
+    await db.update(projectSessions).set({ status: 'stopped', metadata: { deletedAt: new Date().toISOString() } })
+      .where(eq(projectSessions.sessionId, sessionId));
+    expect(await storeSessionModelSwitch({
+      projectId: project.project_id, accountId: project.account_id, sessionId,
+      actorUserId: actor, actorSessionId: null, model: 'kortix/synthetic-model', key: 'deleted',
+    })).toMatchObject({ kind: 'rejected', rejection: { code: 'SESSION_DELETED' } });
+    const [session] = await db.select().from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    expect(session?.metadata?.model).toBeUndefined();
+    expect(await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId))).toHaveLength(0);
+  } finally {
+    await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId));
+    await db.delete(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    await removeSeeded([project]);
+  }
+});

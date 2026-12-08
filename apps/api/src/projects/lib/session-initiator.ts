@@ -29,7 +29,7 @@ export function resolveRootSessionInitiator(input: {
   const source = typeof input.source === 'string' ? input.source : '';
   if (source.startsWith('trigger:')) return { type: 'trigger', id: input.triggerSlug || null };
   if (source.startsWith('system:')) return { type: 'system', id: source };
-  // Email, Telegram, Discord, Feishu, DingTalk and WeCom senders are never Kortix identities:
+  // Email, Telegram, Discord, Feishu, DingTalk, WeCom and phone senders are never Kortix identities:
   // the actor is the account-owner stand-in, not the person who started the run.
   if (
     source === 'email' ||
@@ -37,7 +37,8 @@ export function resolveRootSessionInitiator(input: {
     source === 'discord' ||
     source === 'feishu' ||
     source === 'dingtalk' ||
-    source === 'wecom'
+    source === 'wecom' ||
+    source === 'phone'
   ) {
     return { type: 'channel', id: source };
   }
@@ -59,6 +60,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   feishu: 'Feishu',
   dingtalk: 'DingTalk',
   wecom: 'WeCom',
+  phone: 'Phone',
 };
 
 /** The display name of a session's starter. `identityName` resolves a member

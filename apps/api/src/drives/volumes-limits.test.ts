@@ -9,7 +9,10 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from 'bun:test';
 type Scripted = { status: number; body: Record<string, unknown>; headers?: Record<string, string> };
 let script: Scripted[] = [];
 let calls = 0;
+// Spread the real module: a hand-listed stub loses every export added later.
+const realPlatinum = await import('../shared/platinum');
 mock.module('../shared/platinum', () => ({
+  ...realPlatinum,
   isPlatinumConfigured: () => true,
   platinumRegionControlPlane: () => null,
   platinumFetch: async () => {

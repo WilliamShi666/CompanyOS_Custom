@@ -7,7 +7,6 @@ import type {
   SandboxProviderCapabilities,
 } from './contract';
 import { classifyCnE2bProxyResponseStateless, CnE2bProvider } from './cn-e2b';
-import { classifyDaytonaProxyResponse, DaytonaProvider } from './daytona';
 import { classifyPlatinumProxyResponse, PlatinumProvider } from './platinum';
 
 export * from './contract';
@@ -15,8 +14,8 @@ export * from './contract';
 const providers = new Map<ProviderName, SandboxProvider>();
 
 /**
- * Narrows a stored provider string (the DB enum still holds `e2b`) to a live
- * provider name. A legacy `e2b` row returns false: E2B support is discontinued.
+ * Narrows a stored provider string (the DB enum still holds `daytona` and
+ * `e2b`) to a live provider name. A row on a removed provider returns false.
  */
 export function isProviderName(name: string): name is ProviderName {
   return (KNOWN_PROVIDERS as readonly string[]).includes(name);
@@ -34,13 +33,6 @@ export function getProvider(name: ProviderName): SandboxProvider {
         throw new Error('Platinum provider requires PLATINUM_API_KEY to be set.');
       }
       provider = new PlatinumProvider();
-      break;
-    case 'daytona':
-      // Legacy fallback provider: removal scheduled, kept for existing sessions.
-      if (!config.DAYTONA_API_KEY) {
-        throw new Error('Daytona (legacy fallback) provider requires DAYTONA_API_KEY to be set.');
-      }
-      provider = new DaytonaProvider();
       break;
     case 'cn-e2b':
       if (!config.CN_SANDBOX_API_KEY) {
@@ -62,8 +54,8 @@ export function getProvider(name: ProviderName): SandboxProvider {
  * Best-effort provider resolution for teardown paths. Returns null instead of
  * throwing when the provider cannot be constructed — its API key is unset
  * (the provider is disabled on this deployment) or the name is not a known
- * provider (a legacy runtime deployed on a provider this box has since retired,
- * such as a stored `e2b` row: E2B support is discontinued).
+ * provider (a legacy runtime deployed on a provider this API has since removed,
+ * such as a stored `daytona` or `e2b` row).
  *
  * Teardown code (App delete, stop, idle-reap, deploy supersede) must never fail
  * because a long-gone sandbox lived on a provider we can no longer reach: the
@@ -91,7 +83,6 @@ export function providerCapabilities(name: string): SandboxProviderCapabilities 
 export function isProviderNotRunningError(name: string, err: unknown): boolean {
   const provider = tryGetProvider(name);
   if (provider?.isNotRunningError) return provider.isNotRunningError(err);
-  if (name === 'daytona') return isPlatinumNotRunningVerdict(err);
   if (name === 'platinum') return isPlatinumNotRunningVerdict(err);
   return false;
 }
@@ -110,7 +101,6 @@ export async function classifyProviderProxyResponse(
     return provider.classifyProxyResponse(res, ctx);
   }
   if (name === 'platinum') return classifyPlatinumProxyResponse(res);
-  if (name === 'daytona') return classifyDaytonaProxyResponse(res);
   if (name === 'cn-e2b') return classifyCnE2bProxyResponseStateless(res);
   return null;
 }

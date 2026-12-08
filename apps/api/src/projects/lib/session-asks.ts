@@ -41,10 +41,9 @@ const MAX_SURFACE_DEPTH = 8;
 export type AskKind = 'question' | 'permission' | 'approval' | 'access';
 
 /** One open ask, as Review, the session and the "Needs you" state read it. */
-export interface SessionAsk {
+interface AskEnvelope {
   /** `<kind>:<row id>`: the id `POST /asks/:askId/answer` takes. */
   id: string;
-  kind: AskKind;
   /** The session whose call asked (a hidden worker, or the session itself). */
   session_id: string;
   /** The session a person opens for it. */
@@ -57,13 +56,16 @@ export interface SessionAsk {
   title: string;
   asked_at: string;
   expires_at: string | null;
-  question?: { questions: unknown };
-  permission?: { tool: string; permission: string; patterns: string[]; args: unknown };
-  /** A connector call that waits for approval; it is decided over `/approvals/:executionId`. */
-  approval?: { action: string };
-  /** Connectors and secrets My Kortix asks to hand a colleague; decided with `{ decision: 'allow' | 'deny' }`. */
-  access?: { colleague: string; connectors: string[]; secrets: string[] };
 }
+
+export type SessionAsk = AskEnvelope & (
+  | { kind: 'question'; question: { questions: unknown } }
+  | { kind: 'permission'; permission: { tool: string; permission: string; patterns: string[]; args: unknown } }
+  /** A connector call that waits for approval; it is decided over `/approvals/:executionId`. */
+  | { kind: 'approval'; approval: { action: string } }
+  /** Connectors and secrets My Kortix asks to hand a colleague; decided with `{ decision: 'allow' | 'deny' }`. */
+  | { kind: 'access'; access: { colleague: string; connectors: string[]; secrets: string[] } }
+);
 
 /** The session row fields the ask policy reads. */
 export interface AskSessionFacts {
@@ -231,7 +233,7 @@ export async function listOpenAsks(input: {
   }
 
   const asks: SessionAsk[] = [
-    ...questions.map((q): SessionAsk => ({
+    ...questions.map((q): Extract<SessionAsk, { kind: 'question' }> => ({
       id: `question:${q.id}`,
       kind: 'question',
       session_id: q.sessionId,
@@ -243,7 +245,7 @@ export async function listOpenAsks(input: {
       expires_at: q.expiresAt,
       question: { questions: q.questions },
     })),
-    ...permissions.map((p): SessionAsk => ({
+    ...permissions.map((p): Extract<SessionAsk, { kind: 'permission' }> => ({
       id: `permission:${p.id}`,
       kind: 'permission',
       session_id: p.sessionId,
@@ -257,7 +259,7 @@ export async function listOpenAsks(input: {
     })),
     ...approvals
       .filter((a) => !!a.sessionId)
-      .map((a): SessionAsk => ({
+      .map((a): Extract<SessionAsk, { kind: 'approval' }> => ({
         id: `approval:${a.callId}`,
         kind: 'approval',
         session_id: a.sessionId!,
@@ -269,7 +271,7 @@ export async function listOpenAsks(input: {
         expires_at: a.expiresAt ? toIso(a.expiresAt) : null,
         approval: { action: a.action },
       })),
-    ...colleagueAccess.map((a): SessionAsk => ({
+    ...colleagueAccess.map((a): Extract<SessionAsk, { kind: 'access' }> => ({
       id: `access:${a.id}`,
       kind: 'access',
       session_id: a.sessionId,

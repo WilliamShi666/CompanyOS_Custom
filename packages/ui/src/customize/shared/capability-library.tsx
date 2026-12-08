@@ -441,7 +441,7 @@ function useSkillManagement(projectId: string, on: boolean) {
       <NewEntityMenu
         label={tI18nComplete('text18fdd549b2ed')}
         pending={configure.pending}
-        onChat={() => configure.start(newConfigPrompt('skill'))}
+        onChat={() => configure.compose(newConfigPrompt('skill'))}
         manual={{
           label: tI18nComplete.raw('texta38668224f1a'),
           description: tI18nComplete.raw('textedac6130dac7'),
@@ -451,6 +451,7 @@ function useSkillManagement(projectId: string, on: boolean) {
     ) : undefined,
     modals: (
       <>
+        {configure.composer}
         <EntityDetailModal
           projectId={projectId}
           entity={detail.record}

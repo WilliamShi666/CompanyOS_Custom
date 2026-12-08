@@ -90,7 +90,7 @@ function messageText(message: LogRecord): string {
  * answer (`kortix.session/2`). A sub-agent thread's report is not the
  * session's answer.
  */
-function lastAnswer(log: unknown): string {
+export function lastAnswer(log: unknown): string {
   const threads = records((log as LogRecord | null)?.threads)
   const root = threads.find((thread) => !thread.parent_thread_id) ?? threads[0]
   const messages = records(root?.messages)

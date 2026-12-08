@@ -155,7 +155,7 @@ function ReminderListRow({
         // Starts under the name: the row's px-3, the 20px clock slot, gap-3.
         <div className="space-y-3 pr-3 pb-3 pl-11">
           {reminder.name ? (
-            <p className="text-muted-foreground text-xs text-pretty whitespace-pre-line">{reminder.prompt}</p>
+            <p className="text-muted-foreground text-xs text-pretty wrap-break-word whitespace-pre-line">{reminder.prompt}</p>
           ) : null}
           <ReminderFacts reminder={reminder} now={now} />
           <ReminderActions reminder={reminder} controls={controls} manageHref={manageHref} className="-ml-1.5" />

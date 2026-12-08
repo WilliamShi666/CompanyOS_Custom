@@ -26,6 +26,9 @@ export function registerSecretSyncRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/secrets/sync',
+      operationId: 'secrets.sync',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SECRET_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Re-push project secrets to active sandboxes',
       ...auth,
@@ -57,7 +60,7 @@ export function registerSecretSyncRoutes(): void {
         ...errors(403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);

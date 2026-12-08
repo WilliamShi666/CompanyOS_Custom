@@ -17,7 +17,7 @@ import { useTranslations } from '../../i18n';
  * gives for free.
  */
 
-import { DotsThreeIcon } from '@phosphor-icons/react';
+import { DotsThreeIcon, InfoIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../primitives/button';
@@ -37,7 +37,10 @@ export function SessionTurnMeta({
   cost,
   served,
   className,
+  icon = 'dots',
 }: {
+  /** `info` beside another ⋯ (a channel thread's More menu), so two buttons never share a glyph. */
+  icon?: 'dots' | 'info';
   endedAt: number | null;
   durationMs: number | null;
   cost: TurnCostInfo | null | undefined;
@@ -85,7 +88,7 @@ export function SessionTurnMeta({
           data-testid="session-turn-meta-trigger"
           className={cn(className)}
         >
-          <DotsThreeIcon weight="bold" className="text-foreground/70 size-5" />
+          {icon === 'info' ? <InfoIcon className="size-4" /> : <DotsThreeIcon weight="bold" className="text-foreground/70 size-5" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent

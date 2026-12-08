@@ -88,7 +88,7 @@ import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
 
 import { SourceTrustBadge, type SourceTrust } from '../cn/source-trust-badge';
-import { connectorRunsOver, connectorTone } from './connector-status';
+import { connectorTone } from './connector-status';
 import { ProviderInfo, providerName } from './provider-info';
 import { ConnectorStatusBadge } from './status-badge';
 
@@ -200,7 +200,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
   // user picks another under "Ways to connect".
   const [toolsWay, setToolsWay] = useState<string | null>(null);
   const [allTools, setAllTools] = useState(false);
-  const { appQuery, resolved, managed, detail, provider } = useAppData(projectId, app, locale);
+  const { appQuery, resolved, managed, detail } = useAppData(projectId, app, locale);
   const plazaSecretName = plazaSharedSecretName(resolved?.plazaGroup);
   const workspaceSecretsQuery = useQuery({
     queryKey: ['workspace-secrets', projectId],
@@ -461,13 +461,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
   // The Provider cell follows the primary way to connect: the app itself for
   // its API/MCP server, the partner for a managed way.
   const managedBy =
-    primary?.kind === 'composio'
-      ? 'Composio'
-      : primary?.kind === 'kortix'
-        ? 'Kortix'
-        : primary?.kind === 'pipedream'
-          ? connectorRunsOver(provider)
-          : null;
+    primary?.kind === 'composio' ? 'Composio' : primary?.kind === 'kortix' ? 'Kortix' : null;
   if (primary)
     infoCells.push({
       key: 'provider',
@@ -476,8 +470,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       value: providerName(resolved.name, managedBy),
     });
   if (managed) {
-    const signIn = managedSignIn(managed.authType);
-    if (signIn) infoCells.push({ key: 'auth', label: t('infoSignsInWith'), value: t(signIn) });
+    infoCells.push({ key: 'auth', label: t('infoSignsInWith'), value: t(managedSignIn(managed.authType)) });
     const category = managed.categories[0];
     if (category)
       infoCells.push({
@@ -485,8 +478,6 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
         label: t('infoCategory'),
         value: readableCategory(category),
       });
-    if (managed.hasTriggers)
-      infoCells.push({ key: 'events', label: t('infoAppEvents'), value: t('infoAppEventsYes') });
   }
   if (primary?.kind)
     infoCells.push({ key: 'runs', label: t('infoRunsOver'), value: wayKindLabel(primary.kind) });
@@ -803,11 +794,8 @@ function groupAppTools<T extends { name: string; description?: string | null; ri
 }
 
 /** The managed catalogue's `authType` as a `connectorPages` key. */
-function managedSignIn(authType: string | null): 'authOAuth' | 'authApiKey' | 'authNone' | null {
-  if (authType === 'oauth') return 'authOAuth';
-  if (authType === 'keys') return 'authApiKey';
-  if (authType === 'none') return 'authNone';
-  return null;
+function managedSignIn(authType: 'oauth' | 'none'): 'authOAuth' | 'authNone' {
+  return authType === 'oauth' ? 'authOAuth' : 'authNone';
 }
 
 /** A catalogue category key as words: `images-&-design` → `Images & design`. */
@@ -818,7 +806,6 @@ function readableCategory(key: string): string {
 
 function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation>, locale: string) {
   const connectStatus = useConnectProviderStatus(true);
-  const provider = connectStatus.provider ?? 'composio';
   // Same key as the install hook: one fetch.
   const discoverId = app?.id ?? null;
   const discoverQuery = useQuery({
@@ -827,15 +814,14 @@ function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation
     enabled: discoverId !== null,
     staleTime: 15 * 60_000,
   });
-  // The managed (Composio) twin found by name: it adds the sign-in, category
-  // and app-event facts, and is a way to connect when the record lists none.
+  // The managed (Composio) twin found by name: it adds the sign-in and
+  // category facts, and is a way to connect when the record lists none.
   const twinName = discoverQuery.data?.item.name ?? null;
   const managedTwinQuery = useQuery({
-    queryKey: ['easy-connect-twin', projectId, provider, twinName],
+    queryKey: ['easy-connect-twin', projectId, twinName],
     queryFn: async () => {
       const page = await listConnectCatalogPage({
         projectId,
-        provider,
         q: twinName ?? '',
         limit: 10,
       });
@@ -861,7 +847,7 @@ function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation
       ? {
           key: `managed:${managed.slug}`,
           label: managed.name,
-          kind: (provider === 'pipedream' ? 'pipedream' : 'composio') as WayKind,
+          kind: 'composio' as WayKind,
           target: easyConnectInstallTarget(managed),
           oneClick: true,
           recommended: false,
@@ -946,5 +932,5 @@ function useAppData(projectId: string, app: ReturnType<typeof appRefFromLocation
       }
     : null;
 
-  return { appQuery, resolved, managed, detail, provider };
+  return { appQuery, resolved, managed, detail };
 }

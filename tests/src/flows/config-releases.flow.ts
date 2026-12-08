@@ -1407,8 +1407,11 @@ flow(
         if (r.status !== 200) throw new Error(`expected 200, got ${r.status}`);
         const d = r.body as Descriptor;
         if (d.agent_repoint !== null) throw new Error(`agent_repoint still set: ${JSON.stringify(d.agent_repoint)}`);
+        // Repository access follows the session's CURRENT agent grant
+        // (session-repository-access.ts). kortix's grant allows the
+        // repository, so this release compiles the full agent set.
         const agents = runnableAgents(d.compiled_governance);
-        if (agents.join(',') !== 'kortix') throw new Error(`compiled ${agents.join(',')}`);
+        if (!agents.includes('kortix')) throw new Error(`compiled ${agents.join(',')}, expected kortix among them`);
         if ((await auditRowsAfterFlush(dropped.sessionId)).length !== 1)
           throw new Error('a second audit row was written');
       });
@@ -2642,6 +2645,93 @@ harnessFlow(
         if (r.body.stale !== false || r.body.release?.fallback_reason !== null) {
           throw new Error(`config state ${JSON.stringify({ stale: r.body.stale, release: r.body.release })}`);
         }
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  },
+);
+
+// ── CFG-17 — repository access follows the agent's current grant ───────────
+flow(
+  'CFG-17',
+  {
+    domain: 'config-releases',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [MINT, DESCRIPTOR, ...GIT_PROXY],
+  },
+  async (ctx) => {
+    const fixture = await setup(ctx);
+    const stored = async (sessionId: string) =>
+      (
+        await fixture.db.query(
+          `SELECT metadata->'repository_access' AS access, metadata->>'workspace_mode' AS mode
+             FROM kortix.project_sessions WHERE session_id = $1`,
+          [sessionId],
+        )
+      ).rows[0] as { access: boolean | null; mode: string | null } | undefined;
+    const expectStored = async (sessionId: string, access: boolean) => {
+      const row = await stored(sessionId);
+      const mode = access ? 'branch' : 'runtime';
+      if (row?.access !== access || row?.mode !== mode) {
+        throw new Error(`expected repository_access ${access} / ${mode}, stored ${JSON.stringify(row)}`);
+      }
+    };
+    const expectFull = (d: Descriptor) => {
+      if (!d.archive || !d.files || d.reason !== null) {
+        throw new Error(`expected the full release, got ${JSON.stringify({ archive: d.archive, files: d.files?.length, reason: d.reason })}`);
+      }
+    };
+    const expectWithheld = (d: Descriptor) => {
+      if (d.archive !== null || d.files !== null || d.reason !== 'repository access withheld') {
+        throw new Error(`expected a governance-only release, got ${JSON.stringify({ archive: d.archive, files: d.files?.length, reason: d.reason })}`);
+      }
+    };
+    const box = async (session: SessionToken) => {
+      const r = await fixture.descriptor(session.secret, session.sessionId);
+      if (r.status !== 200) throw new Error(`descriptor: expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+      return r.body as Descriptor;
+    };
+    try {
+      await ctx.step('a session stored without repository access whose agent now holds workspace.gitops.read gets the full release at its next descriptor request, and the session row stores the access', async () => {
+        const session = await fixture.mint({ repositoryAccess: false, agentName: 'kortix' });
+        expectFull(await box(session));
+        await expectStored(session.sessionId, true);
+      });
+
+      const reviewer = await fixture.mint({ agentName: 'reviewer' });
+      await ctx.step('a session stored with repository access whose agent holds no repository grant gets governance only, and the session row stores the refusal', async () => {
+        expectWithheld(await box(reviewer));
+        await expectStored(reviewer.sessionId, false);
+      });
+
+      await ctx.step('a commit grants the reviewer workspace.gitops.read: the SAME session gets the full release, with no new session', async () => {
+        await fixture.commit(
+          { 'kortix.yaml': MANIFEST.replace("    skills: none\n", '    kortix_permissions: [workspace.gitops.read]\n    skills: none\n') },
+          'grant the reviewer the repository',
+        );
+        expectFull(await box(reviewer));
+        await expectStored(reviewer.sessionId, true);
+      });
+
+      await ctx.step('a commit takes the grant back: the same session is withheld again', async () => {
+        await fixture.commit({ 'kortix.yaml': MANIFEST }, 'take the repository grant back');
+        expectWithheld(await box(reviewer));
+        await expectStored(reviewer.sessionId, false);
+      });
+
+      await ctx.step("the owner's read of the descriptor decides nothing: the stored value stays", async () => {
+        const session = await fixture.mint({ repositoryAccess: false, agentName: 'kortix' });
+        (await ctx.client
+          .as(ctx.P.OWNER)
+          .post('/v1/projects/:projectId/sessions/:sessionId/config-release', {}, {
+            params: { projectId: fixture.projectId, sessionId: session.sessionId },
+          }))
+          .status(200);
+        // The row the fixture wrote, untouched: an owner read writes nothing.
+        const row = await stored(session.sessionId);
+        if (row?.access !== false || row?.mode !== 'none') throw new Error(`the owner read changed the row: ${JSON.stringify(row)}`);
       });
     } finally {
       await fixture.cleanup();

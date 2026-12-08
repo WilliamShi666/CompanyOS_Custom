@@ -87,7 +87,9 @@ export type WebNotificationType =
   | 'automation_recovered'
   | 'capture_device_down'
   | 'capture_device_recovered'
-  | 'mention';
+  | 'mention'
+  | 'channel_failed'
+  | 'channel_recovered';
 
 export interface WebNotificationPayload {
   /** Which category this notification belongs to */
@@ -147,6 +149,8 @@ const TYPE_TO_KIND: Record<WebNotificationType, InboxNotificationKind> = {
   capture_device_down: 'capture_device_down',
   capture_device_recovered: 'capture_device_recovered',
   mention: 'mention',
+  channel_failed: 'channel_failed',
+  channel_recovered: 'channel_recovered',
 };
 
 /**
@@ -179,6 +183,8 @@ const TYPE_TO_SOUND: Record<WebNotificationType, SoundEvent> = {
   capture_device_down: 'error',
   capture_device_recovered: 'completion',
   mention: 'notification',
+  channel_failed: 'error',
+  channel_recovered: 'completion',
 };
 
 // ============================================================================
@@ -578,6 +584,8 @@ const NOTIFICATION_TOAST_VARIANT: Record<WebNotificationType, 'success' | 'error
   capture_device_down: 'error',
   capture_device_recovered: 'success',
   mention: 'info',
+  channel_failed: 'error',
+  channel_recovered: 'success',
 };
 
 /** Open what the notification is about: its session, or its `href`. */

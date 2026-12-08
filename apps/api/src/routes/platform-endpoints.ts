@@ -9,6 +9,7 @@ import {
   DEFAULT_MAINTENANCE,
   MaintenanceSchema,
   maintenanceSetting,
+  readMaintenance,
   type MaintenanceConfigValue,
 } from '../platform/services/maintenance-setting';
 // Statically imported (NOT await import() in the handlers): on a long-running
@@ -24,7 +25,7 @@ import { hasDatabase } from '../shared/db';
 // (maintenance banner, user-roles) must never sit behind a dynamic import.
 import { computeEtag, etagMatches } from '../shared/http-cache';
 import { readJsonObject } from '../shared/http-body';
-import { getPlatformRole } from '../shared/platform-roles';
+import { adminMfaRequiredError, platformAdminStanding } from '../middleware/require-admin';
 import { createDemoRequestRateLimitMiddleware } from '../middleware/rate-limit';
 
 export function registerPlatformEndpoints(app: OpenAPIHono) {
@@ -34,6 +35,9 @@ app.openapi(
   createRoute({
     method: 'get',
     path: '/v1/system/status',
+    operationId: 'system.status.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['system'],
     summary: 'Maintenance / technical-issue banner status',
     responses: {
@@ -61,6 +65,9 @@ app.openapi(
   createRoute({
     method: 'get',
     path: '/v1/system/maintenance',
+    operationId: 'system.maintenance.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['system'],
     summary: 'Read the maintenance config (public — banner + maintenance page)',
     responses: { 200: json(MaintenanceSchema, 'Maintenance config') },
@@ -73,7 +80,7 @@ app.openapi(
   // a long `stale-while-revalidate` (which would let a flip keep serving the
   // OLD state for minutes) stays deliberately out.
   async (c: any) => {
-    const payload = maintenanceSetting.read();
+    const payload = readMaintenance();
     const etag = computeEtag(payload);
     c.header('Cache-Control', 'public, max-age=5, must-revalidate');
     c.header('ETag', etag);
@@ -86,6 +93,9 @@ app.openapi(
   createRoute({
     method: 'put',
     path: '/v1/system/maintenance',
+    operationId: 'system.maintenance.set',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['system'],
     summary: 'Update the maintenance config (admin only)',
     ...auth,
@@ -99,11 +109,11 @@ app.openapi(
     },
   }),
   async (c: any) => {
-    const userId = c.get('userId') as string;
-    const role = await getPlatformRole(userId);
-    if (role !== 'admin' && role !== 'super_admin') {
+    const standing = await platformAdminStanding(c);
+    if (standing === 'none') {
       return c.json({ error: 'Admin access required' }, 403);
     }
+    if (standing === 'mfa_required') throw adminMfaRequiredError();
     if (!hasDatabase) return c.json({ error: 'Database not configured' }, 503);
     const body = await readJsonObject(c);
     const maintenanceConfig: MaintenanceConfigValue = {
@@ -146,6 +156,9 @@ app.openapi(
   createRoute({
     method: 'post',
     path: '/v1/system/demo-request',
+    operationId: 'system.demo_requests.create',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'human',
     tags: ['system'],
     summary: 'Submit a public demo request or job application (stored, then emails an internal notification)',
     middleware: [createDemoRequestRateLimitMiddleware()] as const,

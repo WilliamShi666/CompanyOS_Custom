@@ -41,6 +41,9 @@ Done when `git branch --show-current` prints the canonical branch inside its wor
 
 - Use the Conventional Commits subject style that `git log` shows:
   `fix(sandbox): …`, `feat(web): …`, `refactor(api): …`, `docs(repo): …`.
+- The repo is public and commit messages stay forever. Say what the code change does and
+  keep the context behind it vague (`AGENTS.md` → "Commit messages and PR text are public
+  forever").
 - `pnpm install` arms `.githooks`. The hooks encrypt staged `.env` files, block plaintext
   secrets, refuse blocked customer terms, and refuse a crash dump or a file over 20 MB. When a
   hook fires, fix the content and commit again. Keep the hooks on every commit (never
@@ -187,6 +190,9 @@ gh pr view <pr> --json body --jq .body | grep -cE '\]\(\./output/'              
 - Self-merge when the change is verified (`AGENTS.md` → "Default delivery", rule 5): the
   local checks passed and the PR is mergeable. Do not wait for the user's approval, and do
   not wait for a CI check: none runs. `gh pr merge <pr> --squash`.
+- The PR title becomes the commit message on `dev`, and the title and body stay public
+  forever. Read both once more before the merge: no customer data, no confidential context (`AGENTS.md`
+  → "Commit messages and PR text are public forever").
 - Right before the merge, run `scripts/check-strix-review.sh <pr>`. Strix posts a security
   review about a minute after a PR opens. Exit 2: no finished review yet, so wait and run
   it again. Exit 1: the review lists findings to fix before merging. Fix each one, push,
@@ -195,10 +201,13 @@ gh pr view <pr> --json body --jq .body | grep -cE '\]\(\./output/'              
 - A PR that adds a file under `packages/db/migrations/`: run
   `sh scripts/check-migration-order.sh --pr <pr>` right before `gh pr merge`. It fetches
   `origin/dev` and the PR head, and exits 1 when a new migration sorts at or before dev's
-  newest. The pre-push hook checked against `dev` as it was at your last push; `dev` can
-  have a newer migration by merge time, and `gh pr merge` runs no hook. On exit 1, rename
-  the file to a fresh timestamp, push, and check again. The "Migrations are sequential"
-  job on the push to `dev` is the backstop after the merge, and a missed one stops every
+  newest, or is dated more than 5 minutes ahead of UTC. The pre-push hook checked against
+  `dev` as it was at your last push; `dev` can have a newer migration by merge time, and
+  `gh pr merge` runs no hook. On exit 1, re-date the file from `date -u +%Y%m%d%H%M%S000`,
+  push, and check again. When the message says dev's newest migration is dated ahead of
+  UTC, wait until that time first: never date yours after it. The "Migrations are
+  sequential" job on the push to `dev` is the backstop after the merge: it fails while any
+  migration on `dev` is dated more than 5 minutes ahead, and a missed order stops every
   `migrate-db` on dev.
 - A push to `dev` does not deploy dev and does not run `Tests`. Deploy deliberately:
   `gh workflow run deploy-dev.yml -f surface=changed` (`changed` diffs each surface against

@@ -22,10 +22,18 @@ export const SANDBOX_PORTS = {
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 /**
- * Platinum is the reference provider. Daytona is a legacy fallback whose
- * removal is scheduled. E2B support is discontinued.
+ * The sandbox provider. `'platinum'` and `'cn-e2b'` are supported. `'daytona'`
+ * stays in the union because historical rows and older APIs can still carry it.
  */
-export type SandboxProviderName = 'platinum' | 'daytona';
+export type SandboxProviderName =
+  | 'platinum'
+  | 'cn-e2b'
+  /**
+   * @deprecated Daytona was removed (2026-12-06). The API refuses it as an
+   * input and returns it only on historical rows. Use `'platinum'`. Kept
+   * permanently.
+   */
+  | 'daytona';
 export type ServerTypeOption = string;
 
 export interface SandboxCreateProgress {
@@ -65,4 +73,5 @@ export interface SandboxInfo {
 export interface ProvidersInfo {
   providers: SandboxProviderName[];
   default: SandboxProviderName;
+  capabilities?: Partial<Record<SandboxProviderName, { async: boolean; events: boolean; polling: boolean }>>;
 }

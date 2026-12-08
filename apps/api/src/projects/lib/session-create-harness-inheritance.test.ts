@@ -4,6 +4,7 @@ import * as realEntitlements from '../../billing/services/entitlements';
 import * as realAudit from '../../shared/audit';
 import * as realAgents from '../agents';
 import * as realLauncherRepoAccess from './launcher-repository-access';
+import * as realSessionRepoAccess from './session-repository-access';
 import * as realConnectorBindings from './session-connector-bindings';
 import * as realSessionVisibility from './session-visibility';
 import * as realChildSessionLimit from './child-session-limit';
@@ -88,6 +89,10 @@ mock.module('./launcher-repository-access', () => ({
   ...realLauncherRepoAccess,
   launcherMayReadRepository: async () => false,
 }));
+mock.module('./session-repository-access', () => ({
+  ...realSessionRepoAccess,
+  repositoryAccessFor: async () => false,
+}));
 mock.module('./session-connector-bindings', () => ({
   ...realConnectorBindings,
   parseSessionConnectorBindings: () => ({ ok: true, bindings: undefined }),
@@ -160,6 +165,12 @@ mock.module('../../shared/db', () => ({
     }),
     transaction: async (fn: (tx: unknown) => unknown) =>
       fn({
+        execute: async () => [],
+        select: () => ({
+          from: () => ({
+            where: async () => [],
+          }),
+        }),
         insert: (table: unknown) => ({
           values: (value: Record<string, unknown>) => {
             if (table === projectSessions) inserted = value;

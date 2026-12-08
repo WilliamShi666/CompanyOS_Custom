@@ -2,7 +2,7 @@
  * Production wiring for the connector router — DB-backed ConnectorRouterDeps +
  * GatewayDeps. Access lives on the connector; credentials are split per (connector,
  * user). The pure logic (gateway/share/execute/policy/normalize) is tested; this
- * is the glue to Postgres + the credential store + Pipedream.
+ * is the glue to Postgres + the credential store + Composio.
  */
 import { connectorConnections, connectors, projectSessions } from '@kortix/db';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -19,8 +19,14 @@ import {
 } from '../projects/lib/connection-access';
 import {
   canonicalConnectorAlias,
+  connectorConnectionIsConnected,
   listEntitledConnectorConnections,
 } from '../projects/lib/session-connector-bindings';
+// Namespace imports: suites that stub these modules with an explicit export
+// list would otherwise fail to LINK on a name they omit.
+import * as iamAuthorize from '../iam/authorize';
+import * as serviceAccountsRepo from '../repositories/service-accounts';
+import type { ConnectorAccountAudience, ConnectorAgentReach } from './agent-rules-matrix';
 import { db } from '../shared/db';
 import { completeConnection, connectConnection } from './connection-status';
 import { connectorAttachmentStore } from './attachments';
@@ -58,15 +64,6 @@ import {
   setProjectPoliciesInManifest,
   upsertConnectorInManifest,
 } from './manifest-crud';
-import {
-  finalizePipedreamConnection,
-  finalizePipedreamConnectionAuthorization,
-  pipedreamCatalogPage,
-  pipedreamCatalogSections,
-  pipedreamConfigured,
-  pipedreamConnectUrl,
-  verifyWebhookSig,
-} from './pipedream';
 import type { ConnectorRouterDeps, SessionConnectRequestRow } from './router-contract';
 import {
   connectorCatalogDirectIds,
@@ -99,7 +96,6 @@ import {
   loadComposioAdapter,
   loadComposioConnector,
   loadMcpConnector,
-  loadPipedreamConnector,
   mergeRequestingSession,
   readRequestingSessionId,
   takeRequestingSession,
@@ -134,6 +130,7 @@ export {
   composioConnectedAccountId,
   composioConnectionIsNoAuth,
 } from './db-deps-rows';
+import { assertNoProjectDataBoundary } from '../accounts/data-boundary';
 
 export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   attachmentStore: connectorAttachmentStore,
@@ -156,12 +153,12 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     invalidateProjectMirror(projectId);
     return syncProjectConnectors(projectId, accountId, { force: true });
   },
-  createConnector: async (projectId, accountId, draft) =>
+  createConnector: async (projectId, accountId, draft, _actorUserId, writer) =>
     (await createComputerConnector(projectId, accountId, draft)) ??
-    upsertConnectorInManifest(projectId, accountId, draft as unknown as ConnectorDraft),
-  deleteConnector: async (projectId, slug) =>
+    upsertConnectorInManifest(projectId, accountId, draft as unknown as ConnectorDraft, { writer }),
+  deleteConnector: async (projectId, slug, writer) =>
     (await deleteComputerConnectorProfile(projectId, slug)) ??
-    deleteConnectorFromManifest(projectId, slug),
+    deleteConnectorFromManifest(projectId, slug, writer),
   setConnectorCredential: (projectId, slug, input) =>
     setConnectorCredentialShared(projectId, slug, input),
   setConnectorSecretBinding,
@@ -179,21 +176,21 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     await deleteCredential(row.connectorId, null);
     return { ok: true as const };
   },
-  setCredentialMode: (projectId, accountId, slug, mode) =>
-    setConnectorCredentialModeInManifest(projectId, accountId, slug, mode),
+  setCredentialMode: (projectId, accountId, slug, mode, writer) =>
+    setConnectorCredentialModeInManifest(projectId, accountId, slug, mode, writer),
   // @deprecated The route above it is an inert no-op; kept wired so the manifest
   // writer stays reachable if an operator ever needs it out of band.
-  setAuthorizationStrategy: (projectId, accountId, slug, authorizationStrategy) =>
-    setConnectorAuthorizationStrategyInManifest(projectId, accountId, slug, authorizationStrategy),
-  setSensitive: async (projectId, accountId, slug, sensitive) =>
+  setAuthorizationStrategy: (projectId, accountId, slug, authorizationStrategy, writer) =>
+    setConnectorAuthorizationStrategyInManifest(projectId, accountId, slug, authorizationStrategy, writer),
+  setSensitive: async (projectId, accountId, slug, sensitive, writer) =>
     (await setComputerConnectorSensitive(projectId, accountId, slug, sensitive)) ??
-    setConnectorSensitiveInManifest(projectId, accountId, slug, sensitive),
-  setConnectorName: async (projectId, accountId, slug, name) =>
+    setConnectorSensitiveInManifest(projectId, accountId, slug, sensitive, writer),
+  setConnectorName: async (projectId, accountId, slug, name, writer) =>
     (await setComputerConnectorName(projectId, accountId, slug, name)) ??
-    setConnectorNameInManifest(projectId, accountId, slug, name),
+    setConnectorNameInManifest(projectId, accountId, slug, name, writer),
   getConnectorPolicies,
   getConnectorConfig,
-  setConnectorPolicies: async (projectId, accountId, slug, policies, policySet) =>
+  setConnectorPolicies: async (projectId, accountId, slug, policies, policySet, writer) =>
     policySet
       ? ((await policySetsUnsupportedFor(projectId, slug)) ??
         setConnectorPoliciesInManifest(
@@ -202,6 +199,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
           slug,
           policies as Parameters<typeof setConnectorPoliciesInManifest>[3],
           policySet,
+          writer,
         ))
       : ((await setComputerConnectorPolicies(projectId, accountId, slug, policies)) ??
         setConnectorPoliciesInManifest(
@@ -209,115 +207,23 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
           accountId,
           slug,
           policies as Parameters<typeof setConnectorPoliciesInManifest>[3],
+          null,
+          writer,
         )),
   listConnectorPolicySets,
-  upsertConnectorPolicySet: async (projectId, accountId, slug, name, description, policies) =>
+  upsertConnectorPolicySet: async (projectId, accountId, slug, name, description, policies, writer) =>
     (await policySetsUnsupportedFor(projectId, slug)) ??
-    upsertConnectorPolicySetInManifest(projectId, accountId, slug, name, description, policies),
-  renameConnectorPolicySet: async (projectId, accountId, slug, from, to) =>
+    upsertConnectorPolicySetInManifest(projectId, accountId, slug, name, description, policies, writer),
+  renameConnectorPolicySet: async (projectId, accountId, slug, from, to, writer) =>
     (await policySetsUnsupportedFor(projectId, slug)) ??
-    renameConnectorPolicySetInManifest(projectId, accountId, slug, from, to),
-  deleteConnectorPolicySet: async (projectId, accountId, slug, name) =>
+    renameConnectorPolicySetInManifest(projectId, accountId, slug, from, to, writer),
+  deleteConnectorPolicySet: async (projectId, accountId, slug, name, writer) =>
     (await policySetsUnsupportedFor(projectId, slug)) ??
-    deleteConnectorPolicySetInManifest(projectId, accountId, slug, name),
-  pipedreamConnect: pipedreamConfigured()
-    ? async (projectId, slug, _userId, redirects) => {
-        const conn = await loadPipedreamConnector(projectId, slug);
-        if (!conn) return null;
-        const { connectUrl, token } = await pipedreamConnectUrl(
-          projectId,
-          slug,
-          conn.app,
-          null,
-          redirects,
-        );
-        return { token, app: conn.app, connectUrl };
-      }
-    : undefined,
-  pipedreamFinalize: pipedreamConfigured()
-    ? async (projectId, slug, _userId) => {
-        const conn = await loadPipedreamConnector(projectId, slug);
-        if (!conn) return null;
-        const r = await finalizePipedreamConnection({
-          projectId,
-          slug,
-          app: conn.app,
-          connectorId: conn.connectorId,
-          userId: null,
-        });
-        return { connected: r.connected, accountId: r.accountId };
-      }
-    : undefined,
-  pipedreamWebhook: pipedreamConfigured()
-    ? async (extUserId, sig) => {
-        const rejected = { ok: false, connected: false } as const;
-        if (!verifyWebhookSig(extUserId, sig)) return rejected;
-        bindIntegrationPrincipal('pipedream');
-        const [projectId, slug, identityId] = extUserId.split(':');
-        if (!projectId || !slug) return rejected;
-        const conn = await loadPipedreamConnector(projectId, slug);
-        if (!conn) return rejected;
-        if (identityId) {
-          const [connection] = await db
-            .select({
-              connectionId: connectorConnections.connectionId,
-              ownerType: connectorConnections.ownerType,
-              ownerId: connectorConnections.ownerId,
-            })
-            .from(connectorConnections)
-            .where(
-              and(
-                eq(connectorConnections.connectionId, identityId),
-                eq(connectorConnections.projectId, projectId),
-                eq(connectorConnections.connectorId, conn.connectorId),
-              ),
-            )
-            .limit(1);
-          if (
-            connection &&
-            connectionIsReachable({
-              ownerType: connection.ownerType,
-              ownerId: connection.ownerId,
-              actingUserId: connection.ownerId ?? '',
-              actingPrincipalIsServiceAccount: false,
-              // Finishing this row's own authorization is not a use of it.
-              audience: 'open',
-            })
-          ) {
-            // Propagate `connected` — a finalize that found no account is NOT
-            // an accepted webhook. Swallowing it here is what let every failed
-            // finalize look like a success at the route.
-            const authorized = await finalizePipedreamConnectionAuthorization({
-              projectId,
-              slug,
-              app: conn.app,
-              connectorId: conn.connectorId,
-              connectionId: connection.connectionId,
-              createdBy: null,
-            });
-            return { ok: true, connected: authorized.connected };
-          }
-          return rejected;
-        }
-        const shared = await finalizePipedreamConnection({
-          projectId,
-          slug,
-          app: conn.app,
-          connectorId: conn.connectorId,
-          userId: null,
-        });
-        return { ok: true, connected: shared.connected };
-      }
-    : undefined,
-  listPipedreamApps: pipedreamConfigured() ? (input) => pipedreamCatalogPage(input) : undefined,
-  listPipedreamSections: pipedreamConfigured()
-    ? (input) => pipedreamCatalogSections(input)
-    : undefined,
+    deleteConnectorPolicySetInManifest(projectId, accountId, slug, name, writer),
   connectStatus: async () => {
     const composio = await loadComposioAdapter();
     const providers = [
       ...(composio?.composioConfigured?.() ? ['composio'] : []),
-      ...(pipedreamConfigured() ? ['pipedream'] : []),
     ];
     return { configured: providers.length > 0, provider: providers[0] ?? null, providers };
   },
@@ -326,10 +232,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     if (composio?.composioConfigured?.() && composio.composioCatalogPage) {
       return composio.composioCatalogPage({ projectId, ...input });
     }
-    // `/connect/toolkits` is the Composio surface. Never turn an unavailable
-    // Composio deployment into an implicit Pipedream request. The legacy
-    // Pipedream catalogue has explicit `/pipedream/apps` routes for deliberate
-    // rollback use.
+    // `/connect/toolkits` is the Composio surface.
     return null;
   },
   listConnectSections: async (_projectId, input) => {
@@ -337,7 +240,6 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     if (composio?.composioConfigured?.() && composio.composioCatalogSections) {
       return composio.composioCatalogSections(input);
     }
-    // Same rule as `/connect/toolkits`: no silent Pipedream fallback.
     return null;
   },
   listSessionConnectRequests: async (projectId, sessionId, userId) => {
@@ -418,7 +320,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     // account, and an account whose sign-in did not finish is listed so the
     // person finishes it instead of adding a second one.
     const [connectorRow] = await db
-      .select({ providerType: connectors.providerType, config: connectors.config })
+      .select({ providerType: connectors.providerType, config: connectors.config, authSecret: connectors.authSecret })
       .from(connectors)
       .where(eq(connectors.connectorId, entitled[0]!.connectorId))
       .limit(1);
@@ -434,7 +336,12 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         status: connection.status,
         is_default: connection.isDefault,
         metadata: connection.metadata,
-        authorized: connectionSignedIn(connection.metadata, credentialed.has(connection.connectionId)),
+        // A shared account that runs on the key bound to the connector
+        // (`kortix connectors secret`) holds no credential row of its own, yet
+        // it is a real account, not the empty placeholder slot.
+        authorized:
+          connectionSignedIn(connection.metadata, credentialed.has(connection.connectionId)) ||
+          (Boolean(connectorRow?.authSecret) && connection.ownerType === 'project' && connection.connected === true),
       } satisfies Connection,
     }));
     const slot = connectorRow
@@ -467,13 +374,12 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     if (!eligibility.ok) return null;
     const composio = await loadComposioAdapter();
     // An `mcp` connector's hosted page is Kortix's own OAuth sign-in: it needs
-    // no managed provider, so a self-host with no Composio/Pipedream keys still
+    // no managed provider, so a self-host with no Composio keys still
     // mints its link (KRTX-4640; the /connect-requests route applies the same
-    // exception). Composio/Pipedream links stay gated on their provider.
+    // exception). Composio links stay gated on Composio.
     if (
       connectLinkNeedsManagedProvider(eligibility.providerType) &&
-      !(composio?.composioConfigured?.() ?? false) &&
-      !pipedreamConfigured()
+      !(composio?.composioConfigured?.() ?? false)
     ) return null;
     // The denial's remedy is always "authorize YOURSELF": the human reading it
     // is the one who can, and a shared account is a deliberate admin choice made
@@ -494,6 +400,8 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     const connectOwner: ConnectorConnectOwner = owner ?? 'me';
     const conn = await loadComposioConnector(projectId, slug);
     if (conn) {
+      // Composio runs in the United States (accounts/data-boundary.ts).
+      await assertNoProjectDataBoundary(projectId, 'connectors');
       const composio = await loadComposioAdapter();
       if (!composio?.composioConfigured?.()) return null;
       // WHICH connection this authorization lands on is the CALLER's explicit
@@ -623,6 +531,18 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       if (!mcp.needsSignIn) {
         return { provider: 'mcp', app: mcpAppForUrl(mcp.url)?.slug ?? slug, connected: true, isNoAuth: true };
       }
+      // A key-based server (`api_key`, `custom`, `basic`, …) takes the key the
+      // person saves, never an OAuth token: answer that, and create no account
+      // row a sign-in would leave behind empty.
+      if (!mcp.signInFits) {
+        return {
+          provider: 'mcp',
+          app: mcpAppForUrl(mcp.url)?.slug ?? slug,
+          connected: false,
+          needsCredential: true,
+          authType: mcp.authType,
+        };
+      }
       // Kortix runs the sign-in itself: the link is the provider's consent page,
       // and the OAuth callback stores the token on the connection.
       if (!userId) return null;
@@ -639,26 +559,14 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       if (!connectUrl) return null;
       return { provider: 'mcp', app: mcpAppForUrl(mcp.url)?.slug ?? slug, connectUrl, connectionId };
     }
-    if (!pipedreamConfigured()) return null;
-    const pipedream = await loadPipedreamConnector(projectId, slug);
-    if (!pipedream) return null;
-    // Legacy Pipedream path: its hosted flow only ever authorized the ONE shared
-    // project account (`pipedreamConnectUrl(..., null)` — no external user id).
-    // A private account there needs a per-member external id, which this path
-    // has never minted, so `me` is refused rather than silently answered with
-    // the shared account.
-    if (connectOwner === 'me') return null;
-    const { connectUrl, token } = await pipedreamConnectUrl(projectId, slug, pipedream.app, null, redirects);
-    await mergeRequestingSession(
-      await ensureDefaultConnection({ projectId, connectorId: pipedream.connectorId }),
-      requestingSessionId,
-    );
-    return { provider: 'pipedream', token, app: pipedream.app, connectUrl };
+    return null;
   },
   connectorFinalize: async (projectId, slug, _userId, selector, owner) => {
     const finalizeOwner: ConnectorConnectOwner = owner ?? 'me';
     const conn = await loadComposioConnector(projectId, slug);
     if (conn) {
+      // Composio runs in the United States (accounts/data-boundary.ts).
+      await assertNoProjectDataBoundary(projectId, 'connectors');
       // Finalize the connection the START created, so it honors the owner the
       // link recorded. Hard-requiring a project-owned row here is what made a
       // completed private authorization resolve to nothing.
@@ -810,37 +718,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       }
       return { provider: 'mcp', connected, connectionId: connection.connectionId };
     }
-    if (!pipedreamConfigured()) return null;
-    const pipedream = await loadPipedreamConnector(projectId, slug);
-    if (!pipedream) return null;
-    // Mirrors `connectorConnect`: the legacy Pipedream hosted flow only ever
-    // authorized the shared project account.
-    if (finalizeOwner === 'me') return null;
-    const r = await finalizePipedreamConnection({
-      projectId,
-      slug,
-      app: pipedream.app,
-      connectorId: pipedream.connectorId,
-      userId: null,
-    });
-    if (r.connected) {
-      // INVARIANT (2026-09-16, account_required rule): the row `connectorConnect`
-      // primed via `ensureDefaultConnection` is never marked `is_default`
-      // itself — `defaultConnectionIdForConnector` still finds it (pinned, or
-      // the connector's sole project row), which is exactly the resolution the
-      // legacy Pipedream hosted flow (project-account-only) needs here.
-      const defaultConnectionId = await defaultConnectionIdForConnector(pipedream.connectorId);
-      const [row] = defaultConnectionId
-        ? await db
-            .select({ metadata: connectorConnections.metadata })
-            .from(connectorConnections)
-            .where(eq(connectorConnections.connectionId, defaultConnectionId))
-            .limit(1)
-        : [];
-      const waiting = readRequestingSessionId(row?.metadata);
-      if (waiting) void notifyConnectorSession(waiting, projectId, _userId ?? null, slug, pipedream.app);
-    }
-    return { provider: 'pipedream', connected: r.connected, accountId: r.accountId };
+    return null;
   },
   discoverConnectorAuth: discoverDraftConnectorAuth,
   listDiscoverConnectors: async (input) => ({ ...(await kortixMcpCatalog.list(input)), degraded: catalogDegraded() }),
@@ -869,9 +747,104 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   getDiscoverConnector: (id) => kortixMcpCatalog.detail(id),
   getProjectPolicies: getProjectPoliciesFromManifest,
   getRulesMatrix: rulesMatrixFromManifest,
-  setProjectPolicies: (projectId, accountId, policies, defaultMode) =>
-    setProjectPoliciesInManifest(projectId, accountId, policies, defaultMode),
+  getConnectorAgentReach: connectorAgentReach,
+  setProjectPolicies: (projectId, accountId, policies, defaultMode, writer) =>
+    setProjectPoliciesInManifest(projectId, accountId, policies, defaultMode, writer),
 };
+
+/**
+ * One connector's shared accounts with their allowlists, and the shared
+ * accounts each agent may use in EVERY session of the agent. The second answer
+ * is the gateway's own resolution (`listEntitledConnectorConnections`) for an
+ * unattended run of that agent: its service account, no person behind it, a
+ * shared session. A private account (or a shared one allowlisted to a person)
+ * reaches an agent only in that person's private session, so it is counted,
+ * never credited to the agent.
+ */
+async function connectorAgentReach(
+  projectId: string,
+  slug: string,
+  agents: readonly string[],
+): Promise<ConnectorAgentReach | null> {
+  const accountId = await accountKeyOfWorkspace(projectId);
+  if (!accountId) return null;
+  const alias = canonicalConnectorAlias(slug);
+  const [connector] = await db
+    .select({
+      connectorId: connectors.connectorId,
+      projectId: connectors.projectId,
+      slug: connectors.slug,
+      name: connectors.name,
+      providerType: connectors.providerType,
+      config: connectors.config,
+      enabled: connectors.enabled,
+      status: connectors.status,
+    })
+    .from(connectors)
+    .where(and(eq(connectors.accountId, accountId), eq(connectors.projectId, projectId), eq(connectors.slug, alias)))
+    .limit(1);
+  // Declared in kortix.yaml, not synced yet: no account, nobody can call it.
+  if (!connector) return { accounts: [], private_accounts: 0, reachable: {} };
+  const rows = await db
+    .select({
+      connectionId: connectorConnections.connectionId,
+      label: connectorConnections.label,
+      isDefault: connectorConnections.isDefault,
+      ownerType: connectorConnections.ownerType,
+      ownerId: connectorConnections.ownerId,
+      status: connectorConnections.status,
+      metadata: connectorConnections.metadata,
+    })
+    .from(connectorConnections)
+    .where(and(eq(connectorConnections.connectorId, connector.connectorId), eq(connectorConnections.status, 'active')))
+    .orderBy(desc(connectorConnections.isDefault), asc(connectorConnections.label));
+  const [identities, grants] = await Promise.all([
+    serviceAccountsRepo.listAgentServiceAccounts(accountId),
+    iamAuthorize.loadObjectGrants(projectId, 'connection'),
+  ]);
+  const agentIdOf = new Map<string, string>();
+  const agentNameOf = new Map<string, string>();
+  for (const identity of identities) {
+    if (identity.projectId !== projectId || !identity.agentName) continue;
+    agentIdOf.set(identity.agentName, identity.serviceAccountId);
+    agentNameOf.set(identity.serviceAccountId, identity.agentName);
+  }
+  const accounts: ConnectorAccountAudience[] = [];
+  for (const row of rows) {
+    if (row.ownerType !== 'project') continue;
+    const audience = grants.get(row.connectionId) ?? [];
+    const everyone = audience.length === 0 || audience.some((grant) => grant.principalType === 'project');
+    const agentGrants = audience.filter((grant) => grant.principalType === 'service_account');
+    accounts.push({
+      connection_id: row.connectionId,
+      label: row.label,
+      is_default: row.isDefault,
+      connected: await connectorConnectionIsConnected({ connector, connection: { ...row, metadata: row.metadata ?? {} } }),
+      shared_with_everyone: everyone,
+      // A deleted agent's grant names nobody: it stays a grant, under no name.
+      allowed_agents: everyone ? [] : agentGrants.flatMap((grant) => agentNameOf.get(grant.principalId) ?? []).sort(),
+      allowed_people: everyone ? 0 : audience.length - agentGrants.length,
+    });
+  }
+  const reachable: Record<string, string[]> = {};
+  for (const agent of agents) {
+    const entitled = await listEntitledConnectorConnections({
+      accountId,
+      projectId,
+      alias,
+      connectorRow: connector,
+      visibility: 'project',
+      agentPrincipal: { onBehalfOfUserId: null, agentId: agentIdOf.get(agent) ?? null },
+      includeNotConnected: true,
+    });
+    reachable[agent] = entitled.filter((row) => row.ownerType === 'project').map((row) => row.connectionId);
+  }
+  return {
+    accounts,
+    private_accounts: rows.filter((row) => row.ownerType === 'member').length,
+    reachable,
+  };
+}
 
 /**
  * Where the provider sends the person after an agent-started sign-in: the

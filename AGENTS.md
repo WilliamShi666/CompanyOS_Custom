@@ -192,6 +192,91 @@ encrypted in `apps/api/.env` as `BLOCKED_COMMIT_TERMS`, comma-separated.
 - The hooks do not see PR titles, PR bodies, or comments. Those stay your
   responsibility.
 
+## Commit messages and PR text are public forever: keep confidential context out
+
+This repo is public. Anyone can read every commit message, branch name, PR
+title, PR body, and PR comment. A commit pushed to a PR stays on GitHub after
+its branch is deleted. The squash merge writes the PR title into the commit
+message on `dev`. History on `dev` is never rewritten, so a line that lands
+there stays public forever. Write as if a competitor and an attacker read it.
+They can.
+
+**Say what the code change does. Keep the context behind it vague.** The diff
+is public anyway. The reasons, people, numbers, and systems behind it are
+not.
+
+**Leave out, in addition to customer data and PII (the rule above):**
+
+- **Security detail before the fix is in prod.** No exploit path, no
+  triggering input, no "any user could read X", no exposure window.
+  Self-hosters run older versions, so a detailed message is a working
+  exploit. Write `fix(auth): tighten session token scope checks`. Put the
+  detail in the Linear issue or a private GitHub security advisory.
+- **Internal infrastructure identifiers.** Cloud account IDs, ARNs, database
+  hostnames and project refs, bucket names, internal IPs, dashboard and
+  monitor IDs. Write the class: "the dev database", "the prod worker
+  service".
+- **Private links.** Linear, Slack, Sentry, PostHog, Miro, Notion, artifact,
+  and document URLs. A Linear URL carries the issue title. Cite the bare key:
+  `KRTX-1234`.
+- **Business numbers.** Revenue, spend, vendor bills and discounts, margins,
+  user, customer, and usage counts, growth figures. Public list prices are
+  allowed.
+- **Incident narrative.** Who was affected, how many, for how long, and the
+  internal timeline. Write the fixed behavior: "a session keeps its replies
+  after a re-open".
+- **People and internal process.** Who approved, who asked, who caused a bug,
+  what was said in Slack or on a call. Write the decision, not the person.
+- **Plans not in the diff.** Roadmap, partners, deals, unannounced launches,
+  and pricing changes.
+- **Evidence from a real environment.** Paste output from your local stack or
+  from synthetic data. Replace real IDs, hosts, and log lines with
+  placeholders such as `<session_id>`.
+
+**When in doubt, leave it out. Vague beats leaked.** The precision rules in
+"How to communicate" apply to the code change: the route, the flag, the
+status code. They never require confidential context.
+
+**Tracked text is public too.** Docs, skills, the learnings ledger, and code
+comments follow the same list. Keep the lesson and give sizes in rough
+terms: "thousands of accounts", "hundreds of dollars a day". An identifier
+that code needs to run stays in the code that uses it.
+
+**Nothing checks this rule but you.** The blocked-terms guard above catches
+only listed customer terms, and it never sees PR text. Read the title and
+body once more before `gh pr merge`: either can end up in the commit
+message.
+
+**If confidential text reaches GitHub,** edit the PR title, body, or comment
+at once, then delete the old revision from its edit history (the "edited"
+menu). If it reached a commit on `dev`, do not rewrite history. Report the
+SHA to the user.
+
+## EU data residency: every new service starts in the EU
+
+Kortix cloud keeps customer data in the EU: AWS `eu-central-1`, Supabase in
+Frankfurt, Better Stack, PostHog and Langfuse in their EU regions. An account
+can turn on the EU data boundary (`accounts.data_boundary = 'eu'`). The
+boundary knows only the services written into
+`apps/api/src/accounts/data-boundary.ts`. A new service that is not there
+passes it without a refusal and without a line in its status. No test catches
+that. This rule is the only check.
+
+It applies when you add an external service, vendor, API host, SDK that sends
+data out, or cloud region that receives customer data: prompts, messages,
+files, workspace content, logs or analytics with personal data.
+
+1. Use an EU region or an EU vendor. Recommend the EU option in the plan, also
+   when the request names a non-EU one.
+2. When no EU option exists, say so in the plan with the reason, and ask the
+   user before you build. Repeat the reason in the PR body.
+3. In the same PR, decide what the EU data boundary does with the new service,
+   and write it into `data-boundary.ts`: refuse it while the switch is on, or
+   keep it working and name it in the status. The **compliance** skill,
+   section "EU data residency for a new service", has the steps.
+4. A new vendor is also a subprocessor: the **compliance** skill, "Add a
+   subprocessor".
+
 ## How to communicate: precise, technically accurate, no fluff
 
 Write every response — chat, PR text, commit messages, code comments, docs — in
@@ -539,10 +624,9 @@ mocked internals when a real surface exists.
 - **Web** — Next.js dev server on `http://localhost:3000`.
 - **API** — Bun server on `http://localhost:8008/v1` (`/health` returns JSON).
 - **Supabase** — local, on `http://127.0.0.1:54321` (Docker).
-- **Sandboxes** — REAL cloud sandboxes on Platinum, the reference provider
-  (`PLATINUM_API_KEY` in `apps/api/.env` / `.env.local`). Daytona is a legacy
-  fallback with removal scheduled and no support guarantee; E2B support is
-  discontinued. Each project
+- **Sandboxes** — REAL cloud sandboxes on Platinum, the only provider
+  (`PLATINUM_API_KEY` in `apps/api/.env` / `.env.local`). Daytona was removed
+  on 2026-12-06; E2B support is discontinued. Each project
   session gets its own sandbox; `session_id == sandbox_id`. The sandbox daemon is
   reached through `http://localhost:8008/v1/p/<external_id>/8000/...`.
   The session runtime answers on the same proxy, under `/kortix/runtime/*`,
@@ -614,7 +698,7 @@ See `tests/e2e/helpers/session-auth.ts` for the exact calls.
   `runs-on: ${{ vars.CI_RUNNER_<tier> || '<label>' }}`. Setting a
   `CI_RUNNER_<tier>` repository variable moves that tier to another pool
   without a PR. Never default a job to a paid runner (Blacksmith, a GitHub
-  larger runner): Blacksmith billed ~$2.7k in September 2026 for minutes
+  larger runner): Blacksmith billed thousands of dollars in September 2026 for minutes
   GitHub gives this repo for free. `tests/unit/image-build-speed-workflow.test.ts`
   enforces the free default.
 - `.github/workflows/tests.yml` holds the seven contract lanes — `core-flows`,
@@ -833,28 +917,16 @@ or connectors. A desktop user-agent test does not prove native hit testing.
 Report any unverified desktop behavior explicitly. Do not promise that tests
 prevent every future regression.
 
-When touching any visual surface in `apps/web`, treat brand fit as a release
-gate, not polish:
-
-- Read `.agents/skills/kortix-brand/SKILL.md` before writing the first
-  `className` or the first user-facing string. It routes you to the value law:
-  the complete allowlist of every color, spacing step, type rung, radius,
-  elevation, and duration you may use. Note `--spacing: 0.23rem` — Tailwind's
-  scale is 8% tighter here, so a 16px mockup padding is `p-4`, never
-  `p-[16px]`. Run `.agents/skills/kortix-brand/scripts/audit.sh` over your
-  changed paths before opening the PR; it must be clean on files you touched.
-  `references/visual/visual-system.json` is the only file with values: edit it,
-  then run `scripts/generate-tokens.ts`. Never edit a generated region of
-  `globals.css` by hand.
-- Read `.agents/skills/kortix-design-system/SKILL.md` next and compose existing
-  primitives from `@kortix/ui/*` before inventing local chrome.
-- Match the current Jay Suthar / Kortix product aesthetic: calm neutral surfaces,
-  dense-but-legible UI, black/white plus one earned accent, token-driven spacing,
-  and no decorative color, glow, or one-off rounded boxes.
-- Use recent product surfaces as references before editing: `/design-system`,
-  `packages/ui/src/workspace/layout/project-home.tsx`,
-  `apps/web/src/components/ui/wallpaper-background.tsx`, and the account/IAM
-  screens called out by the design-system skill.
-- Verify visual work in the browser and include the exact lint/typecheck commands
-  you ran in the PR. If it does not look native beside Jay-authored UI, keep
-  iterating before shipping.
+When touching any visual surface in `apps/web`, brand fit is a release gate.
+Load `.agents/skills/kortix-brand/SKILL.md` for values and copy, then follow the
+Workflow in `.agents/skills/kortix-design-system/SKILL.md`: it names the recipe,
+the `audit.sh` command, the typecheck and the self-check. The rules live in
+those skills only; do not restate them here. Control sizes, variants and radii
+come from the primitives on your branch
+(`node .agents/skills/kortix-design-system/scripts/controls.mjs`), not from
+memory rules: memory holds the unmerged `design-system-v2` ladder. A clean
+screen is the bar, not a full one: before handoff, do the delete pass and run
+`node .agents/skills/kortix-design-system/scripts/clutter.mjs <changed .tsx files>`
+(one filled button, one close control, no box in a box, no always-on alert).
+If the result does not look native beside the existing product UI, keep iterating
+before shipping.

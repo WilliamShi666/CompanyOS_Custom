@@ -38,7 +38,7 @@ export type ChatChannel = ChannelPlatform;
 export function channelOfSessionMetadata(metadata: unknown): ChatChannel | null {
   const m =
     metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
-  for (const channel of ['teams', 'slack', 'telegram', 'discord', 'feishu', 'dingtalk', 'wecom', 'email'] as const) {
+  for (const channel of ['teams', 'slack', 'telegram', 'discord', 'feishu', 'dingtalk', 'wecom', 'email', 'phone'] as const) {
     if (m.source === channel || (m[channel] !== null && typeof m[channel] === 'object')) return channel;
   }
   return null;
@@ -58,6 +58,7 @@ const QUESTION_COPY: Record<ChatChannel, { where: string; send: string }> = {
   feishu: { where: 'the Feishu chat', send: '`kortix connectors call kortix_feishu.send_message`' },
   dingtalk: { where: 'the DingTalk chat', send: '`kortix connectors call kortix_dingtalk.send_oto_message`' },
   wecom: { where: 'the WeCom chat', send: '`kortix connectors call kortix_wecom.send_message`' },
+  phone: { where: 'the text conversation', send: '`kortix connectors call kortix_phone.send_message`' },
 };
 
 /**

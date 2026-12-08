@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '../../primitives/button';
-import { Checkbox } from '../../primitives/checkbox';
+import { Checkbox, CHECKBOX_LIST_ROW } from '../../primitives/checkbox';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription} from '../../primitives/alert';
 import Loading from '../../primitives/loading';
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from '@phosphor-icons/react';
@@ -144,16 +144,16 @@ export function SessionSecretsEditor({
   const selectedSecrets = new Set(draft.secrets ?? []);
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-px">
       <Checkbox
         checked={draft.secrets === null}
         disabled={disabled}
-        className="min-h-10"
+        className={CHECKBOX_LIST_ROW}
         label={t('secrets.useProjectDefault')}
         onCheckedChange={(checked) => onChange(setAllSessionSecrets(draft, checked === true))}
       />
       {catalog.secrets.items.length > 0 ? (
-        <div className="border-border border-t pt-1">
+        <div className="border-border mt-1 space-y-px border-t pt-1">
           {catalog.secrets.items.map((secret) => {
             const checked = draft.secrets === null || selectedSecrets.has(secret.identifier);
             return (
@@ -161,7 +161,7 @@ export function SessionSecretsEditor({
                 key={secret.identifier}
                 checked={checked}
                 disabled={disabled}
-                className="min-h-10"
+                className={CHECKBOX_LIST_ROW}
                 label={
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-foreground truncate">{secret.name}</span>

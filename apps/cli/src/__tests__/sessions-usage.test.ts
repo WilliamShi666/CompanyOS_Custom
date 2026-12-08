@@ -42,7 +42,7 @@ function sessionRow() {
     project_id: PROJECT,
     branch_name: ROOT,
     base_ref: 'main',
-    sandbox_provider: 'daytona',
+    sandbox_provider: 'platinum',
     name: 'root',
     agent_name: 'engineering',
     status: 'stopped',

@@ -70,6 +70,7 @@ import {
 } from './sessions-lifecycle.ts';
 import { runSessionsQueue, wireMessageId } from './sessions-queue.ts';
 import { runSessionsUsage } from './sessions-usage.ts';
+import { runSessionsNetwork } from './sessions-network.ts';
 import { runSessionsAttachments } from './sessions-attachments.ts';
 import { sessionListQuery, startedByLabel, takeSessionListFlags, type SessionListFlags } from './sessions-list.ts';
 import { runSessionsListState } from './sessions-pin.ts';
@@ -197,8 +198,11 @@ Subcommands:
                                     Reattaches to the existing one; --new
                                     starts fresh. Add \`ls\` to list the
                                     session's terminals, or \`kill <pty-id>\`
-                                    to end one.
-  forward <session-id>              Forward sandbox ports to your machine,
+                                    to end one. A lost connection resumes
+                                    at the exact byte.
+    -- <command> [args...]          Run one command in a new terminal and
+                                    exit with its exit code. Needs no TTY.
+  forward <session-id>            Forward sandbox ports to your machine,
     --port <sandbox>[:<local>]      VS Code-style, so \`http://localhost:3000\`
                                     an agent printed works in your own
                                     browser. Repeatable; stays in the
@@ -254,6 +258,10 @@ Subcommands:
   usage <session-id>                What the session and the sessions it started
                                     cost and consumed: paid wallet, BYOK
                                     provider and total, tokens and cache. --json.
+  network [<session-id>]            What the session's sandbox may reach (its
+                                    environment's network in kortix.yaml) and
+                                    the connections it was refused. Defaults
+                                    to this session inside one. --json.
   scope <session-id>                Read or replace the session's secret and
                                     connector access. Changes apply to the next
                                     prompt. --secret, --no-secrets,
@@ -396,6 +404,9 @@ export async function runSessions(argv: string[]): Promise<number> {
   }
   if (sub === 'reachable') {
     return runSessionsReachable(argv.slice(1));
+  }
+  if (sub === 'network') {
+    return runSessionsNetwork(argv.slice(1));
   }
   if (sub === 'inbound') {
     return runSessionsInbound(argv.slice(1));
@@ -709,7 +720,7 @@ async function sessionsNew(
   if (!ctx) return 1;
 
   try {
-    await requireConnectedModel(ctx.client, ctx.projectId);
+    await requireConnectedModel(ctx.client, ctx.projectId, agent);
   } catch (error) {
     return surfaceApiError(error);
   }

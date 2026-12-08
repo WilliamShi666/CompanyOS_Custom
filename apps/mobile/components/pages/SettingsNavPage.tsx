@@ -6,7 +6,7 @@
  * Settings (the drawer's own gear button, its other entry point, was removed
  * — COR-124/COR-157 Task 4). As a sub-page its `PageHeader` shows Go back
  * (`onBack`) in place of the hamburger, and back returns to Settings. The
- * Customize rows push Schedules, Secrets and Members the same way (`onOpenPage`), so
+ * Trigger, Secrets and Workspace access push sub-pages (`onOpenPage`), so
  * back from them returns here. `PageHeader title` is the project's name, not
  * the tab label "Settings" (Jay, 2026-09-23), with the tab label as a
  * loading fallback.
@@ -14,7 +14,8 @@
  * Groups (Jay, 2026-09-23 — titled, unlike the rest of this page's earlier
  * shape: `SettingsGroup`/`SettingsRow`, tap a row to edit, never an inline
  * form on the page):
- *   • Customize — Schedules, Secrets and Members (`PROJECT_CUSTOMIZE_ITEMS`,
+ *   • Management — Billing and account web administration, plus project Workspace access.
+ *   • Customize — Trigger and Secrets (`PROJECT_CUSTOMIZE_ITEMS`,
  *     `lib/session/dock-menu.ts`; each opens its page as a sub-page), then
  *     Connectors (KRTX-249, moved here from the project drawer's `NavPill`: a
  *     `kind: 'web-handoff'` row that opens `WebHandoffSheet` — "Customize in
@@ -58,9 +59,10 @@ import { SheetView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { PROJECT_ACTIONS } from '@kortix/sdk';
-import { useCans } from '@kortix/sdk/react';
+import { useCans, useFeatureFlag } from '@kortix/sdk/react';
 
 import {
+  ClockCounterClockwiseIcon,
   GitBranchIcon as GitBranch,
   TrashIcon as Trash2,
   UserPlusIcon as UserPlus,
@@ -101,6 +103,7 @@ import {
   projectConnectorsWebUrl,
   projectCustomizeWebUrl,
 } from '@/lib/projects/web-project-links';
+import { AccountManagement } from '@/components/accounts/account-management';
 import { visibleCustomizeItems } from '@/lib/session/dock-menu';
 import { NAV_ACTIONS } from '@/lib/session/nav-access';
 import type { SubPageId } from '@/lib/session/project-stack';
@@ -360,10 +363,10 @@ function DeleteProjectSheet({
 
 // ─── page ─────────────────────────────────────────────────────────────────────
 
-const { PROJECT_WRITE, PROJECT_SETTINGS_WRITE, PROJECT_MEMBERS_MANAGE, PROJECT_DELETE } = PROJECT_ACTIONS;
-/** The leaves this page's routes assert, in one probe. */
+const { PROJECT_WRITE, PROJECT_SETTINGS_WRITE, PROJECT_MEMBERS_MANAGE, PROJECT_DELETE, PROJECT_FILE_READ } = PROJECT_ACTIONS;
+/** The leaves this page's routes assert, in one probe. Versions reads with `project.file.read`. */
 const SETTINGS_ACTIONS = [
-  ...new Set([PROJECT_WRITE, PROJECT_SETTINGS_WRITE, PROJECT_MEMBERS_MANAGE, PROJECT_DELETE, ...NAV_ACTIONS]),
+  ...new Set([PROJECT_WRITE, PROJECT_SETTINGS_WRITE, PROJECT_MEMBERS_MANAGE, PROJECT_DELETE, PROJECT_FILE_READ, ...NAV_ACTIONS]),
 ];
 
 export function SettingsNavPage({
@@ -385,7 +388,12 @@ export function SettingsNavPage({
   const canEdit = allowed(PROJECT_WRITE, PROJECT_SETTINGS_WRITE);
   const canAddCollaborator = allowed(PROJECT_WRITE, PROJECT_MEMBERS_MANAGE);
   const canDelete = allowed(PROJECT_WRITE, PROJECT_DELETE);
-  const customizeItems = visibleCustomizeItems(cans);
+  // Versions (Config Volume Plan P5.2): only while the workspace keeps its config on its config volume.
+  const configVolume = useFeatureFlag(projectId, 'config_volume').enabled;
+  const canReadVersions = configVolume && allowed(PROJECT_FILE_READ);
+  const visibleItems = visibleCustomizeItems(cans);
+  const customizeItems = visibleItems.filter((item) => item.icon !== 'members');
+  const membersItem = visibleItems.find((item) => item.icon === 'members');
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
 
   const update = useUpdateProject(projectId);
@@ -491,8 +499,16 @@ export function SettingsNavPage({
           isLoading={isLoading}
           errorMessage={isError ? ((error as Error)?.message ?? t('workspace.loadOneFailed', "Couldn't load this workspace")) : null}
           onRetry={() => void refetch()}>
-          {project ? (
+          {project?.project_id === projectId ? (
             <View className="gap-6 px-4 pt-1">
+              <AccountManagement accountId={project.account_id} projectId={projectId}>
+                {membersItem?.kind === 'item' ? (
+                  <SettingsRow icon={DOCK_ICONS.members} label={t('workspace.access', 'Workspace access')} onPress={() => {
+                    haptics.tap();
+                    onOpenPage(membersItem.pageId);
+                  }} />
+                ) : null}
+              </AccountManagement>
               {customizeItems.length > 0 ? (
               <SettingsGroup title="Customize">
                 {customizeItems.map((item) => (
@@ -524,6 +540,16 @@ export function SettingsNavPage({
                   external={!!githubUrl}
                   onPress={githubUrl ? () => { haptics.tap(); void openLink(githubUrl).catch(() => {}); } : undefined}
                 />
+                {canReadVersions ? (
+                  <SettingsRow
+                    icon={ClockCounterClockwiseIcon}
+                    label={t('versions.title', 'Versions')}
+                    onPress={() => {
+                      haptics.tap();
+                      onOpenPage('page:versions');
+                    }}
+                  />
+                ) : null}
                 <SettingsRow
                   label="Default branch"
                   value={project.default_branch}

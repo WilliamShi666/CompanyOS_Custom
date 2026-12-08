@@ -2656,8 +2656,10 @@ export default function BrandPage() {
                   )}
                 >
                   <DemoContainer>
-                    <div className="flex flex-wrap gap-3">
-                      <TooltipProvider>
+                    {/* One provider for the row: once a tooltip is open, the next one
+                        opens with no delay. */}
+                    <TooltipProvider>
+                      <div className="flex flex-wrap gap-3">
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -2676,8 +2678,6 @@ export default function BrandPage() {
                             </p>
                           </TooltipContent>
                         </Tooltip>
-                      </TooltipProvider>
-                      <TooltipProvider>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -2696,8 +2696,8 @@ export default function BrandPage() {
                             </KbdGroup>
                           </TooltipContent>
                         </Tooltip>
-                      </TooltipProvider>
-                    </div>
+                      </div>
+                    </TooltipProvider>
                   </DemoContainer>
                 </Spec>
 

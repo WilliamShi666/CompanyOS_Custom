@@ -444,7 +444,6 @@ describe('the registry no longer carries palette settings destinations', () => {
   test('every account section is an account row, with no href to navigate to', () => {
     const ids = [
       'account-general',
-      'account-members',
       'account-billing',
       'account-usage',
       'account-groups',

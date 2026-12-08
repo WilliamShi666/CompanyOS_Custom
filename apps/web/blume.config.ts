@@ -1,3 +1,4 @@
+import { SETUP_PROMPT } from '@kortix/shared/setup-guide';
 import { defineConfig } from 'blume';
 
 import { OUTLINE } from './blume-components/outline';
@@ -6,7 +7,8 @@ import { OUTLINE } from './blume-components/outline';
 const sidebar = OUTLINE;
 
 // The docs render through Blume, not through the Next app. Nothing in
-// content/docs may import an app component. Blume built-ins only.
+// content/docs may import an app component: Blume built-ins and the tags
+// components.ts registers (blume-components/) only.
 export default defineConfig({
   title: 'Kortix CompanyOS',
   description: 'Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.',
@@ -108,6 +110,12 @@ export default defineConfig({
     // Kortix link is ORIGIN-RELATIVE (/projects/start?q=…), so it resolves to
     // localhost in dev and kortix.com in production with nothing to configure.
     openInChat: ['kortix', 'chatgpt', 'claude', 'cursor'],
+    // The page's own Markdown (/docs/<page>.md, "Copy page"): a registered tag
+    // that is not Blume's would stay raw JSX. src/lib/seo/public-content.ts
+    // renders the same block for /markdown/docs.
+    markdownComponents: {
+      SetupPrompt: () => `\`\`\`text\n${SETUP_PROMPT}\n\`\`\``,
+    },
   },
 
   navigation: {

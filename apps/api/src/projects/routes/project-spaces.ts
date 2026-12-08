@@ -5,9 +5,10 @@
  * of the project; membership (`lib/project-space-members.ts`) is its roster. A
  * private channel exists only for its members (`lib/space-access.ts`): to
  * anyone else every route answers 404 `space_not_found`, never 403, so its id
- * is never confirmed. A project manager outside it may only rename, archive,
- * list and remove its members; they read none of its content. A DM is
- * visible to its owner only.
+ * is never confirmed. A project manager outside it is a non-member too, unless
+ * the account's owner turned on session oversight (Security): then they may
+ * rename, archive, list, add and remove its members, and read none of its
+ * content here. A DM is visible to its owner only.
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import {
@@ -79,6 +80,7 @@ import {
 } from '../lib/project-spaces';
 import { canSeeSpace, PRIVATE_CHANNELS_UNAVAILABLE, privateChannelsAvailable, spaceAccessFor } from '../../shared/space-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionPerson } from '../lib/chat-threads';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -90,8 +92,9 @@ const spaceParams = projectParams.extend({ spaceId: z.string() });
  * channel of the project the caller may see: the gate of every
  * `/spaces/:spaceId/*` tab route. A DM, an archived channel, an unknown id and
  * a private channel the caller is not in answer 404. `managerMay`: a project
- * manager also passes for a private channel they are not in (the member list
- * and removal); such a route reads no channel content.
+ * manager under session oversight (`overseesPrivate`) also passes for a private
+ * channel they are not in (the member list and removal); such a route reads no
+ * channel content.
  */
 async function loadChannel(c: Context<AppEnv>, opts: { managerMay?: boolean } = {}) {
   const loaded = await loadSpacesProject(c);
@@ -100,7 +103,7 @@ async function loadChannel(c: Context<AppEnv>, opts: { managerMay?: boolean } = 
   const space = isUuid(spaceId) ? await findLiveChannel(loaded.row.projectId, spaceId) : null;
   if (!space) return c.json(SPACE_NOT_FOUND, 404);
   const viewer = await spaceViewer(c, loaded);
-  if (!canSeeSpace(space, viewer.access) && !(opts.managerMay && viewer.manager)) return c.json(SPACE_NOT_FOUND, 404);
+  if (!canSeeSpace(space, viewer.access) && !(opts.managerMay && viewer.overseesPrivate)) return c.json(SPACE_NOT_FOUND, 404);
   return { loaded, space, viewer };
 }
 
@@ -129,7 +132,7 @@ async function projectAgentCheck(loaded: LoadedProject): Promise<(name: string) 
  * person (`sessionSpaceEditor`).
  */
 const SESSION_BOUND_CALLER = {
-  error: 'A person creates, joins or changes the visibility of a channel, in the channel list. A session changes a channel\'s name, description, agents and members for its person.',
+  error: 'A person creates, joins or changes the visibility of a channel, in the channel list. A session changes a channel\'s name, description and members for its person.',
   code: 'session_bound_caller',
 } as const;
 
@@ -153,7 +156,8 @@ async function sessionSpaceEditor(c: Context<AppEnv>, loaded: LoadedProject, spa
   }
   // The token is the person's, bounded by its grant: its verdict is the person's standing.
   const manager = await projectCapabilityAllowed(c, person, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
-  return { viewer: { userId: person, manager, access: bare.access }, sessionId: bound, person };
+  // A session never holds session oversight.
+  return { viewer: { userId: person, manager, overseesPrivate: false, access: bare.access }, sessionId: bound, person };
 }
 
 /** The audit row of a change an agent session made to a space for its person. Never throws. */
@@ -186,17 +190,8 @@ async function spaceViewer(c: Context<AppEnv>, loaded: LoadedProject): Promise<L
       : Promise.resolve(false),
     spaceAccessFor(row.projectId, userId, bound),
   ]);
-  return { userId, manager, access };
-}
-
-/** The 400 body for a channel agent list with a repeated name or a name that is not an agent of the project; null when it is valid. */
-async function invalidChannelAgents(loaded: LoadedProject, names: readonly string[]) {
-  const repeated = names.find((name, index) => names.indexOf(name) !== index);
-  if (repeated) return { error: `"${repeated}" is in the list twice.`, code: 'invalid_agents' };
-  if (names.length === 0) return null;
-  const isAgent = await projectAgentCheck(loaded);
-  const unknown = names.find((name) => !isAgent(name));
-  return unknown ? { error: `No agent "${unknown}" in this project.`, code: 'invalid_agents' } : null;
+  const overseesPrivate = manager && (await hasAccountSessionOversight(userId, row.accountId));
+  return { userId, manager, overseesPrivate, access };
 }
 
 /** Registers every `/spaces` and `/onboarding/channels` route, in dispatch order. */
@@ -214,6 +209,9 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces',
+      operationId: 'spaces.list',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'List the channels of a project and the caller’s direct messages',
       ...auth,
@@ -245,11 +243,15 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces/private',
+      operationId: 'spaces.private.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'human',
       tags: ['spaces'],
       summary: 'List the private channels the caller is not in (project managers)',
       description:
         'Project managers only (403 `forbidden` otherwise). Name, member count and creator of each private channel ' +
         'the caller is not in, archived ones included. Never its threads, files, memory or links. ' +
+        'Empty unless the account\'s owner turned on session oversight (Security): without it a manager sees no private channel they are not in. ' +
         'A manager renames or archives it with `PATCH /spaces/:spaceId` and lists, adds and removes its people with ' +
         '`/spaces/:spaceId/members`.',
       ...auth,
@@ -261,6 +263,7 @@ function registerSpaceRoutes(): void {
       if (loaded instanceof Response) return loaded;
       const viewer = await spaceViewer(c, loaded);
       if (!viewer.manager) return c.json({ error: 'Only a workspace manager can list private channels.', code: 'forbidden' }, 403);
+      if (!viewer.overseesPrivate) return c.json({ channels: [] }, 200);
       return c.json({ channels: await listHiddenPrivateChannels(loaded.row, viewer.access) }, 200);
     },
   );
@@ -270,6 +273,9 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/spaces',
+      operationId: 'spaces.create',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['spaces'],
       summary: 'Create a channel',
       ...auth,
@@ -305,6 +311,9 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/spaces/dm',
+      operationId: 'spaces.dm.open',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Open the caller’s direct message with an agent',
       ...auth,
@@ -335,19 +344,21 @@ function registerSpaceRoutes(): void {
     },
   );
 
-  // PATCH /v1/projects/:projectId/spaces/:spaceId — rename, describe, archive, unarchive, set the agent list.
+  // PATCH /v1/projects/:projectId/spaces/:spaceId — rename, describe, archive, unarchive, make private.
   projectsApp.openapi(
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/spaces/{spaceId}',
+      operationId: 'spaces.update',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Update a channel',
       description:
         'Only the channel’s creator or a project manager (`project.members.manage`) may edit it; anyone else gets 403 `forbidden`. ' +
         'A session token (an agent in a thread) may for its person, with that person\'s standing, when the session is filed in the ' +
         'channel or works for a person in it; it may not change `visibility` (403 `session_bound_caller`). ' +
-        'A DM is 400 `dm_not_editable`. `agents` replaces the channel’s agent list (the first is its default): a repeated name or ' +
-        'a name that is not an agent of the project is 400 `invalid_agents`.',
+        'A DM is 400 `dm_not_editable`. `agents` is deprecated: a channel has no agents, so the field is accepted and ignored.',
       ...auth,
       request: {
         params: projectParams.extend({ spaceId: z.string() }),
@@ -368,10 +379,6 @@ function registerSpaceRoutes(): void {
       if (!isUuid(spaceId)) return c.json(SPACE_NOT_FOUND, 404);
       const input = c.req.valid('json');
       if (input.visibility === 'private' && !privateChannelsAvailable()) return c.json(PRIVATE_CHANNELS_UNAVAILABLE, 409);
-      if (input.agents !== undefined) {
-        const invalid = await invalidChannelAgents(loaded, input.agents);
-        if (invalid) return c.json(invalid, 400);
-      }
       const editor = bound ? await sessionSpaceEditor(c, loaded, spaceId) : null;
       if (editor instanceof Response) return editor;
       const viewer = editor?.viewer ?? (await spaceViewer(c, loaded));
@@ -394,8 +401,8 @@ function registerSpaceRoutes(): void {
         void refreshRunningThreadNotes(loaded.row.projectId, spaceId);
       }
       const serialized = serializeSpace(result.space, viewer, await isSpaceMember(result.space, viewer.userId));
-      // A manager outside a private channel gets its name and state, not its description or agents.
-      if (!canSeeSpace(result.space, viewer.access)) return c.json({ ...serialized, description: null, agents: [] }, 200);
+      // A manager under oversight outside a private channel gets its name and state, not its description.
+      if (!canSeeSpace(result.space, viewer.access)) return c.json({ ...serialized, description: null }, 200);
       return c.json(serialized, 200);
     },
   );
@@ -405,6 +412,9 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/spaces/{spaceId}/tabs',
+      operationId: 'spaces.tabs.set',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Replace the tabs of a channel',
       description:
@@ -452,6 +462,9 @@ function registerSpaceRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces/{spaceId}/apps',
+      operationId: 'spaces.apps.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'List the Apps of a channel',
       description:
@@ -484,6 +497,9 @@ function registerSpaceLinkRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces/{spaceId}/links',
+      operationId: 'spaces.links.list',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'List the links of a channel',
       ...auth,
@@ -507,6 +523,9 @@ function registerSpaceLinkRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/spaces/{spaceId}/links',
+      operationId: 'spaces.links.create',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Add a link to a channel',
       description:
@@ -538,6 +557,9 @@ function registerSpaceLinkRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/spaces/{spaceId}/links/{linkId}',
+      operationId: 'spaces.links.update',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Pin or unpin a link of a channel',
       description:
@@ -572,6 +594,9 @@ function registerSpaceLinkRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/spaces/{spaceId}/links/{linkId}',
+      operationId: 'spaces.links.delete',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Remove a link from a channel',
       ...auth,
@@ -601,6 +626,9 @@ function registerSpaceMemberRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces/{spaceId}/members',
+      operationId: 'spaces.members.list',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'List the people in a channel',
       description:
@@ -618,17 +646,20 @@ function registerSpaceMemberRoutes(): void {
     },
   );
 
-  // GET /v1/projects/:projectId/spaces/:spaceId/activity — who joined, who was added, which agents changed.
+  // GET /v1/projects/:projectId/spaces/:spaceId/activity — who joined, who was added (and legacy agent lines).
   projectsApp.openapi(
     createRoute({
       method: 'get',
       path: '/{workspaceId}/spaces/{spaceId}/activity',
+      operationId: 'spaces.activity.list',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'List a channel’s activity',
       description:
         'The lines a channel’s timeline draws between messages, newest first, at most 200: a person who joined ' +
-        '(`member_joined`), a person someone added (`member_added`, `actor` is who added them), and an agent added ' +
-        'to or removed from the channel (`agent_added`, `agent_removed`). `#general` has no member lines. ' +
+        '(`member_joined`), a person someone added (`member_added`, `actor` is who added them), and, from before channels ' +
+        'dropped agents (2026-11-28), an agent added or removed (`agent_added`, `agent_removed`; none are recorded now). `#general` has no member lines. ' +
         'Anyone who may read the channel may read it. Names are display names, never emails.',
       ...auth,
       request: { params: spaceParams },
@@ -646,12 +677,15 @@ function registerSpaceMemberRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/spaces/{spaceId}/members',
+      operationId: 'spaces.members.add',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Add people to a channel',
       description:
         'A member of the channel, its creator or a project manager may add; anyone else gets 403 `forbidden`. ' +
         'A session token (an agent in a thread of the channel) adds for its person, with that person\'s standing. ' +
-        'A manager outside a private channel adds other people, never themself (403 `manager_self_add`). ' +
+        'A manager outside a private channel (only under session oversight; 404 without it) adds other people, never themself (403 `manager_self_add`). ' +
         'Every id must be a member of the project, else 400 `not_project_member` names them and nobody is added. ' +
         'Someone already in the channel is skipped. `#general` is 400 `default_channel`.',
       ...auth,
@@ -683,6 +717,9 @@ function registerSpaceMemberRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/spaces/{spaceId}/members/{userId}',
+      operationId: 'spaces.members.remove',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'agent',
       tags: ['spaces'],
       summary: 'Remove a person from a channel, or leave it',
       description:
@@ -720,6 +757,9 @@ function registerSpaceMemberRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/spaces/{spaceId}/join',
+      operationId: 'spaces.join',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['spaces'],
       summary: 'Join a channel',
       description: 'Any member of the project joins a public channel; a private channel they are not in is 404 `space_not_found`. Idempotent. `#general` is 400 `default_channel`.',
@@ -746,6 +786,9 @@ function registerChannelsOnboardingRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/onboarding/channels',
+      operationId: 'onboarding.channels.get',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['spaces'],
       summary: 'Read the caller’s Channels onboarding state',
       description:
@@ -768,6 +811,9 @@ function registerChannelsOnboardingRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/onboarding/channels/marks',
+      operationId: 'onboarding.channels.marks.create',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['spaces'],
       summary: 'Record a Channels onboarding mark for the caller',
       ...auth,

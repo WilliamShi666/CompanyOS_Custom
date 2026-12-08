@@ -10,6 +10,7 @@ import { loadVisibleSession } from '../projects/surface';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
 import { db } from '../shared/db';
+import { markTiming } from '../lib/server-timing';
 import { isUuid } from '../shared/validate';
 import { getRequestOnBehalfOf } from '../projects/lib/on-behalf-of';
 import { tokenAgentPrincipalScope } from '../projects/lib/personal-resources';
@@ -107,6 +108,7 @@ export async function resolveProjectPrincipal(
   c: Context,
   projectId: string,
 ): Promise<ConnectorPrincipal | null> {
+  markTiming('principal');
   if (!isUuid(projectId)) return null;
   const userId = c.get('userId') as string | undefined;
   if (!userId) return null;
@@ -116,6 +118,8 @@ export async function resolveProjectPrincipal(
     repoUrl: string;
     defaultBranch: string;
     manifestPath: string;
+    /** Decides the `config_volume` flag in the reconcile's config read with no second query. */
+    metadata: typeof projectsView.$inferSelect.metadata;
   } | undefined;
 
   if (tokenProjectId) {
@@ -135,6 +139,7 @@ export async function resolveProjectPrincipal(
         repoUrl: projectsView.repoUrl,
         defaultBranch: projectsView.defaultBranch,
         manifestPath: projectsView.manifestPath,
+        metadata: projectsView.metadata,
       })
       .from(projectsView)
       .where(eq(projectsView.projectId, projectId))
@@ -145,6 +150,7 @@ export async function resolveProjectPrincipal(
       repoUrl: project.repoUrl,
       defaultBranch: project.defaultBranch,
       manifestPath: project.manifestPath,
+      metadata: project.metadata,
     };
   } else {
     // User token (PAT/JWT, no pinned project): verify project access. Throws 403
@@ -159,6 +165,7 @@ export async function resolveProjectPrincipal(
         repoUrl: access.row.repoUrl,
         defaultBranch: access.row.defaultBranch,
         manifestPath: access.row.manifestPath,
+        metadata: access.row.metadata,
       };
     } catch (err) {
       if (err instanceof HTTPException && err.status === 403) return null;
@@ -173,6 +180,7 @@ export async function resolveProjectPrincipal(
   if (!sessionIdentity.ok) return null;
 
   const storedAgentGrant = (c.get('agentGrant') as ConnectorPrincipal['agentGrant']) ?? null;
+  markTiming('grant');
   const [agentGrant, lineage] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
@@ -189,6 +197,7 @@ export async function resolveProjectPrincipal(
       : Promise.resolve(storedAgentGrant),
     sessionConnectorLineage(projectId, sessionIdentity.sessionId),
   ]);
+  markTiming('grant-end');
 
   const tokenId = (c.get('iamTokenId') as string | undefined) ?? null;
   return {

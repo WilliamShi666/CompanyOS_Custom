@@ -143,6 +143,14 @@ const AUDIT_CONTENTION_SQLSTATES = new Set([
   '08003', // connection_does_not_exist
   '08006', // connection_failure — includes CONNECTION_CLOSED / ECONNREFUSED
   '53300', // too_many_connections
+  // ── The database refused our credentials, which says nothing about the row. ──
+  //
+  // A password rotation refuses every new connection of the tasks still on
+  // the old secret until they are replaced. 2026-12-05: a prod database password
+  // rotation dead-lettered 2,446 audit events in the 107 s the old tasks drained
+  // (`sqlstate=28P01 password authentication failed for user "postgres"`).
+  '28P01', // invalid_password
+  '28000', // invalid_authorization_specification
 ]);
 
 /**

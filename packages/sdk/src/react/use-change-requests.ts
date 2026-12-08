@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateWorkspace } from './invalidate-project';
 import {
   closeChangeRequest,
   listChangeRequests,
@@ -49,7 +50,11 @@ export function useChangeRequests(
   const merge = useMutation({
     mutationFn: (args: { crId: string; input?: Parameters<typeof mergeChangeRequest>[2] }) =>
       mergeChangeRequest(projectId as string, args.crId, args.input),
-    onSuccess: invalidate,
+    // A merge changes the config: a merged held config change is a new config version, a git merge a new commit.
+    onSuccess: async () => {
+      await invalidate();
+      if (projectId) await invalidateWorkspace(queryClient, projectId);
+    },
   });
 
   const close = useMutation({

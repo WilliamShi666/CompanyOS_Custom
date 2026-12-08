@@ -8,6 +8,7 @@ import * as tar from 'tar'
 import {
   isPlainConfigDir,
   isPlainRelativePath,
+  VOLUME_VERSION_ID,
   type ConfigReleaseFile,
 } from './descriptor'
 import { logger } from '@/lib/log/logger'
@@ -71,7 +72,10 @@ const PLATFORM_WRITTEN_DIRS = new Set(['node_modules'])
 /** Everything the daemon keeps about a release, beside its directory. */
 export interface ReleaseManifest {
   release_id: string
+  /** The commit; for a config volume release, the API's stand-in (no git object). */
   source_commit: string
+  /** The config volume version the release was built from (`vc_…`). Absent or null for a git release. */
+  source_version?: string | null
   /**
    * The OpenCode config dir a daemon built before the sunset recorded for the
    * release; its platform-written files there still verify (`isPlatformWritten`).
@@ -200,46 +204,24 @@ async function readArchive(archive: Buffer): Promise<Map<string, ArchiveMember>>
   }
   const members = new Map<string, ArchiveMember>()
   const problems: string[] = []
-  const pending: Promise<void>[] = []
-  await new Promise<void>((resolvePromise, reject) => {
-    const parser = new tar.Parser({ strict: true })
-    parser.on('entry', (entry: tar.ReadEntry) => {
-      const path = entry.path.replace(/\/+$/, '')
-      if (entry.type === 'Directory') {
-        entry.resume()
-        return
-      }
-      if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
-        problems.push(`${path}: unsupported entry type ${entry.type}`)
-        entry.resume()
-        return
-      }
-      if (members.has(path)) problems.push(`${path}: listed twice in the archive`)
-      if (entry.type === 'SymbolicLink') {
-        members.set(path, { kind: 'symlink', content: Buffer.from(entry.linkpath ?? ''), executable: false })
-        entry.resume()
-        return
-      }
-      const chunks: Buffer[] = []
-      pending.push(
-        new Promise<void>((done) => {
-          entry.on('data', (chunk: Buffer) => chunks.push(chunk))
-          entry.on('end', () => {
-            members.set(path, {
-              kind: 'file',
-              content: Buffer.concat(chunks),
-              executable: ((entry.mode ?? 0) & 0o111) !== 0,
-            })
-            done()
-          })
-        }),
-      )
+  for await (const entry of tar.entries(tarBytes, { strict: true })) {
+    const path = entry.path.replace(/\/+$/, '')
+    if (entry.type === 'Directory') continue
+    if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'SymbolicLink') {
+      problems.push(`${path}: unsupported entry type ${entry.type}`)
+      continue
+    }
+    if (members.has(path)) problems.push(`${path}: listed twice in the archive`)
+    if (entry.type === 'SymbolicLink') {
+      members.set(path, { kind: 'symlink', content: Buffer.from(entry.linkpath ?? ''), executable: false })
+      continue
+    }
+    members.set(path, {
+      kind: 'file',
+      content: Buffer.from(await entry.bytes()),
+      executable: ((entry.mode ?? 0) & 0o111) !== 0,
     })
-    parser.on('error', reject)
-    parser.on('end', () => resolvePromise())
-    parser.end(tarBytes)
-  })
-  await Promise.all(pending)
+  }
   if (problems.length > 0) throw new Error(`boot config: archive refused: ${problems.join('; ')}`)
   return members
 }
@@ -299,6 +281,7 @@ export async function readReleaseManifest(root: string, releaseId: string): Prom
     const parsed = JSON.parse(await readFile(manifestPath(root, releaseId), 'utf8')) as ReleaseManifest
     if (parsed.release_id !== releaseId) return null
     if (!OBJECT_ID.test(parsed.source_commit) || !OBJECT_ID.test(parsed.config_tree_id)) return null
+    if (parsed.source_version != null && (typeof parsed.source_version !== 'string' || !VOLUME_VERSION_ID.test(parsed.source_version))) return null
     if (parsed.config_dir !== null && (typeof parsed.config_dir !== 'string' || !isPlainConfigDir(parsed.config_dir))) return null
     if (typeof parsed.archive_url !== 'string' || !Array.isArray(parsed.files)) return null
     if (parsed.compiled_governance !== null && typeof parsed.compiled_governance !== 'string') return null
@@ -381,6 +364,7 @@ async function install(
   logger.info('[boot-config] release materialized', {
     releaseId: manifest.release_id,
     sourceCommit: manifest.source_commit,
+    sourceVersion: manifest.source_version ?? null,
     dir,
     files: manifest.files.length,
     transport,

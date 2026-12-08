@@ -1,22 +1,26 @@
 'use client';
 
 import { useTranslations } from '../../i18n';
+import { cn } from '../../lib/utils';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 import type { HarnessId, SessionLogMessage } from '@kortix/sdk';
 import type { Agent, FlatModel, ProviderListResponse } from '@kortix/sdk/react';
 import { PaperclipIcon as Paperclip } from '@phosphor-icons/react';
 
-import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { ModelSelector, type ModelDefaultControls } from '../models/model-selector';
 import { AgentSelector } from './agent-selector';
+import { ComposerAttachMenu } from './composer-attach-menu';
+import type { MentionCategoryId } from './menus/mention-categories';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 import { HarnessSelector, type HarnessOptions } from './harness-selector';
 import { ReasoningEffortSelector } from './reasoning-effort-selector';
 import { TokenProgress } from './token-progress';
+import { useUploadShortcut } from './use-upload-shortcut';
+import { useRef } from 'react';
 
 /** `AgentSelector.onSelect` is required, but a picker with no host handler
  *  never calls it. Module-level so the memoized selector isn't handed a fresh
@@ -39,6 +43,10 @@ const EMPTY_VARIANTS: string[] = [];
  */
 export interface ComposerUnderbarProps {
   onAttachClick: () => void;
+  /** Categories the `+` menu offers; empty keeps the plain attach button. */
+  mentionCategories?: readonly MentionCategoryId[];
+  /** Types `@files:` into the editor so the scoped `@` list opens. */
+  onMentionCategory?: (id: MentionCategoryId) => void;
   /** No agent control: see `SessionChatInputProps.hideAgentPicker`. */
   hideAgentPicker?: boolean;
 
@@ -46,6 +54,8 @@ export interface ComposerUnderbarProps {
    *  composer.tsx) — this component does no further filtering. */
   agents: Agent[];
   selectedAgent: string | null;
+  /** The project's default agent: the picker keeps it beside the primary agents. */
+  defaultAgent?: string | null;
   agentMenuOpen?: boolean;
   onAgentMenuOpenChange?: (open: boolean) => void;
   onAgentChange?: (agentName: string | null) => void;
@@ -74,6 +84,7 @@ export interface ComposerUnderbarProps {
   messages: SessionLogMessage[] | undefined;
   models: FlatModel[];
   modelsLoading?: boolean;
+  onRetryModels?: () => void;
   selectedModel: { providerID: string; modelID: string } | null;
   onModelChange?: (model: { providerID: string; modelID: string } | null) => void;
   modelDefaultControls?: ModelDefaultControls;
@@ -108,13 +119,18 @@ export interface ComposerUnderbarProps {
    * duplicate standalone model and effort pickers while keeping the harness selector.
    */
   chatInput?: Omit<ChatInputControlProps, 'agents' | 'selectedAgent' | 'onAgentChange' | 'unavailableHint' | 'agentLocked'>;
+  /** A dictation take is running: keep the row's height, show nothing, take no input. */
+  hidden?: boolean;
 }
 
 export function ComposerUnderbar({
   onAttachClick,
+  mentionCategories,
+  onMentionCategory,
   hideAgentPicker = false,
   agents,
   selectedAgent,
+  defaultAgent,
   agentMenuOpen,
   onAgentMenuOpenChange,
   onAgentChange,
@@ -131,6 +147,7 @@ export function ComposerUnderbar({
   messages,
   models,
   modelsLoading,
+  onRetryModels,
   selectedModel,
   onModelChange,
   modelDefaultControls,
@@ -150,6 +167,7 @@ export function ComposerUnderbar({
   toolbarSlot,
   agentsSlot,
   chatInput,
+  hidden = false,
 }: ComposerUnderbarProps) {
   const t = useTranslations('threads');
   const { contextMeterEnabled, modelPickerEnabled } = useUiHostConfig();
@@ -195,6 +213,9 @@ export function ComposerUnderbar({
     breakpoint but never zeroed by one.
   */
   const inline = variant === 'inline';
+  // ⌘U / Ctrl+U opens this composer's file picker (`use-upload-shortcut.ts`).
+  const rowRef = useRef<HTMLDivElement>(null);
+  useUploadShortcut(rowRef, onAttachClick, !hidden);
 
   return (
     // `kortix-composer-underbar` is not decoration — `styles/components.css` hangs the
@@ -202,28 +223,38 @@ export function ComposerUnderbar({
     // buttons stayed 32px on touch while the identical controls inside
     // `.kortix-composer-toolbar` were 40px.
     <div
-      className={
+      ref={rowRef}
+      // A dictation take hides the row but keeps its height, so the card does not move.
+      inert={hidden}
+      aria-hidden={hidden || undefined}
+      className={cn(
         inline
           ? // `shrink-0`: the model name truncates first (`ModelSelector`), never the agent.
-            'kortix-composer-underbar flex shrink-0 items-center gap-1'
-          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2'
-      }
+            'kortix-composer-underbar flex shrink-0 items-center gap-1 [&_button]:rounded-full'
+          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full',
+        hidden && 'invisible',
+      )}
     >
       <div className={cn('flex min-w-0 items-center gap-1', !inline && 'flex-1 flex-wrap')}>
+        {mentionCategories?.length && onMentionCategory ? (
+          <ComposerAttachMenu
+            categories={mentionCategories}
+            onAttachClick={onAttachClick}
+            onPickCategory={onMentionCategory}
+          />
+        ) : (
         <Hint side="top" label={t('attachFiles')}>
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="icon"
             onClick={onAttachClick}
             aria-label={t('attachFiles')}
-            // `hit-area-3` — the ≈29px ghost chip clears the 44px mobile tap
-            // floor only with the shared pseudo-element extension.
-            className="text-muted-foreground hit-area-3 rounded-lg"
           >
             <Paperclip className="size-4 shrink-0" />
           </Button>
         </Hint>
+        )}
 
         {hideAgentPicker ? null : chatInput ? (
           <ChatInputControl
@@ -240,6 +271,7 @@ export function ComposerUnderbar({
             // A fixed agent (a DM): the picker lists only it.
             agents={noAccessibleAgents ? EMPTY_AGENTS : agentLocked ? fixedAgentRoster(agents, selectedAgent) : agents}
             selectedAgent={selectedAgent}
+            defaultAgent={defaultAgent}
             open={agentMenuOpen}
             onOpenChange={onAgentMenuOpenChange}
             onSelect={onAgentChange ?? NO_AGENT_SELECT}
@@ -264,6 +296,7 @@ export function ComposerUnderbar({
           <ModelSelector
             models={models}
             modelsLoading={modelsLoading}
+            onRetryModels={onRetryModels}
             selectedModel={selectedModel}
             onSelect={onModelChange!}
             providers={providers}

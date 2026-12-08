@@ -39,7 +39,7 @@ mock.module('@kortix/sdk/react', () => ({
 }));
 const can = await import('../../internal/lib/use-project-can');
 mock.module('../../internal/lib/use-project-can', () => ({ ...can, useProjectCan: () => ({ allowed: true }) }));
-mock.module('../../customize/use-configure-thread', () => ({ useConfigureThread: () => ({ start: () => {}, pending: false }) }));
+mock.module('../../customize/use-configure-thread', () => ({ useConfigureThread: () => ({ compose: () => {}, pending: false, composer: null }) }));
 const provider = await import('../../providers/ui-provider');
 mock.module('../../providers/ui-provider', () => ({
   ...provider,

@@ -51,6 +51,12 @@ interface PreviewSessionBase {
   sandboxId: string;
   port: number;
   exp: number;
+  /**
+   * A WebSocket ticket's single-use id (`ws-ticket.ts`). Without it two tickets
+   * minted in the same second for the same caller and port are one string,
+   * and the second socket would be refused as a replay. Absent elsewhere.
+   */
+  jti?: string;
 }
 
 /** What a preview principal id refers to. */
@@ -68,6 +74,12 @@ export type PreviewSession =
       principalKind?: PreviewPrincipalKind;
       callerSessionId: string | null;
       sandboxAuthored: boolean;
+      /**
+       * Minted for a browser session at `aal2`: the only credential that may
+       * use the platform-admin override (CASA ASVS 3.3.1). Absent on cookies
+       * minted before it existed: they get no override.
+       */
+      adminMfaVerified?: boolean;
     })
   | (PreviewSessionBase & {
       kind: 'public_share';
@@ -91,11 +103,12 @@ function base64urlDecode(s: string): Buffer {
   return Buffer.from(padded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
-type PreviewCredentialPurpose = 'session' | 'ticket';
+type PreviewCredentialPurpose = 'session' | 'ticket' | 'ws-ticket';
 
 /**
  * Domain-separated from every other use of API_KEY_SECRET, so a preview cookie
- * can never be replayed as a navigation ticket, API key hash or actor context.
+ * can never be replayed as a navigation ticket, API key hash or actor context,
+ * and a WebSocket ticket never becomes a 4-hour preview cookie.
  */
 function signingKey(purpose: PreviewCredentialPurpose): Buffer {
   return createHmac('sha256', config.API_KEY_SECRET).update(`preview-${purpose}:v1`).digest();

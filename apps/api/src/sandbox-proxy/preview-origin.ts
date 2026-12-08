@@ -22,7 +22,8 @@
  *      X-Kortix-User-Context, auto-wake retries.
  */
 
-import { authenticatePreviewPrincipalDetailed, extractPreviewToken } from './preview-auth';
+import { authenticatePreviewPrincipalResult, extractPreviewToken } from './preview-auth';
+import { ADMIN_MFA_REQUIRED_CODE, ADMIN_MFA_REQUIRED_MESSAGE } from '../shared/admin-mfa';
 import { bindPreviewResource, bindPreviewSession } from './preview-audit';
 import { forwardToSandbox } from './forward';
 import { resolveExternalIdFromHostLabel } from './backend';
@@ -58,6 +59,8 @@ import {
   resolvePublicShare,
   touchPublicShare,
 } from '../shared/session-public-shares';
+import { notePreviewPortInUse } from './preview-ports-in-use';
+import { logger } from '../lib/logger';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -187,7 +190,7 @@ async function authenticatePublicShare(
   token: string | null,
   sandboxId: string,
   port: number,
-): Promise<{ shareId: string; mode: string; filePath: string | null } | { dead: { status: number } } | null> {
+): Promise<{ shareId: string; accountId: string; mode: string; filePath: string | null } | { dead: { status: number } } | null> {
   if (!token) return null;
   const resolved = await resolvePublicShare(token);
   if (!resolved.ok) {
@@ -219,6 +222,7 @@ async function authenticatePublicShare(
   void touchPublicShare(share.shareId).catch(() => {});
   return {
     shareId: share.shareId,
+    accountId: share.accountId,
     mode: share.mode,
     filePath: share.resourceType === 'file' ? (share.filePath as string) : null,
   };
@@ -247,6 +251,8 @@ export interface PreviewRefusal {
   status: number;
   state: PreviewState;
   message: string;
+  /** A machine-readable reason a JSON caller can act on: `admin_mfa_required`. */
+  code?: string;
 }
 
 /**
@@ -262,6 +268,27 @@ export async function establishPreviewSession(
   url: URL,
   target: ResolvedPreviewHost,
 ): Promise<{ session: PreviewSession } | { refusal: PreviewRefusal }> {
+  const result = await authorizePreviewSession(req, url, target);
+  if ('refusal' in result) return result;
+  // A preview someone may open: its port may get its certificate (preview-ports-in-use.ts).
+  // A failed note never fails the open; at worst the self-host gate refuses the certificate.
+  await notePreviewPortInUse({
+    sandboxLabel: target.sandboxLabel,
+    externalId: result.session.sandboxId,
+    port: target.port,
+    opener: result.opener,
+  }).catch((error: unknown) => {
+    logger.warn('[preview] could not note the opened port', { port: target.port, error: error instanceof Error ? error.message : String(error) });
+  });
+  return { session: result.session };
+}
+
+/** A session, and who opened it: `user:<id>`, or `account:<id>` for a public share. */
+async function authorizePreviewSession(
+  req: Request,
+  url: URL,
+  target: ResolvedPreviewHost,
+): Promise<{ session: PreviewSession; opener: string } | { refusal: PreviewRefusal }> {
   const shareToken = url.searchParams.get('public_share');
   const previewToken = extractPreviewToken(req, url);
   if (!shareToken && !previewToken) {
@@ -296,10 +323,17 @@ export async function establishPreviewSession(
         filePath: share.filePath,
         exp: 0,
       },
+      opener: `account:${share.accountId}`,
     };
   }
 
-  const principal = await authenticatePreviewPrincipalDetailed(previewToken, sandboxId);
+  const authenticated = await authenticatePreviewPrincipalResult(previewToken, sandboxId);
+  // A platform admin whose session did not pass TOTP: only the step-up would
+  // admit them (CASA ASVS 3.3.1).
+  if ('refusal' in authenticated && authenticated.refusal === 'admin_mfa_required') {
+    return { refusal: { status: 403, state: 'forbidden', message: ADMIN_MFA_REQUIRED_MESSAGE, code: ADMIN_MFA_REQUIRED_CODE } };
+  }
+  const principal = 'principal' in authenticated ? authenticated.principal : null;
   if (!principal?.userId) {
     // The share token named a link that no longer exists (revoked, expired,
     // deleted): that is why the visit fails, and it is what the visitor should
@@ -331,9 +365,14 @@ export async function establishPreviewSession(
       // branch returns null, and dropping it would let a sandbox-authored
       // request extend its own deadline.
       callerSessionId: principal.sessionId,
-      sandboxAuthored: principal.sessionId !== null,
+      // The principal's own verdict: it also covers a sandbox key, which has
+      // no bound session.
+      sandboxAuthored: principal.sandboxAuthored,
+      // The cookie keeps the platform-admin override only for a session at aal2.
+      ...(principal.adminMfaVerified ? { adminMfaVerified: true } : {}),
       exp: 0,
     },
+    opener: `user:${principal.userId}`,
   };
 }
 
@@ -453,8 +492,11 @@ export async function handlePreviewOriginRequest(
   if (carriedInUrl && isDocumentNavigation(req) && (req.method === 'GET' || req.method === 'HEAD')) {
     const clean = new URL(url);
     for (const p of CREDENTIAL_PARAMS) clean.searchParams.delete(p);
+    // A path that starts `//` or `/\` reads as another host in a Location
+    // header: one slash keeps the bounce on this preview.
+    const path = clean.pathname.replace(/^\/[\/\\]+/, '/');
     const headers = new Headers({
-      Location: `${clean.pathname}${clean.search}${clean.hash}`,
+      Location: `${path}${clean.search}${clean.hash}`,
       ...corsHeaders(origin),
     });
     for (const cookie of setCookies) headers.append('Set-Cookie', cookie);
@@ -551,6 +593,8 @@ export async function handlePreviewOriginRequest(
             // A person's credential (never bound to a session) starting a turn
             // on this origin binds the session token to them.
             bindTurnIdentity: session.callerSessionId === null,
+            // The override is the cookie's claim: no JWT rides on this request.
+            adminMfaVerified: session.adminMfaVerified === true,
           }
         : { kind: 'public_share' },
       req.method,

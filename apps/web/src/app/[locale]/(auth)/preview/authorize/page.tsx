@@ -30,7 +30,7 @@ import {
 import { useAuth } from '@/features/providers/auth-provider';
 import { getEnv } from '@/lib/env-config';
 import { createClient } from '@/lib/supabase/client';
-import { loadPreviewUrlTemplate } from '@kortix/sdk';
+import { authorizePreviewUrl, loadPreviewUrlTemplate } from '@kortix/sdk';
 
 import { isServablePreviewUrl } from './preview-url';
 
@@ -84,9 +84,19 @@ function PreviewAuthorize() {
         return;
       }
 
-      const target = new URL(to);
-      target.searchParams.set('token', session.access_token);
-      window.location.replace(target.toString());
+      // Never the session token in the address bar: the SDK trades it for a
+      // 60-second, single-use preview ticket (a subdomain preview) or sets the
+      // preview session cookie (a path preview). The proxy drops the ticket from
+      // the URL with a redirect.
+      let authorized: string;
+      try {
+        authorized = await authorizePreviewUrl(to, { serverUrl: backendUrl });
+      } catch {
+        if (!cancelled) setFailure('expired');
+        return;
+      }
+      if (cancelled) return;
+      window.location.replace(authorized);
     })();
 
     return () => {

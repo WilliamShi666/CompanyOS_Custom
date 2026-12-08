@@ -16,6 +16,7 @@ import { Close } from '@kortix/ui/icons';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 
 import { isWorkEmail } from '@/lib/personal-email';
+import { track } from '@/lib/track';
 
 import { Button } from '@kortix/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@kortix/ui/field';
@@ -241,6 +242,7 @@ export function DemoQualifierModal({
       unsubscribe = subscribeBookingSuccess(cal as unknown as CalEventApi, (b) => {
         setBooking(b);
         setStep('booked');
+        track('demo_booked', { source, location: window.location.pathname });
         onBookingSuccessful?.();
       });
     });
@@ -248,7 +250,7 @@ export function DemoQualifierModal({
       cancelled = true;
       unsubscribe?.();
     };
-  }, [open, calNamespace, onBookingSuccessful]);
+  }, [open, calNamespace, onBookingSuccessful, source]);
 
   /** Clear one field's error as soon as the person edits that field. */
   const clearError = (key: FieldKey) =>
@@ -292,6 +294,7 @@ export function DemoQualifierModal({
         }),
       });
       if (!response.ok) throw new Error(`Demo request failed: ${response.status}`);
+      track('demo_requested', { source, qualified, location: window.location.pathname });
       setStep(qualified ? 'cal' : 'received');
     } catch {
       errorToast(tI18nHardcoded.raw('i18nComplete.text5859e6efd762'));

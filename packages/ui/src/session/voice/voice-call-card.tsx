@@ -231,7 +231,7 @@ function Card({
               <ChatCircleIcon className="size-4" />
             </CardButton>
             <span className="flex-1" />
-            <Hint side="top" sideOffset={4} delayDuration={300} label={t('end')}>
+            <Hint side="top" sideOffset={4} label={t('end')}>
               <Button size="icon" aria-label={t('end')} onClick={hangUp} className="bg-kortix-red hover:bg-kortix-red/90 rounded-full text-white cursor-default">
                 <PhoneDisconnectIcon weight="fill" className="size-4" />
               </Button>
@@ -245,7 +245,7 @@ function Card({
 
 function CardButton({ label, pressed, disabled, onClick, children }: { label: string; pressed?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Hint side="top" sideOffset={4} delayDuration={300} label={label}>
+    <Hint side="top" sideOffset={4} label={label}>
       <Button
         variant="ghost"
         size="icon"

@@ -1,9 +1,9 @@
 'use client';
 
-import { ProjectAppsNavItem } from './footer/project-apps-nav';
-import { ProjectCalendarNavItem } from './footer/project-calendar-nav';
+import { ProjectAppsNavItem, ProjectArtifactsNavItem } from './footer/project-apps-nav';
+import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { ProjectGoalsNavItem } from './footer/project-goals-nav';
-import { ProjectArtifactsNavItem } from './footer/project-artifacts-nav';
+import { ProjectMemoryNavItem } from './footer/project-memory-nav';
 import { ProjectFilesNavItem } from './footer/project-files-nav';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
 import { PinnableRow, type PinnablePage } from './rail-pins';
@@ -32,20 +32,32 @@ import { adminPath } from '../../lib/routes';
  * `review` is first: it is the one row that counts what waits on you (change
  * requests, agent questions, approvals), as Review is first in the Spaces
  * list and a top row of the mobile drawer.
+ *
+ * `apps` is the Apps row. With the `library` flag on it is the one Library of
+ * Apps and artifacts; off, the Artifacts row follows it.
+ *
+ * `memory` (`config_volume`) is last and not pinnable. It is the only entry to
+ * workspace memory when `chat` is off.
+ *
+ * `bots` (`kortix_bot`) leads: the Bot is the point of contact. The icon rail
+ * (`sidebar_rail`) draws its own Bots button, so its More menu leaves it out.
  */
-const NAV_ROWS = ['review', 'customize', 'files', 'apps', 'calendar', 'goals', 'artifacts'] as const;
+const NAV_ROWS = ['bots', 'review', 'customize', 'files', 'apps', 'goals', 'memory'] as const;
 type NavRowId = (typeof NAV_ROWS)[number];
 
 /** `review={false}`: the host shows the Review row elsewhere (`chat` on: first in `ProjectSpacesNav`). */
 export function ProjectNavItems({
   projectId,
   review = true,
+  bots = true,
   customize = true,
   pin,
   counts = true,
 }: {
   projectId: string;
   review?: boolean;
+  /** False: the host shows the Bots row elsewhere (`chat` on: first in `ProjectSpacesNav`; the icon rail: its own button). */
+  bots?: boolean;
   /** False: Customize has its own control (the icon rail's, `sidebar_rail`). */
   customize?: boolean;
   /** The rail's More menu: each row gets a pin button that shows the page on the rail. */
@@ -55,8 +67,8 @@ export function ProjectNavItems({
 }) {
   return (
     <>
-      {NAV_ROWS.filter((id) => (review || id !== 'review') && (customize || id !== 'customize')).map((id) =>
-        pin && id !== 'customize' ? (
+      {NAV_ROWS.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
@@ -145,19 +157,24 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
 
 function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; counts: boolean }) {
   switch (id) {
+    case 'bots':
+      return <ProjectBotsNavItem projectId={projectId} />;
     case 'review':
       return <ReviewNavEntry projectId={projectId} counts={counts} />;
     case 'customize':
       return <CustomizeNavEntry projectId={projectId} />;
     case 'apps':
-      return <ProjectAppsNavItem projectId={projectId} />;
+      return (
+        <>
+          <ProjectAppsNavItem projectId={projectId} />
+          <ProjectArtifactsNavItem projectId={projectId} />
+        </>
+      );
     case 'files':
       return <ProjectFilesNavItem projectId={projectId} showCount={counts} />;
-    case 'calendar':
-      return <ProjectCalendarNavItem projectId={projectId} />;
     case 'goals':
       return <ProjectGoalsNavItem projectId={projectId} />;
-    case 'artifacts':
-      return <ProjectArtifactsNavItem projectId={projectId} />;
+    case 'memory':
+      return <ProjectMemoryNavItem projectId={projectId} />;
   }
 }

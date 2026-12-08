@@ -159,20 +159,45 @@ describe('buildResourceDenier — an agent with its own prompt file', () => {
     const denier = buildResourceDenier(withHidden, new Set(['kortix', 'hidden-bot', 'inline-bot']), new Set())!;
     expect(denier.isDenied('agents/internal.md')).toBe(true);
   });
-  test('a denied declared agent with no file of its own leaves the shared manifest readable', () => {
-    expect(buildResourceDenier(declared, new Set(['kortix', 'hidden-bot']), new Set())).toBeNull();
+  test('a denied declared agent with no prompt file: the shared manifest stays readable, and its legacy OpenCode-folder files are denied', () => {
+    const denier = buildResourceDenier(declared, new Set(['kortix', 'hidden-bot']), new Set())!;
+    expect([denier.isDenied('kortix.yaml'), denier.isDenied('harnesses/opencode/agents/inline-bot.md'), denier.isDenied('agents/kortix.md')]).toEqual([false, true, false]);
+  });
+  test('a prompt file that is not markdown is denied like any other: the agent still owns it', () => {
+    const plain = { agents: [{ name: 'text-bot', path: 'prompts/text-bot.txt' }, { name: 'bare-bot', path: 'prompts/bare-bot' }] };
+    const denier = buildResourceDenier(plain, new Set(), new Set())!;
+    expect([denier.isDenied('prompts/text-bot.txt'), denier.isDenied('prompts/bare-bot'), denier.isDenied('prompts/other.txt')]).toEqual([true, true, false]);
+  });
+  test('a denied agent: every file a legacy OpenCode folder can hold its prompt in is denied, in the default folders and in the folder the manifest names', () => {
+    const legacy = { agents: [{ name: 'writer', path: 'agents/writer.md' }], opencodeDir: 'custom/oc' };
+    const denier = buildResourceDenier(legacy, new Set(), new Set())!;
+    const files = ['agents/writer.md', 'harnesses/opencode/agents/writer.md', 'harnesses/opencode/agent/writer.md', '.kortix/opencode/agents/writer.md', '.kortix/opencode/agent/writer.md', 'custom/oc/agents/writer.md', 'custom/oc/agent/writer.md'];
+    expect(files.filter((path) => !denier.isDenied(path))).toEqual([]);
+    expect([denier.isDenied('harnesses/opencode/agents/editor.md'), denier.isDenied('custom/oc/writer.md'), denier.containsDenied('custom/oc')]).toEqual([false, false, true]);
+    expect(buildResourceDenier(legacy, new Set(['writer']), new Set())).toBeNull();
   });
 });
 
-describe('buildResourceDenier — an agent without a prompt file never yields a deny path', () => {
-  test('a denied manifest agent does not block any file (only the shared manifest holds it)', () => {
-    // manifest-bot NOT accessible, but it has no own file → no deny path → null
-    // (the other resources are all accessible).
-    const denier = buildResourceDenier(
-      CONFIG,
-      new Set(['release-bot', 'free-bot']),
-      new Set(['lead-research', 'open-skill']),
-    );
-    expect(denier).toBeNull();
+describe('buildResourceDenier — a path with `#` is a file; only the manifest pointer of the agent itself is not (Strix review 8)', () => {
+  test('a denied agent whose prompt file or legacy folder file holds `#` is denied there', () => {
+    const declared = { agents: [{ name: 'hash-bot', path: 'agents/s#1.md' }, { name: 's#1', path: null }] };
+    const denier = buildResourceDenier(declared, new Set(), new Set())!;
+    const files = ['agents/s#1.md', './agents//s#1.md', 'harnesses/opencode/agents/s#1.md', '.kortix/opencode/agent/s#1.md', 'harnesses/opencode/agents/hash-bot.md'];
+    expect(files.filter((path) => !denier.isDenied(path))).toEqual([]);
+    expect(denier.isDenied('agents/s#2.md')).toBe(false);
+  });
+  test('the pointer `<manifest>#agents.<name>` of the agent itself is no file; a pointer of another agent, or after a file that is no manifest, is one', () => {
+    const declared = {
+      agents: [
+        { name: 'inline-bot', path: 'kortix.yaml#agents.inline-bot' },
+        { name: 'toml-bot', path: 'team/kortix.toml#agents.toml-bot' },
+        { name: 'other-bot', path: 'kortix.yaml#agents.someone-else' },
+        { name: 'note-bot', path: 'notes.md#agents.note-bot' },
+      ],
+    };
+    const denier = buildResourceDenier(declared, new Set(), new Set())!;
+    expect(denier.denied.filter((path) => path.includes('#'))).toEqual(['kortix.yaml#agents.someone-else', 'notes.md#agents.note-bot']);
+    // The manifest of a folder stays readable, and the folder stays zippable: a pointer denies no file.
+    expect([denier.isDenied('kortix.yaml'), denier.isDenied('team/kortix.toml'), denier.containsDenied('team')]).toEqual([false, false, false]);
   });
 });

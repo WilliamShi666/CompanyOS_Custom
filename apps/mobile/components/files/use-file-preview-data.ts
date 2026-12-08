@@ -5,20 +5,28 @@
  *
  * - text types load as text, image / PDF / DOCX load as a blob; spreadsheets
  *   and archives show a download prompt, so their bytes are never loaded
+ * - an image, and a PDF on iOS, stream to a cache file instead
+ *   (`previewReadsFromFile`): the renderer reads `file://` and the bytes never
+ *   enter JS. A failed download falls back to the blob read (an older
+ *   daemon). The cache file is deleted when the preview closes.
  * - a file over the preview limits (`previewDecision`) is not fetched, and a
  *   fetched blob over the limit is never converted: the data URL is a second,
  *   larger copy in JS
  */
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 
 import type { SandboxFile } from '@/api/types';
-import { blobToDataURL, useSandboxFileBlob, useSandboxFileContent } from '@/lib/files/hooks';
+import { blobToDataURL, downloadSandboxFileForPreview, useSandboxFileBlob, useSandboxFileContent } from '@/lib/files/hooks';
+import { log } from '@/lib/logger';
 import { type SharedImageSource, useSharedImage } from '@/lib/files/shared-image';
 import { previewDecision } from '@/lib/files/preview-limits';
 import {
   FilePreviewType,
   getFilePreviewType,
   previewFetchKind,
+  previewReadsFromFile,
 } from '@/lib/files/preview-type';
 
 interface FilePreviewDataOptions {
@@ -53,7 +61,51 @@ export function useFilePreviewData(
   const imageSource: SharedImageSource | undefined = shared && !sharedFailed ? shared.source : undefined;
   const rendersBlob = kind === 'blob' && !imageSource;
   const shouldFetchText = enabled && !!file && !isBinaryFile && listingDecision !== 'too-large';
-  const shouldFetchBlob = enabled && !!file && rendersBlob && listingDecision !== 'too-large';
+  // A failed cache download for this path sends it to the blob read.
+  const [fileFailedPath, setFileFailedPath] = useState<string | null>(null);
+  const [fileAttempt, setFileAttempt] = useState(0);
+  const shouldDownloadFile =
+    enabled &&
+    !!file &&
+    !!sandboxUrl &&
+    rendersBlob &&
+    listingDecision !== 'too-large' &&
+    previewReadsFromFile(previewType, Platform.OS) &&
+    fileFailedPath !== file.path;
+  const shouldFetchBlob = enabled && !!file && rendersBlob && listingDecision !== 'too-large' && !shouldDownloadFile;
+  const [cached, setCached] = useState<{ path: string; uri: string; size: number | undefined } | null>(null);
+  const downloadPath = shouldDownloadFile ? file?.path : undefined;
+
+  useEffect(() => {
+    if (!downloadPath || !sandboxUrl) {
+      setCached(null);
+      return;
+    }
+    let cancelled = false;
+    let uri: string | null = null;
+    setCached(null);
+    downloadSandboxFileForPreview(sandboxUrl, downloadPath).then(
+      (result) => {
+        uri = result.uri;
+        if (cancelled) {
+          FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(() => {});
+          return;
+        }
+        setCached({ path: downloadPath, ...result });
+      },
+      (error) => {
+        if (cancelled) return;
+        log.warn('[FilePreview] cache download failed, reading the blob instead:', error);
+        setFileFailedPath(downloadPath);
+      },
+    );
+    return () => {
+      cancelled = true;
+      if (uri) FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    };
+  }, [downloadPath, sandboxUrl, fileAttempt]);
+  const cachedFile = cached && cached.path === downloadPath ? cached : null;
+  const cachedTooLarge = !!cachedFile && previewDecision({ size: cachedFile.size, previewType }) === 'too-large';
 
   const {
     data: textContent,
@@ -78,12 +130,23 @@ export function useFilePreviewData(
   // The listing may not report a size; the fetched blob always does.
   const blobTooLarge = !!blob && previewDecision({ size: blob.size, previewType }) === 'too-large';
 
+  // A conversion that fails shows the preview's error state, not a loader.
+  const [convertError, setConvertError] = useState<Error | null>(null);
   useEffect(() => {
     let cancelled = false;
+    setConvertError(null);
     if (blob && file?.path && !blobTooLarge) {
-      blobToDataURL(blob, file.path).then((url) => {
-        if (!cancelled) setBlobUrl(url);
-      });
+      blobToDataURL(blob, file.path).then(
+        (url) => {
+          if (!cancelled) setBlobUrl(url);
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          log.error('[FilePreview] blob conversion failed:', error);
+          setBlobUrl(undefined);
+          setConvertError(error instanceof Error ? error : new Error('The file could not be read.'));
+        },
+      );
     } else {
       setBlobUrl(undefined);
     }
@@ -92,6 +155,8 @@ export function useFilePreviewData(
     };
   }, [blob, file?.path, blobTooLarge]);
 
+  const readError = blobError || convertError;
+
   return {
     previewType,
     isBinaryFile,
@@ -99,22 +164,24 @@ export function useFilePreviewData(
     textContent,
     textError,
     blob,
-    blobError,
-    blobTooLarge,
-    blobUrl,
+    blobError: readError,
+    blobTooLarge: blobTooLarge || cachedTooLarge,
+    /** A `data:` URL from the blob read, or the cache file's `file://` URI. */
+    blobUrl: cachedFile ? (cachedTooLarge ? undefined : cachedFile.uri) : blobUrl,
     /** The shared store's source for an image already loaded elsewhere, and its ratio. */
     imageSource,
     imageRatio: imageSource ? (shared?.ratio ?? null) : null,
     /** Called when `imageSource` fails to draw: read the file instead. */
     dropImageSource: () => setFailedPath(file?.path ?? null),
-    isLoading: isLoadingText || isLoadingBlob,
+    isLoading: isLoadingText || isLoadingBlob || (shouldDownloadFile && !cachedFile),
     /** Loads again after a failure (a sandbox that was asleep). */
     retry: () => {
       if (shouldFetchText) void refetchText();
       if (shouldFetchBlob) void refetchBlob();
+      if (shouldDownloadFile) setFileAttempt((n) => n + 1);
     },
-    error: textError || blobError,
+    error: textError || readError,
     /** The size `FilePreview` checks against the preview limits. */
-    size: blob?.size ?? file?.size,
+    size: cachedFile?.size ?? blob?.size ?? file?.size,
   };
 }

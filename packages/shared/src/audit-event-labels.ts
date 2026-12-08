@@ -19,6 +19,8 @@
  */
 // biome-ignore format: one action per line, so a diff names exactly the action that changed
 export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
+  'computer.link.request': 'Requested session computer link',
+  'computer.link.connect': 'Connected session computer link',
   'api.rate_limit.exceeded': 'Hit API rate limit',
   'project.artifact.doc.edit': 'Edited a live artifact doc',
   'drive.folder.admin_access': "Admin opened a person's own folder",
@@ -59,6 +61,7 @@ export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   'space.updated': 'Agent changed a space for its person',
   'space.members.added': 'Agent added people to a space',
   'space.members.removed': 'Agent removed a person from a space',
+  'iam.service_account.create_secret': 'Created service account in project secret',
   'iam.assignment.granted': 'Granted a role',
   'iam.assignment.revoked': 'Revoked a role assignment',
   'iam.assignment.expired': 'Expired a role',
@@ -66,9 +69,13 @@ export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   'member.offboarded': 'Offboarded a member',
   'iam.mfa_required.enable': 'Required MFA for the account',
   'iam.mfa_required.disable': 'Disabled MFA requirement',
+  'account.data_boundary.enable': 'Turned the EU data boundary on',
+  'account.data_boundary.disable': 'Turned the EU data boundary off',
+  'account.data_boundary.sessions_deleted': 'Deleted sessions with non-EU sandboxes',
   'iam.session_oversight.enable': 'Let admins open every session',
   'iam.session_oversight.disable': 'Stopped admins opening every session',
   'project.settings.write': 'Changed workspace settings',
+  'project.region.update': 'Moved workspace region',
   'project.admin_bypass_read': 'Used admin bypass to view project',
   'project.admin_bypass_session_read': 'Used admin bypass to view session',
   'project.admin_oversight_session_read': 'Opened a member session as account admin',

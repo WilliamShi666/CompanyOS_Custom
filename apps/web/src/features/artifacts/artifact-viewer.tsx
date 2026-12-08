@@ -1,9 +1,9 @@
 'use client';
 
 import type { ArtifactVersion } from '@kortix/sdk';
-import { useArtifact, useArtifactMutations, useArtifactVersions } from '@kortix/sdk/react';
+import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
-import { reloadFrame } from '@kortix/ui/apps';
+import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -44,7 +44,9 @@ import {
   ClockCounterClockwiseIcon,
   CornersOutIcon,
   DotsThreeIcon,
+  DownloadSimpleIcon,
   FilePdfIcon,
+  FileZipIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
   PushPinIcon,
@@ -62,16 +64,35 @@ import { drivePathToParam } from '@kortix/ui/files';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 import { ArtifactFolderPath } from './artifact-folder-tree';
-import { ArtifactFrame, artifactFrameKey, printArtifact } from '@kortix/ui/artifacts';
-import { VISIBILITY_ICON, relativeTime } from './artifact-meta';
+import {
+  ArtifactFileView,
+  ArtifactFrame,
+  SLIDE_STAGE,
+  artifactDownloads,
+  artifactFrameKey,
+  downloadArtifactFile,
+  downloadArtifactZip,
+  offersZip,
+  printArtifact,
+  type ArtifactDownloadFormat,
+} from '@kortix/ui/artifacts';
+import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
 import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
+import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
 
 /** A small status mark beside the title (visibility, pinned): focusable for its hint. */
 const HEADER_MARK =
   'text-muted-foreground focus-visible:ring-ring flex shrink-0 rounded-sm outline-none focus-visible:ring-2';
+
+/** The glyph of each download row: the file type it saves. */
+/** One row of the Download menu: a file as it is, a doc printed as PDF, or every file zipped. */
+type DownloadChoice =
+  | { kind: 'file'; path: string; format: ArtifactDownloadFormat }
+  | { kind: 'print' }
+  | { kind: 'zip' };
 
 /** Saves closer than this show as one row of the history: an editing burst. */
 const BURST_MS = 5 * 60_000;
@@ -132,11 +153,24 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
 function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewerProps) {
   const embedded = !!onClose;
   const t = useTranslations('artifacts');
+  const tApps = useTranslations('appsList');
+  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   const locale = useLocale();
   const router = useRouter();
   const [version, setVersion] = useState<string | undefined>(undefined);
-  const query = useArtifact(projectId, artifactId, version);
+  const query = useArtifact(projectId, artifactId, version, { live: true });
   const artifact = query.data;
+  const gallery = useArtifacts(projectId, { scope: 'all' });
+  // The Library already listed it: its page or file shows before the full read answers.
+  const listed = !version && !query.isError
+    ? gallery.data?.find((item) => item.artifact_id === artifactId)
+    : undefined;
+  const preview = listed?.type === 'html' ? listed : undefined;
+  const deniedStatus = query.error && 'status' in query.error ? query.error.status : undefined;
+  const denied = deniedStatus === 403 || deniedStatus === 404;
+  useLayoutEffect(() => {
+    if (denied) pruneFrames(new Set(), (key) => key.startsWith(`artifact:${artifactId}:`), true);
+  }, [artifactId, denied]);
   useLayoutEffect(() => {
     if (embedded || !artifact?.title) return;
     const title = artifact.title;
@@ -233,6 +267,43 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const viewingOld = !!artifact?.version.id;
   const canEdit = !!artifact?.can_edit && !viewingOld;
   const isDoc = artifact?.type === 'doc';
+  // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.
+  const fileItem = artifact ?? (listed?.type === 'file' ? listed : undefined);
+  const isFile = fileItem?.type === 'file';
+  const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
+  // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
+  const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
+  const fileBox = useRef<HTMLDivElement>(null);
+  const downloads: DownloadChoice[] = artifact
+    ? [
+        ...artifactDownloads({ entry: artifact.entry, files: artifact.version.files }).map(
+          (row): DownloadChoice => ({ kind: 'file', ...row }),
+        ),
+        ...(artifact.type === 'doc' ? [{ kind: 'print' } as const] : []),
+        ...(offersZip(artifact.version.files) ? [{ kind: 'zip' } as const] : []),
+      ]
+    : [];
+  const [zipping, setZipping] = useState(false);
+  const runDownload = (choice: DownloadChoice) => {
+    if (!artifact) return;
+    if (choice.kind === 'print') return exportPdf();
+    if (choice.kind === 'file') return downloadArtifactFile(artifact.version.view_url, choice.path);
+    if (zipping) return;
+    setZipping(true);
+    const toast = `artifact-zip-${artifactId}`;
+    progressToast(t('downloadPreparing'), { id: toast });
+    void downloadArtifactZip(artifact.version.view_url, artifact.version.files, artifact.title)
+      .then(() => dismissToast(toast))
+      .catch(() => {
+        dismissToast(toast);
+        errorToast(t('downloadFailed', { title: artifact.title }));
+      })
+      .finally(() => setZipping(false));
+  };
+  const downloadLabel = (choice: DownloadChoice) =>
+    choice.kind === 'print' ? t('downloadAs.pdf') : choice.kind === 'zip' ? t('downloadZip') : t(`downloadAs.${choice.format}`);
+  const DownloadGlyph = (choice: DownloadChoice) =>
+    choice.kind === 'print' ? FilePdfIcon : choice.kind === 'zip' ? FileZipIcon : DOWNLOAD_FORMAT_ICON[choice.format];
   // A read-only doc opens a new editor per file version: an editable one takes new text in place.
   const docKey = artifact
     ? `${artifact.artifact_id}:${artifact.version.id ?? 'now'}:${reloads}${canEdit || viewingOld ? '' : `:${artifact.entry_version}`}`
@@ -251,8 +322,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
     docScroll.current.ready = true;
   }, []);
   const sidebar = useOptionalSidebar();
-  const viewUrl = artifact?.version.view_url;
-  const frameKey = artifact ? artifactFrameKey(artifact, artifact.version.id) : null;
+  const viewUrl = artifact?.version.view_url ?? preview?.view_url;
+  const frameKey = artifact ? artifactFrameKey(artifact, artifact.version.id) : preview ? artifactFrameKey(preview) : null;
   const openVersion = (next: string | undefined) => setVersion(next);
 
   // A failed read with nothing to show. Only 403 and 404 mean the artifact is gone for this
@@ -264,7 +335,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
       <div className={embedded ? 'flex h-full min-h-0 flex-col' : 'mx-auto w-full max-w-3xl p-8'}>
         {/* Embedded in the session panel: its own Close, as the loaded header has. */}
         {embedded ? (
-          <div className="flex h-10 shrink-0 items-center justify-end border-b px-1">
+          <div className={cn(SESSION_BAR_CLASS, 'justify-end px-1')}>
             <Hint label={t('close')} side="bottom">
               <Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
@@ -289,7 +360,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                 </Button>
               ) : embedded ? undefined : (
                 <Button size="sm" variant="outline" asChild>
-                  <Link href={`/workspaces/${projectId}/artifacts`}>{t('back')}</Link>
+                  <Link href={libraryHref(projectId)}>{t('back')}</Link>
                 </Button>
               )
             }
@@ -328,7 +399,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         ref={header}
         className={
           embedded
-            ? 'flex h-10 shrink-0 items-center gap-1 border-b px-1'
+            ? // The session bar beside it: one height, so the two bottom rules meet as one line.
+              cn(SESSION_BAR_CLASS, 'gap-1 px-1')
             : PROJECT_PAGE_HEADER_CLASS
         }
         data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
@@ -337,7 +409,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         <Breadcrumb
           className={cn(
             !embedded && 'kx-titlebar-tabs',
-            embedded ? 'flex h-10 min-w-0 flex-1 items-center px-3' : 'flex h-full min-w-0 flex-1 items-center',
+            embedded ? 'flex h-full min-w-0 flex-1 items-center px-3' : 'flex h-full min-w-0 flex-1 items-center',
           )}
         >
           <BreadcrumbList className="min-w-0 flex-nowrap gap-1.5 sm:gap-1.5">
@@ -345,7 +417,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
-                    <Link href={`/workspaces/${projectId}/artifacts`}>{t('title')}</Link>
+                    <Link href={libraryHref(projectId)}>{libraryOn ? tApps('library') : t('title')}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator>
@@ -516,6 +588,46 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               ) : null}
             </ButtonGroup>
             <ButtonGroup>
+              {downloads.length === 1 ? (
+                <Hint label={downloadLabel(downloads[0]!)} side="bottom">
+                  <Button
+                    size={compact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                    variant="secondary"
+                    aria-label={compact ? t('download') : undefined}
+                    onClick={() => runDownload(downloads[0]!)}
+                  >
+                    <DownloadSimpleIcon className="size-3.5" aria-hidden />
+                    {compact ? null : t('download')}
+                  </Button>
+                </Hint>
+              ) : downloads.length > 1 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size={compact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                      variant="secondary"
+                      aria-label={compact ? t('download') : undefined}
+                    >
+                      <DownloadSimpleIcon className="size-3.5" aria-hidden />
+                      {compact ? null : t('download')}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {downloads.map((choice) => {
+                      const Glyph = DownloadGlyph(choice);
+                      return (
+                        <DropdownMenuItem
+                          key={choice.kind === 'file' ? choice.path : choice.kind}
+                          disabled={choice.kind === 'zip' && zipping}
+                          onSelect={() => runDownload(choice)}
+                        >
+                          <Glyph /> {downloadLabel(choice)}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
               {artifact.can_manage ? (
                 compact ? (
                   <Hint label={t('share')} side="bottom">
@@ -558,25 +670,28 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                       <SparkleIcon weight="fill" /> {t('askAgent')}
                     </DropdownMenuItem>
                   ) : null}
-                  {isDoc ? (
-                    <DropdownMenuItem onSelect={exportPdf}>
-                      <FilePdfIcon /> {t('exportPdf')}
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem onSelect={() => frame.current?.requestFullscreen?.()}>
+                  {isDoc ? null : (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        if (isFile) void fileBox.current?.requestFullscreen?.();
+                        else if (frame.current) void requestFrameFullscreen(frame.current);
+                      }}
+                    >
                       <CornersOutIcon /> {t('fullScreen')}
                     </DropdownMenuItem>
                   )}
-                  {!isDoc && viewUrl && frameKey ? (
+                  {!isDoc && !isFile && viewUrl && frameKey ? (
                     <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
                       <ArrowClockwiseIcon /> {t('refresh')}
                     </DropdownMenuItem>
                   ) : null}
-                  <DropdownMenuItem
-                    onSelect={() => window.open(artifact.version.view_url, '_blank', 'noopener')}
-                  >
-                    <ArrowSquareOutIcon /> {t('openNewTab')}
-                  </DropdownMenuItem>
+                  {isFile ? null : (
+                    <DropdownMenuItem
+                      onSelect={() => window.open(artifact.version.view_url, '_blank', 'noopener')}
+                    >
+                      <ArrowSquareOutIcon /> {t('openNewTab')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem asChild>
                     <Link
                       href={`/workspaces/${projectId}/drive?path=${encodeURIComponent(drivePathToParam(folder, null))}`}
@@ -684,9 +799,20 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
       >
         <SplitSheetMain className="flex">
           <div className="flex min-h-0 min-w-0 flex-1">
-            {!artifact ? (
+            {!artifact && !preview && !isFile ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
+              </div>
+            ) : isFile && fileViewUrl && fileItem ? (
+              // `fileBox` is the full screen target: the viewer and its slide controls, together.
+              <div ref={fileBox} className="bg-background relative min-w-0 flex-1">
+                <div className="absolute inset-0">
+                  <ArtifactFileView
+                    viewUrl={fileViewUrl}
+                    entry={fileItem.entry}
+                    revision={fileItem.updated_at}
+                  />
+                </div>
               </div>
             ) : isDoc ? (
               <div
@@ -714,7 +840,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                     ref={frame}
                     frameKey={frameKey!}
                     src={viewUrl}
-                    title={artifact.title}
+                    title={artifact?.title ?? preview?.title ?? ''}
+                    stage={isDeck ? SLIDE_STAGE : undefined}
                     className="absolute inset-0 size-full border-0"
                   />
                 ) : (
@@ -753,9 +880,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         isPending={mutations.remove.isPending}
         onConfirm={async () => {
           await mutations.remove.mutateAsync(artifactId);
+          pruneFrames(new Set(), (key) => key.startsWith(`artifact:${artifactId}:`), true);
           successToast(t('removed'));
           if (onClose) onClose();
-          else router.push(`/workspaces/${projectId}/artifacts`);
+          else router.push(libraryHref(projectId, artifact?.folder_id));
         }}
       />
     </div>

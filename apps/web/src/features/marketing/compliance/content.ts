@@ -327,7 +327,7 @@ export const faqItems = [
     id: 'compliance-oversight',
     question: 'Can admins open every session?',
     answer:
-      'Only if an account owner turns on session oversight. It is off by default. Each change to it is recorded, and so is each session read that only oversight allowed.',
+      'Only if an account owner turns on session oversight. It is off by default. Oversight reads a private session\'s chat only: an admin cannot send to it, open its computer or files, or share it. Each change to it is recorded, and so is each session read that only oversight allowed.',
   },
   {
     id: 'compliance-ends',

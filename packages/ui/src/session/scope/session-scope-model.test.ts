@@ -52,7 +52,7 @@ const connector = (
 ): AdminConnector => ({
   slug,
   name: slug,
-  provider: 'pipedream',
+  provider: 'composio',
   status: 'active',
   credentialMode: 'shared',
   authorizationStrategy,

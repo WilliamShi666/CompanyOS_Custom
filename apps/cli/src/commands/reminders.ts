@@ -24,6 +24,7 @@ import {
 } from '../command-helpers.ts';
 import { C, formatUtcInstant, help, pad, status } from '../style.ts';
 import { settingsWhere } from '../settings-path.ts';
+import { warnIfSchedulingPaused } from './triggers-runtime.ts';
 
 const HELP = help`Usage: kortix loops <subcommand> [options]
        kortix loop "<prompt>" [schedule]          (= loops add)
@@ -155,6 +156,7 @@ export async function runReminders(argv: string[], shortcut = false): Promise<nu
       const created = await client.post<SessionReminder>(base, body);
       if (json) emitJson(created);
       else writeReminder(created, 'Loop set');
+      warnIfSchedulingPaused(created.scheduling, json);
       return 0;
     }
 

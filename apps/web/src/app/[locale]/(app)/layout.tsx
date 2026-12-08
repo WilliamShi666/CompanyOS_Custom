@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { DesktopQuickEntry } from '@/components/desktop/desktop-quick-entry';
 import { AccountHubRouter } from '@/features/accounts/hub/account-hub-router';
 import { BillingReturnWatcher } from '@/features/billing/billing-return';
+import { SignupTrialReturnWatcher } from '@/features/billing/signup-trial-return';
 import { ExtensionPanelIdentity } from '@/features/chrome/extension-panel-identity';
 import { MfaGate } from '@/features/auth/mfa-step-up';
 import { NotificationHost } from '@/features/notifications/notification-host';
@@ -34,6 +35,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           under (app) into client-side rendering at build time. */}
       <Suspense fallback={null}>
         <BillingReturnWatcher />
+        <SignupTrialReturnWatcher />
       </Suspense>
       <ProjectSwitchWatcher />
       {/* Web Push for this browser, new-notification toasts, and

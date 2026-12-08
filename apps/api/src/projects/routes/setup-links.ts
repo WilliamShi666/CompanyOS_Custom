@@ -4,7 +4,7 @@
  * The in-sandbox agent (its `KORTIX_TOKEN` is a
  * session-scoped PAT, accepted by supabaseAuth) calls these to mint a
  * short-lived link it can hand to a human to (a) enter a project secret value,
- * or (b) 1-click connect a Pipedream app.
+ * or (b) sign in to a connector's app.
  * The link itself is resolved/submitted by the PUBLIC app at /v1/setup-links/*.
  *
  * See ../../setup-links/token.ts for the stateless token model and
@@ -16,7 +16,6 @@ import { config } from '../../config';
 import { createRoute, z } from '@hono/zod-openapi';
 import { validateConnectionLabel } from '../../connectors/connection-identity';
 import { connectLinkEligibility } from '../../connectors/db-deps';
-import { pipedreamConfigured } from '../../connectors/pipedream';
 import { composioConfigured } from '../../connectors/composio';
 import { mintSetupLink, type SecretFieldSpec } from '../../setup-links/token';
 import { mintSecretLink } from '../../setup-links/mint-secret-link';
@@ -30,6 +29,8 @@ import { PROJECT_ACTIONS } from '../../iam';
 import { CODEX_AUTH_JSON_SECRET_NAME, normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
+import { llmCredentialTargetOf } from '../../secrets/llm-credential-move';
+import { readCustomProviders } from '../../llm-gateway/custom-providers';
 
 function frontendBase(): string {
   return (config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
@@ -44,6 +45,9 @@ export function registerSetupLinksRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/secret-requests',
+      operationId: 'secrets.requests.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SECRET_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Create a link where a person enters a secret',
       description:
@@ -56,7 +60,7 @@ export function registerSetupLinksRoutes(): void {
             name: z.string().optional().openapi({ description: 'A single secret name. Alternative to names.' }),
             labels: z.record(z.string(), z.any()).optional().openapi({ description: 'Map of secret name to a label shown to the person.' }),
             descriptions: z.record(z.string(), z.any()).optional().openapi({ description: 'Map of secret name to a help text shown to the person.' }),
-            scope: z.string().optional().openapi({ description: 'Where the secret applies: `runtime` (default) delivers it to the agent as an environment variable; `connector` keeps it server-side for a connector; `browser` asks for a website login (username and password) that the sandbox browser types into the sign-in page, never shown to the agent.' }),
+            scope: z.string().optional().openapi({ description: 'Where the secret applies: `runtime` (default) delivers it to the agent as an environment variable; `connector` keeps it server-side for a connector; `browser` asks for a website login (username and password) that the sandbox browser types into the sign-in page, never shown to the agent; `provider` saves a model provider key (for example `DEEPSEEK_API_KEY`) as a provider key of the workspace, which the Kortix LLM gateway uses and no sandbox receives.' }),
             sites: z.array(z.string()).optional().openapi({ description: 'With `scope: browser`: the hosts the login may be typed on (1 to 10, exact hosts such as `app.example.com`). Required for `browser`.' }),
             expires_in_minutes: z.number().optional().openapi({ description: 'Link lifetime in minutes.' }),
           }) } } },
@@ -66,7 +70,7 @@ export function registerSetupLinksRoutes(): void {
         ...errors(400, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       // Floor 'read'; project.secret.write is the real gate — the same leaf as
@@ -112,14 +116,39 @@ export function registerSetupLinksRoutes(): void {
       }
 
       const requestedScope = normalizeString(body.scope);
-      if (requestedScope && requestedScope !== 'runtime' && requestedScope !== 'connector' && requestedScope !== 'browser') {
-        return c.json({ error: 'scope must be "runtime", "connector" or "browser"' }, 400);
+      if (
+        requestedScope &&
+        requestedScope !== 'runtime' &&
+        requestedScope !== 'connector' &&
+        requestedScope !== 'browser' &&
+        requestedScope !== 'provider'
+      ) {
+        return c.json({ error: 'scope must be "runtime", "connector", "browser" or "provider"' }, 400);
       }
       // Omitted scope is runtime, the same default as POST /secrets: a person
       // asked to store a key for the agent to use, so the agent must receive it.
       // A key only a connector consumes stays server-side through an explicit
       // `scope: "connector"`, which connector tooling always sends.
-      const scope = requestedScope === 'connector' || requestedScope === 'browser' ? requestedScope : 'runtime';
+      const scope =
+        requestedScope === 'connector' || requestedScope === 'browser' || requestedScope === 'provider'
+          ? requestedScope
+          : 'runtime';
+      // The model gateway reads a provider key from Models → Providers only,
+      // so a `provider` link may name only a provider key.
+      const customProviderIds = readCustomProviders(loaded.row.metadata).map((provider) => provider.id);
+      const providerKeyOf = (name: string) => {
+        const target = llmCredentialTargetOf(name, customProviderIds);
+        return target?.kind === 'key' ? target.providerId : null;
+      };
+      if (scope === 'provider') {
+        const notKeys = fields.map((field) => field.name).filter((name) => !providerKeyOf(name));
+        if (notKeys.length > 0) {
+          return c.json({
+            error: `${notKeys.join(', ')} ${notKeys.length === 1 ? 'is' : 'are'} not a model provider key. kortix providers ls --catalog lists the key name of each provider.`,
+            code: 'not_a_provider_key',
+          }, 400);
+        }
+      }
       // A website login names the sites it may be typed on. The person sees
       // them on the form before they type the password.
       if (scope === 'browser') {
@@ -144,7 +173,27 @@ export function registerSetupLinksRoutes(): void {
       const requested = fields.map((f) => f.name);
       // A login is granted by name like a runtime secret: say now when this
       // agent will not be able to use it.
-      const reach = scope !== 'connector' && sessionId ? await sessionWithheldSecrets(sessionId, requested) : null;
+      const reach =
+        scope !== 'connector' && scope !== 'provider' && sessionId
+          ? await sessionWithheldSecrets(sessionId, requested)
+          : null;
+      // A provider key name on a runtime or connector link is saved as a
+      // workspace secret, and the model gateway does not read it. Say so while
+      // the agent can still mint the right link. Only `*_API_KEY` names: a
+      // provider also claims names such as GITHUB_TOKEN that mean something
+      // else in a sandbox.
+      const misplaced = scope === 'runtime' || scope === 'connector'
+        ? requested.flatMap((name) => {
+            const providerId = /_API_KEY$/.test(name) ? providerKeyOf(name) : null;
+            return providerId ? [{ name, providerId }] : [];
+          })
+        : [];
+      const providerNotice = misplaced.length
+        ? `${misplaced.map((m) => `${m.name} is the key of model provider ${m.providerId}`).join('; ')}. ` +
+          `A value saved through this ${scope} link is a workspace secret; the model gateway does not use it. ` +
+          `To connect the provider for models, mint the link with --scope provider: ` +
+          `kortix secrets request ${misplaced.map((m) => m.name).join(' ')} --scope provider`
+        : null;
 
       return c.json({
         kind: 'secret',
@@ -152,6 +201,7 @@ export function registerSetupLinksRoutes(): void {
         names: requested,
         scope,
         ...(scope === 'browser' ? { sites: fields[0]?.sites ?? [] } : {}),
+        ...(providerNotice ? { notice: providerNotice } : {}),
         expires_at: new Date(expiresAt).toISOString(),
         ...(reach
           ? {
@@ -175,6 +225,12 @@ export function registerSetupLinksRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/connect-requests',
+      operationId: 'connect_requests.create',
+      // The floor every call needs: `owner: "me"` is any member's own account.
+      // `owner: "project"` is checked in the handler (connector.write and
+      // connections.manage, the agent's list included).
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['connectors'],
       summary: 'Create a link where a person connects an app',
       ...auth,
@@ -192,7 +248,7 @@ export function registerSetupLinksRoutes(): void {
         ...errors(400, 403, 404, 409, 501),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -226,15 +282,10 @@ export function registerSetupLinksRoutes(): void {
       if (!slug) return c.json({ error: 'slug is required' }, 400);
 
       const eligibility = await connectLinkEligibility(projectId, slug);
-      // Provider-neutral: a setup link is a hosted authorization page. Composio and
-      // Pipedream host theirs; an MCP connector's is Kortix's own OAuth sign-in and
-      // needs neither. Gating on Pipedream alone is what sent a Composio connector
-      // down the fallback path where the agent pastes a raw provider URL into chat.
-      if (
-        !(eligibility.ok && eligibility.providerType === 'mcp') &&
-        !composioConfigured() &&
-        !pipedreamConfigured()
-      ) {
+      // Provider-neutral: a setup link is a hosted authorization page. Composio
+      // hosts its own; an MCP connector's is Kortix's own OAuth sign-in and
+      // needs no managed provider.
+      if (!(eligibility.ok && eligibility.providerType === 'mcp') && !composioConfigured()) {
         return c.json(
           { error: 'No hosted connector authorization provider is configured on this deployment' },
           501,
@@ -248,10 +299,21 @@ export function registerSetupLinksRoutes(): void {
             {
               error:
                 `"${slug}" is a ${eligibility.providerType} connector, and setup links are hosted ` +
-                'authorization pages, which only Composio, Pipedream and one-click MCP sign-in connectors have. It is ' +
+                'authorization pages, which only Composio and one-click MCP sign-in connectors have. It is ' +
                 'already on this project — connect it the way that provider is connected rather ' +
                 'than adding it to kortix.yaml again.',
               code: 'CONNECTOR_PROVIDER_UNSUPPORTED',
+            },
+            409,
+          );
+        }
+        if (eligibility.reason === 'kortix_minted') {
+          return c.json(
+            {
+              error:
+                `"${slug}" needs no sign-in: Kortix creates each account's credential, and its accounts are ready to call. ` +
+                `A person adds another account in Settings → Connectors → ${slug} → Add account.`,
+              code: 'CONNECTOR_NEEDS_NO_SIGN_IN',
             },
             409,
           );
@@ -260,7 +322,7 @@ export function registerSetupLinksRoutes(): void {
           return c.json(
             {
               error: `"${slug}" is a connector on this project but names no provider app, so no connect link can be built for it.`,
-              code: 'CONNECTOR_PIPEDREAM_APP_MISSING',
+              code: 'CONNECTOR_APP_MISSING',
             },
             409,
           );

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -15,6 +15,7 @@ import {
 import { extractTriggers, loadProjectTriggers, readManifest } from '../triggers';
 import { loadProjectConfig } from './config';
 import type { GitBackedProject } from './types';
+import { config } from '../../config';
 
 const exec = promisify(execFile);
 
@@ -139,6 +140,33 @@ describe('kortix.yaml imports over a real git repository', () => {
     const narrowed = await readGrant();
     expect(narrowed?.connectors).toEqual([]);
     expect(narrowed?.manifestRevision).toBe(narrow?.manifestRevision);
+  });
+
+  test('a warm read at the same commit runs no git process and keeps the roster; a new commit is read again', async () => {
+    // The session grant reconcile reads this on every connector call and every prompt.
+    const read = (force: true | 'tip-proof' = 'tip-proof') =>
+      loadProjectAgents(project, { forceRefresh: force, rethrowReadErrors: true, memoByCommit: true });
+    const first = await read();
+    const trace = join(testRoot, 'git-trace.log');
+    const traced = config.KORTIX_GIT_TRACE;
+    config.KORTIX_GIT_TRACE = trace;
+    let second: Awaited<ReturnType<typeof read>>;
+    try {
+      second = await read();
+    } finally {
+      config.KORTIX_GIT_TRACE = traced;
+    }
+    // Before: a `git cat-file` per imported path on every read, warm or not.
+    const spawned = (await readFile(trace, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+    expect(spawned).toEqual([]);
+    expect(second).toBe(first);
+    expect(grantFromLoadedAgents('galileo', second)?.connectors).toEqual([]);
+
+    await push({ '.kortix/agents.yaml': 'agents:\n  galileo:\n    connectors: all\n' }, 'change imported grant');
+    const moved = await read(true);
+    expect(moved).not.toBe(first);
+    expect(grantFromLoadedAgents('galileo', moved)?.connectors).toBe('all');
+    expect(moved.manifest?.commit).not.toBe(first.manifest?.commit);
   });
 
   test('a single-file manifest keeps its root blob as grant provenance', async () => {

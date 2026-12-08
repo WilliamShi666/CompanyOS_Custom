@@ -149,6 +149,60 @@ describe('requiredManifestActions — a merge needs what the direct route assert
     expect(requiredManifestActions(withTrigger, base)).toEqual(['project.trigger.delete']);
   });
 
+  test('a trigger that can hear a capability event also needs that action, as its route asks it', () => {
+    const entry = (lines: string[]) => `${base}triggers:\n  - slug: watch\n${lines.map((line) => `    ${line}\n`).join('')}    prompt: look\n    agent: a\n`;
+    const merges = entry(['type: change_request']);
+    expect(requiredManifestActions(base, merges)).toEqual(['project.trigger.create', 'project.gitops.read']);
+    expect(requiredManifestActions(base, entry(['type: log', 'events: [change_request.*]']))).toEqual(['project.trigger.create', 'project.gitops.read']);
+    expect(requiredManifestActions(base, entry(['type: log', 'events: handler.failed']))).toEqual(['project.trigger.create', 'project.trigger.read']);
+    expect(requiredManifestActions(base, entry(['type: log', 'events: ["*"]']))).toEqual([
+      'project.trigger.create',
+      'project.gitops.read',
+      'project.trigger.read',
+    ]);
+    // The `on:` form reads as the flat form.
+    expect(requiredManifestActions(base, entry(['on: { event: handler.failed }']))).toEqual(['project.trigger.create', 'project.trigger.read']);
+    // An edit of a merge trigger asks it again; a removal does not.
+    expect(requiredManifestActions(merges, merges.replace('prompt: look', 'prompt: sweep'))).toEqual(['project.trigger.update', 'project.gitops.read']);
+    expect(requiredManifestActions(merges, base)).toEqual(['project.trigger.delete']);
+    // A trigger that cannot hear one asks nothing more; one whose source cannot be read asks every one.
+    expect(requiredManifestActions(base, entry(['type: log', 'events: [lead.*]']))).toEqual(['project.trigger.create']);
+    expect(requiredManifestActions(base, entry(['type: log']))).toEqual(['project.trigger.create', 'project.gitops.read', 'project.trigger.read']);
+  });
+
+  test('an edit of only delivery-safe fields asks project.trigger.update alone, as PATCH does; turning a trigger on asks the capability actions', () => {
+    // A `log *` trigger: it can hear both capability events.
+    const entry = (lines: string[]) =>
+      `${base}triggers:\n  - slug: watch\n    type: log\n    events: ["*"]\n${lines.map((line) => `    ${line}\n`).join('')}    prompt: look\n    agent: a\n`;
+    const watch = entry([]);
+    const update = ['project.trigger.update'];
+    const capabilities = ['project.trigger.update', 'project.gitops.read', 'project.trigger.read'];
+    for (const lines of [
+      ['enabled: false'],
+      ['name: Renamed watch'],
+      ['timezone: Europe/Berlin'],
+      ['max_runs_per_hour: 5'],
+      ['max_runs_per_day: 20'],
+      ['hard_run_caps: true'],
+      ['enabled: false', 'name: Renamed watch', 'max_runs_per_hour: 5', 'max_runs_per_day: 20'],
+    ]) {
+      expect(requiredManifestActions(watch, entry(lines)), lines.join(', ')).toEqual(update);
+    }
+    // A renamed or disabled merge trigger, and a field change on a trigger that is already off.
+    const merges = `${base}triggers:\n  - slug: merged\n    type: change_request\n    prompt: look\n    agent: a\n`;
+    expect(requiredManifestActions(merges, merges.replace('    prompt: look\n', '    enabled: false\n    prompt: look\n'))).toEqual(update);
+    expect(requiredManifestActions(entry(['enabled: false']), entry(['enabled: false', 'max_runs_per_hour: 5']))).toEqual(update);
+    // Turning a trigger back on resumes delivery: false → true, and false → absent (absent is on).
+    expect(requiredManifestActions(entry(['enabled: false']), entry(['enabled: true']))).toEqual(capabilities);
+    expect(requiredManifestActions(entry(['enabled: false']), watch)).toEqual(capabilities);
+    // Every spelling of off the trigger parser reads is off.
+    expect(requiredManifestActions(entry(['enabled: "off"']), watch)).toEqual(capabilities);
+    expect(requiredManifestActions(entry(['enabled: 0']), entry(['enabled: "yes"']))).toEqual(capabilities);
+    // A delivery-safe field together with any other change asks the capability actions.
+    expect(requiredManifestActions(watch, entry(['enabled: false']).replace('prompt: look', 'prompt: sweep'))).toEqual(capabilities);
+    expect(requiredManifestActions(watch, entry(['name: Renamed watch']).replace('    agent: a\n', '    agent: b\n'))).toEqual(capabilities);
+  });
+
   test('switching default_agent needs project.agent.write', () => {
     const two = `${base}  b: {}\n`;
     expect(requiredManifestActions(two, two.replace('default_agent: a', 'default_agent: b'))).toEqual([
@@ -182,6 +236,18 @@ describe('requiredManifestActions — a merge needs what the direct route assert
     expect(requiredManifestActions(base, `${base}policy:\n  default_mode: ask\n`)).toEqual(['project.connector.write']);
   });
 
+  test("an environment or an agent's environment → project.sandbox.write: it can change what a sandbox reaches", () => {
+    const envs = 'environments:\n  locked:\n    network: { allow: [] }\n  open: {}\n';
+    expect(requiredManifestActions(base, `${base}${envs}`)).toEqual(['project.sandbox.write']);
+    expect(requiredManifestActions(`${base}${envs}`, `${base}${envs.replace('allow: []', 'allow: [example.com]')}`)).toEqual(['project.sandbox.write']);
+    expect(requiredManifestActions(`${base}${envs}`, `${base}${envs}default_environment: open\n`)).toEqual(['project.sandbox.write']);
+    const pinned = base.replace('    kortix_permissions: ["project.read"]\n', '    kortix_permissions: ["project.read"]\n    environment: locked\n');
+    expect(requiredManifestActions(`${pinned}${envs}`, `${pinned.replace('environment: locked', 'environment: open')}${envs}`)).toEqual([
+      'project.agent.write',
+      'project.sandbox.write',
+    ]);
+  });
+
   test("an agent's policy_sets → project.agent.write and project.connector.write, as on the direct agent routes", () => {
     const withSets = base.replace('    kortix_permissions: ["project.read"]\n', '    kortix_permissions: ["project.read"]\n    policy_sets: { gmail: read_only }\n');
     expect(requiredManifestActions(base, withSets)).toEqual(['project.agent.write', 'project.connector.write']);
@@ -211,6 +277,15 @@ describe('requiredManifestActions — a merge needs what the direct route assert
     expect(requiredManifestActions(base, `${base}tools:\n  lookup: tools/lookup.ts\n`)).toEqual(['project.agent.write']);
     expect(requiredManifestActions(base, `${base}project:\n  name: renamed\n`)).toEqual(['project.settings.write']);
     expect(requiredManifestActions(base, `${base}env:\n  optional: [ORDERS_API_KEY]\n`)).toEqual(['project.secret.write']);
+  });
+
+  test('config validator add, edit and removal keep settings-write authorization', () => {
+    const first = `${base}config_validator: scripts/check.ts\n`;
+    const changed = `${base}config_validator: scripts/other.ts\n`;
+    for (const [before, after] of [[base, first], [first, changed], [first, base]]) {
+      expect(requiredManifestActions(before, after)).toEqual(['project.settings.write']);
+    }
+    expect(requiredManifestActions(first, first)).toEqual([]);
   });
 
   test('every top-level kortix.yaml key has a row; a key without one needs project.settings.write', () => {

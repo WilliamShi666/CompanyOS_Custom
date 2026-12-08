@@ -7,9 +7,11 @@
 // upgrade has to happen at the `Bun.serve()` level.
 //
 // This module:
-//   1. authenticates the upgrade via the `?token=` query param (browsers can't
-//      set Authorization headers on a WebSocket) — mirroring `combinedAuth`,
-//   2. resolves the upstream WS URL + headers (Daytona preview link + service
+//   1. authenticates the upgrade. A browser cannot set an Authorization header
+//      on a WebSocket, so it dials with a single-use `?ws_ticket=` minted by
+//      `POST /v1/p/ws-ticket` (ws-ticket.ts). A native client (the CLI) sends
+//      `Authorization: Bearer`. `?token=` is deprecated: see below.
+//   2. resolves the upstream WS URL + headers (provider preview link + service
 //      key + signed user-context), and
 //   3. pipes bytes both ways once Bun upgrades the client socket.
 //
@@ -17,13 +19,19 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { isPtyWebSocketPath } from '../platform/providers/pty-ingress';
+import { authenticatePreviewPrincipalDetailed } from './preview-auth';
+import { bindPreviewResource, bindPreviewSession, previewActorFields } from './preview-audit';
+import { redeemWsTicket, WS_TICKET_PARAM } from './ws-ticket';
+import { bindAuditPrincipal } from '../shared/audit-scope';
+import { bearerToken } from '../shared/bearer-token';
+import { resolvePreviewWsUpstream } from './forward';
+import { invalidatePreviewLink, resolveSandboxIngress } from './backend';
+import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
 import { onSpaceAccessBust } from '../shared/space-access';
 import { recheckStreamAccess } from '../shared/stream-access-recheck';
-import { resolvePreviewWsUpstream } from './forward';
-import { invalidatePreviewLink } from './backend';
-import { authenticatePreviewPrincipalDetailed } from './preview-auth';
-import { bindPreviewResource, bindPreviewSession } from './preview-audit';
-import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
+import { isTerminalInputFrame } from './terminal-input';
+import { computerCredentialOf, prepareComputerLinkUpgrade } from './computer-link-socket';
+import { refusesNonComputerLink } from './computer-link-path';
 
 /**
  * How often the proxy pings BOTH legs of a preview WebSocket.
@@ -82,6 +90,11 @@ export interface PreviewWsData {
   accessCheck?: () => Promise<boolean>;
   /** Stops the periodic re-check. */
   stopAccessRecheck?: () => void;
+  /**
+   * Set on a person's terminal socket. Called for each input frame the client
+   * sends: it extends the sandbox deadline and never throws.
+   */
+  onTerminalInput?: () => void;
 }
 
 // replica-local: the open preview sockets of this process, so a membership
@@ -462,9 +475,22 @@ export function matchPreviewWsPath(
  * Authenticate + resolve everything needed to upgrade a preview WS.
  * On success returns the `data` payload to hand to `server.upgrade`.
  * On failure returns an HTTP status + message for the caller to respond with.
+ *
+ * Credentials, first match wins:
+ *   1. `?ws_ticket=` — a browser socket (PTY, voice, Chrome bridge). Single-use,
+ *      60 s, bound to this sandbox and port. A ticket that fails refuses the
+ *      upgrade; it never falls through to another credential.
+ *   2. `Authorization: Bearer` — a native client (the CLI port proxy).
+ *   3. `?token=` — DEPRECATED (CASA ADA 2.1.1: a session token in a URL).
+ *      Still accepted for clients already installed: desktop builds, CLI and
+ *      Chrome extension versions from before the ticket. The access log and
+ *      Sentry redact it (lib/redact-url-secrets.ts), and it is stripped before
+ *      the upstream. No new client may send it.
  */
 export async function preparePreviewWsUpgrade(
   url: URL,
+  /** The upgrade's headers: `Authorization` for a native client, or a computer's machine credential. */
+  headers?: Headers,
 ): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
@@ -477,8 +503,42 @@ export async function preparePreviewWsUpgrade(
   // caller; this names the sandbox, so the owner sees who opened it.
   bindPreviewResource(sandboxId, port);
 
+  // A computer's machine credential (`computer-link-socket.ts`): the daemon's
+  // link path on 8000 only, refused as an invalid token anywhere else.
+  const computer = computerCredentialOf(headers);
+  if (computer) {
+    return prepareComputerLinkUpgrade({ sandboxId, port, remainingPath, search: url.search, credential: computer });
+  }
+
+  const ticket = url.searchParams.get(WS_TICKET_PARAM);
+  if (ticket !== null) {
+    const session = redeemWsTicket(ticket, sandboxId, port);
+    if (!session) return { ok: false, status: 401, message: 'unauthorized' };
+    bindAuditPrincipal(
+      previewActorFields({
+        kind: session.principalKind,
+        principalId: session.userId,
+        sandboxAuthored: session.sandboxAuthored,
+        method: 'ws_ticket',
+        callerSessionId: session.callerSessionId,
+      }),
+    );
+    return resolveUpgradeForPrincipal({
+      sandboxId,
+      port,
+      remainingPath,
+      search: url.search,
+      userId: session.userId,
+      callerSessionId: session.callerSessionId,
+      sandboxAuthored: session.sandboxAuthored,
+      adminMfaVerified: session.adminMfaVerified === true,
+    });
+  }
+
+  /** @deprecated `?token=`: see the credential order above. */
+  const legacyQueryToken = url.searchParams.get('token');
   const principal = await authenticatePreviewPrincipalDetailed(
-    url.searchParams.get('token'),
+    bearerToken(headers?.get('Authorization')) ?? legacyQueryToken,
     sandboxId,
   );
   if (!principal) return { ok: false, status: 401, message: 'unauthorized' };
@@ -490,14 +550,16 @@ export async function preparePreviewWsUpgrade(
     search: url.search,
     userId: principal.userId,
     callerSessionId: principal.sessionId,
+    sandboxAuthored: principal.sandboxAuthored,
+    adminMfaVerified: principal.adminMfaVerified,
   });
 }
 
 /**
  * Upgrade a WebSocket that arrived on a preview ORIGIN.
  *
- * The path form authenticates with `?token=` because it has nowhere else to put
- * a credential. An app on its own origin does not have that option at all: it
+ * The path form authenticates with `?ws_ticket=` because a browser has nowhere
+ * else to put a credential. An app on its own origin does not have that option at all: it
  * writes `new WebSocket('/hmr')`, and neither a header nor a query parameter is
  * reachable from that call — which is exactly why the origin proxy issues a
  * cookie. WebSocket handshakes are ordinary HTTP requests and carry it.
@@ -549,6 +611,8 @@ export async function preparePreviewHostWsUpgrade(
     search: url.search,
     userId: session.userId,
     callerSessionId: session.callerSessionId,
+    sandboxAuthored: session.sandboxAuthored,
+    adminMfaVerified: session.adminMfaVerified === true,
   });
 }
 
@@ -560,11 +624,19 @@ async function resolveUpgradeForPrincipal(input: {
   search: string;
   userId: string;
   callerSessionId: string | null;
+  sandboxAuthored: boolean;
+  /** A browser session at aal2 (the ticket's or cookie's claim): the admin override. */
+  adminMfaVerified: boolean;
 }): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
 > {
   const { sandboxId, port, remainingPath, userId, callerSessionId } = input;
+
+  // The daemon's link socket belongs to a person's computer alone.
+  if (refusesNonComputerLink(port, remainingPath)) {
+    return { ok: false, status: 403, message: 'only a computer may link' };
+  }
 
   // Every upgrade, the daemon's own `/kortix/pty` included, is proxied against
   // the port the client addressed.
@@ -578,6 +650,7 @@ async function resolveUpgradeForPrincipal(input: {
   // means nothing to the daemon — strip it with the credentials.
   const wakeRequested = upstreamQuery.get('wake') === '1';
   upstreamQuery.delete('token');
+  upstreamQuery.delete(WS_TICKET_PARAM);
   upstreamQuery.delete('preview_ticket');
   upstreamQuery.delete('public_share');
   upstreamQuery.delete('wake');
@@ -595,6 +668,8 @@ async function resolveUpgradeForPrincipal(input: {
       // a Supabase login id — so it is also the correct agent binding.
       boundCredentialSessionId: callerSessionId,
       wakeRequested,
+      sandboxAuthored: input.sandboxAuthored,
+      adminMfaVerified: input.adminMfaVerified,
     });
     if (!upstream.ok) {
       return { ok: false, status: upstream.status, message: upstream.message };
@@ -611,6 +686,7 @@ async function resolveUpgradeForPrincipal(input: {
         proactiveRotateMs: upstream.proactiveRotateMs,
         refreshUpstream: upstream.refreshUpstream,
         accessCheck: upstream.accessCheck,
+        onTerminalInput: upstream.onTerminalInput,
       },
     };
   } catch (err) {
@@ -671,6 +747,9 @@ export const previewWsHandlers = {
     } else {
       (state.queue ??= []).push(message);
     }
+    // After the frame is forwarded or queued: the observation never delays it.
+    // Only client frames reach this handler, so terminal output extends nothing.
+    if (state.onTerminalInput && isTerminalInputFrame(message)) state.onTerminalInput();
   },
 
   close(ws: ServerWs) {

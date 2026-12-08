@@ -15,6 +15,16 @@ import { groupRows } from '../iam/group-read';
 import { resolveAgentRunAttribution } from './session-lifecycle/actor';
 import { triggerSessionAccessToVisibility } from './trigger-session-access-policy';
 
+/**
+ * The reach mark (drives/session-reach.ts) of a trigger session whose sharing
+ * this writes, set once: shared before the write (the SET reads the old row,
+ * so a share an API replica from before the mark wrote counts) or by it.
+ * Making it private keeps the mark.
+ */
+function markWhenShared(visibility: string) {
+  return sql`coalesce(${projectSessions.reachedByOthersAt}, case when ${projectSessions.visibility} <> 'private' or ${visibility !== 'private'} then now() end)`;
+}
+
 export {
   PRIVATE_TRIGGER_SESSION_ACCESS,
   parseTriggerSessionAccess,
@@ -219,6 +229,7 @@ export async function setTriggerSessionAccess(input: {
         .update(projectSessions)
         .set({
           visibility: triggerSessionAccessToVisibility(input.access),
+          reachedByOthersAt: markWhenShared(triggerSessionAccessToVisibility(input.access)),
           updatedAt: new Date(),
         })
         .where(inArray(projectSessions.sessionId, sessionIds));
@@ -335,6 +346,7 @@ export async function applyTriggerSessionAccess(input: {
         metadata: sql`${projectSessions.metadata} || ${JSON.stringify(readerMetadata)}::jsonb`,
         createdBy: serviceAccountId,
         visibility: triggerSessionAccessToVisibility(access),
+        reachedByOthersAt: markWhenShared(triggerSessionAccessToVisibility(access)),
         updatedAt: new Date(),
       })
       .where(eq(projectSessions.sessionId, input.sessionId));

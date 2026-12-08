@@ -44,6 +44,7 @@ import {
 import { errorToast, successToast } from '../../../primitives/toast';
 import { UiLink as Link } from '../../../providers/ui-provider';
 import { AddAccountFields } from '../../sections/add-account-fields';
+import { ChannelDeliveryFailure } from '../../sections/component/channel-delivery-failure';
 import { ChannelHeroFrame, ChannelHeroStatus } from '../../sections/component/channel-hero-frame';
 import { EmailThreadMock } from '../../sections/component/channel-mocks';
 import { EmailConnectForm } from '../../sections/component/email-connect-form';
@@ -166,15 +167,21 @@ export function AddEmailInboxDialog({
               projectId={projectId}
               account={{ label: draft.label, share }}
               onConnected={async (inbox) => {
+                // The inbox exists either way. A failed share says so once,
+                // instead of an error toast beside a success toast.
+                let shared = true;
                 if (draft.audience === 'members' && accountId) {
                   await grantConnectionAccess(
                     accountId,
                     projectId,
                     inbox.connection_id,
                     newAccountGrantees(draft.picked),
-                  ).catch((e: Error) => errorToast(e.message));
+                  ).catch((e: Error) => {
+                    shared = false;
+                    errorToast(e.message);
+                  });
                 }
-                successToast(t('added', { address: inbox.email }));
+                if (shared) successToast(t('added', { address: inbox.email }));
                 onAdded(inbox);
                 onOpenChange(false);
               }}
@@ -339,6 +346,8 @@ export function EmailHero({ projectId, canWrite }: { projectId: string; canWrite
   const list = inboxes.data ?? [];
   const connected = list.length > 0;
   const addresses = list.map((inbox) => inbox.email).join(', ');
+  // Each inbox whose emails start no session, by its address.
+  const failing = list.filter((inbox) => inbox.delivery?.failing_since);
 
   return (
     <>
@@ -350,6 +359,19 @@ export function EmailHero({ projectId, canWrite }: { projectId: string; canWrite
           connected ? (
             <ChannelHeroStatus label={tI18nComplete.raw('text22965568d22a')} detail={addresses || null} />
           ) : undefined
+        }
+        failure={
+          failing.length > 0
+            ? failing.map((inbox) => (
+                <ChannelDeliveryFailure
+                  key={inbox.connection_id}
+                  outcome={inbox.delivery}
+                  unit="email"
+                  subject={list.length > 1 ? inbox.email : null}
+                  layout="hero"
+                />
+              ))
+            : undefined
         }
         actions={
           connected ? (

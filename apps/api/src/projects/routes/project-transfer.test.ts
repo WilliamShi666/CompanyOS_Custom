@@ -100,6 +100,9 @@ mock.module('../../iam/actor', () => ({
     credential: { kind: 'jwt' },
     ctx: {},
   }),
+  // drives/project-folder.ts and projects/lib/session-token-grant.ts import these; inert in this suite.
+  actorForToken: async (userId: string, accountId: string) => ({ userId, accountId, credential: { kind: 'jwt' }, ctx: {} }),
+  loadTokenBinding: Object.assign(async () => null, { invalidate: () => {}, clear: () => {} }),
 }));
 
 const realQuota = await import('../lib/project-quota');
@@ -111,6 +114,19 @@ mock.module('../lib/project-quota', () => ({
       : quotaDenial
         ? { status: 403, body: quotaDenial }
         : null,
+}));
+
+/** Another workspace's repository signs in through this project's Git connector. */
+let gitSourceReferenced = false;
+let gitGuardCalls: Array<{ projectId?: string }> = [];
+const { HTTPException } = await import('hono/http-exception');
+const realGitDependency = await import('../../shared/git-hosting-dependency');
+mock.module('../../shared/git-hosting-dependency', () => ({
+  ...realGitDependency,
+  assertGitHostingSourceDeletable: async (input: { projectId?: string }) => {
+    gitGuardCalls.push(input);
+    if (gitSourceReferenced) throw new HTTPException(409, { message: realGitDependency.GIT_HOSTING_DEPENDENCY_MESSAGE });
+  },
 }));
 
 // The handler reads the target account through `db.select(...)`.
@@ -146,6 +162,8 @@ beforeEach(() => {
   targetOccupied = false;
   targetExists = true;
   loadedProject = projectRow();
+  gitSourceReferenced = false;
+  gitGuardCalls = [];
 });
 
 describe('POST /v1/projects/:projectId/transfer', () => {
@@ -174,6 +192,16 @@ describe('POST /v1/projects/:projectId/transfer', () => {
     expect(transferCalls).toEqual([
       { projectId: PROJECT_ID, fromAccountId: SOURCE_ACCOUNT, toAccountId: TARGET_ACCOUNT },
     ]);
+  });
+
+  test("a project whose Git sign-in another workspace's repository uses is refused 409 before the movement", async () => {
+    targetVerdict = { allowed: true, reason: 'role' };
+    gitSourceReferenced = true;
+    const res = await post({ account_id: TARGET_ACCOUNT });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain('This Git sign-in is used by a workspace repository');
+    expect(gitGuardCalls).toEqual([{ projectId: PROJECT_ID }]);
+    expect(transferCalls).toEqual([]);
   });
 
   test('a happy transfer answers ok with the new account', async () => {

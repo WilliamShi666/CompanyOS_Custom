@@ -10,6 +10,13 @@ def workspace_skills():
     """The `skills:` map of kortix.yaml on main, as {name: folder}."""
     text = sh('kortix files cat kortix.yaml 2>/dev/null'); out, inside = {}, False
     for line in text.splitlines():
+        # The flow form is valid too: skills: { refund-policy: skills/refund-policy }
+        flow = re.match(r'^skills:\s*\{(.*)\}\s*$', line)
+        if flow:
+            for pair in flow.group(1).split(','):
+                k, _, v = pair.partition(':')
+                if k.strip() and v.strip(): out[k.strip().strip('"\'')] = v.strip().strip('"\'')
+            continue
         if re.match(r'^skills:\s*$', line): inside = True; continue
         if inside:
             m = re.match(r'^\s+([A-Za-z0-9_.-]+):\s*(\S+)', line)

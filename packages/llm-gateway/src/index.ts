@@ -51,6 +51,7 @@ export type {
   UpstreamShedReason,
 } from './pipeline/upstream-concurrency';
 export { withFailureDetail } from './pipeline/trace';
+export { refundHold } from './pipeline/chat-shared';
 export { parseTraceparent, readRequestOrigin, REQUEST_ORIGIN_HEADERS, type RequestOrigin } from './pipeline/request-origin';
 export {
   DEFAULT_STREAM_INACTIVITY_MS,
@@ -104,6 +105,7 @@ export {
   TimeoutError,
   UpstreamHttpError,
   looksLikeTerminalAuthFailure,
+  resolutionErrorStatus,
 } from './errors';
 export type { NoUpstreamReasonCode, UpstreamErrorKind } from './errors';
 

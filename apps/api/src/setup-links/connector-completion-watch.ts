@@ -8,17 +8,15 @@
  * Google, sees nothing happen, and the agent sits there having been told
  * nothing.
  *
- * Pipedream never fully had this problem because its connect webhook lands the
- * credential server-side regardless of the browser. Composio has no such
- * webhook wired, so the browser was the ONLY completion path for it.
+ * Composio has no connect webhook wired, so the browser was the ONLY
+ * completion path for it.
  *
  * This is the server-side half: a bounded poll started when the link is opened,
  * on the same schedule the browser uses, that finalizes and notifies whether or
  * not anyone is still watching. The browser poll stays primary — it is what
  * makes the open modal feel instant; this only catches what it drops.
  *
- * Deliberately in-process and best-effort, matching the redundancy role the
- * Pipedream webhook already plays. It is NOT a durable job: a deploy mid-window
+ * Deliberately in-process and best-effort. It is NOT a durable job: a deploy mid-window
  * loses the watch, and the next `/finalize` from any surface still settles it.
  * The notification itself is de-duplicated in the database
  * (`enqueueContinueSessionCommand` idempotency key), so this racing the browser

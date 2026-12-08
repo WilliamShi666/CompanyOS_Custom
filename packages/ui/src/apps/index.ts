@@ -19,6 +19,7 @@ export {
   framesKeepAlive,
   pruneFrames,
   reloadFrame,
+  requestFrameFullscreen,
   restyleFrame,
   useFrameStatus,
   type FramePlacement,
@@ -42,4 +43,7 @@ export {
   backgroundSummary,
   localizedAppCopy,
 } from './app-shared';
+export { AppIcon } from './app-icon';
 export { isKortixAppUrl } from './kortix-app-url';
+// The web viewer's bar and address pill: the open App's title bar is built from them.
+export { ADDRESS_PILL_CLASS, SESSION_BAR_CLASS } from '../internal/layout/panel-chrome';

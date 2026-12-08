@@ -18,26 +18,24 @@ import {
 import { CapabilityPageShell } from '@kortix/ui/customize/shared/capability-page-shell';
 import { Hint } from '@kortix/ui/hint';
 
-import { ExpandableSearch } from '@kortix/ui/expandable-search';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { SortMenu, useStoredSort } from '@kortix/ui/sort-menu';
 import { errorToast } from '@kortix/ui/toast';
 
 import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
-import { ProjectPageHeader, PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
+import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { useDebounce, cn } from '@kortix/ui';
 import { createAppAccessSession, type App } from '@kortix/sdk';
 import { useAppAccess, useProjectApps, useProjectTriggers } from '@kortix/sdk/react';
-import { HardDrivesIcon, InfoIcon, MagnifyingGlassIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { HardDrivesIcon, SquaresFourIcon } from '@phosphor-icons/react';
 
-import Link from '@/components/site-link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import {
+  AppIcon,
   AppPreview,
   PREVIEW_TILE_ASPECT,
   appCan,
@@ -49,21 +47,11 @@ import {
 import { APP_GRID_CONTAINER, APP_GRID_COLUMN_OPTIONS, AppGridColumnsControl, useAppGridColumns, type AppGridColumns } from './app-density';
 import { AppDetailModal } from './app-detail';
 import { useDesktopTabsEnabled } from '@/features/desktop-tabs/desktop-tabs-gate';
-import { BackgroundApps } from './app-background-list';
+import { BackgroundApps, useBackgroundOpen } from './app-background-list';
+import { LibraryView } from './library-view';
 export { DEPLOYMENT_COPY, deployNotice, appHost } from '@kortix/ui/apps';
 export { AppPreview, AppPreviewOverlay, PREVIEW_SPINNER_DELAY_MS, scheduleSlowPreview, PREVIEW_VIEWPORT_WIDTH, PREVIEW_VIEWPORT_HEIGHT, PREVIEW_TILE_ASPECT, previewScale } from '@kortix/ui/apps';
 export { APP_GRID_CONTAINER, APP_GRID_DEFAULT_COLUMNS, APP_GRID_COLUMN_OPTIONS, APP_GRID_COLUMN_ORDER, APP_GRID_COLUMNS_STORAGE_KEY, parseAppGridColumns, type AppGridColumns } from './app-density';
-
-type AppSort = 'activity' | 'name' | 'created';
-const APP_SORTS: AppSort[] = ['activity', 'name', 'created'];
-
-/** Apps in the picked order: last change, name, or newest first. */
-function sortApps(apps: App[], sort: AppSort): App[] {
-  const sorted = [...apps];
-  if (sort === 'name') return sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  const at = (app: App) => (sort === 'created' ? app.created_at : app.updated_at);
-  return sorted.sort((a, b) => at(b).localeCompare(at(a)));
-}
 
 function AppsControls({
   columns,
@@ -89,15 +77,42 @@ function AppsControls({
 }
 
 /**
+ * `/workspaces/<id>/artifacts` with the `library` flag off: the project's artifacts on a page of
+ * their own, with their folders and a tab per kind. Apps stay on `/apps`.
+ */
+export function ArtifactsView({ projectId }: { projectId: string }) {
+  const apps = useProjectApps(projectId);
+  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_WRITE).allowed === true;
+  const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
+  const router = useRouter();
+  return (
+    <LibraryView
+      section="artifacts"
+      projectId={projectId}
+      apps={apps}
+      onOpenApp={(appId) => router.push(`/workspaces/${projectId}/apps?app=${encodeURIComponent(appId)}`)}
+      canWrite={canWrite}
+      canAdmin={canAdmin}
+      canCreate={false}
+    />
+  );
+}
+
+/**
  * The Apps screen in two variants (the agent editor's resource-page contract,
  * `packages/ui/src/customize/shared/agent-resource-scope.tsx`):
  *
- *  - `global` (default): `/workspaces/<id>/apps`, every App in the project.
- *  - `agent`: the same screen on one agent's page, inside the agent editor's
- *    pane. Every App carries a checkbox that grants it to the agent
+ *  - `global` (default): `/workspaces/<id>/apps`, the project's library
+ *    (`LibraryView`): its Apps and its artifacts in one gallery, by kind and
+ *    in folders.
+ *  - `agent`: the project's Apps on one agent's page, inside the agent
+ *    editor's pane. Every App carries a switch that grants it to the agent
  *    (`agents.<name>.apps`, by slug), driven by `grant`; the page's All ·
- *    Specific · None tabs set the mode. Everything else — the grid, the
- *    background list, Add, the detail modal — is the global screen.
+ *    Specific · None tabs set the mode.
+ *
+ * Both open an App's detail here: `?app=<id or slug>` on arrival (the links
+ * the CLI prints and trigger runs use), and `?open_app=<id>` opens the App
+ * itself.
  */
 export function AppsView({
   projectId,
@@ -127,6 +142,8 @@ export function AppsView({
   const canDeploy = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_DEPLOY).allowed === true;
   // Exec, a volume restore or destroy: project.app.admin.
   const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
+  // Create opens `/apps/new`, whose composer starts a session.
+  const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
   // Which App the detail modal is showing. Held by id, not by object, so a
   // refetch (a lifecycle toggle, a rollback) re-renders the modal against the
   // fresh row instead of a stale copy captured at click time. `?app=<id>`
@@ -144,51 +161,13 @@ export function AppsView({
     if (requestedAppId) setOpenAppId(requestedAppId);
   }, [requestedAppId]);
   const [gridColumns, setGridColumns] = useAppGridColumns();
-  const triggers = useProjectTriggers(projectId);
-  // The page's header search and order. The agent editor's pane has no header: its list stays as served.
-  const tApps = useTranslations('appsList');
-  const tSort = useTranslations('listSort');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useStoredSort<AppSort>('kortix:apps-sort', APP_SORTS, 'activity');
-  const sortLabel: Record<AppSort, string> = {
-    activity: tSort('lastActivity'),
-    name: tSort('name'),
-    created: tSort('created'),
-  };
-  const query = agentGrant ? '' : search.trim().toLowerCase();
-  const arrange = (list: App[]) =>
-    agentGrant
-      ? list
-      : sortApps(
-          list.filter((app) => !query || app.name.toLowerCase().includes(query) || app.slug.toLowerCase().includes(query)),
-          sort,
-        );
-  const grid = apps.data ? arrange(gridApps(apps.data, canAdmin)) : [];
-  const background = apps.data ? arrange(hiddenApps(apps.data, canAdmin)) : [];
-  const hasApps = (apps.data?.length ?? 0) > 0;
+  const triggers = useProjectTriggers(agentGrant ? projectId : null);
+  // Agent scope: the App cards in the project's order, and the Apps that run in the background.
+  const grid = apps.data ? gridApps(apps.data, canAdmin) : [];
+  const background = apps.data ? hiddenApps(apps.data, canAdmin) : [];
   // Open or closed is the reader's call and survives a reload. Until they
   // choose, it opens only when there is no grid above it to look at instead.
-  const backgroundKey = `kortix:apps:background-open:${projectId}`;
-  const [backgroundChoice, setBackgroundChoice] = useState<boolean | null>(null);
-  // Read after mount: the server render has no storage, and the first client
-  // render must match it.
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(backgroundKey);
-      if (stored !== null) setBackgroundChoice(stored === '1');
-    } catch {
-      // Blocked storage: keep the default.
-    }
-  }, [backgroundKey]);
-  const backgroundOpen = backgroundChoice ?? grid.length === 0;
-  const setBackgroundOpen = (next: boolean) => {
-    setBackgroundChoice(next);
-    try {
-      window.localStorage.setItem(backgroundKey, next ? '1' : '0');
-    } catch {
-      // Private window or blocked storage: the choice lasts until reload.
-    }
-  };
+  const [backgroundOpen, setBackgroundOpen] = useBackgroundOpen(projectId, grid.length === 0);
   // `?app=` takes the id or the slug: a trigger run links to its App by slug.
   const openApp = apps.data?.find((item) => item.app_id === openAppId)
     ?? apps.data?.find((item) => item.slug === openAppId)
@@ -242,92 +221,8 @@ export function AppsView({
       );
   }, [apps.data, projectId, searchParams, tI18nComplete]);
 
-  const controls = (
-    <AppsControls
-      columns={gridColumns}
-      onColumnsChange={setGridColumns}
-      showColumns={apps.isLoading || grid.length > 0}
-    />
-  );
-  const body = (
-    <>
-          {apps.isLoading ? (
-            <AppGridSkeleton columns={gridColumns} />
-          ) : apps.isError ? (
-            <ErrorState
-              size="sm"
-              title={tI18nComplete.raw('text17168ad2af4a')}
-              description={(apps.error as Error).message}
-              action={
-                <Button size="sm" variant="outline" onClick={() => apps.refetch()}>
-                  {tI18nComplete.raw('text942087cc2d41')}
-                </Button>
-              }
-            />
-          ) : grid.length ? (
-            /* A gallery grid, sized by the space it has rather than by the
-               window (`APP_GRID_COLUMN_OPTIONS`). `gap-y` is larger than `gap-x`
-               because each tile's caption hangs BELOW it with no border to
-               close it off — an equal gap would let the next row's thumbnail
-               crowd the previous row's text. */
-            <ul className={cn('grid gap-6', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)}>
-              {grid.map((app) => (
-                <AppCard
-                  key={app.app_id}
-                  projectId={projectId}
-                  app={app}
-                  shown={cardPreviewApp(apps.data!, app, canAdmin)}
-                  onOpen={() => setOpenAppId(app.app_id)}
-                  select={selectFor(app)}
-                />
-              ))}
-            </ul>
-          ) : query && !background.length ? (
-            <EmptyState size="sm" icon={MagnifyingGlassIcon} title={tApps('noMatch')} />
-          ) : background.length ? (
-            <p className="text-muted-foreground mb-7 text-sm text-pretty">{tI18nComplete.raw('text0d209cd1f377')}</p>
-          ) : (
-            <AppsEmptyState />
-          )}
-          {background.length && !apps.isLoading ? (
-            <section className={cn(grid.length && 'mt-10')} aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
-              <BackgroundApps
-                apps={background}
-                triggers={triggers.data?.triggers ?? []}
-                open={backgroundOpen}
-                onOpenChange={setBackgroundOpen}
-                onOpen={setOpenAppId}
-                select={agentGrant ? selectFor : undefined}
-              />
-            </section>
-          ) : null}
-    </>
-  );
-  const overlays = (
-    <>
-      {openApp ? (
-        <AppDetailModal
-          key={openApp.app_id}
-          projectId={projectId}
-          app={openApp}
-          canWrite={canWrite}
-          canDeploy={canDeploy}
-          canAdmin={canAdmin}
-          focusEventId={focusEventId}
-          open
-          onOpenChange={(next) => {
-            if (!next) setOpenAppId(null);
-          }}
-        />
-      ) : null}
-    </>
-  );
-
-  // Desktop: an open App takes the page, in its tab under the tab strip, with
-  // the sidebar beside it, instead of a sheet over the whole window. Close
-  // returns to the grid in the same tab.
-  if (openApp && inlineApp && !agentGrant) {
-    return (
+  const detail = (inline: boolean) =>
+    openApp ? (
       <AppDetailModal
         key={openApp.app_id}
         projectId={projectId}
@@ -337,136 +232,124 @@ export function AppsView({
         canAdmin={canAdmin}
         focusEventId={focusEventId}
         open
-        inline
+        inline={inline || undefined}
         onOpenChange={(next) => {
           if (!next) setOpenAppId(null);
         }}
       />
+    ) : null;
+
+  // Desktop: an open App takes the page, in its tab under the tab strip, with
+  // the sidebar beside it, instead of a sheet over the whole window. Close
+  // returns to the library in the same tab.
+  if (!agentGrant) {
+    const appTab = !!openApp && inlineApp;
+    return (
+      <>
+        <LibraryView
+          hidden={appTab}
+          projectId={projectId}
+          apps={apps}
+          onOpenApp={setOpenAppId}
+          canWrite={canWrite}
+          canAdmin={canAdmin}
+          canCreate={canCreate}
+        />
+        {detail(appTab)}
+      </>
     );
   }
 
-  if (agentGrant) {
-    // Granted slugs with no App behind them (deleted, or renamed): listed
-    // above the grid with a Missing mark, so the grant can be revoked.
-    const missing = apps.data ? grantOrphans(agentGrant.value, apps.data.map((app) => app.slug)) : [];
-    // Inside the agent editor's pane: the capability shell is the scroller and
-    // the heading, the grant mode its filter row. The grid measures the shell's
-    // column (`@container/apps`), as it measures the page's column below.
-    return (
-      <CapabilityPageShell
-        wide
-        title={tI18nComplete.raw('text89dd748442c1')}
-        description={tAgentApps('description')}
-        action={<div className="flex shrink-0 items-center">{controls}</div>}
-        filters={<GrantModeTabs grant={withCatalog(agentGrant, (apps.data ?? []).map((item) => item.slug))} label={tAgentScope('appsAccess')} />}
-      >
-        {needsAppRead ? <p className="text-muted-foreground mb-4 text-xs">{tAgentApps('grantNote')}</p> : null}
-        {missing.length > 0 ? (
-          <section className="mb-6 space-y-2">
-            <h2 className="text-sm font-medium">{tAgentScope('missingApps')}</h2>
-            <ul className="space-y-1.5">
-              {missing.map((slug) => (
-                <li key={slug} className="flex min-w-0 items-center gap-3">
-                  <Checkbox
-                    checked={agentGrant.isGranted(slug)}
-                    disabled={agentGrant.mode !== 'specific'}
-                    onCheckedChange={() => agentGrant.toggle(slug)}
-                    aria-label={tI18nComplete('textd4170e74c3b0', { value0: slug })}
-                  />
-                  <code className="text-foreground truncate font-mono text-xs">{slug}</code>
-                  <Badge variant="destructive" size="xs">
-                    {tI18nComplete.raw('text6be36ca49ee8')}
-                  </Badge>
-                  <span className="text-muted-foreground hidden truncate text-xs sm:block">
-                    {tI18nComplete.raw('textfecc36d012be')}
-                  </span>
-                </li>
-              ))}
-            </ul>
+  // Granted slugs with no App behind them (deleted, or renamed): listed
+  // above the grid with a Missing mark, so the grant can be revoked.
+  const missing = apps.data ? grantOrphans(agentGrant.value, apps.data.map((app) => app.slug)) : [];
+  // Inside the agent editor's pane: the capability shell is the scroller and
+  // the heading, the grant mode its filter row. The grid measures the shell's
+  // column (`@container/apps`).
+  return (
+    <CapabilityPageShell
+      wide
+      title={tI18nComplete.raw('text89dd748442c1')}
+      description={tAgentApps('description')}
+      action={
+        <div className="flex shrink-0 items-center">
+          <AppsControls columns={gridColumns} onColumnsChange={setGridColumns} showColumns={apps.isLoading || grid.length > 0} />
+        </div>
+      }
+      filters={<GrantModeTabs grant={withCatalog(agentGrant, (apps.data ?? []).map((item) => item.slug))} label={tAgentScope('appsAccess')} />}
+    >
+      {needsAppRead ? <p className="text-muted-foreground mb-4 text-xs">{tAgentApps('grantNote')}</p> : null}
+      {missing.length > 0 ? (
+        <section className="mb-6 space-y-2">
+          <h2 className="text-sm font-medium">{tAgentScope('missingApps')}</h2>
+          <ul className="space-y-1.5">
+            {missing.map((slug) => (
+              <li key={slug} className="flex min-w-0 items-center gap-3">
+                <Checkbox
+                  checked={agentGrant.isGranted(slug)}
+                  disabled={agentGrant.mode !== 'specific'}
+                  onCheckedChange={() => agentGrant.toggle(slug)}
+                  aria-label={tI18nComplete('textd4170e74c3b0', { value0: slug })}
+                />
+                <code className="text-foreground truncate font-mono text-xs">{slug}</code>
+                <Badge variant="destructive">
+                  {tI18nComplete.raw('text6be36ca49ee8')}
+                </Badge>
+                <span className="text-muted-foreground hidden truncate text-xs sm:block">
+                  {tI18nComplete.raw('textfecc36d012be')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <div className={cn('flex flex-col', APP_GRID_CONTAINER)}>
+        {apps.isLoading ? (
+          <AppGridSkeleton columns={gridColumns} />
+        ) : apps.isError ? (
+          <ErrorState
+            size="sm"
+            title={tI18nComplete.raw('text17168ad2af4a')}
+            description={apps.error?.message}
+            action={
+              <Button size="sm" variant="outline" onClick={() => void apps.refetch()}>
+                {tI18nComplete.raw('text942087cc2d41')}
+              </Button>
+            }
+          />
+        ) : grid.length ? (
+          <ul className={cn('grid gap-6', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)}>
+            {grid.map((app) => (
+              <AppCard
+                key={app.app_id}
+                projectId={projectId}
+                app={app}
+                shown={cardPreviewApp(apps.data!, app, canAdmin)}
+                onOpen={() => setOpenAppId(app.app_id)}
+                select={selectFor(app)}
+              />
+            ))}
+          </ul>
+        ) : background.length ? (
+          <p className="text-muted-foreground mb-7 text-sm text-pretty">{tI18nComplete.raw('text0d209cd1f377')}</p>
+        ) : (
+          <AppsEmptyState />
+        )}
+        {background.length && !apps.isLoading ? (
+          <section className={cn(grid.length && 'mt-10')} aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
+            <BackgroundApps
+              apps={background}
+              triggers={triggers.data?.triggers ?? []}
+              open={backgroundOpen}
+              onOpenChange={setBackgroundOpen}
+              onOpen={setOpenAppId}
+              select={selectFor}
+            />
           </section>
         ) : null}
-        <div className={cn('flex flex-col', APP_GRID_CONTAINER)}>{body}</div>
-        {overlays}
-      </CapabilityPageShell>
-    );
-  }
-
-  return (
-    // `h-svh`, for the same reason the `(capabilities)` layout carries it:
-    // nothing above this box has a definite height (every ancestor from
-    // `<body>` down is `min-h-*` or `flex-1 overflow-hidden`), so without one
-    // the body below would never have a bound to scroll within and the WINDOW
-    // would scroll — taking the header bar with it. Bounded here, the bar needs
-    // no `sticky` and no `fixed`: it is a sibling above the only scrolling
-    // element on the page, so it structurally cannot move. `svh` (not `dvh`)
-    // assumes mobile browser chrome is visible, so the bar can never be pushed
-    // under a toolbar that reappears.
-    <div className="flex h-svh flex-col overflow-hidden">
-      <ProjectPageHeader
-        title={tI18nComplete.raw('text89dd748442c1')}
-        titleAccessory={
-          <Hint label={tI18nComplete.raw('text7af023c43013')}>
-            <Link
-              href="/docs/developers#apps-reference"
-              target="_blank"
-              rel="noopener noreferrer"
-              prefetch={false}
-              aria-label={tI18nComplete.raw('text7af023c43013')}
-              className="text-muted-foreground hover:text-foreground flex shrink-0 items-center transition-colors"
-            >
-              <InfoIcon className="size-3.5" aria-hidden />
-            </Link>
-          </Hint>
-        }
-       
-      >
-        {hasApps ? (
-          <>
-            <ExpandableSearch
-              value={search}
-              onValueChange={setSearch}
-              label={tApps('search')}
-              size="sm"
-              buttonVariant="outline"
-              className="w-40 sm:w-56"
-            />
-            <SortMenu
-              value={sort}
-              onValueChange={setSort}
-              options={APP_SORTS.map((mode) => ({ value: mode, label: sortLabel[mode] }))}
-              label={tSort('sortBy', { mode: sortLabel[sort] })}
-            />
-          </>
-        ) : null}
-        {controls}
-      </ProjectPageHeader>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* `max-w-7xl px-4` — the gallery's column, and the CONTAINER the grid
-            measures itself against (`@container/apps`). Putting the container
-            here and not on the scroll box is the point: this is the element
-            whose width the tiles actually divide, so it already accounts for
-            the cap, the gutter, and the sidebar. `px-4` matches
-            `CapabilityPageShell`'s gutter so the grid never presses flush
-            against the browser edge.
-
-            `flex min-h-full flex-col` so the one child that asks for height
-            gets it: `EmptyState`/`ErrorState` are built on `Empty`, which is
-            `flex-1 … justify-center`, and with no bound to grow into they
-            collapsed to their own content and clung to the top of a tall,
-            otherwise blank page. The grid, the skeleton and the feature gate
-            take their natural height and stay at the top, unaffected. */}
-        <div
-          className={cn(
-            'mx-auto flex min-h-full w-full max-w-7xl flex-col px-4 py-6 pb-20 md:px-8',
-            APP_GRID_CONTAINER,
-          )}
-        >
-          {body}
-        </div>
       </div>
-      {overlays}
-    </div>
+      {detail(false)}
+    </CapabilityPageShell>
   );
 }
 
@@ -496,19 +379,9 @@ function AppGridSkeleton({ columns }: { columns: AppGridColumns }) {
   );
 }
 
-/**
- * Nothing here yet — so hand over the exact command that changes that.
- *
- * The old empty state described the feature and stopped, which left the one
- * question it raises ("how do I get an App onto this page?") unanswered on the
- * one screen that has room to answer it. The command is copyable, not prose:
- * `kortix apps deploy .` run in a project directory is the whole path from
- * this screen to a card.
- */
+/** No App yet: the agent pane grants Apps, it does not make them. */
 function AppsEmptyState() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  // One muted line and a hint (brand D4g): Apps are what agents build, so the
-  // hint points at an agent, not at a CLI command.
   return (
     <EmptyState
       icon={SquaresFourIcon}
@@ -558,6 +431,7 @@ export function AppCard({
   const status = appStatus(app, tI18nComplete);
   const captionText = (
     <>
+      <AppIcon app={app} />
       <h3 className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{app.name}</h3>
       <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
         {app.external_url ? null : <span aria-hidden className={cn('size-1.5 rounded-full', status.dot)} />}
@@ -597,7 +471,7 @@ export function AppCard({
             />
           ) : (
             <div className={cn(PREVIEW_TILE_ASPECT, 'bg-muted/20 text-muted-foreground flex items-center justify-center')} data-testid="app-preview-icon">
-              <HardDrivesIcon className="size-8" aria-hidden />
+              <AppIcon app={app} glyph={HardDrivesIcon} className="size-8" />
             </div>
           )}
         </div>
@@ -630,7 +504,7 @@ export function AppCard({
             {captionText}
           </button>
           {select.note ? (
-            <Badge variant="muted" size="xs">
+            <Badge variant="muted">
               {select.note}
             </Badge>
           ) : null}

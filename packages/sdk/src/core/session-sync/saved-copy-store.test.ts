@@ -317,3 +317,20 @@ describe('a v1 copy an SDK before the session-log major kept', () => {
     expect([...storage.data.keys()]).toEqual([]);
   });
 });
+
+test('legacy cleanup follows the page write and leaves other users untouched', async () => {
+ const storage = memoryStorage();
+ const events: string[] = [];
+ const target = createSavedCopyStore({ storage: {
+  getItem: storage.getItem,
+  setItem: (key, value) => { events.push(`set:${key}`); storage.setItem(key, value); },
+  removeItem: (key) => { events.push(`remove:${key}`); storage.removeItem(key); },
+ }, userId: 'user-a', namespace: 'custom', now: () => T0 });
+ storage.setItem('custom:user-a:p/s', 'retired');
+ storage.setItem('custom:user-b:p/s', 'other');
+ await target.write('p', 's', page());
+ expect(events.indexOf('set:custom.log:user-a:p/s')).toBeLessThan(events.indexOf('remove:custom:user-a:p/s'));
+ expect(target.read('p', 's')).toEqual(page());
+ await target.clear();
+ expect([...storage.data.entries()]).toEqual([['custom:user-b:p/s', 'other']]);
+});

@@ -200,6 +200,20 @@ describe('old write and disconnect routes reach the named store', () => {
     expect(after).toMatchObject({ store: 'named', keys: [{ value: 'xai-new' }] });
   });
 
+  test('a provider link for a key the workspace never had writes its named account, never a project secret', async () => {
+    const { token } = mintSetupLink(projectId, { kind: 'secret', fields: [{ name: 'DEEPSEEK_API_KEY' }], scope: 'provider', uid: OWNER, sid: null });
+    const res = await setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DEEPSEEK_API_KEY: 'deepseek-new' } }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, saved: ['DEEPSEEK_API_KEY'] });
+    const keys = await resolveGatewayKeyValues({ ...scope(), providerId: 'deepseek', name: 'DEEPSEEK_API_KEY', probe: true });
+    expect(keys).toMatchObject({ store: 'named', keys: [{ value: 'deepseek-new' }] });
+    const rows = await db.select().from(projectSecrets).where(and(eq(projectSecrets.projectId, projectId), eq(projectSecrets.name, 'DEEPSEEK_API_KEY')));
+    expect(rows).toEqual([]);
+  });
+
   test('DELETE /oauth/openai disconnects the named copy the backfill made, and leaves a key a person added', async () => {
     const id = await legacy('CODEX_AUTH_JSON', login('codex-shared-access'));
     const moved = await moveLegacyLlmCredential(id, { apply: true });

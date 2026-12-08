@@ -66,6 +66,8 @@ export interface ModelPickerPanelProps {
   searchEmpty: ReactNode;
   /** Present when the member can connect a ChatGPT plan from here. */
   onConnectChatGpt?: () => void;
+  /** Present when the member can connect a Claude plan from here. */
+  onConnectClaude?: () => void;
   /** Tag for a model whose provider is not connected. */
   connectLabel: string;
   /**
@@ -83,9 +85,10 @@ export interface ModelPickerPanelProps {
 
 /**
  * The composer's model popover: a rail on the left (Favorites, Kortix,
- * ChatGPT, then one tab per connected provider), the tab's models in the
- * middle, and the selected model's thinking effort on the right. Picking a
- * model or a level keeps it open; Escape or a click outside closes it.
+ * ChatGPT, then one tab per connected provider or connectable Claude plan),
+ * the tab's models in the middle, and the selected model's thinking effort on
+ * the right. Picking a model or a level keeps it open; Escape or a click
+ * outside closes it.
  *
  * The star on a row is a FAVORITE (per browser, `useModelStore`), not the
  * workspace default: favorites collect in the first tab, the way a member
@@ -109,21 +112,24 @@ export function ModelPickerPanel({
   emptyState,
   searchEmpty,
   onConnectChatGpt,
+  onConnectClaude,
   connectLabel,
   effort,
   onForeignDialog,
 }: ModelPickerPanelProps) {
   const t = useTranslations('modelSelector');
   const tPooled = useTranslations('pooledSecrets');
+  const tClaude = useTranslations('claudeSubscription');
 
   const favorites = useMemo(() => pickableModels.filter(isFavorite), [pickableModels, isFavorite]);
   const tabs = useMemo(
     () =>
       pickerTabs(browseModels, {
         canConnectChatGpt: !!onConnectChatGpt,
+        canConnectClaude: !!onConnectClaude,
         providerOrder: MODEL_SELECTOR_PROVIDER_IDS,
       }),
-    [browseModels, onConnectChatGpt],
+    [browseModels, onConnectChatGpt, onConnectClaude],
   );
   const selectedModel = useMemo(
     () => (selected ? browseModels.find((m) => sameModel(selected, m)) : undefined),
@@ -190,6 +196,7 @@ export function ModelPickerPanel({
     if (id === 'favorites') return t('favorites');
     if (id === 'kortix') return 'Kortix';
     if (id === 'chatgpt') return 'ChatGPT';
+    if (id === 'claude-agent') return 'Claude';
     const sample = browseModels.find((m) => pickerTabOf(m) === id);
     return sample ? pickerGroupLabel(id, sample) : id;
   };
@@ -214,6 +221,10 @@ export function ModelPickerPanel({
         <Loading className="text-muted-foreground size-4 shrink-0" />
       </div>
     );
+  } else if (!searching && rows.length === 0 && tab === 'claude-agent' && onConnectClaude) {
+    // Before the empty state: Claude can be the project's only provider, and
+    // its sign-in is then the way to a first model.
+    body = <ConnectPlan label={tClaude('connectClaude')} onClick={onConnectClaude} />;
   } else if (browseModels.length === 0 && !searching) {
     body = emptyState;
   } else if (searching && rows.length === 0) {
@@ -221,13 +232,7 @@ export function ModelPickerPanel({
   } else if (rows.length === 0 && tab === 'favorites') {
     body = <p className="text-muted-foreground px-3 py-6 text-center text-sm">{t('favoritesEmpty')}</p>;
   } else if (rows.length === 0 && tab === 'chatgpt' && onConnectChatGpt) {
-    body = (
-      <div className="flex justify-center px-3 py-6">
-        <Button type="button" size="sm" variant="outline" onClick={onConnectChatGpt}>
-          {tPooled('connectChatGpt')}
-        </Button>
-      </div>
-    );
+    body = <ConnectPlan label={tPooled('connectChatGpt')} onClick={onConnectChatGpt} />;
   } else {
     let index = 0;
     body = sections.map((section) => (
@@ -313,6 +318,17 @@ export function ModelPickerPanel({
           className="border-t sm:w-44 sm:shrink-0 sm:border-t-0 sm:border-l"
         />
       ) : null}
+    </div>
+  );
+}
+
+/** A plan tab with no models yet: the centered sign-in for that plan. */
+function ConnectPlan({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <div className="flex justify-center px-3 py-6">
+      <Button type="button" size="sm" variant="outline" onClick={onClick}>
+        {label}
+      </Button>
     </div>
   );
 }

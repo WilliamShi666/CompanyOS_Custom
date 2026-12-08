@@ -21,6 +21,7 @@ let root: ReactTestRenderer | undefined;
 let selection: SessionModelSelection | undefined;
 const writes: unknown[] = [];
 let rejectWrite = false;
+let deletedSession = false;
 const errors: string[] = [];
 // The thread keys runtime-local state by the runtime id; the API persists by the durable session id.
 let projectSessionId: string | undefined = 'synthetic-project-session';
@@ -42,6 +43,7 @@ afterEach(() => {
   writes.length = 0;
   errors.length = 0;
   rejectWrite = false;
+  deletedSession = false;
   projectSessionId = 'synthetic-project-session';
   runtimeSessionId = 'ses_synthetic_runtime';
   heldWrite = undefined;
@@ -56,6 +58,9 @@ function mockApi() {
     if (request.method === 'PUT') {
       writes.push({ path: new URL(request.url).pathname, body: await request.json() });
       await heldWrite;
+      if (deletedSession) {
+        return Response.json({ error: 'session is deleted — restore it to change its model', code: 'SESSION_DELETED' }, { status: 409 });
+      }
       return rejectWrite
         ? Response.json({ error: 'Model selection refused' }, { status: 403 })
         : Response.json({ model: 'kortix/model-b', applied_live: true });
@@ -131,5 +136,41 @@ test('model.set keeps a stable callback identity across re-renders when inputs a
     root?.update(tree(client));
   });
   expect(selection?.model.set).toBe(firstSet);
+  client.clear();
+});
+
+test('a deleted session refuses once; later picks show the restore hint and send no more failing switches', async () => {
+  mockApi();
+  deletedSession = true;
+  const client = await mount();
+  for (const modelID of ['model-b', 'model-a', 'model-b']) {
+    await act(async () => { selection?.model.set({ providerID: 'kortix', modelID }, { recent: true }); });
+  }
+  expect(writes).toEqual([{ path: '/v1/workspaces/synthetic-project/sessions/synthetic-project-session/model', body: { model: 'model-b' } }]);
+  expect(errors).toEqual(Array(3).fill('session is deleted — restore it to change its model'));
+  expect(modelChanges).toBe(0);
+  // Another session is not refused by this one's state.
+  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
+  deletedSession = false;
+  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
+  expect(writes).toHaveLength(2);
+  expect(modelChanges).toBe(1);
+  client.clear();
+});
+
+test('a session restored after a refusal takes model changes again once the thread leaves and comes back', async () => {
+  mockApi();
+  deletedSession = true;
+  const client = await mount();
+  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
+  expect(writes).toHaveLength(1);
+  // The session is restored elsewhere; the person opens another thread, then this one again.
+  deletedSession = false;
+  await act(async () => { await client.invalidateQueries(); });
+  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
+  await navigate(client, 'ses_synthetic_runtime', 'synthetic-project-session');
+  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
+  expect(writes).toHaveLength(2);
+  expect(modelChanges).toBe(1);
   client.clear();
 });

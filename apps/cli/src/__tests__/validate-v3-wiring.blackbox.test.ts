@@ -18,7 +18,7 @@ env:
   required: [HELPDESK_TOKEN]
 connectors:
   - slug: crm
-    provider: pipedream
+    provider: composio
     app: hubspot
 skills:
   triage: support/skills/triage

@@ -9,11 +9,18 @@ import { PROJECT_ACTIONS, authorize } from '../../iam';
 import { actorForUser } from '../../iam/actor';
 import { logger } from '../../lib/logger';
 import { setContextField } from '../../lib/request-context';
-import { canAccessPreviewSandbox, canAccessSandboxSession, takeSessionAccessRefusal } from '../../shared/preview-ownership';
+import {
+  canAccessPreviewSandbox,
+  canAccessSandboxSession,
+  previewAdminMfaRequired,
+  takeSessionAccessRefusal,
+} from '../../shared/preview-ownership';
+import { adminMfaRequiredError } from '../../shared/admin-mfa';
 import type { SandboxRecord } from '../backend';
 import { DEFAULT_AGENT_SENTINEL, jsonProxyError } from '../pre-prompt-env-sync';
 import { classifyRuntimeRequest, stripInBoxProxyPrefix } from '../runtime-request';
 import { carriesSessionData } from '../session-data-ports';
+import { refusesNonComputerLink } from '../computer-link-path';
 
 // Who may reach a sandbox through the proxy: the caller's access kind, the
 // account/session ownership gates, the platform-only control paths that are
@@ -44,6 +51,15 @@ export type PreviewProxyAccess =
        *  Set only by the direct client routes. Absent = keep the token's
        *  identity (server-side delivery binds in `continueSession`). */
       bindTurnIdentity?: boolean;
+      /** The caller's agent grant holds `project.session.start` (no grant: true), so a
+       *  session token reads the workspace files and log of a session it may message.
+       *  Absent = false: it only ever widens a read. */
+      agentMayMessage?: boolean;
+      /** The credential is a browser session at `aal2`, the only one that may
+       *  use the platform-admin override (CASA ASVS 3.3.1): a preview cookie or
+       *  WebSocket ticket says so in its claim. Absent = read from the current
+       *  request (`requestAdminMfaVerified`), which is false for every token. */
+      adminMfaVerified?: boolean;
     }
   | { kind: 'public_share' };
 
@@ -91,21 +107,26 @@ export function bindSandboxRequestContext(
   setContextField('sandboxId', sandboxId);
 }
 
-/** Account-membership gate for a principal: throws 403 when the caller may not reach this box. */
+/**
+ * Account-membership gate for a principal: throws 403 when the caller may not
+ * reach this box, `admin_mfa_required` when only a platform admin's TOTP
+ * step-up would admit them.
+ */
 export async function assertPreviewSandboxAccess(
   access: PreviewProxyAccess,
   sandboxId: string,
   userId: string,
   record: SandboxRecord,
 ): Promise<void> {
-  if (
-    access.kind === 'principal' &&
-    !(await canAccessPreviewSandbox({
-      previewSandboxId: sandboxId,
-      userId,
-      sandbox: { sandboxId: record.sandboxId, accountId: record.accountId, projectId: record.projectId },
-    }))
-  ) {
+  if (access.kind !== 'principal') return;
+  const allowed = await canAccessPreviewSandbox({
+    previewSandboxId: sandboxId,
+    userId,
+    sandbox: { sandboxId: record.sandboxId, accountId: record.accountId, projectId: record.projectId },
+    adminMfaVerified: access.adminMfaVerified,
+  });
+  if (!allowed) {
+    if (await previewAdminMfaRequired(userId, access.adminMfaVerified)) throw adminMfaRequiredError();
     throw new HTTPException(403, {
       message: `${PREVIEW_SANDBOX_DENIED_MESSAGE}, userId: ${userId}, sandboxId: ${sandboxId}`,
     });
@@ -131,12 +152,26 @@ export async function refuseSessionOrControlAccess(input: {
   method: string;
 }): Promise<Response | null> {
   const { access, record, sandboxId, userId, callerSessionId, boundCredentialSessionId, upstreamPort, remainingPath, queryString, origin, method } = input;
-  // Reading the box's session log is the one proxied request a session token may
-  // aim at a session that spawned it (`kortix sessions log <parent>`): the REST
-  // route allows it, so this gate must too. Every other request stays strict.
-  const spawnAncestorRead = isSessionLogRead(upstreamPort, method, remainingPath)
-    ? async () => (await import('../../projects/surface')).isSpawnAncestor(record.projectId, boundCredentialSessionId, record.sessionId)
-    : undefined;
+  // A session token reads the session log and the workspace files of a session
+  // that spawned it, or of one it may message (`kortix sessions log|cp|files`):
+  // the REST read routes allow both, so this gate must too. A read only; every
+  // write, prompt and control request stays strict.
+  const spawnAncestorRead =
+    boundCredentialSessionId !== null &&
+    (isSessionLogRead(upstreamPort, method, remainingPath) || isWorkspaceFileRead(upstreamPort, method, remainingPath))
+      ? async () => {
+          const surface = await import('../../projects/surface');
+          if (await surface.isSpawnAncestor(record.projectId, boundCredentialSessionId, record.sessionId)) return true;
+          return surface.sessionTokenMayMessage({
+            userId,
+            accountId: record.accountId,
+            projectId: record.projectId,
+            sessionId: record.sessionId,
+            agentMayPrompt: access.kind === 'principal' && access.agentMayMessage === true,
+            boundCredentialSessionId,
+          });
+        }
+      : undefined;
   // Every port serves this session: the daemon its conversation + owner-synced
   // secrets, a dev server or 3211 its workspace. Gate on SESSION visibility (mirrors loadVisibleSession on the
   // REST side), not just account membership — closes the window where a member
@@ -184,6 +219,12 @@ export async function refuseSessionOrControlAccess(input: {
   if (carriesSessionData(upstreamPort) && /^\/kortix\/env(?:$|[/?#])/.test(remainingPath)) {
     return jsonProxyError({ error: 'not found' }, 404, origin);
   }
+  // /kortix/link is a person's computer's socket, opened only by its machine
+  // credential on the WebSocket edge (computer-link-socket.ts). No HTTP caller
+  // and no other credential reaches it.
+  if (refusesNonComputerLink(upstreamPort, remainingPath)) {
+    return jsonProxyError({ error: 'only a computer may link' }, 403, origin);
+  }
   // `/kortix/refresh?base=1` force-resets the session's branch onto the base tip
   // — `git checkout -B <branch> <sha>`, where the branch IS the session id — so
   // it discards every commit the session made and deletes the files they added.
@@ -225,6 +266,18 @@ export async function refuseSessionOrControlAccess(input: {
  * `/proxy/<any port>/…` to that user port, so stripping would call a read of a
  * user's own dev server a log read.
  */
+/**
+ * Does this request only read the session's workspace files: a `GET` or `HEAD`
+ * of the daemon's `/file` (list, content, raw, status) or `/find` routes? The
+ * path is the canonical one (`canonicalProxyPath`), so an encoded spelling
+ * cannot pass for a read.
+ */
+export function isWorkspaceFileRead(upstreamPort: number, method: string, remainingPath: string): boolean {
+  const verb = method.toUpperCase();
+  if ((verb !== 'GET' && verb !== 'HEAD') || upstreamPort !== 8000) return false;
+  return /^\/(?:file(?:\/(?:content|raw|status))?|find(?:\/file)?)\/?$/.test(remainingPath.split('?')[0]!);
+}
+
 export function isSessionLogRead(upstreamPort: number, method: string, remainingPath: string): boolean {
   if (method !== 'GET' || upstreamPort !== 8000) return false;
   return /^\/kortix\/runtime\/log(?:\/messages\/[^/?#]+)?\/?$/.test(remainingPath);

@@ -36,8 +36,9 @@ export const PROJECT_PAGE_ROUTE = 'page';
 
 /**
  * The pages that open as sub-pages: project Settings (from Settings) and its
- * Customize rows, Schedules, Secrets and Members; and the project's Files,
- * from the session ··· sheet over the thread (KRTX-1636). Tab-store page ids.
+ * Customize rows, Schedules, Secrets and Members, and its Details row
+ * Versions (Config Volume Plan P5.2); and the project's Files, from the
+ * session ··· sheet over the thread (KRTX-1636). Tab-store page ids.
  */
 export const SUB_PAGE_IDS = [
   'page:settings',
@@ -45,6 +46,7 @@ export const SUB_PAGE_IDS = [
   'page:secrets-nav',
   'page:members',
   'page:files-nav',
+  'page:versions',
 ] as const;
 export type SubPageId = (typeof SUB_PAGE_IDS)[number];
 

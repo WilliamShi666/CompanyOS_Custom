@@ -13,7 +13,7 @@
  */
 import { accountSecretResources } from '@kortix/db';
 import { CLAUDE_AGENT_PROVIDER_ID } from '@kortix/api-contract/claude-agent';
-import { byWindowLength, isBlockingWindow, resetIso, usageSnapshot, type SubscriptionUsage, type UsageWindowInput } from '@kortix/llm-gateway';
+import { byWindowLength, isBlockingWindow, resetIso, usageSnapshot, windowId, type SubscriptionUsage, type UsageWindowInput } from '@kortix/llm-gateway';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from '@hono/zod-openapi';
 import { db } from '../shared/db';
@@ -230,7 +230,7 @@ const CLAUDE_WINDOWS: Record<string, number | null> = { five_hour: 300, seven_da
  * with `utilization` 0–100, and `extra_usage` (`is_enabled`, `utilization`)
  * when the plan pays for usage past its limits.
  */
-export function claudeUsageFromBody(body: unknown, now = Date.now()): SubscriptionUsage | null {
+export function claudeUsageFromBody(body: unknown, now = Date.now(), capacity = false): SubscriptionUsage | null {
   if (!body || typeof body !== 'object') return null;
   const windows: UsageWindowInput[] = [];
   for (const [name, minutes] of Object.entries(CLAUDE_WINDOWS)) {
@@ -248,7 +248,14 @@ export function claudeUsageFromBody(body: unknown, now = Date.now()): Subscripti
   if (extra?.is_enabled === true && typeof extra.utilization === 'number') {
     windows.push({ fallback: 'extra_usage', used_percent: extra.utilization, window_minutes: null, resets_at: null });
   }
-  return withLimit(usageSnapshot(windows.sort(byWindowLength), { limited: false, now, source: 'usage_endpoint' }), false);
+  windows.sort(byWindowLength);
+  // Display snapshots round to tenths. Routing must retain the provider's exact
+  // utilization so a nearly full window never becomes evidence of exhaustion.
+  const usage: SubscriptionUsage | null = capacity && windows.length ? {
+    windows: windows.map(({ fallback, ...window }) => ({ id: windowId(window.window_minutes, fallback), ...window })),
+    limited: false, observed_at: new Date(now).toISOString(), source: 'usage_endpoint',
+  } : usageSnapshot(windows, { limited: false, now, source: 'usage_endpoint' });
+  return withLimit(usage, false);
 }
 
 type UsageRow = Pick<typeof accountSecretResources.$inferSelect,
@@ -264,7 +271,22 @@ async function fetchJson(fetchImpl: FetchImpl, url: string, headers: Record<stri
   return response.json().catch(() => null);
 }
 
-async function providerUsage(row: UsageRow, fetchImpl: FetchImpl): Promise<SubscriptionUsage | null> {
+// Routing must reject malformed evidence before the display parser can drop or
+// normalize it. Null windows are an explicit provider absence, not a bad read.
+const capacityWindow = z.object({
+  utilization: z.number().finite().min(0).max(100),
+  resets_at: z.string().datetime({ offset: true }).nullable().optional(),
+}).nullable().optional();
+const claudeCapacityBody = z.object(Object.fromEntries(
+  Object.keys(CLAUDE_WINDOWS).map(name => [name, capacityWindow]),
+)).extend({
+  extra_usage: z.object({
+    is_enabled: z.boolean(),
+    utilization: z.number().finite().min(0).max(100).nullable().optional(),
+  }).refine(extra => !extra.is_enabled || typeof extra.utilization === 'number').nullable().optional(),
+}).strict();
+
+async function providerUsage(row: UsageRow, fetchImpl: FetchImpl, capacity = false): Promise<SubscriptionUsage | null> {
   if (row.providerId === 'claude-agent') {
     const token = readAccountSecret(row.accountId, row.secretId, row.valueEnc);
     if (!token) return null;
@@ -273,7 +295,8 @@ async function providerUsage(row: UsageRow, fetchImpl: FetchImpl): Promise<Subsc
       fetchJson(fetchImpl, 'https://api.anthropic.com/api/oauth/usage', headers),
       refreshClaudeAccount(row, headers, fetchImpl),
     ]);
-    return claudeUsageFromBody(body);
+    if (capacity && !claudeCapacityBody.safeParse(body).success) return null;
+    return claudeUsageFromBody(body, Date.now(), capacity);
   }
   // Read-only: the stored access token as is. A usage read never refreshes a
   // login and never marks it for reconnection; model calls do both. An expired
@@ -341,4 +364,11 @@ export async function refreshSubscriptionUsage(
   })().finally(() => inflight.delete(row.secretId));
   inflight.set(row.secretId, pending);
   return pending;
+}
+
+/** A routing decision needs a successful provider read, never the UI's cached
+ * fallback after authentication/network failure. Does not alter the UI refresh contract. */
+export async function readSubscriptionCapacity(row: UsageRow, fetchImpl: FetchImpl = (input, init) => fetch(input, init)): Promise<SubscriptionUsage | null> {
+  const usage = await providerUsage(row, fetchImpl, true);
+  return usage?.windows.length ? usage : null;
 }

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { accountDeletionRequests, accountTokens, appDeploymentEvents, appDeployments, appSiteBlobs, apps, changeRequests, connectorCalls, connectorConnections, gatewayRequestLogs, gatewayApiKeys, oauthAccessTokens, oauthAuthorizationCodes, oauthRefreshTokens, scimTokens, serviceAccounts, impersonationGrants, kortixApiKeys, legacySandboxMigrations, platformUserRoles, projectSessionConnectorBindings, projectSessions, projectTriggerExecutions, projectTriggerRuntime, providerEvents, pushDeviceTokens, reviewItems, sandboxes, sandboxComputeSessions, sessionLifecycleCommands, sessionPendingQuestions, sessionSandboxes, sessionTurns, sunaAccountMigrations, tunnelAuditLogs, tunnelConnections, tunnelDeviceAuthRequests, usageEvents } from '@kortix/db';
+import { accountDeletionRequests, accountTokens, browserAccountRuns, appDeploymentEvents, appDeployments, appSiteBlobs, apps, changeRequests, connectorCalls, connectorConnections, gatewayRequestLogs, gatewayApiKeys, oauthAccessTokens, oauthAuthorizationCodes, oauthRefreshTokens, scimTokens, serviceAccounts, impersonationGrants, kortixApiKeys, legacySandboxMigrations, platformUserRoles, projectSessionConnectorBindings, projectSessions, projectTriggerExecutions, projectTriggerRuntime, providerEvents, pushDeviceTokens, reviewItems, sandboxes, sandboxComputeSessions, sessionLifecycleCommands, sessionPendingQuestions, sessionSandboxes, sessionTurns, sunaAccountMigrations, tunnelAuditLogs, tunnelConnections, tunnelDeviceAuthRequests, usageEvents } from '@kortix/db';
 import { getSupabase } from '../../shared/supabase';
 import { deleteAccountSiteObjects } from '../../apps/static-site';
 import { getStripe } from '../../shared/stripe';
@@ -802,6 +802,9 @@ async function deleteAccountData(accountId: string, keepRequestId?: string): Pro
     // connectors and connector_connections from aborting the final DELETE.)
     await tx.delete(projectSessionConnectorBindings).where(eq(projectSessionConnectorBindings.accountId, accountId));
     await tx.delete(connectorConnections).where(eq(connectorConnections.accountId, accountId));
+    // Browser accounts: the rows go NULL with their accounts above and the
+    // browser-accounts sweep deletes their Platinum profiles; the run rows go now.
+    await tx.delete(browserAccountRuns).where(eq(browserAccountRuns.accountId, accountId));
     await tx.delete(changeRequests).where(eq(changeRequests.accountId, accountId));
     await tx.delete(reviewItems).where(inArray(reviewItems.projectId, accountProjects));
     await tx.delete(projectTriggerExecutions).where(inArray(projectTriggerExecutions.projectId, accountProjects));

@@ -6,6 +6,7 @@
  * commit list to exercise commits/:sha and commits/:sha/diff.
  */
 import { flow } from "../core/flow";
+import { dbSsl } from "../fixtures/db-ssl";
 
 flow(
   "FILE-1",
@@ -327,7 +328,7 @@ flow(
     const { Client: PgClient } = await import("pg");
     const p = await ctx.fixtures.sharedProject();
     const owner = ctx.client.as(ctx.P.OWNER);
-    const db = new PgClient({ connectionString: ctx.env.databaseUrl! });
+    const db = new PgClient({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const work = mkdtempSync(join(tmpdir(), "ke2e-file11-"));
     try {
@@ -717,7 +718,7 @@ flow(
       `${AGENT}/`,
     ];
 
-    const db = new PgClient({ connectionString: ctx.env.databaseUrl! });
+    const db = new PgClient({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const work = mkdtempSync(join(tmpdir(), "ke2e-file15-"));
     try {
@@ -832,7 +833,7 @@ flow(
     const unpushed = randomUUID();
     const pushed = randomUUID();
     const SESSION_FILE = "ke2e-file16-session-only.txt";
-    const db = new PgClient({ connectionString: ctx.env.databaseUrl! });
+    const db = new PgClient({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
     await db.connect();
     const work = mkdtempSync(join(tmpdir(), "ke2e-file16-"));
     try {

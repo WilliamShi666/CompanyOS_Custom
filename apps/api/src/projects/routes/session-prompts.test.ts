@@ -11,7 +11,9 @@
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import * as realWatchers from '../../notifications/watchers';
+import * as realProducers from '../events/producers';
 import * as realAccess from '../lib/access';
 import * as realLifecycle from '../session-lifecycle';
 import * as realHoldSettle from '../session-lifecycle/inbox-hold-settle';
@@ -344,6 +346,8 @@ mock.module('../lib/access', () => ({
 // handler throws before enqueueing and every assertion below sees an empty
 // queue. `agentCalls` keeps the gate observable: it must still RUN.
 const agentAccessCalls: Array<{ requested: unknown; sessionAgent: unknown }> = [];
+/** Set to make the agent gate refuse, as it does for a withdrawn grant. */
+let agentRefused = false;
 mock.module('../lib/agent-access', () => ({
   resolveAndAuthorizeAgent: async (
     _c: unknown,
@@ -353,6 +357,7 @@ mock.module('../lib/agent-access', () => ({
     sessionAgent?: unknown,
   ) => {
     agentAccessCalls.push({ requested, sessionAgent });
+    if (agentRefused) throw new HTTPException(403, { message: 'agent_not_accessible' });
     return { agentName: 'kortix', accessible: ['kortix'], memberTier: false };
   },
 }));
@@ -402,6 +407,17 @@ mock.module('../session-lifecycle/inbox-hold-settle', () => ({
   ...realHoldSettle,
   settleInboxHoldAfterStopInBackground: (sessionId: string) => {
     stopLog.push(['settle', sessionId]);
+  },
+}));
+
+// Each send is a `session.message.received` event in the workspace log (the
+// event log's own DB suites cover the write).
+let produced: Array<{ projectId: string; type: string; subject: string | null | undefined; audience: string[] | null | undefined }> = [];
+mock.module('../events/producers', () => ({
+  ...realProducers,
+  produce: async (projectId: string, input: { type: string; subject?: string | null; audience?: string[] | null }) => {
+    produced.push({ projectId, type: input.type, subject: input.subject, audience: input.audience });
+    return 'event-id';
   },
 }));
 
@@ -492,6 +508,12 @@ describe('POST .../prompts', () => {
     const response = await post(validBody);
     expect(response.status).toBe(202);
     expect(enqueued).toHaveLength(1);
+  });
+  test("records the send as a session.message.received event with the session's audience", async () => {
+    produced = [];
+    const response = await post(validBody);
+    expect(response.status).toBe(202);
+    expect(produced).toEqual([{ projectId: PROJECT_ID, type: 'session.message.received', subject: SESSION_ID, audience: [`session:${SESSION_ID}`] }]);
   });
   test('queues the prompt and answers 202 with the row it created', async () => {
     const response = await post(validBody);
@@ -1113,6 +1135,33 @@ describe('POST .../prompts/:promptId/retry', () => {
     expect(commandTable[0].payload.remintOnDelivery).toBe(true);
     expect(commandTable[0].payload.wireMessageId).toBe(WIRE_ID);
     expect(drains).toEqual([{ idempotencyKey: `prompt:${SESSION_ID}:q_1` }]);
+  });
+
+  test('"send now" re-checks the agent the prompt runs, as POST /prompts did', async () => {
+    // The row runs `reviewer` (its override); a grant withdrawn since the
+    // prompt was queued must not run again (Strix CWE-863 on #13923).
+    agentAccessCalls.length = 0;
+    commandTable = [
+      row({
+        status: 'dead_lettered',
+        payload: { text: 'say hi', clientMessageId: 'q_1', wireMessageId: WIRE_ID, overrides: { agent: 'reviewer' } },
+      }),
+    ];
+    expect((await retry()).status).toBe(200);
+    expect(agentAccessCalls.map((call) => call.requested)).toEqual(['reviewer']);
+  });
+
+  test('a refused agent leaves the prompt where it was and drains nothing', async () => {
+    agentRefused = true;
+    try {
+      commandTable = [row({ status: 'dead_lettered', attempts: 5, lastError: 'delivery outcome: failed' })];
+      expect((await retry()).status).toBe(403);
+      expect(commandTable[0].status).toBe('dead_lettered');
+      expect(commandTable[0].attempts).toBe(5);
+      expect(drains).toEqual([]);
+    } finally {
+      agentRefused = false;
+    }
   });
 
   test('404s a prompt that is not retryable', async () => {

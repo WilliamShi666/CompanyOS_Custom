@@ -14,8 +14,8 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Image } from 'expo-image';
 import {
-  Image,
   Pressable,
   View,
   type LayoutChangeEvent,
@@ -28,6 +28,7 @@ import { Text } from '@/components/ui/text';
 import { markdownPalette } from '@/components/markdown/markdown-theme';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
 import { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
+import { IMAGE_FADE, imageCachePolicy } from '@/lib/files/image-cache';
 import { ImageIcon } from '@/lib/icons';
 import { describeMarkdownImage, type MarkdownImageRef } from '@/lib/markdown/markdown-image';
 import { RADIUS } from '@/lib/markdown/markdown-layout';
@@ -310,11 +311,12 @@ function FramedImage({
           <Image
             source={{ uri, headers }}
             // Downsampled by the native loader to the frame, never decoded at full size.
-            resizeMethod="resize"
-            resizeMode={look?.resizeMode ?? 'contain'}
+            contentFit={look?.resizeMode ?? 'contain'}
+            cachePolicy={imageCachePolicy({ headers })}
+            transition={IMAGE_FADE}
             style={{ width: '100%', height: '100%' }}
             onLoad={(e) => {
-              const { width: w, height: h } = e.nativeEvent.source;
+              const { width: w, height: h } = e.source;
               if (w > 0 && h > 0) {
                 setAspect(w / h);
                 look?.onSize?.(w, h);

@@ -59,6 +59,9 @@ import { useProjectContext } from '../context';
 import { uiRoutes } from '../../../lib/routes';
 import { useUiRouter } from '../../../providers/ui-provider';
 import { ChangeRequestStatusBadge } from './change-request-status-badge';
+import { ChangeRequestOutcomeNote } from './change-request-outcome-note';
+import { ChangeRequestRevertButton } from './change-request-revert-button';
+import { canRevertChangeRequest } from '../change-request-outcome';
 import { useChangeRequestRecovery } from '../hooks/use-change-request-recovery';
 import {
   useChangeRequest,
@@ -209,9 +212,11 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   };
 
   const blocked = recoveryBlocker !== null;
-  // An open change offers Dismiss and the apply; a closed one offers Reopen.
+  // An open change offers Dismiss and the apply; a closed one offers Reopen;
+  // a merged one, not yet reverted, offers Revert to a viewer who may merge.
   const hasDecision =
     cr?.status === 'open' ? controls.canClose || controls.canMerge : controls.canClose;
+  const canRevert = cr ? canRevertChangeRequest(cr, controls.canMerge) : false;
 
   return (
     <Modal open={open} onOpenChange={(v) => !v && onClose()}>
@@ -297,6 +302,8 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
           <div className="space-y-4 px-5 py-4">
             {/* Problems only. A proposal that can be applied says so by having
                 an enabled Apply button — it does not also need a chip. */}
+            {cr ? <ChangeRequestOutcomeNote cr={cr} /> : null}
+
             {manifestIssues !== null && (
               <BannerAlert variant="destructive" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete('text8e5d6f03865c', { value0: manifestFile })}</BannerAlertTitle><BannerAlertDescription>
                 {manifestIssues.length > 0 ? (
@@ -401,6 +408,22 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             dialog put these in the header on desktop and in a sticky bar on
             mobile, so the same two buttons lived in two different places.
         --------------------------------------------------------------- */}
+        {cr && cr.status === 'merged' && (
+          // Mounted for every merged request: a refused revert's dialog stays
+          // when the read after it hides the trigger (the footer goes with it).
+          <ChangeRequestRevertButton
+            cr={cr}
+            canRevert={canRevert}
+            renderTrigger={(trigger) => (
+              <div
+                className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"
+                style={{ paddingBottom: 'calc(var(--spacing) * 3 + env(safe-area-inset-bottom))' }}
+              >
+                <div className="ml-auto">{trigger}</div>
+              </div>
+            )}
+          />
+        )}
         {cr && cr.status !== 'merged' && hasDecision && (
           <div
             className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"

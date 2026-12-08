@@ -15,9 +15,11 @@
  */
 
 import { useTranslations } from '../i18n';
-import { useFilePreviewStore } from '../internal/stores/file-preview-store';
+import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
+import { useSessionFileSource } from './runtime/session-file-source';
+import type { FileSource } from './viewer/file-source';
 import { FilePreviewModal } from './viewer/file-preview-modal';
 
 const NO_OP = () => {};
@@ -39,10 +41,22 @@ function HistoryContent(_props: { filePath: string; onClose: () => void }) {
 export function FilePreviewDialog() {
   const isOpen = useFilePreviewStore((s) => s.isOpen);
   const filePath = useFilePreviewStore((s) => s.filePath);
+  const owner = useFilePreviewStore((s) => s.owner);
   const closePreview = useFilePreviewStore((s) => s.closePreview);
 
   if (!isOpen || !filePath) return null;
 
+  if (owner) return <OwnedFilePreview key={`${owner.projectId}:${owner.sessionId}`} owner={owner} path={filePath} onClose={closePreview} />;
+  return <Preview path={filePath} onClose={closePreview} source={workspaceFileSource} />;
+}
+
+function OwnedFilePreview({ owner, path, onClose }: { owner: FileOwner; path: string; onClose: () => void }) {
+  const source = useSessionFileSource(owner);
+  return <Preview path={path} onClose={onClose} source={source} />;
+}
+
+function Preview({ path: filePath, onClose: closePreview, source }: { path: string; onClose: () => void; source: FileSource }) {
+  const lineNumber = useFilePreviewStore((s) => s.lineNumber);
   return (
     <FilePreviewModal
       selectedFilePath={filePath}
@@ -50,10 +64,11 @@ export function FilePreviewDialog() {
       // One file: prev/next stay hidden (the modal derives that from the list length).
       filePathList={[filePath]}
       currentFileIndex={0}
+      targetLine={lineNumber}
       onClose={closePreview}
       onNext={NO_OP}
       onPrev={NO_OP}
-      source={workspaceFileSource}
+      source={source}
       HistoryContent={HistoryContent}
       renderFileIcon={(name) =>
         getFileIcon(name, {

@@ -1,4 +1,6 @@
 /** Connector row reads shared by the DB-backed deps: auth/headers/base URL of a row, its connected state, the active connection, and the policy loaders. */
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { hasPhoneNumbers, loadPhoneNumberAccountForNumber } from '../channels/phone/numbers';
 import {
   connectorActions,
   connectorPolicies,
@@ -29,6 +31,11 @@ import {
   connectionCredentialExists,
 } from './credentials';
 import type { ConnectorAuth } from './call';
+import { loadProjectPoliciesFor, policiesOfStoredSet, toPolicy } from './project-policies';
+
+export { policiesOfStoredSet };
+
+export { loadProjectPoliciesFor };
 import { type DefaultMode, type Policy, type PolicyAction, type Risk, parseStoredConditions, resolveEffectiveAction } from './policy';
 import type { ConnectorPrincipal } from './router-contract';
 
@@ -51,7 +58,7 @@ export function authOf(row: ConnectorRow): { auth: ConnectorAuth; hasAuth: boole
         prefix: cfg.auth.prefix ?? null,
       }
     : DEFAULT_AUTH;
-  const hasAuth = row.providerType === 'pipedream' || row.providerType === 'composio' || auth.type !== 'none';
+  const hasAuth = row.providerType === 'composio' || auth.type !== 'none';
   return { auth, hasAuth };
 }
 
@@ -127,6 +134,7 @@ async function channelInstalled(
   if (platform === 'dingtalk') return (await loadDingTalkInstall(projectId).catch(() => null)) != null;
   if (platform === 'wecom') return (await loadWeComInstall(projectId).catch(() => null)) != null;
   if (platform === 'email') return hasEmailInboxes(projectId).catch(() => false);
+  if (platform === 'phone') return hasPhoneNumbers(projectId).catch(() => false);
   return false;
 }
 
@@ -163,6 +171,11 @@ export async function connectorConnected(
       ).catch(() => null);
       return account?.connectionId === connection.connectionId;
     }
+    if (channelPlatform(row.config) === 'phone' && typeof connection?.metadata.phone_number === 'string') {
+      // A phone account is connected while it is its number's active account.
+      const account = await loadPhoneNumberAccountForNumber(row.projectId, connection.metadata.phone_number).catch(() => null);
+      return account?.connectionId === connection.connectionId;
+    }
     return true;
   }
   if (row.providerType === 'composio') {
@@ -194,13 +207,20 @@ export async function connectorConnected(
  * in the catalog and then lose it when the gateway resolves the call.
  */
 export async function resolveActiveConnectorConnection(principal: ConnectorPrincipal, row: ConnectorRow) {
+  // Kortix Vault: the caller's own vault exists, and is the call's account
+  // unless the call names another one.
+  let account = principal.requestedConnectorAccount ?? null;
+  if (row.providerType === 'mcp' && kortixAgentServiceForUrl(String((row.config as { url?: unknown } | null)?.url ?? '')) === 'vault') {
+    const { ensureCallerVault } = await import('./kortix-agent/provision');
+    account ??= await ensureCallerVault(principal, row);
+  }
   const connection = await resolveSessionConnectorConnection({
     accountId: principal.accountId,
     projectId: row.projectId,
     sessionId: principal.sessionId,
     alias: row.slug,
     actingUserId: principal.userId,
-    account: principal.requestedConnectorAccount ?? null,
+    account,
     agentPrincipal: principal.agentPrincipal ?? null,
     // The caller just loaded this row (`loadConnectorBySlug`); the
     // project-default fallback re-selected it by alias — the duplicated
@@ -272,16 +292,6 @@ export async function connectorActionAlwaysRuns(input: {
 
 /** One stored rule row → the engine's `Policy`. `connector_policies`,
  *  `connector_project_policies` and a stored set's rules carry the same shape. */
-function toPolicy(r: { match: string; action: PolicyAction; position: number; conditions: unknown }): Policy {
-  return {
-    match: r.match,
-    action: r.action,
-    position: r.position,
-    // Conditions are re-validated on READ, never trusted from storage.
-    ...parseStoredConditions(r.conditions),
-  };
-}
-
 export async function loadConnectorPoliciesFor(connectorId: string): Promise<Policy[]> {
   const rows = await db
     .select()
@@ -308,22 +318,6 @@ export async function loadConnectorPoliciesForMany(
     else map.set(r.connectorId, [policy]);
   }
   return map;
-}
-
-/** One stored set's rules → `Policy[]`, or null when the stored shape is not
- *  a rule list (read as a missing set: the caller blocks). */
-export function policiesOfStoredSet(raw: unknown): Policy[] | null {
-  if (!Array.isArray(raw)) return null;
-  const out: Policy[] = [];
-  for (const [position, rule] of raw.entries()) {
-    if (!rule || typeof rule !== 'object') return null;
-    const { match, action, conditions } = rule as Record<string, unknown>;
-    if (typeof match !== 'string' || (action !== 'always_run' && action !== 'require_approval' && action !== 'block')) {
-      return null;
-    }
-    out.push(toPolicy({ match, action, position, conditions }));
-  }
-  return out;
 }
 
 /**
@@ -355,14 +349,6 @@ export async function loadConnectorPolicySetsForMany(
     map.set(r.connectorId, sets);
   }
   return map;
-}
-
-export async function loadProjectPoliciesFor(projectId: string): Promise<Policy[]> {
-  const rows = await db
-    .select()
-    .from(connectorProjectPolicies)
-    .where(eq(connectorProjectPolicies.projectId, projectId));
-  return rows.map(toPolicy);
 }
 
 export async function loadDefaultModeFor(projectId: string): Promise<DefaultMode> {

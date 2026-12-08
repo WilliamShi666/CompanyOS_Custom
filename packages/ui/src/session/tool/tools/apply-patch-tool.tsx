@@ -17,7 +17,7 @@ import { ToolRegistry } from '../shared/registry';
 import { ToolResultCard } from '../shared/result-card';
 import type { ToolProps } from '../shared/types';
 import { cn } from '../../../lib/utils';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { getDirectory, getFilename } from '../../../internal/session-types';
 import {
   CaretRightIcon as ChevronRight,
@@ -56,9 +56,9 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
   const running = useContext(ToolRunningContext);
   // Selector, not the bare store: destructuring the hook subscribes this row to
   // EVERY field, so opening one file preview re-rendered every patch row on
-  // screen. `openPreview` is a stable action, so this row now never re-renders
+  // screen. `openPreview` is stable within its session, so this row now never re-renders
   // for the preview state at all.
-  const openPreview = useFilePreviewStore((s) => s.openPreview);
+  const { openPreview } = useFilePreview();
 
   const files = useMemo(() => {
     const raw = metadata.files;

@@ -953,7 +953,23 @@
     "every15Min": "每15分钟一班",
     "everyHour": "每小时",
     "dailyAt9Am": "每天上午 9 点",
-    "weekdays9Am": "工作日上午 9 点"
+    "weekdays9Am": "工作日上午 9 点",
+    "pausedNotice": {
+      "title": "触发器已暂停",
+      "bodyReminder": "此提醒已保存，但在此工作区的触发器恢复前不会运行。",
+      "bodyTrigger": "此触发器已保存，但在此工作区的触发器恢复前不会运行。",
+      "bodyMany": "这些计划已保存，但在此工作区的触发器恢复前不会运行。",
+      "resume": "恢复所有触发器",
+      "runThisOne": "仅运行这一个",
+      "runThese": "仅运行这些",
+      "askOwner": "所有者或管理员可以恢复它们。",
+      "askManager": "管理此工作区的任何人都可以恢复它们。",
+      "runningWhilePaused": "在触发器暂停期间仍会运行",
+      "confirmTitle": "恢复所有触发器？",
+      "confirmDescription": "此工作区暂停的触发器会重新运行。你单独暂停的触发器仍保持暂停。暂停期间错过的计划会运行一次。",
+      "resumeFailed": "无法恢复触发器。请重试。",
+      "exemptFailed": "无法仅运行这一个。请重试。"
+    }
   },
   "files": {
     "title": "文件",
@@ -1146,6 +1162,7 @@
   "account": {
     "title": "账户",
     "preferences": "偏好设置",
+    "personalPreferences": "个人偏好设置",
     "sounds": "声音",
     "richAnswers": "丰富回答",
     "workspace": "工作区",
@@ -1200,7 +1217,9 @@
     "archivedView": "已归档",
     "archivedEmpty": "你归档的会话将显示在这里。",
     "stoppedBy": "由 {{name}} 停止",
-    "stopNotAllowed": "只有发起此次运行的成员、会话所有者或工作区管理者可以停止它。"
+    "stopNotAllowed": "只有发起此次运行的成员、会话所有者或工作区管理者可以停止它。",
+    "turnSources_one": "{{count}} 个来源",
+    "turnSources_other": "{{count}} 个来源"
   },
   "genui": {
     "call": "致电",
@@ -1331,6 +1350,8 @@
     "name": "工作区名称",
     "billing": "账单",
     "billingAndMembers": "账单和成员",
+    "access": "工作区访问",
+    "management": "管理",
     "onWeb": "在 kortix.com 上",
     "members": "成员",
     "git": "Git",
@@ -1350,7 +1371,9 @@
       "serverTitle": "无法打开你的工作区",
       "serverBody": "请重试，或打开其他工作区。",
       "signInAgain": "重新登录"
-    }
+    },
+    "restoreFailed": "无法恢复此工作区",
+    "setUpFailed": "无法设置此工作区"
   },
   "artifacts": {
     "title": "工件",
@@ -1363,7 +1386,8 @@
     },
     "type": {
       "doc": "文档",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "文件"
     },
     "loadError": "无法加载工件。",
     "retry": "重试",
@@ -1398,6 +1422,64 @@
     "movedToFolder": "已移动到 {{name}}",
     "moveFailed": "无法移动产物",
     "emptyFolder": "此文件夹中没有作品",
-    "emptyUnfiled": "没有未归档的产物"
+    "emptyUnfiled": "没有未归档的产物",
+    "askAgent": "询问 AI",
+    "askAgentRemove": "移除 {{title}}",
+    "askAgentLoadError": "无法附加“{{title}}”。点按重试，或将其移除。",
+    "askAgentLoading": "“{{title}}”仍在附加中。请稍后再发送。",
+    "download": "下载",
+    "fileNoPreview": "下载文件后即可在此设备上打开。"
+  },
+  "library": {
+    "title": "资料库",
+    "search": "搜索资料库",
+    "kindSection": "类型",
+    "showSection": "显示",
+    "kind": {
+      "all": "全部",
+      "doc": "文档",
+      "slides": "幻灯片",
+      "sheet": "表格",
+      "page": "页面",
+      "app": "应用"
+    },
+    "empty": "资料库中还没有内容",
+    "emptyFiltered": "没有匹配项",
+    "loadError": "无法加载资料库。",
+    "openAppError": "无法打开此应用",
+    "clearFilter": "重新显示全部"
+  },
+  "versions": {
+    "title": "版本",
+    "heldTitle": "等待人员处理",
+    "heldAutomerge": "该智能体无权自行应用配置更改。",
+    "historyTitle": "全部版本",
+    "current": "当前",
+    "noMessage": "无说明",
+    "showMore": "显示更多",
+    "gitOnly": "此工作区将配置保存在 git 中。其历史记录即仓库的提交记录。",
+    "loadFailed": "无法加载版本",
+    "detailFailed": "无法加载此版本",
+    "filesChanged": "已更改的文件",
+    "status": {
+      "added": "已添加",
+      "removed": "已删除",
+      "changed": "已更改"
+    },
+    "restoreVersion": "恢复版本",
+    "revertVersion": "撤销版本",
+    "restoreTitle": "恢复此版本？",
+    "restoreDescription": "配置将回到此版本，并作为一个新版本保存。所有版本都会保留在列表中。",
+    "restoreConfirm": "恢复",
+    "revertTitle": "撤销此版本？",
+    "revertDescription": "其更改将在当前配置上撤销，并作为一个新版本保存。所有版本都会保留在列表中。",
+    "revertConfirm": "撤销",
+    "restoredToast": "版本已恢复",
+    "revertedToast": "版本已撤销",
+    "heldToast": "等待人员处理",
+    "noopToast": "没有任何更改",
+    "restoreFailed": "无法恢复该版本",
+    "revertFailed": "无法撤销该版本",
+    "openReviewHint": "打开 Review"
   }
 }

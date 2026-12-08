@@ -147,10 +147,13 @@ export const WORKSPACE_BINDINGS: readonly WorkspaceBindingRule[] = [
   // the sandbox ∧ session ∧ account binding (isSessionSandboxCredential).
   { pattern: '/v1/platform/runtime-projection', binding: OWN_SESSION, sessionBoundOnly: true },
   { pattern: '/v1/platform/boot-timeline', binding: OWN_SESSION, sessionBoundOnly: true },
+  { pattern: '/v1/platform/egress-pin', binding: OWN_SESSION, sessionBoundOnly: true },
   // Kortix in Chrome: the session asks for its owner's browser.
   { pattern: '/v1/chrome/attach', binding: OWN_SESSION, sessionBoundOnly: true },
   { pattern: '/v1/chrome/release', binding: OWN_SESSION, sessionBoundOnly: true },
   { pattern: '/v1/chrome/connections', methods: ['GET'], binding: OWN_SESSION, sessionBoundOnly: true },
+  // The computer link: the session asks for its person's computer.
+  { pattern: '/v1/computer/link', methods: ['POST'], binding: OWN_SESSION, sessionBoundOnly: true },
   // A guided setup that the session's agent runs (`kortix plan` in the
   // sandbox): the handler reports it as the person who started the session,
   // or drops it (cli/setup-events.ts `setupPersonOf`). Before `/v1/cli`.

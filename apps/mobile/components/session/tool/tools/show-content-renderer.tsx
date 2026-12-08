@@ -31,7 +31,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { useColorScheme } from 'nativewind';
@@ -46,6 +47,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useSandboxFileContent } from '@/lib/files/hooks';
+import { IMAGE_FADE, imageCachePolicy } from '@/lib/files/image-cache';
 import { useSharedImage } from '@/lib/files/shared-image';
 import {
   ArrowSquareOutIcon,
@@ -302,6 +304,7 @@ function LinkCard({ url, title, description, fill }: { url: string; title: strin
           {favicon && !faviconFailed ? (
             <Image
               source={{ uri: favicon }}
+              cachePolicy="memory-disk"
               style={{ width: webSpace(6), height: webSpace(6), borderRadius: 4 }}
               onError={() => setFaviconFailed(true)}
             />
@@ -445,7 +448,13 @@ export function ShowContentRenderer({
             onPress={() => openExternal(directUri)}
             style={({ pressed }) => ({ opacity: pressed ? PRESSED_OPACITY : 1 })}
           >
-            <Image source={{ uri: directUri }} resizeMode="contain" style={{ width: '100%', height: mediaHeight ?? '100%' }} />
+            <Image
+              source={{ uri: directUri }}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={IMAGE_FADE}
+              style={{ width: '100%', height: mediaHeight ?? '100%' }}
+            />
           </PressableSurface>,
         );
       }
@@ -475,8 +484,9 @@ export function ShowContentRenderer({
               testID={sharedSource ? 'show-shared-image' : undefined}
               source={source}
               onError={sharedSource ? () => setSharedFailed(true) : image.handleError}
-              resizeMode="contain"
-              resizeMethod="resize"
+              contentFit="contain"
+              cachePolicy={imageCachePolicy(source)}
+              transition={IMAGE_FADE}
               style={{ width: '100%', height: mediaHeight ?? '100%' }}
             />
           </PressableSurface>,

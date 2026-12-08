@@ -14,7 +14,7 @@ const getBrowserOrigin = () => window.location.origin;
 const getServerOrigin = () => '';
 
 /** QR modules as ONE path, one unit per module. */
-function qrPath(text: string): { size: number; d: string } {
+export function qrPath(text: string): { size: number; d: string } {
   const { data, size } = encode(text, { border: 0, ecc: 'M' });
   let d = '';
   data.forEach((row, y) =>

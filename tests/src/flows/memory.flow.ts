@@ -182,6 +182,10 @@ flow('MEMORY-1', flowMeta('memory', [...Object.values(R), FEATURES, TOKEN_MINT],
       client.del(PAGE, { params: { projectId, pageId: id } }),
       client.get(HISTORY, { params: { projectId, pageId: id } }),
       client.get(SEARCH, { params: { projectId }, query: { q: 'Pricing' } }),
+      // Workspace memory (`company`): a session never reaches it with a person's repository rights.
+      client.get(LAYER, { params: { projectId, layerKey: 'company' } }),
+      client.get(PAGES, { params: { projectId, layerKey: 'company' } }),
+      client.get(SEARCH, { params: { projectId }, query: { q: 'Pricing', layer: 'company' } }),
     ]);
   try {
     await ctx.step('the project-wide Company layer is gone → 404 memory_not_found', async () => {
@@ -638,7 +642,7 @@ const MINE_INDEX = '/v1/workspaces/:projectId/memory/me/agent/:agent';
 const MINE_PAGE = '/v1/workspaces/:projectId/memory/me/agent/:agent/pages/:name';
 const FACT = { description: 'Wants replies of one to three sentences', type: 'feedback', body: 'Keep replies short.\n\n**Why:** reads on a phone.\n\n**How to apply:** one to three sentences.' };
 
-flow('MEMORY-17', flowMeta('memory', [...Object.values(MINE), FEATURES, TOKEN_MINT, ...STORAGE_PROBE], { timeoutMs: 180_000 }), async (ctx) => {
+flow('MEMORY-17', flowMeta('memory', [...Object.values(MINE), R.layer, R.pages, R.search, FEATURES, TOKEN_MINT, ...STORAGE_PROBE], { timeoutMs: 180_000 }), async (ctx) => {
   const { team, project, world } = await openWorld(ctx);
   const projectId = project.id;
   try {
@@ -670,6 +674,13 @@ flow('MEMORY-17', flowMeta('memory', [...Object.values(MINE), FEATURES, TOKEN_MI
     });
 
     const mine = await thread(ctx, world, null, { agent: 'mykortix', onBehalfOf: world.ownerUserId });
+    await ctx.step('the owner’s My Kortix session on workspace memory (`company`: layer, pages, search) → 403 use_files, never the owner’s repository rights', async () => {
+      for (const r of [
+        await mine.client.get(LAYER, { params: { projectId, layerKey: 'company' } }),
+        await mine.client.get(PAGES, { params: { projectId, layerKey: 'company' } }),
+        await mine.client.get(SEARCH, { params: { projectId }, query: { q: 'Pricing', layer: 'company' } }),
+      ]) r.status(403).body().has('$.code', 'use_files');
+    });
     if (!(await hasStorage(world))) {
       await ctx.step('no drive storage on this target: the owner’s My Kortix session passes the gate and reads an empty index', async () => {
         read((await mine.client.get(MINE_INDEX, { params: { projectId, agent: 'mykortix' } })).status(200), (b) =>

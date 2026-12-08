@@ -20,11 +20,10 @@ const EXCLUDED: Array<{ route: RegExp; reason: string }> = [
   { route: /^GET \/v1\/(openapi\.json|docs)$/, reason: 'the spec and its reader' },
   { route: /^HEAD \/v1\/runtime-assets\//, reason: 'HEAD twin of a documented GET' },
   { route: /^GET \/v1\/(connectors\/oauth2|webhooks\/teams\/oauth)\/callback$/, reason: 'OAuth browser redirect, not called by a client' },
-  { route: /^POST \/v1\/webhooks\/teams\//, reason: 'Microsoft Bot Framework activity webhook' },
   { route: /^(GET|PUT|POST|DELETE) \/v1\/(projects|workspaces)\/:workspaceId\/sessions\/:sessionId\/drive-sync\//, reason: "the session box's drive-sync daemon; takes only that sandbox's credential" },
   { route: /^(GET|POST|DELETE) \/v1\/mcp$/, reason: 'MCP streamable-HTTP endpoint, described by the MCP protocol' },
   { route: /^GET \/v1\/artifacts\/(s|p)\//, reason: 'artifact content server: the bytes of an artifact, capability-gated' },
-  { route: /^GET \/v1\/artifacts\/meta\/:artifactId$/, reason: "the public artifact page's chrome (title, type), read only by that page" },
+  { route: /^GET \/v1\/apps\/icons\//, reason: 'App icon bytes for an <img>, capability-gated by a signed token (apps/icon-routes.ts)' },
 ];
 
 /** Retired routes are 410 stubs (routes/retired.ts): served, never documented. */

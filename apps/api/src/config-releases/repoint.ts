@@ -1,6 +1,8 @@
 /**
- * THE ONE WRITER of `project_sessions.agent_name` after create, and the IAM
- * question that gates it.
+ * THE TWO WRITERS of `project_sessions.agent_name` after create, and the IAM
+ * question that gates them: `repointSessionAgentToDeclaredDefault` (the
+ * manifest dropped the session's agent) and `switchSessionAgent` (a person
+ * picked another agent for their running session, `PUT …/sessions/:id/agent`).
  *
  * Nothing else in the API has ever updated that column. Two modules assert it
  * in prose — `projects/lib/secret-grant.ts` ("a column nothing ever updates")
@@ -22,7 +24,7 @@
  */
 
 import { projectSessions } from '@kortix/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { actorForUser } from '../iam/actor';
 import { filterAccessibleObjects } from '../iam/authorize';
 import { logger } from '../lib/logger';
@@ -85,6 +87,8 @@ export async function repointSessionAgentToDeclaredDefault(
     return false;
   }
   if (updated.length === 0) return false;
+  // The new agent may run in another environment: its box takes that environment's network.
+  void import('../projects/surface').then(({ applySessionNetworkPolicy }) => applySessionNetworkPolicy(subject.sessionId, 'agent-repoint'));
 
   await recordAuditEvent({
     accountId: subject.accountId,
@@ -108,6 +112,52 @@ export async function repointSessionAgentToDeclaredDefault(
       session_id: subject.sessionId,
       error: error.message,
     }),
+  );
+  return true;
+}
+
+/**
+ * A person moves their session onto another agent: the conversation stays, and
+ * the next turns run `to` with `to`'s grants. The route has already asked IAM
+ * (the caller and the session's owner may run `to`; `to` is declared and on).
+ *
+ * Returns false when the column no longer says `from`: a concurrent switch won.
+ */
+export async function switchSessionAgent(
+  subject: RepointSubject,
+  from: string | null,
+  to: string,
+  actorUserId: string,
+): Promise<boolean> {
+  const updated = await db
+    .update(projectSessions)
+    .set({ agentName: to })
+    .where(
+      and(
+        eq(projectSessions.sessionId, subject.sessionId),
+        from === null ? isNull(projectSessions.agentName) : eq(projectSessions.agentName, from),
+      ),
+    )
+    .returning({ sessionId: projectSessions.sessionId });
+  if (updated.length === 0) return false;
+  void import('../projects/surface').then(({ applySessionNetworkPolicy }) => applySessionNetworkPolicy(subject.sessionId, 'agent-switch'));
+
+  await recordAuditEvent({
+    accountId: subject.accountId,
+    projectId: subject.projectId,
+    sessionId: subject.sessionId,
+    actorUserId,
+    actorType: 'human',
+    action: 'SESSION_AGENT_SWITCHED',
+    resourceType: 'project_session',
+    resourceId: subject.sessionId,
+    outcome: 'success',
+    agentName: to,
+    before: { agent_name: from },
+    after: { agent_name: to },
+    metadata: { reason: 'the person picked another agent for the session' },
+  }).catch((error: Error) =>
+    logger.warn('[sessions] agent switch audit failed', { session_id: subject.sessionId, error: error.message }),
   );
   return true;
 }

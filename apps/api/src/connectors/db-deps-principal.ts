@@ -78,7 +78,7 @@ const CHANNEL_INHERIT_MAX_HOPS = 4;
  * reached (KRTX-4643) — the channel that created any session on the line, and
  * every ancestor's stored grant, nearest parent first.
  */
-export interface SessionConnectorLineage {
+interface SessionConnectorLineage {
   /** Canonical slugs of the channel connector(s) that created the session or
    *  the nearest ancestor on its spawn line. */
   channelSlugs: string[];

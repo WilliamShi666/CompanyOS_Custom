@@ -46,7 +46,7 @@ export class RuntimeRouteUnsupportedError extends Error {
 type Forward = typeof forwardToSandbox;
 
 async function forwarded(
-  input: Pick<RuntimePromptFileWriteInput, 'externalId' | 'sessionId' | 'userId'>,
+  input: Pick<RuntimePromptFileWriteInput, 'externalId' | 'sessionId' | 'userId' | 'boundCredentialSessionId'>,
   forward: Forward,
   method: string,
   route: string,
@@ -61,8 +61,9 @@ async function forwarded(
       userId: input.userId,
       callerSessionId: input.sessionId,
       // Internal delivery uses the account principal, not a session-bound agent token.
-      // Keep the trigger-session manager override available, as postPrompt does.
-      boundCredentialSessionId: null,
+      // Keep the trigger-session manager override available, as postPrompt does:
+      // null unless `deliveryCredentialBinding` named the author session.
+      boundCredentialSessionId: input.boundCredentialSessionId ?? null,
       sandboxAuthored: false,
     },
     method,
@@ -119,7 +120,7 @@ async function readRuntimeJson<T>(input: {
  * uses the existing append/upload path, never a stale classification.
  */
 async function runtimeSupportsImport(
-  input: Pick<RuntimePromptFileWriteInput, 'externalId' | 'sessionId' | 'userId'>,
+  input: Pick<RuntimePromptFileWriteInput, 'externalId' | 'sessionId' | 'userId' | 'boundCredentialSessionId'>,
   forward: Forward,
 ): Promise<boolean> {
   const health = await forwarded(
@@ -143,6 +144,7 @@ export interface RuntimePromptAttachmentImportInput {
   externalId: string;
   sessionId: string;
   userId: string;
+  boundCredentialSessionId?: string | null;
   commandId: string;
   attachmentId: string;
   partIndex: number;

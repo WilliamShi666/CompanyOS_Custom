@@ -18,11 +18,13 @@ import type {
   RerunEvalJobRequest,
 } from '@kortix/api-contract';
 import { isUuid } from '../../shared/validate';
-import { resolveCommitSha } from '../git';
+import { resolveCommitSha, type GitBackedProject } from '../git';
+import { ConfigVersionInvalidError, configReaderAt } from '../config-source';
 import { withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
 import { EvalConfigError, planTasks, planTrials, readManifestEvals, resolveSuite, unknownAgents, type PlannedTrial, type ResolvedSuite } from './config';
-import { stopTrialSandbox, templateNeedsFor } from './runner';
+import { stopTrialSandbox } from './runner';
+import { templateNeedsFor } from './template-plan';
 import { listTemplatesForProject } from '../../snapshots/templates';
 import { redactedConfig, serializeJob, serializeTrial } from './serialize';
 import { evalsDrive, jobFolder, json, listEvalFiles, removeEvalFolder, trialFolder, writeEvalFiles } from './storage';
@@ -48,7 +50,7 @@ import {
 } from './store';
 import { decodeTaskId, encodeTaskId } from './task-id';
 import { isHubName, parseHubPackage, resolveHubDataset } from './hub';
-import { builtinDatasetSource, gitTree, isBuiltinDataset, loadTask, projectTree, rememberBuiltinTaskCount, resolveGitRef, treeFor, type EvalTaskRef, type TaskTree } from './task-source';
+import { builtinDatasetSource, gitTree, isBuiltinDataset, loadTask, projectAt, projectTree, rememberBuiltinTaskCount, resolveGitRef, treeFor, type EvalTaskRef, type TaskTree } from './task-source';
 import type { HarborTask } from './harbor-task';
 import type { PlannedTask } from './config';
 
@@ -71,14 +73,58 @@ const checkedId = (id: string): string => {
   return id;
 };
 
-const commitOf = async (project: ProjectRow, ref?: string | null) => {
+/** `commitOf`'s refusal of a ref that does not resolve: 422 `eval_invalid`. */
+const refDoesNotResolve = (ref: string) => new EvalConfigError([`The ref ${ref} does not resolve to a commit of this project's repository.`]);
+
+/**
+ * A ref the caller may not open (a branch of a session they may not open,
+ * `refsVisible`) gets the answer of a ref that does not resolve, where git
+ * serves it. A workspace its config volume serves pins the volume head for
+ * any branch, a missing one too, so there it changes nothing.
+ */
+export async function refuseHiddenRef(project: ProjectRow, ref: string | null | undefined, visible: (ref: string) => Promise<boolean>): Promise<void> {
+  if (!ref || (await visible(ref))) return;
+  const served = await configReaderAt(project, ref, { gitAuth: 'none' });
+  if (served.store !== 'volume') throw refDoesNotResolve(ref);
+}
+
+/**
+ * The version `ref` (default: the default branch) pins, and the project its
+ * readers take. The store is `configReaderAt`'s: a config volume version id
+ * (`vc_…`) reads that version, and the default branch or a branch of a
+ * workspace served from its config volume pins the volume head. Those read no
+ * git, so no git credential is resolved. A commit sha, or a branch git serves,
+ * resolves the credential and the commit.
+ */
+const commitOf = async (project: ProjectRow, ref?: string | null): Promise<{ gitProject: GitBackedProject; commit: string }> => {
+  const served = await configReaderAt(project, ref ?? project.defaultBranch, { gitAuth: 'none' });
+  if (served.store === 'volume') return { gitProject: project, commit: served.version! };
   const gitProject = await withProjectGitAuth(project);
-  try {
-    return { gitProject, commit: await resolveCommitSha(gitProject, ref ?? undefined) };
-  } catch {
-    throw new EvalConfigError([`The ref ${ref ?? gitProject.defaultBranch} does not resolve to a commit of this project's repository.`]);
+  // A branch the person (or their session) just pushed is not in the mirror until its next refresh:
+  // `kortix evals run --ref <branch>` right after `git push` answered 422. Ask the remote once before refusing.
+  for (const freshness of [false, true] as const) {
+    try {
+      return { gitProject, commit: await resolveCommitSha(gitProject, ref ?? undefined, freshness) };
+    } catch {
+      /* try the remote, then refuse */
+    }
   }
+  throw refDoesNotResolve(ref ?? gitProject.defaultBranch);
 };
+
+/**
+ * The `evals` section at `commit`. A config volume version that the volume does
+ * not hold (or a volume version id on a workspace with no config volume) is a
+ * ref that does not resolve, as an unknown git ref is (`commitOf`): 422.
+ */
+async function manifestEvalsAt(project: GitBackedProject, commit: string, ref: string | null | undefined) {
+  try {
+    return await readManifestEvals(project, commit);
+  } catch (err) {
+    if (err instanceof ConfigVersionInvalidError) throw new EvalConfigError([`The ref ${ref ?? commit} does not resolve to a version of this project's config.`]);
+    throw err;
+  }
+}
 
 const metaString = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
 const metaTags = (metadata: Record<string, unknown>): string[] => {
@@ -119,7 +165,7 @@ async function readText(tree: TaskTree, path: string, maxBytes = README_BYTES): 
 }
 
 /** README.md at the root of a config's single task source: a repo folder, a git folder or a built-in dataset. */
-async function sourceReadme(gitProject: Awaited<ReturnType<typeof withProjectGitAuth>>, commit: string, config: EvalJobConfig): Promise<string | null> {
+async function sourceReadme(gitProject: GitBackedProject, commit: string, config: EvalJobConfig): Promise<string | null> {
   const sources = [...config.tasks, ...config.datasets];
   if (sources.length !== 1) return null;
   const source = sources[0]!;
@@ -149,7 +195,7 @@ const toWireSuite = (suite: ResolvedSuite, lastJob: EvalJobRow | undefined): Eva
 /** The suites of `evals:` at the tip of the default branch (or `ref`), each resolved. */
 export async function listSuites(project: ProjectRow, ref?: string | null): Promise<EvalSuite[]> {
   const { gitProject, commit } = await commitOf(project, ref);
-  const manifest = await readManifestEvals(gitProject, commit);
+  const manifest = await manifestEvalsAt(gitProject, commit, ref);
   const latest = await latestJobBySuite(project.projectId);
   const suites: EvalSuite[] = [];
   for (const declared of manifest.suites) {
@@ -163,7 +209,7 @@ export async function listSuites(project: ProjectRow, ref?: string | null): Prom
 
 async function resolveConfig(project: ProjectRow, input: { suite?: string; config?: Record<string, unknown>; ref?: string | null }) {
   const { gitProject, commit } = await commitOf(project, input.ref);
-  const manifest = await readManifestEvals(gitProject, commit);
+  const manifest = await manifestEvalsAt(gitProject, commit, input.ref);
   let declared = input.suite ? manifest.suites.find((suite) => suite.name === input.suite) : undefined;
   if (input.suite && !declared) {
     const names = manifest.suites.map((suite) => suite.name);
@@ -207,7 +253,7 @@ const taskOf = (project: ProjectRow, taskId: string) => {
 /** One task by its id: the parsed task, its README, task.toml and every file of its folder. */
 export async function taskDetail(project: ProjectRow, taskId: string): Promise<EvalTaskDetailResponse> {
   const decoded = taskOf(project, taskId);
-  const gitProject = await withProjectGitAuth(project);
+  const gitProject = await projectAt(project, decoded.commit);
   const tree = treeFor(gitProject, decoded.commit, decoded.ref);
   const prefix = decoded.ref.path ? `${decoded.ref.path}/` : '';
   const [task, listed] = await Promise.all([
@@ -235,7 +281,7 @@ const TASK_FILE_BYTES = 1_000_000;
 export async function taskFile(project: ProjectRow, taskId: string, path: string): Promise<string> {
   const decoded = taskOf(project, taskId);
   if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new EvalNotFoundError();
-  const gitProject = await withProjectGitAuth(project);
+  const gitProject = await projectAt(project, decoded.commit);
   const text = await readText(treeFor(gitProject, decoded.commit, decoded.ref), `${decoded.ref.path ? `${decoded.ref.path}/` : ''}${path}`, TASK_FILE_BYTES);
   if (text === null) throw new EvalNotFoundError();
   return text;
@@ -427,7 +473,8 @@ async function assertTemplatesAllowed(project: ProjectRow, requester: JobRequest
     for (const need of needs) needed.set(need.slug, need.image ?? need.dockerfilePath ?? planned.name);
   }
   if (needed.size === 0) return;
-  const have = new Set((await listTemplatesForProject(await withProjectGitAuth(project))).map((template) => template.slug));
+  // The templates `kortix.yaml` declares, read from the store that serves it: a volume read needs no git credential.
+  const have = new Set((await listTemplatesForProject(await projectAt(project, project.defaultBranch))).map((template) => template.slug));
   const missing = [...needed].filter(([slug]) => !have.has(slug)).map(([, what]) => what);
   if (missing.length) {
     throw new EvalForbiddenError(
@@ -558,9 +605,10 @@ export async function removeJob(project: ProjectRow, jobId: string): Promise<voi
 export async function trialDetail(project: ProjectRow, jobId: string, trialId: string, canReadRepo: boolean): Promise<EvalTrialDetailResponse> {
   const { job, trial } = await jobAndTrial(project, jobId, trialId);
   const ref = trial.taskRef as unknown as EvalTaskRef;
-  const gitProject = await withProjectGitAuth(project);
+  const at = job.commitSha ?? project.defaultBranch;
+  const gitProject = await projectAt(project, at);
   const [instruction, files] = await Promise.all([
-    canReadRepo ? loadTask(treeFor(gitProject, job.commitSha ?? gitProject.defaultBranch, ref), ref).then((task) => task.instruction, () => null) : Promise.resolve(null),
+    canReadRepo ? loadTask(treeFor(gitProject, at, ref), ref).then((task) => task.instruction, () => null) : Promise.resolve(null),
     listEvalFiles(job.driveId, trialFolder(job.folder, trial.trialName)).catch(() => []),
   ]);
   return { trial: serializeTrial(job, trial), instruction, files };

@@ -133,6 +133,7 @@ export const YAML_KEY_ROW = {
   enabled: 'basics',
   hidden: 'basics',
   mode: 'basics',
+  primary: 'basics',
   space: 'basics',
   color: 'basics',
   model: 'model',
@@ -159,9 +160,7 @@ export const YAML_KEY_ROW = {
   secrets: 'secrets',
   apps: 'apps',
   kortix_permissions: 'actions',
-  sandbox: 'workspace',
-  workspace: 'workspace',
-  network_egress: 'workspace',
+  environment: 'workspace',
 } as const satisfies Record<(typeof AGENT_BLOCK_KEYS_V3)[number], AgentRailKey>;
 
 /** The editor draft's wire names for a kortix.yaml key (v2 aliases included). */
@@ -169,6 +168,8 @@ const WIRE_KEY: Record<string, string> = {
   file: 'prompt_file',
   kortix_cli: 'kortix_permissions',
   connectors_personal: 'connectors_required',
+  // The deprecated wire name of `environment` (a template slug is the environment of that name).
+  sandbox: 'environment',
 };
 
 function fields(block: Record<string, unknown>): Map<string, string> {

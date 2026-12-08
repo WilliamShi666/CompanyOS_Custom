@@ -25,7 +25,21 @@ const IGNORE = new Set([
   'GHSA-44jh-23m7-hpcf',
   'GHSA-qr28-fpjm-wq7f',
 ]);
+// Exception by path: tar 7 below the packages listed here. Every tar advisory
+// of 2026-12-01/02 (symlink escapes, PAX parsing) has its only fix in tar 8,
+// whose create() returns a web stream and breaks these callers. None of them
+// extracts an archive from a user: electron-builder and node-gyp unpack
+// Electron and Node headers at desktop build time, and blume's @vercel/nft runs
+// at docs build time. Our own code uses tar 8. A tar 7 path anywhere else
+// still fails.
+const IGNORE_VIA = { tar: ['electron-builder@', 'blume@'] };
 const RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
+const exempt = (a) =>
+  IGNORE.has(a.github_advisory_id) ||
+  (IGNORE_VIA[a.module_name] !== undefined &&
+    a.findings.every((f) =>
+      f.paths.every((path) => IGNORE_VIA[a.module_name].some((via) => path.includes(` > ${via}`))),
+    ));
 
 const run = spawnSync('npx', ['--yes', 'pnpm@8.11.0', 'audit', '--audit-level', 'moderate', '--json'], {
   encoding: 'utf8',
@@ -39,7 +53,7 @@ try {
   process.exit(1);
 }
 const bad = Object.values(report.advisories ?? {}).filter(
-  (a) => RANK[a.severity] >= RANK.moderate && !IGNORE.has(a.github_advisory_id),
+  (a) => RANK[a.severity] >= RANK.moderate && !exempt(a),
 );
 for (const a of bad) console.log(`${a.severity} ${a.module_name} ${a.github_advisory_id} ${a.url}`);
 process.exit(bad.length ? 1 : 0);

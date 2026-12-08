@@ -16,7 +16,12 @@ import type { ProjectAccessAction } from '../access';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
 import { projectCreationDenial } from './project-quota';
 import { normalizeString } from './serializers';
-import { isRepositoryProjectAction, sessionWorkspaceAllowsRepositoryAccess } from './session-workspace-access';
+import {
+  SESSION_REPOSITORY_ACCESS_DENIED_HINT,
+  SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
+  isRepositoryProjectAction,
+  sessionWorkspaceAllowsRepositoryAccess,
+} from './session-workspace-access';
 
 export async function resolveProjectAccount(c: Context<AppEnv>, body?: Record<string, unknown>) {
   const userId = c.get('userId') as string;
@@ -118,13 +123,19 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
   projectId: string,
 ): Promise<void> {
   if (await agentSessionWorkspaceAllowsRepository(c, accountId, projectId)) return;
-  // Typed: the CLI keys its remedy on the code. No token grant fixes this, so
-  // it must not send the agent to edit kortix_permissions.
-  const message = 'session workspace does not allow repository access';
+  // Typed: the CLI keys its remedy on the code. The check above already asked
+  // the current kortix.yaml again, so `hint` names the grant that is missing.
+  const message = SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE;
   throw new HTTPException(403, {
     message,
     res: new Response(
-      JSON.stringify({ error: true, message, status: 403, code: SESSION_REPOSITORY_ACCESS_DENIED }),
+      JSON.stringify({
+        error: true,
+        message,
+        hint: SESSION_REPOSITORY_ACCESS_DENIED_HINT,
+        status: 403,
+        code: SESSION_REPOSITORY_ACCESS_DENIED,
+      }),
       { status: 403, headers: { 'content-type': 'application/json' } },
     ),
   });

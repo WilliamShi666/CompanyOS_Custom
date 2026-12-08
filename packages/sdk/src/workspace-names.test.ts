@@ -40,6 +40,9 @@ for (const name of ['Project', 'EventProjectUpdated', 'ProjectCommands', 'Projec
 for (const name of [
   'projectCompacting', 'projectWorking', 'WorkingProjection', 'projectConfigAgentsToRuntimeAgents', 'projectLlmCatalogToProviderList',
   'projectSessionConnection', 'projectSessionStartSeed',
+  'buildMultiAgentProjection', 'MULTI_AGENT_PROJECTION_SCHEMA_VERSION', 'MultiAgentProjection',
+  'RuntimeMultiAgentProjection', 'BuildMultiAgentProjectionInput', 'useMultiAgentProjection',
+  'UseMultiAgentProjectionOptions', 'UseMultiAgentProjectionResult',
 ]) NOT_THE_WORKSPACE[name] = '"project" is the verb (computes a projection), not the entity';
 NOT_THE_WORKSPACE.workspaceFromProject = 'converts a project record into a Workspace: it names both';
 NOT_THE_WORKSPACE.WORKSPACE_HAS_PROJECT_CODE = 'the wire error code `workspace_has_project`';

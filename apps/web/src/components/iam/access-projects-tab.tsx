@@ -129,7 +129,7 @@ import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { CountBadge } from '@kortix/ui/count-badge';
-import { EmptyState } from '@kortix/ui/empty-state';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { ErrorState } from '@kortix/ui/error-state';
 import Hint from '@kortix/ui/hint';
@@ -504,12 +504,9 @@ function ProjectPicker({
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState
-          size="sm"
-          title={
-            search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')
-          }
-        />
+        <SettingsEmpty>
+          {search ? tI18nComplete.raw('text2302a8311ddf') : tI18nComplete.raw('textf83c80652286')}
+        </SettingsEmpty>
       ) : (
         <>
           {/* `-mx-2`: each row pads `2`, so names sit on the search field's edge. */}
@@ -613,7 +610,7 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         <span className="text-foreground min-w-0 truncate text-sm">{project.name}</span>
         {/* Someone waits on a manager here: the one action this pane asks for. */}
         {pendingCount > 0 ? (
-          <Badge variant="warning" className="shrink-0 normal-case tabular-nums ring-0">
+          <Badge variant="warning" className="shrink-0 normal-case tabular-nums">
             {tI18nComplete.raw('textdb0e960b68b5')} · {pendingCount}
           </Badge>
         ) : null}
@@ -1088,11 +1085,7 @@ export function ProjectAccessPanel({
           }
         />
       ) : !hasAnyAccess && accessRequests.length === 0 && pendingInvites.length === 0 ? (
-        <EmptyState
-          size="sm"
-          title={tI18nComplete.raw('text6a50fe407b62')}
-          description={tI18nComplete.raw('text14d959607774')}
-        />
+        <SettingsEmpty>{tI18nComplete.raw('text6a50fe407b62')}</SettingsEmpty>
       ) : (
         <>
           {/* ── Asked to join: its own table, above everyone else ──────────
@@ -1560,7 +1553,7 @@ function MemberAccessRow({
       roleCell={
         hint ? (
           <RoleHint hint={hint}>
-            <Badge variant={tone} className="max-w-full truncate normal-case ring-0">
+            <Badge variant={tone} className="max-w-full truncate normal-case">
               {badgeLabel}
             </Badge>
           </RoleHint>

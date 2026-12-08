@@ -1239,7 +1239,13 @@ export function UserMessageActions({
   rewindDisabled,
   deliveryStatus,
   toolbar = false,
+  lead,
+  trail,
 }: {
+  /** In a row's toolbar: the host's actions before the row's own (the quick reactions). */
+  lead?: React.ReactNode;
+  /** In a row's toolbar: the host's actions after the row's own (copy the thread's link, More). */
+  trail?: React.ReactNode;
   /**
    * A message row (`TranscriptRowsContext`): the row's header shows the time,
    * so the buttons float in its toolbar and only the delivery status stays in
@@ -1269,7 +1275,7 @@ export function UserMessageActions({
   const hasMeta = timestamp !== null;
 
   // Nothing to say and nothing to do — don't leave an empty row behind.
-  if (!hasMeta && !copyText && !deliveryStatus) return null;
+  if (!hasMeta && !copyText && !deliveryStatus && !lead && !trail) return null;
 
   const buttons = copyText ? (
     <div className="flex shrink-0 items-center gap-0.5">
@@ -1285,7 +1291,7 @@ export function UserMessageActions({
             aria-label={tI18nComplete.raw('text673d6a594efa')}
             onClick={() => onRewind?.(messageId as string, rewindPromptText ?? '')}
           >
-            <PencilSimpleIcon weight="regular" className={cn('text-foreground', toolbar ? 'size-3.5' : 'size-4')} />
+            <PencilSimpleIcon weight="regular" className="text-foreground size-4" />
           </Button>
         </Hint>
       )}
@@ -1293,8 +1299,8 @@ export function UserMessageActions({
       <CopyButton
         code={copyText}
         size={toolbar ? 'md' : 'sm'}
-        // In a row's toolbar every glyph is 14px (`size-3.5`), the channel row's too.
-        className={toolbar ? 'focus-visible:ring-ring focus-visible:ring-2 [&_svg]:size-3.5!' : undefined}
+        // In a row's toolbar every glyph is 16px, the channel row's too.
+        className={toolbar ? 'focus-visible:ring-ring focus-visible:ring-2' : undefined}
         hintSide="top"
         label={tI18nComplete.raw('texte21f935f11d7')}
       />
@@ -1305,7 +1311,13 @@ export function UserMessageActions({
     return (
       <>
         {deliveryStatus}
-        {buttons ? <RowToolbar>{buttons}</RowToolbar> : null}
+        {buttons || lead || trail ? (
+          <RowToolbar>
+            {lead}
+            {buttons}
+            {trail}
+          </RowToolbar>
+        ) : null}
       </>
     );
   }
@@ -1534,7 +1546,10 @@ export function UserMessage({
   uploadStatus,
   pendingText,
   onOpenPastedContent,
+  rowActions,
 }: {
+  /** A channel thread's extra toolbar actions for this message, given its text (`TranscriptRows.messageActions`). */
+  rowActions?: (text: string) => { lead?: React.ReactNode; trail?: React.ReactNode } | undefined;
   /** The user message, as a session-log record. */
   message: SessionLogMessage;
   /** Who wrote this message, from the server's prompt record. */
@@ -1762,9 +1777,12 @@ export function UserMessage({
   // a read-only turn shows no controls. The row itself still renders, because
   // the timestamp is meta, not a control, and should not vanish with them.
   const rows = useContext(TranscriptRowsContext) !== null;
+  const extra = rows ? rowActions?.(copyText) : undefined;
   const actions = (
     <UserMessageActions
       toolbar={rows}
+      lead={extra?.lead}
+      trail={extra?.trail}
       timestamp={Number.isFinite(createdAt) && createdAt > 0 ? createdAt : null}
       copyText={copyText && onRewind ? copyText : undefined}
       messageId={message.message_id}

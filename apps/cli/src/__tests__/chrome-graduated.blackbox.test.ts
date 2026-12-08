@@ -23,7 +23,7 @@ beforeAll(() => {
       const p = new URL(req.url).pathname.replace(/^\/v1/, '');
       paths.push(`${req.method} ${p}`);
       if (p === `/workspaces/${PROJECT}`) {
-        return Response.json({ project_id: PROJECT, experimental: { chrome: served }, experimental_features: [{ key: 'calendar', enabled: false }] });
+        return Response.json({ project_id: PROJECT, experimental: { chrome: served }, experimental_features: [{ key: 'evals', enabled: false }] });
       }
       if (p === '/chrome/connections' && served) {
         return Response.json([{ id: 'c1', name: 'Work', brand: 'Chrome', os: 'macOS', online: true, accessMode: 'always', tabScope: 'own' }]);

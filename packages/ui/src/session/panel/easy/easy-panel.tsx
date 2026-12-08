@@ -40,6 +40,7 @@ import { ContextCard } from './context-card';
 import { useSessionContextUsage } from './context-meter';
 import { pathOutput } from './easy-panel-logic';
 import { OutputsCard } from './outputs-card';
+import { SourcesCard } from './sources-card';
 import { PlanPanelCard } from './plan-card';
 
 export function EasyPanel() {
@@ -57,7 +58,7 @@ export function EasyPanel() {
   // read-only inside `legacy-subagent-chat.tsx`, which has no panel at all.
   if (!panel) return null;
 
-  const { files, context, apps, isSessionBusy, sessionId, handleOpenOutput, openDetail, harness, modelLabel } = panel;
+  const { files, context, sources, apps, isSessionBusy, sessionId, handleOpenOutput, openDetail, harness, modelLabel } = panel;
   const headerMeta = [
     harness ? defaultHarnessDisplayName(harness) : null,
     modelLabel ?? null,
@@ -79,6 +80,11 @@ export function EasyPanel() {
     // Preview keep `shrink-0` and stay on screen at their full height, always.
     // `min-h-0` is what lets this shrink at all — a flex container defaults to
     // its content's minimum height and would otherwise refuse.
+    //
+    // Outputs shrinks only to its title plus 3 rows (`minRows`). Context lists
+    // one row per tool, so a long run made it taller than the column; Outputs
+    // then shrank to 0px and its title drew over Context's. Past the floor the
+    // sections overflow into the docked column, which scrolls.
     <div className="flex h-full min-h-0 flex-col pb-2">
       {headerMeta && (
         <div
@@ -89,6 +95,7 @@ export function EasyPanel() {
           <span className="truncate">{headerMeta}</span>
         </div>
       )}
+      <SourcesCard sources={sources} onOpenDetail={openDetail} />
       <OutputsCard
         fill={!changeRequests?.requests.length}
         outputs={files}

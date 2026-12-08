@@ -9,12 +9,15 @@
 // as a context thunk. Callers fire and forget: `notifySessionEvent` never
 // throws. Every project runs this path: the `notification_center` flag
 // graduated on 2026-11-06.
+import type { RuntimeQuestion } from '@kortix/api-contract/transcript';
 import type { NotificationKindName } from '@kortix/shared/notification-kinds';
 import { logger } from '../lib/logger';
+import { optionForIntent, tappableQuestion } from '../projects/surface';
 import { ABORT_END_ERROR_NAMES, type SandboxTurnCompletionOutcome } from '../projects/session-turn-ledger';
 import { filterSessionRecipients, loadSessionAccessRows, personsAmong, type SessionAccessRow } from './access';
 import { clip, INBOX_BODY_MAX_CHARS } from './inbox-store';
 import { deliver, type DeliverInput, type NotifierDeps } from './notifier';
+import type { PushAnswerButtons } from './push-payload';
 import { sessionWatchersOf, type SessionWatchers } from './watchers';
 
 export type SessionPushEventType = 'completion' | 'error' | 'question' | 'permission';
@@ -35,6 +38,14 @@ export interface SessionPushEvent {
   projectId: string;
   /** First question text, for `question` events. */
   question?: string;
+  /** The questions the agent asked, for `question` events: a yes/no question gets answer buttons. */
+  questions?: readonly RuntimeQuestion[];
+  /**
+   * `question:<session_pending_questions.id>`, for `question` events. Only a
+   * question the runtime named: the `q-<session>` fallback row is shared by
+   * later questions, so a button could answer the wrong one.
+   */
+  askId?: string | null;
   /** The error message, for `error` events. */
   errorMessage?: string | null;
   /** The ask's request id: one row per recipient per question or permission. */
@@ -159,6 +170,23 @@ function bodyOf(event: SessionPushEvent): string {
   return '';
 }
 
+/**
+ * The Yes/No buttons of a question push: one single-choice question with
+ * exactly two options, one that reads as yes and one as no (the rule a Slack
+ * reaction applies, message-reactions/reaction-rules.ts). Null otherwise: the
+ * push opens the thread, where the full card answers it. Two options only,
+ * because a notification category's button titles are fixed in the app.
+ */
+export function answerButtonsOf(event: Pick<SessionPushEvent, 'type' | 'questions' | 'askId'>): PushAnswerButtons | null {
+  if (event.type !== 'question' || !event.askId || !event.questions) return null;
+  const question = tappableQuestion(event.questions);
+  if (!question || question.options.length !== 2) return null;
+  const yes = optionForIntent(question, 'yes');
+  const no = optionForIntent(question, 'no');
+  if (!yes || !no || yes === no) return null;
+  return { askId: event.askId, yes, no };
+}
+
 function dedupeKeyOf(event: SessionPushEvent): string | null {
   if (event.type === 'question' || event.type === 'permission') {
     return event.requestId ? `${event.type}:${event.sessionId}:${event.requestId}` : null;
@@ -195,6 +223,7 @@ export function createSessionNotifier(deps: SessionNotifierDeps) {
       // Only a person is named the actor, never a service account.
       const prompter = event.prompterUserId;
       const [actorUserId = null] = prompter ? await deps.personsAmong(session.accountId, [prompter]) : [];
+      const answerButtons = answerButtonsOf(event);
       await deps.deliver({
         kind: KIND[event.type],
         accountId: session.accountId,
@@ -206,6 +235,7 @@ export function createSessionNotifier(deps: SessionNotifierDeps) {
         dedupeKey: dedupeKeyOf(event),
         recipients,
         pushAllowed: audience.pushAllowed,
+        ...(answerButtons ? { answerButtons } : {}),
       });
       return { reason: 'delivered', recipients };
     } catch (err) {

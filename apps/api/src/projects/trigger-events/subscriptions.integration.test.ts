@@ -44,7 +44,7 @@ mock.module('../lib/triggers', () => ({
     if (kind === 'account_state')
       return { status: 'failed', error: 'No usable model for this account. Connect a provider key or upgrade the plan, then fire again.', errorCode: 'no_usable_model', retryable: false };
     if (kind === 'throws') throw new Error('sandbox unavailable');
-    return { status: 'fired', sessionId: 'sess_synthetic', deduped: kind === 'deduped' };
+    return { status: 'fired', deduped: kind === 'deduped' };
   },
 }));
 
@@ -748,9 +748,9 @@ describeWithDb('event subscriptions — real PostgreSQL, fake provider', () => {
       await connect();
       await reconcileEventSubscriptions(PROJECT_ID, ACCOUNT_ID, [withSource('nope')]);
       expect(await status('a')).toBe('error');
-      expect((await store.get(PROJECT_ID, 'a'))?.lastError).toBe('Unknown event source "nope". Sources: composio, mcp.');
+      expect((await store.get(PROJECT_ID, 'a'))?.lastError).toBe('Unknown event source "nope". Sources: composio, mcp, channel.');
       expect(await validateEventTrigger(PROJECT_ID, { connector: 'inbox', source: 'nope', type: 'X', config: {} })).toBe(
-        'Unknown event source "nope". Sources: composio, mcp.',
+        'Unknown event source "nope". Sources: composio, mcp, channel.',
       );
     });
   });

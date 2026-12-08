@@ -9,9 +9,11 @@
  *  2. the person: Inbox (the person's notifications home, every workspace —
  *     KRTX-1742, KRTX-4799) · Preferences (Mod+,) · Apps and extensions
  *     (Chrome, the desktop app, your computer, MCP);
- *  3. Help (docs, support, legal) · Log out.
+ *  3. Log out.
  *
- * Flat: one hover deep at most (Switch workspace, Help), never two. No
+ * Flat: one hover deep at most (Switch workspace), never two. Help (docs,
+ * support, legal) is not here: it is the help button at the foot of the
+ * sidebar (`apps/web/src/features/layout/help-menu`). No
  * header: the trigger directly above already shows the workspace. Rows that
  * have a better home are not here — Appearance is in Preferences, and
  * Download app is a dismissible row at the foot of the sidebar (and inside
@@ -29,7 +31,6 @@ export type WorkspaceMenuRow =
   | 'inbox'
   | 'preferences'
   | 'apps'
-  | 'help'
   | 'logout';
 
 export interface WorkspaceMenuGates {
@@ -51,6 +52,6 @@ export function workspaceMenuGroups(gates: WorkspaceMenuGates): WorkspaceMenuRow
       ...(gates.canLeave && !gates.canOpenSettings ? (['leave'] as const) : []),
     ],
     ['inbox', 'preferences', 'apps'],
-    ['help', 'logout'],
+    ['logout'],
   ];
 }

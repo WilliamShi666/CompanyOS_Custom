@@ -163,6 +163,33 @@ export class CircuitBreakers {
     return this.opts.now();
   }
 
+  attempt(descriptor: UpstreamDescriptor, model: string) {
+    const key = breakerKey(descriptor, model);
+    const admitted = this.allow(key);
+    // Every attempt reports exactly one outcome to its circuit: success,
+    // failure, or release (no verdict). A half-open probe that ends with no
+    // verdict would otherwise refuse every later caller. Only an admitted
+    // attempt can hold the probe, so only it releases one.
+    const admittedAt = this.now();
+    let reported = false;
+    return {
+      admitted,
+      success: () => { this.success(key, admittedAt); reported = true; },
+      failure: (status: number | undefined) => {
+        if (!tripsBreaker(status)) return;
+        const state = this.failure(key, {
+          provider: descriptor.provider,
+          model: descriptor.resolvedModel ?? model,
+          reason: status === undefined ? 'network_error' : String(status),
+          publicListing: descriptor.billingMode !== 'none',
+        });
+        reported = true;
+        return state;
+      },
+      release: () => { if (!reported && admitted) this.release(key); },
+    };
+  }
+
   /**
    * Whether this attempt may reach the upstream now. An open circuit whose
    * cooldown has passed lets exactly one caller through as the probe.

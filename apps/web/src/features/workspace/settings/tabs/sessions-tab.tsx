@@ -15,6 +15,7 @@ import { Field, FieldContent, FieldDescription, FieldTitle } from '@kortix/ui/fi
 import Hint from '@kortix/ui/hint';
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { Separator } from '@kortix/ui/separator';
+import { SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Slider } from '@kortix/ui/slider';
@@ -174,12 +175,10 @@ export function SessionsTabView({
           description={copy.notificationsDescription}
         />
         {!notificationsSupported ? (
-          <div className="rounded-md border p-4">
-            <p className="text-muted-foreground text-sm">{copy.unsupported}</p>
-          </div>
+          <SettingsEmpty>{copy.unsupported}</SettingsEmpty>
         ) : (
           <div className="space-y-6">
-            <div className="rounded-md border">
+            <SettingsRowGroup>
               <NotificationToggle
                 icon={BellSolid}
                 label={copy.enableNotifications}
@@ -192,7 +191,7 @@ export function SessionsTabView({
                 onToggle={onToggleNotificationsEnabled}
                 idPrefix="pref-notif-"
               />
-            </div>
+            </SettingsRowGroup>
 
             {notificationPermission === 'denied' && (
               <div className="space-y-3">
@@ -218,7 +217,7 @@ export function SessionsTabView({
                   <p className="text-muted-foreground text-sm font-medium">
                     {copy.behavior}
                   </p>
-                  <div className="divide-y rounded-md border">
+                  <SettingsRowGroup>
                     {NOTIFICATION_BEHAVIOR_TOGGLES.map((toggle) => (
                       <NotificationToggle
                         key={toggle.key}
@@ -230,7 +229,7 @@ export function SessionsTabView({
                         idPrefix="pref-notif-"
                       />
                     ))}
-                  </div>
+                  </SettingsRowGroup>
                 </div>
 
                 <Button onClick={onSendTestNotification} variant="outline" size="sm">
@@ -266,7 +265,7 @@ export function SessionsTabView({
           // A list, not a `Table`: a table earns the pane the wide tier
           // (tab-content-width.test.ts). Each switch carries the kind and the
           // channel in its name, so the column labels are visual only.
-          <div className="divide-y rounded-md border">
+          <SettingsRowGroup>
             <div
               aria-hidden
               className="text-muted-foreground flex items-center gap-4 px-4 py-2 text-xs"
@@ -313,7 +312,7 @@ export function SessionsTabView({
                 </div>
               );
             })}
-          </div>
+          </SettingsRowGroup>
         )}
       </section>
 
@@ -325,7 +324,8 @@ export function SessionsTabView({
         <RadioGroup
           value={soundPack}
           onValueChange={(value) => onSoundPackChange(value as SoundPack)}
-          className="space-y-2"
+          // The keyline: each option pads 16px, so the group hangs 16px.
+          className="space-y-2 sm:-mx-4"
         >
           {SOUND_PACKS.map((pack) => (
             <RadioGroupItem
@@ -342,7 +342,7 @@ export function SessionsTabView({
 
         {soundPack !== 'off' && (
           <>
-            <div className="flex items-center gap-3 px-1">
+            <div className="flex items-center gap-3">
               <Volume2 className="text-muted-foreground size-4 shrink-0" />
               <Slider
                 min={0}
@@ -357,11 +357,11 @@ export function SessionsTabView({
               </span>
             </div>
 
-            <div className="divide-y rounded-md border">
+            <SettingsRowGroup>
               {SOUND_EVENTS.map((event) => {
                 const enabled = soundEvents[event.id] !== false;
                 return (
-                  <Field key={event.id} orientation="horizontal" className="group px-3.5 py-2.5">
+                  <Field key={event.id} orientation="horizontal" className="group px-4 py-3">
                     <FieldContent className="gap-0">
                       <FieldTitle>
                         <label htmlFor={`pref-sound-event-${event.id}`}>
@@ -391,7 +391,7 @@ export function SessionsTabView({
                   </Field>
                 );
               })}
-            </div>
+            </SettingsRowGroup>
           </>
         )}
       </section>

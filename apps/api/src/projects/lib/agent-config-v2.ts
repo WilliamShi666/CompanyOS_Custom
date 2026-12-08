@@ -227,23 +227,17 @@ export function readAgentBlockV2(manifest: ParsedManifest, agentName: string): R
 }
 
 /**
- * `repository_access` and the legacy `workspace` shapes (`branch`/`runtime`/`read`, a map
- * with `project_repository`) are obsolete (deprecation `agent-workspace`): a read drops them,
- * and a write from an older client that still sends them drops them too. The current
- * `workspace: { sandbox, repos, setup }` map is kept on both paths, so a round trip
- * through the editor never loses it.
+ * `repository_access` and every `workspace` shape are obsolete: the old shapes by the
+ * `agent-workspace` deprecation, the `{ sandbox, repos, setup }` map by `environments` (repos
+ * and setup moved to the agent's environment). A read gets the rewritten block; a write from
+ * an older client that still sends them drops them.
  */
 function normalizeRepositoryAccess(
   block: Record<string, unknown>,
   _reading = false,
 ): NormalizeRequiredConnectorsResult {
-  const { repository_access: _access, workspace, ...next } = block;
-  if (isCurrentWorkspace(workspace)) next.workspace = workspace;
+  const { repository_access: _access, workspace: _workspace, ...next } = block;
   return { ok: true, block: next };
-}
-
-function isCurrentWorkspace(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !('project_repository' in value);
 }
 
 export type ApplyAgentBlockResult =
@@ -494,8 +488,9 @@ export function grantSecretToAgentV2(
 // `block.behavior` (behavior + `prompt`), mapped onto that block and, at most,
 // the agent's prompt file. No `.md` frontmatter is ever written.
 
-/** v3 behavior keys: the editor serves and writes them as `behavior`. */
+/** v3 behavior keys: the editor serves and writes them as `behavior`. `mode` and `hidden` are deprecated: read, never written. */
 const BEHAVIOR_KEYS_V3: readonly string[] = [
+  'primary',
   'description',
   'mode',
   'model',
@@ -513,6 +508,8 @@ const BEHAVIOR_KEYS_V3: readonly string[] = [
 const GOVERNANCE_KEYS_V3: readonly string[] = [
   'enabled',
   'tools',
+  'environment',
+  // Deprecated spellings: owned so a write clears them.
   'sandbox',
   'skills',
   'connectors',
@@ -538,7 +535,7 @@ const GRANT_KEYS_V3: readonly string[] = [
   'kortix_permissions',
 ];
 
-/** The key order of a written v3 agent block. Keys not listed (`network_egress`) follow. */
+/** The key order of a written v3 agent block. Keys not listed (`space`) follow. */
 const BLOCK_ORDER_V3: readonly string[] = [
   'title',
   ...BEHAVIOR_KEYS_V3.filter((key) => key !== 'permission'),
@@ -559,7 +556,7 @@ const BLOCK_ORDER_V3: readonly string[] = [
   'secrets',
   'apps',
   'kortix_permissions',
-  'sandbox',
+  'environment',
 ];
 
 function orderBlockV3(block: Record<string, unknown>): Record<string, unknown> {
@@ -589,8 +586,15 @@ export function agentConfigViewV3(
     else governance[key] = EVERY_GRANT_WIRE_KEYS.includes(key) && isEveryGrant(value) ? 'all' : value;
   }
   if (block.prompt_file !== undefined && promptText?.trim()) behavior.prompt = promptText;
+  // The deprecated `mode: primary` reads as `primary: true`.
+  if (isPrimaryBlock(block)) behavior.primary = true;
   const repository = normalizeRepositoryAccess(governance, true);
   return { governance: repository.ok ? repository.block : governance, behavior };
+}
+
+/** `primary: true`, or the deprecated `mode: primary`. */
+function isPrimaryBlock(block: Record<string, unknown>): boolean {
+  return block.primary === true || block.mode === 'primary';
 }
 
 export type ApplyAgentConfigV3Result =
@@ -659,6 +663,14 @@ export function applyAgentConfigV3(
       promptWrite = { path, content: text };
     }
   }
+  // `primary: true` is the one visibility switch. A write drops the deprecated `mode` and
+  // `hidden`; a body without `primary` maps an old client's `mode`, else keeps the agent's.
+  const sent = input.behavior ?? {};
+  const primary = typeof sent.primary === 'boolean' ? sent.primary : typeof sent.mode === 'string' ? sent.mode === 'primary' : isPrimaryBlock(current);
+  delete next.mode;
+  delete next.hidden;
+  delete next.primary;
+  if (primary) next.primary = true;
   for (const key of GRANT_KEYS_V3) {
     if (next[key] === 'none') delete next[key];
   }

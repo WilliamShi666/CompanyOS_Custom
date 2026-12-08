@@ -477,7 +477,7 @@ function PDFViewerFallbackShell({
       )}
     >
       {showToolbar ? (
-        <div className="bg-background flex min-h-12 flex-wrap items-center justify-end gap-2 border-b px-3 py-2">
+        <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-end gap-2 border-b px-3 py-2">
           {showUpload && onUploadFile ? (
             <PDFViewerFileActionsMenu onUploadFile={onUploadFile} showUpload />
           ) : null}
@@ -2202,7 +2202,7 @@ function PDFViewerInner({
       )}
     >
       {showToolbar ? (
-        <div className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <div data-viewer-toolbar="" className="bg-background flex min-h-12 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <TooltipProvider>
               <ToolbarTooltip label={tI18nComplete.raw('text3bba69274a7d')}>
@@ -2620,7 +2620,7 @@ export const PDFViewer = React.forwardRef<PDFViewerHandle, PDFViewerProps>(funct
           className,
         )}
       >
-        {showToolbar ? <div className="bg-background min-h-12 border-b" /> : null}
+        {showToolbar ? <div data-viewer-toolbar="" className="bg-background min-h-12 border-b" /> : null}
         <div className="relative min-h-0 flex-1">
           <PDFViewerLoadingSkeleton sidebarInline sidebarOpen={false} />
         </div>

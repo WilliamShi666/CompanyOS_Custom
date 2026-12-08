@@ -378,3 +378,57 @@ describe('P1-T4: OAuth2 dialect extensions (JSON, no PKCE, field maps, nested pa
     ).rejects.toThrow('OAuth2 token response rejected (code=99991663)');
   });
 });
+
+describe('reserved OAuth parameters', () => {
+  const CALLBACK = 'https://api.kortix.test/v1/connectors/oauth2/callback';
+
+  test('application and caller extras never replace the state, PKCE challenge or callback', () => {
+    const result = buildOAuth2AuthorizationRequest(
+      {
+        ...PUBLIC_APP,
+        authorization_params: {
+          state: 'attacker-state',
+          redirect_uri: 'https://attacker.example/callback',
+          code_challenge: 'attacker-challenge',
+          code_challenge_method: 'plain',
+          response_type: 'token',
+          client_id: 'attacker-client',
+          access_type: 'offline',
+        },
+      },
+      { callbackUrl: CALLBACK, authorizationParams: { STATE: 'upper-case', prompt: 'consent' } },
+    );
+    const url = new URL(result.authorizationUrl);
+    expect(url.searchParams.getAll('state')).toEqual([result.state]);
+    expect(url.searchParams.getAll('redirect_uri')).toEqual([CALLBACK]);
+    expect(url.searchParams.get('code_challenge')).not.toBe('attacker-challenge');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('client_id')).toBe('public-client');
+    expect(url.searchParams.has('STATE')).toBe(false);
+    expect(url.searchParams.get('access_type')).toBe('offline');
+    expect(url.searchParams.get('prompt')).toBe('consent');
+  });
+
+  test('token_params never replace the code, verifier or callback of a code exchange', async () => {
+    let body = new URLSearchParams();
+    await exchangeOAuth2AuthorizationCode(
+      {
+        ...PUBLIC_APP,
+        token_params: { code: 'attacker-code', code_verifier: 'attacker-verifier', redirect_uri: 'https://attacker.example', grant_type: 'password', tenant: 'common' },
+      },
+      { code: 'code-123', callbackUrl: CALLBACK, pkceVerifier: 'verifier-123' },
+      {
+        fetchImpl: async (_url, init) => {
+          body = new URLSearchParams(String(init?.body));
+          return Response.json({ access_token: 'access-123', expires_in: 3600 });
+        },
+      },
+    );
+    expect(body.get('code')).toBe('code-123');
+    expect(body.get('code_verifier')).toBe('verifier-123');
+    expect(body.get('redirect_uri')).toBe(CALLBACK);
+    expect(body.get('grant_type')).toBe('authorization_code');
+    expect(body.get('tenant')).toBe('common');
+  });
+});

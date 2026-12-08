@@ -278,6 +278,38 @@ flow(
   },
 );
 
+flow(
+  'BILL-23',
+  {
+    domain: 'billing',
+    routes: ['POST /v1/billing/trial', 'GET /v1/billing/account-state'],
+  },
+  async (ctx) => {
+    // A team the OWNER made is never the workspace holding their free credits,
+    // so the trial is unavailable whether or not KORTIX_SIGNUP_TRIAL_ENABLED is on.
+    const team = await ctx.fixtures.team();
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const body = { account_id: team.id, success_url: 'https://example.com/ok', cancel_url: 'https://example.com/cancel' };
+    await ctx.step('OWNER asks for the signup trial on a workspace that is not their first → 200 unavailable', async () => {
+      const r = await owner.post('/v1/billing/trial', body);
+      r.status(200).body().has('$.status', 'unavailable').has('$.checkout_url', undefined);
+    });
+    await ctx.step('nothing changed: the account is still on the free plan with no subscription', async () => {
+      const r = await owner.get('/v1/billing/account-state', { query: { account_id: team.id } });
+      r.status(200).body().has('$.plan.family', 'free').has('$.subscription.subscription_id', null);
+    });
+    await ctx.step('MEMBER cannot start the trial → 403', async () => {
+      const member = await team.addMember('member');
+      const r = await ctx.client.as(member).post('/v1/billing/trial', body);
+      r.status(403);
+    });
+    await ctx.step('ANON → 401', async () => {
+      const r = await ctx.client.as(ctx.P.ANON).post('/v1/billing/trial', body);
+      r.status(401);
+    });
+  },
+);
+
 /**
  * BILL-4 — subscription lifecycle management against an UNFUNDED team account.
  * The team has no Stripe subscription, so every management op is a real negative:

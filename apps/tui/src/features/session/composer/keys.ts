@@ -33,6 +33,12 @@ function chord(key: string, modifiers: Omit<Chord, 'key'> = {}): Chord {
 
 export const COMPOSER_KEYMAP: readonly Binding[] = [
   {
+    id: 'composer.recall',
+    scope: 'composer',
+    chords: [chord('up')],
+    description: 'Recall the last user prompt when the draft is empty.',
+  },
+  {
     id: 'composer.send',
     scope: 'composer',
     chords: [chord('return')],
@@ -73,6 +79,12 @@ export const COMPOSER_KEYMAP: readonly Binding[] = [
     scope: 'composer',
     chords: [chord('tab')],
     description: 'Complete the selected command in the menu.',
+  },
+  {
+    id: 'composer.pasteImage',
+    scope: 'composer',
+    chords: [chord('v', { ctrl: true })],
+    description: 'Attach the image on the clipboard (a screenshot) as [Image #n].',
   },
   {
     id: 'composer.model',

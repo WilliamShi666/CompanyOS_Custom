@@ -24,7 +24,8 @@ import { Cron } from 'croner';
 import { parseTriggerReaders } from './trigger-readers';
 export { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { normalizeTriggerList } from './trigger-shape';
-import { Document, isMap, LineCounter, parseDocument } from 'yaml';
+import { Document, isMap, isSeq, LineCounter, type Pair, type YAMLMap } from 'yaml';
+import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
 import { type AppliedFix, applyDeprecations, DEPRECATIONS } from './deprecations';
 import { MANIFEST_SYNTAX_ISSUE_PATH, yamlErrorSummary } from './format';
 import { legacyFormatMessage, legacyFormatOf } from './legacy';
@@ -35,6 +36,7 @@ import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } fro
 import { appReleaseInputFromBlock } from './app-config';
 import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
 import { validateManifestBody } from './index.v3';
+import { collectionLimitIssues } from './limits';
 export { normalizeEvalConfig, readEvalSuites, validateEvals, type EvalConfigIssue, type EvalSuiteDeclaration } from './evals';
 import { validateAgentPolicySetRefs, validateConnectorPolicySets } from './policy-sets';
 import {
@@ -48,6 +50,7 @@ import {
   GRANTABLE_KORTIX_PERMISSIONS,
   SECRET_NAME_RE,
   isGrantableKortixPermission,
+  isKortixPermissionGroup,
   isHumanOnlyKortixPermission,
   LEGACY_SANDBOX_KEYS,
   LEGACY_TOLERATED_KORTIX_PERMISSIONS,
@@ -67,6 +70,8 @@ import {
   SLUG_RE,
   TRIGGER_TYPES,
   MONITOR_REMOVED_MESSAGE,
+  LOG_TRIGGER_GLOB_RE,
+  LOG_TRIGGER_MAX_PATTERNS,
   parseDurationSeconds,
 } from './constants';
 import { type AppBlockV2 } from './index.v2';
@@ -143,14 +148,27 @@ export {
   type LegacyRepo,
   convertLegacyManifest,
   convertLegacyManifestAsync,
+  legacyAgentPromptFiles,
   legacyFormatMessage,
   legacyFormatOf,
+  legacyOpencodeConfigDir,
   parseJsonc,
   parseLegacyToml,
   renderManifest,
+  frontmatterBody,
   splitFrontmatter,
 } from './legacy';
+export { MAX_YAML_ANCHORS, parseYamlDocument, parseYamlText, YAML_ALIAS_MESSAGE, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
+export { collectionLimitIssues, MANIFEST_COLLECTION_LIMITS } from './limits';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
+export {
+  declaredEnvironments,
+  ENVIRONMENT_KEYS,
+  type EnvironmentRepoV3,
+  type EnvironmentStepV3,
+  type EnvironmentV3,
+  resolveAgentEnvironment,
+} from './environments';
 export {
   type PolicyArgCondition,
   FORBIDDEN_ARG_SEGMENTS,
@@ -233,6 +251,9 @@ export {
   ENV_NAME_RE,
   GRANTABLE_KORTIX_PERMISSIONS,
   GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS,
+  KORTIX_PERMISSION_GROUPS,
+  isKortixPermissionGroup,
+  expandKortixPermissionGroup,
   isGrantableKortixPermission,
   isHumanOnlyKortixPermission,
   HEX_COLOR_RE_V2,
@@ -273,6 +294,8 @@ export {
   selectedKortixTools,
   TOOL_NAME_RE,
   TRIGGER_TYPES,
+  LOG_TRIGGER_GLOB_RE,
+  LOG_TRIGGER_MAX_PATTERNS,
   MONITOR_REMOVED_MESSAGE,
   V2_RUNTIME_VALUES,
   CODEMODE_VALUES,
@@ -379,17 +402,19 @@ export interface ManifestIssue {
 /** Collections whose entries a running project turns off (`enabled: false`) on an error. */
 const OFF_COLLECTIONS = new Set(['agents', 'triggers']);
 /** Collections whose entries a running project drops on an error. */
-const DROP_COLLECTIONS = new Set(['connectors', 'apps', 'skills', 'tools', 'commands', 'extensions', 'spaces', 'sandbox.templates']);
+const DROP_COLLECTIONS = new Set(['connectors', 'apps', 'skills', 'tools', 'commands', 'extensions', 'spaces', 'environments']);
 /** Settings a running project resets to their default on an error. None of them grants access. */
-const RESET_KEYS = new Set(['project', 'default_agent', 'runtime']);
+const RESET_KEYS = new Set(['project', 'default_agent', 'default_environment', 'runtime']);
 
 /**
  * What a running project applies, given the validator's issues. A key the
  * format does not have is ignored. An agent or trigger with an error is turned
- * off; a connector, app, skill, tool, command, extension, space or sandbox
- * template with an error is dropped. Each of these only takes access away.
- * `project`, `default_agent` and `runtime` fall back to their defaults. An
- * error anywhere else (`sandbox`, `env`, `approvals`, `policy`, `imports`, a
+ * off; a connector, app, skill, tool, command, extension, space or
+ * environment with an error is dropped. Each of these only takes access away:
+ * an agent whose environment is dropped is turned off too, so a broken
+ * `network` never falls back to open internet. `project`, `default_agent`,
+ * `default_environment` and `runtime` fall back to their defaults. An
+ * error anywhere else (`env`, `approvals`, `policy`, `imports`, a
  * retired format, …) returns `{}`: the project runs only the built-in agents
  * the file turns on, so My Kortix (`builtin_agents.my_kortix: true`) can fix it. Pure: `raw` is not changed.
  */
@@ -400,25 +425,35 @@ export function usableManifest(raw: Record<string, unknown> | null, issues: read
   const drop = new Map<string, Set<string>>();
   for (const issue of issues) {
     if (issue.severity !== 'error' || issue.unknownKey) continue;
-    const m = /^(?:(sandbox)\.)?([a-z_]+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(issue.path);
-    const collection = m ? (m[1] ? `${m[1]}.${m[2]}` : m[2]!) : '';
+    const m = /^()([a-z_]+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(issue.path);
+    const collection = m?.[2] ?? '';
     const id = m?.[3] ?? m?.[4];
-    const container = collection === 'sandbox.templates' ? (out.sandbox as Record<string, unknown> | undefined)?.templates : out[collection];
+    const container = out[collection];
     const entry = id !== undefined && container && typeof container === 'object' ? (container as Record<string, unknown>)[id] : undefined;
     if (OFF_COLLECTIONS.has(collection) && isTable(entry)) {
       entry.enabled = false;
     } else if (DROP_COLLECTIONS.has(collection) && entry !== undefined) {
       if (!drop.has(collection)) drop.set(collection, new Set());
       drop.get(collection)!.add(id!);
-    } else if (!m?.[1] && RESET_KEYS.has(m?.[2] ?? '')) {
+    } else if (RESET_KEYS.has(collection)) {
       delete out[m![2]!];
     } else {
       return {};
     }
   }
+  // An agent never runs in a looser environment than the one it names: one whose environment is dropped is off.
+  const droppedEnvironments = drop.get('environments');
+  if (droppedEnvironments && isTable(out.agents)) {
+    const fallback = typeof out.default_environment === 'string' ? out.default_environment.trim() : '';
+    for (const block of Object.values(out.agents)) {
+      if (!isTable(block)) continue;
+      const named = typeof block.environment === 'string' && block.environment.trim() ? block.environment.trim() : fallback;
+      if (named && droppedEnvironments.has(named)) block.enabled = false;
+    }
+  }
   for (const [collection, ids] of drop) {
-    const holder = collection === 'sandbox.templates' ? (out.sandbox as Record<string, unknown>) : out;
-    const key = collection === 'sandbox.templates' ? 'templates' : collection;
+    const holder = out;
+    const key = collection;
     const value = holder[key];
     holder[key] = Array.isArray(value)
       ? value.filter((_, index) => !ids.has(String(index)))
@@ -437,33 +472,105 @@ export interface ManifestValidationResult {
 }
 
 /**
+ * The most issues, warnings included, one validation collects. Past it,
+ * validation stops and adds `MANIFEST_TOO_MANY_ISSUES_PATH`: the file is not
+ * applied (`usableManifest`). Each issue carries a message, so a file of
+ * 100,000 unknown keys took 1.2 s to validate without it. A file within
+ * `MANIFEST_COLLECTION_LIMITS` with a few deprecated shapes per entry stays
+ * far below it.
+ */
+export const MANIFEST_VALIDATION_ISSUE_MAX = 5000;
+/** The `path` of the issue a validation past `MANIFEST_VALIDATION_ISSUE_MAX` ends with. */
+export const MANIFEST_TOO_MANY_ISSUES_PATH = '<issues>';
+
+class TooManyIssues extends Error {}
+
+/** An issue list whose `push` throws `TooManyIssues` past `MANIFEST_VALIDATION_ISSUE_MAX`. */
+function boundedIssueList(): ManifestIssue[] {
+  const issues: ManifestIssue[] = [];
+  const push = issues.push.bind(issues);
+  issues.push = (...items: ManifestIssue[]) => {
+    if (issues.length + items.length > MANIFEST_VALIDATION_ISSUE_MAX) throw new TooManyIssues();
+    return push(...items);
+  };
+  return issues;
+}
+
+/**
  * Validate a manifest: the raw kortix.yaml text (CLI, git pushes) or an
  * already-parsed object.
  */
 export function validateManifest(input: string | Record<string, unknown>): ManifestValidationResult {
-  const issues: ManifestIssue[] = [];
+  const issues = boundedIssueList();
+  try {
+    return validateManifestInto(input, issues);
+  } catch (error) {
+    if (!(error instanceof TooManyIssues)) throw error;
+    const listed = [...issues];
+    if (typeof input === 'string') locateIssues(input, listed);
+    listed.push({
+      path: MANIFEST_TOO_MANY_ISSUES_PATH,
+      message: `kortix.yaml has more than ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} problems; the first ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} are listed. Nothing in the file runs until it has fewer.`,
+      severity: 'error',
+    });
+    return { valid: false, parsed: null, issues: listed };
+  }
+}
+
+function validateManifestInto(input: string | Record<string, unknown>, issues: ManifestIssue[]): ManifestValidationResult {
   let doc: Document;
   if (typeof input === 'string') {
-    doc = parseDocument(input);
+    doc = parseYamlDocument(input, { aliases: false });
     const error = doc.errors[0];
     if (error) {
       const pos = error.linePos?.[0];
       issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlErrorSummary(error.message)}.`, severity: 'error', line: pos?.line, column: pos?.col });
-      return { valid: false, parsed: null, issues };
+      return { valid: false, parsed: null, issues: [...issues] };
     }
   } else {
     doc = new Document(input);
   }
   const asObject = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  let parsed = typeof input === 'string' ? asObject(doc.toJS()) : input;
+  let parsed: Record<string, unknown>;
+  if (typeof input === 'string') {
+    // An alias repeats what its anchor names: the value can be far larger than the text.
+    const read = yamlTextValue(doc);
+    if (read === TOO_LARGE) {
+      issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+      return { valid: false, parsed: null, issues: [...issues] };
+    }
+    parsed = asObject(read.value);
+  } else {
+    parsed = input;
+  }
+
+  // A collection past its limit: nothing else is checked, and the file is not applied.
+  const overLimit = collectionLimitIssues(parsed);
+  if (overLimit.length > 0) {
+    issues.push(...overLimit);
+    if (typeof input === 'string') locateIssues(input, issues);
+    return { valid: false, parsed, issues: [...issues] };
+  }
 
   if (validateVersionKey(parsed.kortix_version, issues)) {
     // Deprecated shapes are rewritten in memory: the body is checked, and `parsed` returned, in the latest shape.
     const fixed = applyDeprecations(doc);
     if (fixed.length > 0) {
-      parsed = asObject(doc.toJS());
+      const rewritten = yamlTextValue(doc);
+      if (rewritten === TOO_LARGE) {
+        issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+        return { valid: false, parsed: null, issues: [...issues] };
+      }
+      parsed = asObject(rewritten.value);
       issues.push(...fixed.map(deprecationIssue));
+      // A rewrite builds collections from older keys: the limits hold for what it built too.
+      const overAfter = collectionLimitIssues(parsed);
+      if (overAfter.length > 0) {
+        issues.push(...overAfter);
+        if (typeof input === 'string') locateIssues(input, issues);
+        return { valid: false, parsed, issues: [...issues] };
+      }
     }
     validateManifestBody(parsed, issues);
   }
@@ -472,7 +579,8 @@ export function validateManifest(input: string | Record<string, unknown>): Manif
   return {
     valid: !issues.some((i) => i.severity === 'error'),
     parsed,
-    issues,
+    // A plain array: a caller may add its own issues.
+    issues: [...issues],
   };
 }
 
@@ -575,7 +683,7 @@ export function validateGrantList(
     }
     const s = item.trim();
     // Either name is grantable: `project.session.start` or `workspace.session.start`.
-    if (checkAction && s !== '*' && !isGrantableKortixPermission(s)) {
+    if (checkAction && s !== '*' && !isGrantableKortixPermission(s) && !isKortixPermissionGroup(s)) {
       const renamedTo = DEPRECATED_KORTIX_PERMISSION_ALIASES[s];
       if (renamedTo) {
         // A RENAMED action, not a dead one: it still resolves to a real
@@ -613,7 +721,7 @@ export function validateGrantList(
       } else {
         issues.push({
           path: `${where}[${k}]`,
-          message: `"${s}" is not a Kortix permission (allowed: a workspace.* action or its legacy name; see kortix validate --scopes).`,
+          message: `"${s}" is not a Kortix permission (allowed: a registered action or terminal group.* pattern, e.g. workspace.session.* or session.*; see kortix validate --scopes).`,
           severity: 'error',
         });
       }
@@ -639,15 +747,35 @@ function issuePathKeys(path: string): Array<string | number> {
 export function locateIssues(text: string, issues: ManifestIssue[]): void {
   if (!issues.some((issue) => issue.line === undefined)) return;
   const lineCounter = new LineCounter();
-  const doc = parseDocument(text, { lineCounter });
-  const start = (keys: Array<string | number>): number | undefined => {
-    const parent = keys.length > 1 ? doc.getIn(keys.slice(0, -1), true) : doc.contents;
-    const last = keys[keys.length - 1];
-    if (isMap(parent)) {
-      const pair = parent.items.find((item) => (item.key as { value?: unknown } | null)?.value === last);
-      return (pair?.key as { range?: [number, number, number] } | null)?.range?.[0];
+  const doc = parseYamlDocument(text, { lineCounter });
+  // Each map's keys are indexed once, on first use: a file with thousands of
+  // agents, and an issue on each, looks each one up instead of scanning the map.
+  const indexed = new Map<YAMLMap, Map<unknown, Pair>>();
+  const pairOf = (map: YAMLMap, key: string | number): Pair | undefined => {
+    let index = indexed.get(map);
+    if (!index) {
+      index = new Map();
+      for (const item of map.items) {
+        const value = (item.key as { value?: unknown } | null)?.value;
+        if (!index.has(value)) index.set(value, item);
+      }
+      indexed.set(map, index);
     }
-    return (doc.getIn(keys, true) as { range?: [number, number, number] } | undefined)?.range?.[0];
+    return index.get(key);
+  };
+  const nodeAt = (keys: Array<string | number>): unknown => {
+    let node: unknown = doc.contents;
+    for (const key of keys) {
+      if (isMap(node)) node = pairOf(node, key)?.value;
+      else if (isSeq(node) && typeof key === 'number') node = node.items[key];
+      else return undefined;
+    }
+    return node;
+  };
+  const start = (keys: Array<string | number>): number | undefined => {
+    const parent = keys.length > 1 ? nodeAt(keys.slice(0, -1)) : doc.contents;
+    if (isMap(parent)) return (pairOf(parent, keys[keys.length - 1]!)?.key as { range?: [number, number, number] } | null)?.range?.[0];
+    return (nodeAt(keys) as { range?: [number, number, number] } | undefined)?.range?.[0];
   };
   for (const issue of issues) {
     if (issue.line !== undefined) continue;
@@ -743,7 +871,7 @@ function deprecationIssue({ id, path }: AppliedFix): ManifestIssue {
  * the merged document is already in the latest shape.
  */
 export function deprecationIssues(text: string): ManifestIssue[] {
-  const doc = parseDocument(text);
+  const doc = parseYamlDocument(text);
   if (doc.errors.length > 0) return [];
   const issues = applyDeprecations(doc).map(deprecationIssue);
   locateIssues(text, issues);
@@ -1004,7 +1132,7 @@ function validateSandboxTemplates(node: unknown, path: string, issues: ManifestI
  * manifest cannot know: a template that asks for it always gets the warning
  * that its sessions do not start where no residential IP is offered.
  */
-function validateResidentialProxy(value: unknown, path: string, issues: ManifestIssue[]): void {
+export function validateResidentialProxy(value: unknown, path: string, issues: ManifestIssue[]): void {
   if (value === undefined || value === false) return;
   if (value !== true && !isTable(value)) {
     issues.push({ path, message: '`residential_proxy` must be true, false, or a table with `country`.', severity: 'error' });
@@ -1234,6 +1362,13 @@ export function validateAppsV2(node: unknown, path: string, issues: ManifestIssu
   }
 }
 
+/** True when every event type names the same App (`app.<slug>.…`): the trigger hears that one App. */
+function hearsOneApp(events: unknown): boolean {
+  const types = Array.isArray(events) ? events : typeof events === 'string' ? [events] : [];
+  const apps = new Set(types.map((type) => (typeof type === 'string' ? /^app\.([a-z0-9_-]+)\./.exec(type)?.[1] ?? null : null)));
+  return types.length > 0 && apps.size === 1 && !apps.has(null);
+}
+
 /**
  * A duration-literal field (`every`, `max_lateness`, an app trigger's `expect_event_within`).
  * Returns the parsed seconds, or null when the value is absent/rejected.
@@ -1286,6 +1421,41 @@ function validateMonitorDuration(
  * MUST stay in sync with `parseTriggerEntry`'s event branch (apps/api) and
  * `triggerSchema` in ./json-schema.ts.
  */
+/**
+ * `type: log` (`on: { event: <type glob> }`): a handler on the workspace event
+ * log. `events` is one or more type globs (`*` matches any characters);
+ * `event_source` and `event_subject` narrow it further.
+ */
+function validateLogTrigger(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
+  const events = entry.events;
+  if (!Array.isArray(events) || events.length === 0) {
+    issues.push({ path: `${where}.on.event`, message: 'must name an event type, such as "email.message.received", or a list of them.', severity: 'error' });
+  } else if (events.length > LOG_TRIGGER_MAX_PATTERNS) {
+    issues.push({ path: `${where}.on.event`, message: `lists at most ${LOG_TRIGGER_MAX_PATTERNS} event types.`, severity: 'error' });
+  } else {
+    events.forEach((pattern, i) => {
+      if (typeof pattern !== 'string' || !LOG_TRIGGER_GLOB_RE.test(pattern.trim())) {
+        issues.push({
+          path: `${where}.on.event${events.length > 1 ? `[${i}]` : ''}`,
+          message: 'must be an event type or a glob such as "slack.*" or "*.message.received" (letters, digits, `.`, `_`, `-`, `*`).',
+          severity: 'error',
+        });
+      }
+    });
+  }
+  for (const [key, label] of [['event_source', 'source'], ['event_subject', 'subject']] as const) {
+    const value = entry[key];
+    if (value !== undefined && (typeof value !== 'string' || !LOG_TRIGGER_GLOB_RE.test(value.trim()))) {
+      issues.push({ path: `${where}.on.${label}`, message: `must be a ${label} or a glob such as "slack:*".`, severity: 'error' });
+    }
+  }
+  for (const key of EVENT_FORBIDDEN_KEYS) {
+    if (entry[key] !== undefined) {
+      issues.push({ path: `${where}.${key}`, message: 'is not valid on an event-log trigger: the log drives it.', severity: 'error' });
+    }
+  }
+}
+
 function validateEventTrigger(
   entry: Record<string, unknown>,
   where: string,
@@ -1384,8 +1554,8 @@ function validateTriggerTarget(entry: Record<string, unknown>, where: string, ty
   if (target.method !== undefined && target.method !== 'POST' && target.method !== 'GET') push('.method', 'must be POST or GET.');
 }
 
-const ON_KEYS = ['cron', 'timezone', 'every', 'at', 'webhook', 'event', 'connector', 'account', 'source', 'config', 'app'];
-const RUN_KEYS = ['agent', 'prompt', 'session', 'session_key', 'session_id', 'model', 'app', 'path', 'method', 'payload'];
+const ON_KEYS = ['cron', 'timezone', 'every', 'at', 'webhook', 'event', 'connector', 'account', 'source', 'config', 'app', 'subject'];
+const RUN_KEYS = ['agent', 'prompt', 'session', 'session_key', 'session_id', 'model', 'capacity_fallback_models', 'app', 'path', 'method', 'payload'];
 
 /** The raw `on:` / `run:` objects carry only known keys, and a trigger carries both or neither (trigger-shape.ts). */
 function validateOnRunShape(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
@@ -1409,6 +1579,10 @@ export interface TriggerAgentContext {
 
 /** The longest static `run.payload` of an agent run, as JSON. Same cap as an App target's payload. */
 const TRIGGER_RUN_PAYLOAD_MAX_BYTES = 64 * 1024;
+
+export function isTriggerCapacityChain(model: unknown, chain: unknown): chain is string[] {
+  return typeof model === 'string' && ['claude-agent/opus', 'claude-agent/sonnet'].includes(model) && Array.isArray(chain) && ((chain.length === 1 && chain[0] === 'codex/gpt-6.1-sol') || (chain.length === 2 && chain[0] === 'claude-agent/sonnet' && chain[1] === 'codex/gpt-6.1-sol'));
+}
 
 export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[], agents?: TriggerAgentContext): void {
   if (rawNode == null) return;
@@ -1518,15 +1692,16 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
         issues.push({ path: `${where}.max_lateness`, message: 'max_lateness is only valid on a cron trigger.', severity: 'error' });
       }
     }
-    // The silence alert: app triggers only, a duration of at least 5m.
+    // The silence alert: a trigger that hears one App (an app trigger, or events that all name
+    // `app.<slug>.…`), a duration of at least 5m.
     if (entry.expect_event_within !== undefined) {
-      if (type === 'app') {
+      if (type === 'app' || (type === 'log' && hearsOneApp(entry.events))) {
         const seconds = validateMonitorDuration(entry.expect_event_within, `${where}.expect_event_within`, TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS, issues);
         if (seconds !== null && seconds > TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS) {
           issues.push({ path: `${where}.expect_event_within`, message: 'must be at most 30d.', severity: 'error' });
         }
       } else {
-        issues.push({ path: `${where}.expect_event_within`, message: 'expect_event_within is only valid on an app trigger.', severity: 'error' });
+        issues.push({ path: `${where}.expect_event_within`, message: 'expect_event_within is only valid on a trigger that hears one App (on: { event: "app.<slug>.*" }).', severity: 'error' });
       }
     }
     if (type === 'cron') {
@@ -1624,8 +1799,21 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
       validateEventTrigger(entry, where, issues);
     } else if (type === 'app') {
       validateAppTrigger(entry, where, issues);
+    } else if (type === 'log') {
+      validateLogTrigger(entry, where, issues);
+    }
+    if (type && type !== 'log') {
+      for (const key of ['events', 'event_source', 'event_subject']) {
+        if (entry[key] !== undefined) {
+          issues.push({ path: `${where}.${key}`, message: `is only valid on an event-log trigger (\`on: { event }\`; type is "${type}").`, severity: 'error' });
+        }
+      }
     }
     validateTriggerTarget(entry, where, type, issues);
+    if (entry.capacity_fallback_models !== undefined) {
+      const chain = entry.capacity_fallback_models;
+      if (!isTriggerCapacityChain(entry.model, chain)) issues.push({path: `${where}.capacity_fallback_models`, message: 'requires explicit Claude model and Sonnet/Sol or Sol chain', severity: 'error'});
+    }
     if (entry.every !== undefined) {
       if (type !== 'cron') issues.push({ path: `${where}.every`, message: `is only valid on a cron trigger (type is "${type}").`, severity: 'error' });
       else validateMonitorDuration(entry.every, `${where}.every`, 60, issues);
@@ -1769,10 +1957,12 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
         severity: 'error',
       });
     }
-    if ((provider === 'pipedream' || provider === 'composio') && typeof entry.app !== 'string') {
+    if ((provider === 'composio' || provider === 'app') && typeof entry.app !== 'string') {
       issues.push({
         path: `${where}.app`,
-        message: `${provider} connectors require \`app\`.`,
+        message: provider === 'app'
+          ? 'app connectors require `app`: the slug of the workspace App that serves GET /kortix/connector.'
+          : `${provider} connectors require \`app\`.`,
         severity: 'error',
       });
     }
@@ -1872,7 +2062,7 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
         severity: 'error',
       });
     }
-    if ((provider === 'pipedream' || provider === 'composio') && entry.auth !== undefined) {
+    if (provider === 'composio' && entry.auth !== undefined) {
       issues.push({
         path: `${where}.auth`,
         message:
@@ -1929,7 +2119,7 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
       const parsedHeaders = parseConnectorHeaders(entry.headers);
       if (!parsedHeaders.ok) {
         issues.push({ path: `${where}.headers`, message: `${parsedHeaders.error}.`, severity: 'error' });
-      } else if (provider === 'pipedream' || provider === 'composio' || provider === 'channel') {
+      } else if (provider === 'composio' || provider === 'channel' || provider === 'app') {
         issues.push({
           path: `${where}.headers`,
           message:
@@ -1969,7 +2159,7 @@ export function expectStringOrAbsent(value: unknown, path: string, issues: Manif
   }
 }
 
-function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
+export function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
   if (value === undefined || value === null) return;
   if (typeof value !== 'string') {
     issues.push({ path, message: 'must be a string path.', severity: 'error' });
@@ -1997,7 +2187,7 @@ function expectRelativePathOrAbsent(value: unknown, path: string, issues: Manife
   }
 }
 
-function expectBoundedIntOrAbsent(
+export function expectBoundedIntOrAbsent(
   value: unknown,
   path: string,
   bounds: { min: number; max: number },

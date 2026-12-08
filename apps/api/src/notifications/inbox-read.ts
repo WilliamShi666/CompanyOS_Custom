@@ -6,9 +6,8 @@
 // deleted session or an MFA step-up the sign-in has not passed hides the row;
 // it is never deleted here.
 import { and, desc, eq, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm';
-import { calendarItems, notifications } from '@kortix/db';
+import { notifications } from '@kortix/db';
 import type { NotificationKindName } from '@kortix/shared/notification-kinds';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { db } from '../shared/db';
 import { loadSessionAccessRows, mayReadProjects, mayReadProjectTriggers, maySeeSessions, type SessionAccessRow } from './access';
 import { mfaWithheldAccounts } from './mfa-gate';
@@ -30,8 +29,6 @@ export interface InboxRowForFilter {
   projectId: string | null;
   sessionId: string | null;
   triggerSlug: string | null;
-  /** A `mention` row's calendar item. Optional: a caller that predates it reads as none. */
-  calendarItemId?: string | null;
   kind: string;
 }
 
@@ -47,30 +44,15 @@ export interface InboxReadContext {
 /**
  * Kinds no code emits any more; their stored rows stay hidden until the 90-day sweep.
  * `message`: Rooms, removed 2026-11. `artifact_comment`: artifact comments, removed 2026-11-06.
+ * `mention`: the workspace calendar, removed 2026-12-04 (its only writer).
  */
-const RETIRED_KINDS: ReadonlySet<string> = new Set(['message', 'artifact_comment']);
+const RETIRED_KINDS: ReadonlySet<string> = new Set(['message', 'artifact_comment', 'mention']);
 
 /** Capture fleet-health rows belong to the account, not to a project: no project or trigger read applies. */
 const isAccountNotification = (kind: string) => kind.startsWith('capture_device_');
 
-/** A calendar mention (flag `calendar`): readable while its item exists and the person may open the project. */
-const isCalendarNotification = (row: InboxRowForFilter) => row.kind === 'mention' && Boolean(row.calendarItemId);
-
-/**
- * The calendar rows' items that still exist in a project whose `calendar` flag
- * is on: a mention from a project whose flag is off again stays hidden (no
- * count, no inbox row, no digest). No query when no row names one.
- */
-async function liveCalendarItems(rows: readonly InboxRowForFilter[]): Promise<Set<string>> {
-  const ids = [...new Set(rows.flatMap((row) => (isCalendarNotification(row) ? [row.calendarItemId!] : [])))];
-  if (ids.length === 0) return new Set();
-  const found = await db
-    .select({ itemId: calendarItems.itemId, experimental: sql<unknown>`${projectsView.metadata}->'experimental'` })
-    .from(calendarItems)
-    .innerJoin(projectsView, eq(projectsView.projectId, calendarItems.projectId))
-    .where(inArray(calendarItems.itemId, ids));
-  return new Set(found.flatMap((row) => (resolveFeatureFlag({ experimental: row.experimental }, 'calendar') ? [row.itemId] : [])));
-}
+/** A channel health row (channels/core/delivery-health.ts): its project must be readable, not its triggers. */
+const isChannelNotification = (row: InboxRowForFilter) => row.kind.startsWith('channel_') && !row.sessionId;
 
 /** One inbox row as `GET /v1/notifications` returns it. */
 export interface InboxNotification {
@@ -82,8 +64,6 @@ export interface InboxNotification {
   project_name: string | null;
   session_id: string | null;
   trigger_slug: string | null;
-  /** The calendar item of a `mention` row (flag `calendar`). */
-  calendar_item_id: string | null;
   actor_user_id: string | null;
   url: string;
   read: boolean;
@@ -112,7 +92,6 @@ const ROW = {
   projectId: notifications.projectId,
   sessionId: notifications.sessionId,
   triggerSlug: notifications.triggerSlug,
-  calendarItemId: notifications.calendarItemId,
   kind: notifications.kind,
   dedupeKey: notifications.dedupeKey,
   title: notifications.title,
@@ -169,22 +148,21 @@ async function visible<T extends InboxRowForFilter>(
   const seen = await maySeeSessions(userId, [...loaded.values()]);
   for (const id of seen) sessions.set(id, loaded.get(id)!);
 
-  const liveItems = await liveCalendarItems(open.filter(isCalendarNotification));
-  const calendarRows = open.filter((row) => isCalendarNotification(row) && liveItems.has(row.calendarItemId!));
-  const calendarProjects = new Map<string, Set<string>>();
-  for (const row of calendarRows) {
-    const ids = calendarProjects.get(row.accountId) ?? new Set<string>();
+  const channelProjects = new Map<string, Set<string>>();
+  for (const row of open.filter(isChannelNotification)) {
+    const ids = channelProjects.get(row.accountId) ?? new Set<string>();
     ids.add(row.projectId!);
-    calendarProjects.set(row.accountId, ids);
+    channelProjects.set(row.accountId, ids);
   }
-  const calendarReadable = new Set<string>();
-  await Promise.all([...calendarProjects].map(async ([accountId, ids]) => {
-    for (const projectId of await mayReadProjects(userId, accountId, [...ids])) calendarReadable.add(`${accountId}:${projectId}`);
+  // Channel rows: the project must be readable.
+  const channelReadable = new Set<string>();
+  await Promise.all([...channelProjects].map(async ([accountId, ids]) => {
+    for (const projectId of await mayReadProjects(userId, accountId, [...ids])) channelReadable.add(`${accountId}:${projectId}`);
   }));
 
   const triggerProjects = new Map<string, Set<string>>();
   for (const row of open) {
-    if (row.sessionId || !row.projectId || isCalendarNotification(row)) continue;
+    if (row.sessionId || !row.projectId || isChannelNotification(row)) continue;
     const ids = triggerProjects.get(row.accountId) ?? new Set<string>();
     ids.add(row.projectId);
     triggerProjects.set(row.accountId, ids);
@@ -196,8 +174,8 @@ async function visible<T extends InboxRowForFilter>(
 
   const kept = open.filter((row) =>
     isAccountNotification(row.kind) ||
-    (isCalendarNotification(row)
-      ? liveItems.has(row.calendarItemId!) && calendarReadable.has(`${row.accountId}:${row.projectId}`)
+    (isChannelNotification(row)
+      ? channelReadable.has(`${row.accountId}:${row.projectId}`)
       : row.sessionId ? seen.has(row.sessionId) : readable.has(`${row.accountId}:${row.projectId}`)),
   );
   return { rows: kept, sessions, projectNames };
@@ -301,7 +279,6 @@ export async function listInbox(
       project_name: row.projectId ? names.get(row.projectId) ?? null : null,
       session_id: row.sessionId,
       trigger_slug: row.triggerSlug,
-      calendar_item_id: row.calendarItemId,
       actor_user_id: row.actorUserId,
       url: notificationUrl({
         notificationId: row.notificationId,
@@ -310,7 +287,6 @@ export async function listInbox(
         triggerSlug: row.triggerSlug,
         kind: row.kind,
         accountId: row.accountId,
-        calendarItemId: row.calendarItemId,
       }),
       read: row.readAt !== null,
       resolved: resolved.has(row.notificationId),

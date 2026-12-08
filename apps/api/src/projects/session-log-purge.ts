@@ -70,6 +70,8 @@
  * Ids go to debug logs only; the info line carries counts.
  */
 import {
+  botInboxItems,
+  botRuns,
   chatTurnStreams,
   connectorCalls,
   connectorHeldCalls,
@@ -87,6 +89,7 @@ import {
   sessionPendingPermissions,
   sessionColleagueAccess,
   sessionPendingQuestions,
+  sessionMessageReactions,
   sessionPeerMessages,
   sessionTasks,
   sessionRuntimeProjections,
@@ -248,12 +251,16 @@ async function purgeRows(row: DueSession, now: Date): Promise<void> {
     and(eq(t.projectId, row.project_id), sql`${t.sessionId}::text = ${id}`);
   await db.transaction(async (tx) => {
     await tx.delete(sessionLogSearchEntries).where(eq(sessionLogSearchEntries.sessionId, id));
+    await tx.delete(botInboxItems).where(eq(botInboxItems.sessionId, id));
+    await tx.update(botRuns).set({ title: '' }).where(eq(botRuns.sessionId, id));
     await tx.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, id));
     await tx.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, id));
     await tx.delete(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, id));
     await tx.delete(sessionLogs).where(eq(sessionLogs.sessionId, id));
     await tx.delete(voiceCallTurns).where(eq(voiceCallTurns.sessionId, id));
     await tx.delete(sessionPendingQuestions).where(eq(sessionPendingQuestions.sessionId, id));
+    // A reaction can carry the option a person chose on a question: gone with the questions.
+    await tx.delete(sessionMessageReactions).where(eq(sessionMessageReactions.sessionId, id));
     // A permission ask carries the tool call's arguments: content, gone with the questions.
     await tx.delete(sessionPendingPermissions).where(eq(sessionPendingPermissions.sessionId, id));
     // A colleague access ask names the colleague's task: gone with the asks.

@@ -12,12 +12,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../lib/logger';
-import { getProvider, isProviderName } from '../../platform/providers';
+import { getProvider, isProviderName, type SandboxStopOptions } from '../../platform/providers';
 import { resolveSandboxIngress, resolveServiceKey } from '../../sandbox-proxy/backend';
-import { isDaytonaRateLimitError } from '../../shared/daytona-rate-limit';
-import { isDaytonaTransientProviderError } from '../../shared/daytona-transient';
 import { encodeKortixUserContext, KORTIX_USER_CONTEXT_HEADER } from '../../shared/kortix-user-context';
 import { PlatinumHttpError } from '../../shared/platinum';
+import { boxLoopbackAnswers } from '../lib/legacy-runtime-bootstrap';
 import type { StopReason } from '../stop-reason';
 import {
   type ReapCandidate,
@@ -51,8 +50,7 @@ const ABORT_TIMEOUT_MS = 4_000;
  *     needs: Platinum answers its `POST /v1/sandboxes/:id/expose` with 429
  *     `rate_limited` (the org's 20/s write budget under a stop burst), the
  *     typed 409 `sandbox_not_running` for a box auto-stopped before the
- *     abort, or 404 for a box already gone. Daytona's SDK shapes (throttler
- *     429, gateway 502/503/504, connection/timeout) are the same class.
+ *     abort, or 404 for a box already gone.
  * Every one of those is a normal miss, not a fault: log it at info, SAMPLED
  * (see ABORT_MISS_LOG_INTERVAL_MS). A refusal of the dial itself is a miss at
  * any status (the abort never gates the stop); on the ingress resolve, only
@@ -61,11 +59,9 @@ const ABORT_TIMEOUT_MS = 4_000;
  */
 function isExpectedAbortMiss(err: unknown): boolean {
   // Already stopped/gone is the designed idle-stop state — the reaper's own
-  // classifier for the stop itself (404 gone, Daytona "not started",
-  // Platinum's typed or textual not-running 409).
+  // classifier for the stop itself (404 gone, Platinum's typed or textual
+  // not-running 409).
   if (isAlreadyNotRunning(err)) return true;
-  if (isDaytonaRateLimitError(err)) return true;
-  if (isDaytonaTransientProviderError(err)) return true;
   return err instanceof PlatinumHttpError && (err.status === 429 || err.status >= 502);
 }
 
@@ -132,15 +128,18 @@ function logAbortMiss(
  * error, timeout, non-2xx from the daemon — is logged and swallowed. The
  * caller stops the box regardless.
  */
+/** What the pre-stop abort learned about the daemon. */
+export type PreStopAbortOutcome = 'aborted' | 'declined' | 'unreachable' | 'provider' | 'failed' | 'no-key';
+
 export async function abortLiveTurnBeforeStop(input: {
   sandboxId: string;
   externalId: string;
   userId?: string;
-}): Promise<void> {
+}): Promise<PreStopAbortOutcome> {
   const { sandboxId, externalId, userId } = input;
   try {
     const serviceKey = await resolveServiceKey(externalId);
-    if (!serviceKey) return; // nothing to sign with — box has no key on record
+    if (!serviceKey) return 'no-key'; // nothing to sign with — box has no key on record
 
     const ingress = await resolveSandboxIngress(externalId, { port: DAEMON_PORT, transport: 'http' });
     const headers: Record<string, string> = {
@@ -167,7 +166,9 @@ export async function abortLiveTurnBeforeStop(input: {
       // was 502, plus 401/409/404/503 — KRTX-2126). The abort never gates the
       // stop, so a refusal is a normal miss, not a warn.
       logAbortMiss(sandboxId, 'declined', String(res.status));
+      return 'declined';
     }
+    return 'aborted';
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // An unreachable daemon is the expected state of a box that is being
@@ -179,16 +180,43 @@ export async function abortLiveTurnBeforeStop(input: {
       (err instanceof TypeError && message.includes('fetch failed'));
     if (unreachable) {
       logAbortMiss(sandboxId, 'unreachable', message);
-    } else if (isExpectedAbortMiss(err)) {
+      return 'unreachable';
+    }
+    if (isExpectedAbortMiss(err)) {
       // A provider-expected refusal of the abort's ingress resolve — the
       // throttled expose 429 under a stop burst (KRTX-2297), the typed
       // not-running 409, the gone-box 404, a transient gateway 5xx — is the
       // provider working as designed, not a fault.
       logAbortMiss(sandboxId, 'provider', message);
-    } else {
-      console.warn(`[stop] pre-stop abort failed for sandbox ${sandboxId}:`, message);
+      return 'provider';
     }
+    console.warn(`[stop] pre-stop abort failed for sandbox ${sandboxId}:`, message);
+    return 'failed';
   }
+}
+
+/**
+ * A stop of a box whose daemon is dead keeps only the disk, so the next start
+ * cold-boots. Prod 2026-11-28: the reaper stopped a box at its 4 h turn
+ * deadline while 40 runaway processes held its memory and the daemon did not
+ * answer; the stop saved a memory image, and every later start resumed the
+ * same stall. Dead means silent through the ingress (the pre-stop abort) AND
+ * on the box's own loopback: an ingress miss alone is not a lifecycle fact
+ * (learnings 2026-09-29), and a healthy box keeps its memory.
+ */
+export async function stopOptionsForDaemon(
+  row: Pick<StoppableBox, 'sandboxId' | 'externalId' | 'provider'>,
+  abort: PreStopAbortOutcome,
+): Promise<SandboxStopOptions> {
+  if (abort !== 'unreachable' || !isProviderName(row.provider)) return {};
+  const provider = getProvider(row.provider);
+  if (!provider.exec) return {};
+  const exec = provider.exec.bind(provider);
+  if (await boxLoopbackAnswers((command, timeoutMs) => exec(row.externalId, command, { timeoutMs }))) return {};
+  logger.info(`[stop] daemon silent on the box loopback for sandbox ${row.sandboxId}; stopping without memory so the next start cold-boots`, {
+    sandboxId: row.sandboxId,
+  });
+  return { discardMemory: true };
 }
 
 /** The daemon's last push of a synced box's drives; bounded, a big backlog keeps the rest local. */
@@ -272,13 +300,14 @@ export async function stopExpiredBox(
   // Close the turn before the box loses power. Every row reaching this line
   // came from `reapCandidatePredicate` (status = 'active'), so the box can
   // plausibly still be running one — best-effort, never gates the stop below.
-  await abortLiveTurnBeforeStop({ sandboxId: row.sandboxId, externalId: row.externalId });
+  const abort = await abortLiveTurnBeforeStop({ sandboxId: row.sandboxId, externalId: row.externalId });
   await flushDriveSyncBeforeStop(row);
+  const stopOptions = await stopOptionsForDaemon(row, abort);
 
   try {
-    // A legacy `e2b` row (E2B support is discontinued) skips the remote call
+    // A row on a removed provider (`daytona`, `e2b`) skips the remote call
     // and stops locally.
-    if (isProviderName(row.provider)) await getProvider(row.provider).stop(row.externalId);
+    if (isProviderName(row.provider)) await getProvider(row.provider).stop(row.externalId, stopOptions);
   } catch (err) {
     if (isLifecycleTransitionInProgress(err)) {
       await releaseSandboxStopClaim(row.sandboxId, claimToken);

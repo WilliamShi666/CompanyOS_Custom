@@ -91,14 +91,46 @@ test('buildMobileBounceHtml keeps a state-validated callback safe without an aut
 
   const html = buildMobileBounceHtml(sp);
 
-  assert.equal((html.match(/<script/gi) ?? []).length, 0);
-  assert.equal((html.match(/<\/script>/gi) ?? []).length, 0);
+  // One script, our own: it adds the page's fragment to the link and navigates nowhere.
+  assert.equal((html.match(/<script/gi) ?? []).length, 1);
+  assert.equal((html.match(/<\/script>/gi) ?? []).length, 1);
+  assert.ok(!/location\.(replace|assign)|location\.href\s*=/.test(html), 'no automatic custom-scheme navigation');
+  assert.ok(html.includes('location.hash'));
   assert.ok(
     html.includes(
       'kortix://auth/callback?mobile_callback=1&amp;code=abc123&amp;state=native-state',
     ),
   );
   assert.ok(html.includes('Open Kortix'));
+});
+
+// CASA ADA 2.1.1: session tokens never ride a query, not even the deep link's.
+test('buildMobileDeepLink moves session tokens from the query into the fragment', () => {
+  const sp = new URLSearchParams();
+  sp.set('mobile_callback', '1');
+  sp.set('state', 'native-state');
+  sp.set('access_token', 'at 1');
+  sp.set('refresh_token', 'rt1');
+
+  const link = buildMobileDeepLink(sp);
+
+  assert.equal(link, 'kortix://auth/callback?mobile_callback=1&state=native-state#access_token=at+1&refresh_token=rt1');
+  const parsed = new URL(link);
+  assert.equal(parsed.searchParams.has('access_token'), false);
+  assert.equal(new URLSearchParams(parsed.hash.slice(1)).get('access_token'), 'at 1');
+});
+
+test('buildMobileBounceHtml renders tokens it was given in the deep link fragment only', () => {
+  const sp = new URLSearchParams();
+  sp.set('mobile_callback', '1');
+  sp.set('state', 'native-state');
+  sp.set('access_token', 'at1');
+  sp.set('refresh_token', 'rt1');
+
+  const html = buildMobileBounceHtml(sp);
+
+  assert.ok(html.includes('kortix://auth/callback?mobile_callback=1&amp;state=native-state#access_token=at1&amp;refresh_token=rt1'));
+  assert.ok(!html.includes('state=native-state&amp;access_token'), 'no token in the query');
 });
 
 // ── buildDesktopBounceHtml: end-to-end, with a malicious payload ────────────
@@ -131,4 +163,16 @@ test('buildDesktopBounceHtml renders a normal deep link cleanly', () => {
   assert.ok(html.includes('window.location.replace('));
   assert.ok(html.includes('kortix://auth/callback?code=abc123'));
   assert.equal((html.match(/<\/script>/gi) ?? []).length, 1);
+});
+
+// A fragment never reaches the server, so the page forwards its own
+// `location.hash` to the deep link in the browser.
+test('the bounce pages forward the page fragment to the deep link', () => {
+  const sp = new URLSearchParams();
+  sp.set('desktop', 'true');
+  sp.set('code', 'abc123');
+  const desktop = buildDesktopBounceHtml(sp);
+  assert.match(desktop, /location\.hash/);
+  const mobile = buildMobileBounceHtml(new URLSearchParams({ mobile_callback: '1', state: 's' }));
+  assert.match(mobile, /location\.hash/);
 });

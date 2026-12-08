@@ -15,6 +15,7 @@ import { StatusDot } from '../../primitives/status';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { cn } from '../../lib/utils';
 import { toSandboxAbsolutePath } from '@kortix/sdk';
+import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import {
   WarningIcon as AlertTriangle,
   BracketsCurlyIcon as Braces,
@@ -34,7 +35,7 @@ import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
-import { HtmlPreview } from './html-preview';
+import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -265,7 +266,7 @@ export function FileContentRenderer({
     onStatusChange,
     targetLine,
   });
-  const storedCaption = useFileCaption(filePath);
+  const storedCaption = useFileCaption(filePath, source.captionScope);
   const caption = showCaption ? storedCaption : undefined;
   // The caption is hidden until the details toggle opens it; per file, so the next image starts closed.
   const tImageGen = useTranslations('imageGen');
@@ -555,10 +556,19 @@ export function FileContentRenderer({
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
               the retry and the frame; the session panel renders the same one. */}
-          {isHtmlFile && isHtmlPreview && (
+          {isHtmlFile && isHtmlPreview && bytesOnly && fileContent?.type === 'text' && (
+            <HtmlDocumentFrame
+              key={`html-document-${filePath}-${fetchRevision}-${reloadKey}`}
+              html={fileContent.content}
+              fileName={fileName}
+            />
+          )}
+          {isHtmlFile && isHtmlPreview && !bytesOnly && (
             <HtmlPreview
               key={`html-preview-${filePath}`}
-              path={toSandboxAbsolutePath(filePath)}
+              // A drive mount's page (`/drives/bot/…`) keeps its path: `HtmlPreview` reads it
+              // through the drive API. Made absolute under /workspace it 404s on the box.
+              path={sessionDriveMountPath(filePath) ?? toSandboxAbsolutePath(filePath)}
               reloadKey={`${fetchRevision}-${reloadKey}`}
               fileName={fileName}
               pendingLabel={tHardcodedUi.raw(
@@ -608,8 +618,7 @@ export function FileContentRenderer({
             fileContent.type === 'text' &&
             !imageDataUrl &&
             !csvAsTable &&
-            // HTML has its own preview/source branches above, except from a
-            // bytes-only source: there it is plain text in the editor.
+            // HTML has its own preview/source branches above.
             !isHtmlFile && (
               <div
                 className={cn(

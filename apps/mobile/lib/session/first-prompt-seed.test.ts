@@ -1,4 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import type { SessionLogMessage, SessionLogThread } from '@kortix/sdk';
+import { useSessionLogThread, useSessionStateStore } from '@kortix/sdk/react';
 
 import type { AttachedFile } from './attachments';
 import {
@@ -9,7 +13,9 @@ import {
   seedEchoed,
   seededPromptOf,
   seedUndelivered,
+  useThreadWithoutEchoedSeed,
 } from './first-prompt-seed';
+import { addOptimisticMessage, isOptimisticMessage, sessionMessageIds } from './session-store';
 import { mintWireMessageId } from './wire-message-id';
 
 const ROOT = 'ses_runtime_root';
@@ -180,5 +186,139 @@ describe('seeded prompt registry', () => {
     expect(seededPromptOf('root_b')).toBeUndefined();
     forgetSeededPrompt('root_a');
     expect(seededPromptOf('root_a')).toBeUndefined();
+  });
+});
+
+/**
+ * The thread a v2 session renders, through the real SDK store: the seed is a
+ * v1 optimistic row, the echo is a `log.message` under the id the server
+ * minted. KRTX-5192: without the hook the thread holds the prompt twice.
+ */
+describe('useThreadWithoutEchoedSeed on the SDK session store', () => {
+  const PROJECT = 'proj_seed';
+  const SESSION = 'kses_seed';
+  const RS = 'ses_seed_root';
+  const source = { projectId: PROJECT, sessionId: SESSION, runtimeSessionId: RS };
+  const at = '2026-11-28T10:00:00.000Z';
+  const schema = 'kortix.session/2' as const;
+  type Page = Parameters<ReturnType<typeof useSessionStateStore.getState>['applySessionLogPage']>[1];
+  const head = { schema, v: 1, thread_id: RS, parent_thread_id: null, spawned_by: null, agent: 'build', title: 'New session', created_at: at };
+  const page = (messages: SessionLogMessage[]): Page => ({
+    session: { schema, v: 1, session_id: SESSION, title: 'New session', created_at: at },
+    generation: 1,
+    threads: [head],
+    thread_id: RS,
+    messages,
+    has_more: false,
+  });
+  const applyPage = (messages: SessionLogMessage[]) =>
+    act(() => useSessionStateStore.getState().applySessionLogPage(SESSION, page(messages)));
+  let seq = 0;
+  const logMessage = (message_id: string, role: 'user' | 'assistant', text: string): SessionLogMessage => ({
+    schema,
+    v: 1,
+    message_id,
+    thread_id: RS,
+    seq: ++seq,
+    role,
+    kind: 'turn',
+    status: 'complete',
+    in_context: true,
+    model: null,
+    usage: null,
+    finish: role === 'assistant' ? 'stop' : null,
+    error: null,
+    created_at: at,
+    completed_at: at,
+    producer: { harness: 'pi', harness_version: '0', adapter_version: '0' },
+    blocks: [{ type: 'text', id: `${message_id}-t`, text }],
+  });
+  const put = (message: SessionLogMessage) =>
+    act(() => useSessionStateStore.getState().applySessionLogEvent(SESSION, { type: 'log.message', properties: { rev: seq, message } }));
+
+  let seen: SessionLogThread | null = null;
+  let renderer: ReactTestRenderer | null = null;
+  function mount() {
+    function Probe() {
+      seen = useThreadWithoutEchoedSeed(RS, useSessionLogThread(source));
+      return null;
+    }
+    act(() => {
+      renderer = create(createElement(Probe));
+    });
+  }
+  const userTexts = () =>
+    (seen?.messages ?? []).filter((m) => m.role === 'user').flatMap((m) => m.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])));
+  // A project-home send, as `seedFirstPrompt` writes it before the thread mounts.
+  function seedFirst(text: string): string {
+    const s = firstPromptSeed({ text, files: [], runtimeSessionId: RS, knownMessageIds: sessionMessageIds(RS), nowMs: Date.now() });
+    if (!s) throw new Error('no seed for a new session');
+    addOptimisticMessage(RS, s);
+    rememberSeededPrompt(RS, { id: s.info.id, text });
+    return s.info.id;
+  }
+  // A thread send: the optimistic id is the prompt's `messageId`, so the log holds it under that id.
+  function sendFollowUp(text: string): string {
+    const id = mintWireMessageId({ nowMs: Date.now(), knownMessageIds: sessionMessageIds(RS) });
+    addOptimisticMessage(RS, { info: { id, role: 'user', sessionID: RS, time: { created: Date.now() } }, parts: [{ type: 'text', id: `prt_${id}`, text }] });
+    return id;
+  }
+
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  beforeEach(() => {
+    useSessionStateStore.getState().reset();
+    forgetSeededPrompt(RS);
+    seq = 0;
+    seen = null;
+  });
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = null;
+  });
+
+  test('one prompt in a new session shows once after the echo and the reply, and the seed leaves the store', () => {
+    applyPage([]);
+    const seedId = seedFirst('hello there');
+    mount();
+    expect(userTexts()).toEqual(['hello there']);
+    put(logMessage('msg_server_first', 'user', 'hello there'));
+    put(logMessage('msg_server_reply', 'assistant', 'Hi.'));
+    expect(seen?.messages.map((m) => m.message_id)).toEqual(['msg_server_first', 'msg_server_reply']);
+    expect(isOptimisticMessage(RS, seedId)).toBe(false);
+    expect(seededPromptOf(RS)).toBeUndefined();
+  });
+
+  test('a reconnect re-reads the log and a reopen starts from it: the prompt still shows once', () => {
+    applyPage([]);
+    seedFirst('hello there');
+    mount();
+    const logged = [logMessage('msg_server_first', 'user', 'hello there'), logMessage('msg_server_reply', 'assistant', 'Hi.')];
+    logged.forEach(put);
+    // Reconnect: the stream re-reads the page it already holds.
+    applyPage(logged);
+    expect(userTexts()).toEqual(['hello there']);
+    // Reopen: a fresh store, the thread from the log alone.
+    act(() => renderer?.unmount());
+    act(() => useSessionStateStore.getState().reset());
+    applyPage(logged);
+    mount();
+    expect(userTexts()).toEqual(['hello there']);
+  });
+
+  test('the same text sent again on purpose shows twice, before and after its echo', () => {
+    applyPage([]);
+    seedFirst('hello there');
+    mount();
+    // Sent again while the first turn runs: neither copy is the other's echo.
+    let again = '';
+    act(() => {
+      again = sendFollowUp('hello there');
+    });
+    expect(userTexts()).toEqual(['hello there', 'hello there']);
+    put(logMessage('msg_server_first', 'user', 'hello there'));
+    put(logMessage('msg_server_reply', 'assistant', 'Hi.'));
+    expect(userTexts()).toEqual(['hello there', 'hello there']);
+    put(logMessage(again, 'user', 'hello there'));
+    expect(seen?.messages.filter((m) => m.role === 'user').map((m) => m.message_id)).toEqual(['msg_server_first', again]);
   });
 });

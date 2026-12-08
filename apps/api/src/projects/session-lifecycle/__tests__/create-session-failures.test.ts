@@ -21,6 +21,7 @@ let claimedRow: SessionLifecycleCommandRow;
 const realConfig = await import('../../../config');
 mock.module('../../../config', () => ({ ...realConfig, config: { KORTIX_URL: 'https://api.test' } }));
 mock.module('../../../shared/db', () => ({
+  afterDbCommit: () => false,
   hasDatabase: () => true,
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   db: { select: () => ({ from: (table: unknown) => ({ where: () => ({ limit: async () => table === projects && projectPresent ? [projectRowFor()] : [] }) }) }) },
@@ -113,7 +114,7 @@ function createdSessionRow(): ProjectSessionRow {
     projectId: PROJECT_ID,
     branchName: 'main',
     baseRef: 'main',
-    sandboxProvider: 'daytona',
+    sandboxProvider: 'platinum',
     sandboxId: null,
     sandboxUrl: null,
     runtimeSessionId: null,
@@ -132,6 +133,7 @@ function createdSessionRow(): ProjectSessionRow {
     initiatorId: null,
     spaceId: null,
     groupId: null,
+    reachedByOthersAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsConfigured: false,

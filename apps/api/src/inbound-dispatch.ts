@@ -1,4 +1,5 @@
 import { asLegacyWorkspaceRoute } from '@kortix/shared/workspace-routes';
+import { isPhoneAudioPath, upgradePhoneAudioWs, upgradePhoneMediaWs } from './channels/phone/media';
 import { config } from './config';
 import { getRequestUrl } from './lib/request-url';
 import { runInboundAudit } from './shared/audit-edge';
@@ -7,7 +8,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { isUuid } from './shared/validate';
 import { clientIpFromHeaders } from './shared/client-ip';
 import { schemaReady } from './bootstrap';
-import { handleAppPublicRequest, resolveAppRequest } from './apps/public-proxy';
+import { handleAppPublicRequest, resolveServedAppRequest } from './apps/public-proxy';
 import { prepareAppWsUpgrade } from './apps/ws-proxy';
 // Subdomain preview routing — `p{port}-{sandboxId}.localhost:{apiPort}/...`
 // Handled at the Bun.serve level so the proxied app sees itself at root `/`
@@ -27,6 +28,9 @@ import {
  * it lands). These carry SSE and long-lived upstream bodies, so they need the
  * same `server.timeout(req, 0)` treatment as /v1/p/ and /v1/llm-gateway.
  */
+/** `GET /v1/{projects|workspaces}/:id/events/stream`. */
+const EVENT_STREAM_PATH = /^\/v1\/(?:projects|workspaces)\/[^/]+\/events\/stream$/;
+
 const SECRET_RELAY_PATH = /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/relay(?:\/|$)/;
 
 /**
@@ -60,7 +64,14 @@ export async function dispatchInbound(
   // ── Subdomain preview routing ──────────────────────────────────────
   // Matches `p{port}-{sandboxId}.localhost:{apiPort}` regardless of path.
   // Same per-request long-poll/SSE timeout posture as /v1/p/.
-  if (resolveAppRequest(req, url)) {
+  // An App host, or a custom domain connected to an App. A custom domain costs
+  // a database read only when the request could be one (see
+  // resolveServedAppRequest), and the answer is cached for 30 s.
+  const appRequest = await resolveServedAppRequest(req, url).catch(() => 'unavailable' as const);
+  if (appRequest === 'unavailable') {
+    return Response.json({ error: 'App lookup unavailable', code: 'app_lookup_unavailable' }, { status: 503 });
+  }
+  if (appRequest) {
     server.timeout(req, 0);
     if (isWsUpgrade) {
       setInboundAuditEntrypoint('app_origin', 'app_origin:websocket');
@@ -104,6 +115,16 @@ export async function dispatchInbound(
     return upgradeChromeWs(req, server);
   }
 
+  // Telnyx's live call audio: the token names the call (channels/phone/media.ts).
+  if (isWsUpgrade && url.pathname === '/v1/phone/media') {
+    return upgradePhoneMediaWs(req, url, server);
+  }
+
+  // A socket-mode call's audio_url: the token names the call (channels/phone/media.ts).
+  if (isWsUpgrade && isPhoneAudioPath(url.pathname)) {
+    return upgradePhoneAudioWs(req, url, server);
+  }
+
   // ── Preview WebSocket proxy ─────────────────────────────────────────
   // Path-based preview upgrades (`/v1/p/{sandboxId}/{port}/...`) — today the
   // xterm PTY terminal. Authenticate via the `?token=` query param (browsers
@@ -140,6 +161,11 @@ function applyStreamTimeouts(req: Request, url: URL, server: any): void {
   // Covers BOTH the internal `/v1/llm-gateway` prefix used by cloud sandboxes
   // and `/v1/llm`, the documented public path — which was unguarded.
   if (url.pathname.startsWith('/v1/llm')) {
+    server.timeout(req, 0);
+  }
+
+  // The event log's live tail (projects/routes/events.ts) holds the socket open between events.
+  if (EVENT_STREAM_PATH.test(url.pathname)) {
     server.timeout(req, 0);
   }
 }
@@ -293,10 +319,11 @@ async function handlePreviewProxyUpgrade(req: Request, url: URL, server: any): P
         headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
       });
     }
-    const prep = await preparePreviewWsUpgrade(url);
+    const prep = await preparePreviewWsUpgrade(url, req.headers);
     if (!prep.ok) {
+      // Which credential arrived, never its value.
       console.warn(
-        `[preview-ws] REFUSED ${prep.status} ${prep.message} path=${url.pathname} hasToken=${url.searchParams.has('token')}`,
+        `[preview-ws] REFUSED ${prep.status} ${prep.message} path=${url.pathname} hasTicket=${url.searchParams.has('ws_ticket')} hasBearer=${req.headers.has('authorization')} hasToken=${url.searchParams.has('token')}`,
       );
       return new Response(JSON.stringify({ error: prep.message }), {
         status: prep.status,

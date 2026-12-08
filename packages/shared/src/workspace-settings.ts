@@ -12,12 +12,21 @@
  */
 
 export const WORKSPACE_SETTINGS_GROUPS = [
-  { id: 'workspace', sections: ['general', 'security', 'branding', 'api-keys', 'capture'] },
-  // The workspace's agents, then what they work with. Agents lives here since
-  // 2026-11-08: Customize is this panel, one place to configure. Git
-  // configures the repository connection; Repository browses its files
-  // (with Drive on).
-  { id: 'library', sections: ['agents', 'models', 'connectors', 'secrets', 'skills', 'drives', 'apps', 'triggers', 'sandbox', 'git', 'repo'] },
+  // General holds the workspace's sign-in rules, key rules and compliance
+  // since 2026-12-04: Security folded into it (Marko: "all what we have
+  // there into 1"). `security` is an alias that lands on General's Sign-in.
+  { id: 'workspace', sections: ['general', 'branding', 'api-keys', 'capture'] },
+  // What used to be one "Library" group (12 rows), split by what each page is
+  // for, 2026-12-04. Agents: who works and what they work with. Automation:
+  // what starts work (Triggers) and the log of what happened and what reacted
+  // (Events). Data & access: the outside tools, credentials and files agents
+  // reach. Infrastructure: where agents run and the repository behind it.
+  { id: 'agents', sections: ['agents', 'models', 'skills', 'apps'] },
+  { id: 'automation', sections: ['triggers', 'events'] },
+  { id: 'data', sections: ['connectors', 'secrets', 'drives'] },
+  // Versions: every change to a config served from its config volume
+  // (Config Volume Plan P5.1); the rail shows it only with `config_volume` on.
+  { id: 'infrastructure', sections: ['sandbox', 'git', 'versions', 'repo'] },
   // Evals (flag `evals`): its own group since 2026-11-13, the Harbor Hub's
   // shape: datasets hold tasks, a job runs an agent on a dataset's tasks.
   { id: 'evals', sections: ['evals', 'eval-datasets', 'eval-tasks', 'eval-jobs'] },
@@ -45,7 +54,8 @@ export const WORKSPACE_SETTINGS_SECTION_ALIASES: Readonly<Record<string, Workspa
   'audit-log': 'audit',
   access: 'members',
   'access-projects': 'members',
-  settings: 'security',
+  settings: 'general',
+  security: 'general',
   tokens: 'api-keys',
   billing: 'plan',
   credits: 'plan',
@@ -58,12 +68,33 @@ export const WORKSPACE_SETTINGS_SECTION_ALIASES: Readonly<Record<string, Workspa
   repository: 'repo',
   agent: 'agents',
   danger: 'danger-zone',
+  // The DPA row moved into Security on 2026-12-03, and Security into General on 2026-12-04.
+  legal: 'general',
 };
+
+/**
+ * Old ids that name a part of the section they now land on: the anchor (a DOM
+ * id inside the section's pane) the panel scrolls to. `security` opened the
+ * page whose first part is now General's Sign-in.
+ */
+export const WORKSPACE_SETTINGS_SECTION_ANCHORS: Readonly<Record<string, string>> = {
+  settings: 'general-sign-in',
+  security: 'general-sign-in',
+  legal: 'general-compliance',
+};
+
+/** The anchor an old id names in its new section ({@link WORKSPACE_SETTINGS_SECTION_ANCHORS}), or null. */
+export function workspaceSettingsAnchor(raw: string | null | undefined): string | null {
+  const value = raw?.trim().toLowerCase();
+  if (!value) return null;
+  return Object.prototype.hasOwnProperty.call(WORKSPACE_SETTINGS_SECTION_ANCHORS, value)
+    ? WORKSPACE_SETTINGS_SECTION_ANCHORS[value]!
+    : null;
+}
 
 /** English labels (the en catalog uses the same words; a web test holds them equal). */
 export const WORKSPACE_SETTINGS_LABELS: Readonly<Record<WorkspaceSettingsSection, string>> = {
   general: 'General',
-  security: 'Security',
   branding: 'Branding',
   git: 'Git',
   sandbox: 'Sandbox',
@@ -78,11 +109,13 @@ export const WORKSPACE_SETTINGS_LABELS: Readonly<Record<WorkspaceSettingsSection
   drives: 'Drives',
   apps: 'Apps',
   triggers: 'Triggers',
+  events: 'Events',
   evals: 'Overview',
   'eval-datasets': 'Datasets',
   'eval-tasks': 'Tasks',
   'eval-jobs': 'Jobs',
   models: 'Models',
+  versions: 'Versions',
   repo: 'Repository',
   members: 'Members',
   groups: 'Groups',
@@ -97,7 +130,10 @@ export const WORKSPACE_SETTINGS_LABELS: Readonly<Record<WorkspaceSettingsSection
 /** English group labels, in panel order. */
 export const WORKSPACE_SETTINGS_GROUP_LABELS: Readonly<Record<WorkspaceSettingsGroup, string>> = {
   workspace: 'Workspace',
-  library: 'Library',
+  agents: 'Agents',
+  automation: 'Automation',
+  data: 'Data & access',
+  infrastructure: 'Infrastructure',
   evals: 'Evals',
   people: 'People',
   billing: 'Billing',

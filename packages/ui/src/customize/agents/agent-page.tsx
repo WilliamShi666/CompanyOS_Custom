@@ -51,6 +51,7 @@ import {
   type AgentConfigBlock,
   type AgentGrantSetV2,
   getProjectDetail,
+  isPrimaryAgent,
   listProjectResourceGrants,
   type ProjectConfigSummary,
   readProjectFile,
@@ -179,7 +180,7 @@ export function AgentPage({
   const configQuery = useAgentConfig(projectId, agentName);
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
-    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.sandboxes].map(
+    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
       (query) => ({ ...query, enabled: canWrite }),
     ),
   });
@@ -319,8 +320,7 @@ function blockFromScope(agent: Agent): AgentConfigBlock {
     behavior: {
       description: agent.description ?? undefined,
       model: agent.model ?? undefined,
-      mode: (agent.mode as 'primary' | 'subagent' | 'all' | null) ?? undefined,
-      hidden: agent.hidden,
+      ...(isPrimaryAgent(agent) ? { primary: true } : {}),
     },
   };
 }
@@ -400,24 +400,18 @@ function useOverviewFacts(
 
 /**
  * The breadcrumb's badges beside the name: only states worth flagging.
- * Default, Off, and how it starts when a person cannot start it alone.
+ * Default and Off.
  */
 function HeaderBadges({ agent, config, block }: { agent: Agent; config: ProjectConfigSummary; block: AgentConfigBlock }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPage = useI18nTranslations('agentEditor.page');
   const enabled = block.enabled !== false;
-  const mode = (block.behavior?.mode ?? agent.mode ?? 'primary').toLowerCase();
   const isDefault = config.default_agent === agent.name;
   return (
     <>
       {isDefault ? (
         <Badge variant="secondary" size="xs">
           {tPage('default')}
-        </Badge>
-      ) : null}
-      {mode === 'subagent' ? (
-        <Badge variant="muted" size="xs">
-          {t('startSubagent')}
         </Badge>
       ) : null}
       {!enabled ? (
@@ -544,6 +538,7 @@ function AgentActions({
   config,
   canWrite,
   share,
+  compact = false,
 }: {
   projectId: string;
   agent: Agent;
@@ -551,21 +546,16 @@ function AgentActions({
   canWrite: boolean;
   /** The Share dialog, owned by the page so the Overview can open it too. */
   share: ShareState;
+  /** The agent rail (`agent_rail`): its sidebar's New session starts a session, so Call and Start session are left out. */
+  compact?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const startSession = useNewProjectSession(projectId);
   const configure = useConfigureThread(projectId);
   const makeDefault = useDefaultAgent(projectId);
-  const [confirm, setConfirm] = useState<'edit' | 'delete' | null>(null);
   const isDefault = config.default_agent === agent.name;
-  const mode = agent.mode?.toLowerCase();
-  const startBlocked =
-    agent.enabled === false
-      ? t('startDisabled')
-      : mode === 'subagent'
-        ? t('startSubagentBlocked')
-        : null;
+  const startBlocked = agent.enabled === false ? t('startDisabled') : null;
   const startLabel = tI18nComplete.raw('textb1c52ee3677d');
   const start = (
     <>
@@ -594,8 +584,8 @@ function AgentActions({
     <>
       <AgentShareControl projectId={projectId} agentName={agent.name} open={share.open} onOpenChange={share.setOpen} />
       {/* A call starts its own session on this agent, so it is offered where Start session is. */}
-      {startBlocked ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
-      {startBlocked ? (
+      {startBlocked || compact ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
+      {compact ? null : startBlocked ? (
         <Hint label={startBlocked}>
           <span className="inline-flex">{start}</span>
         </Hint>
@@ -617,12 +607,21 @@ function AgentActions({
               <StarIcon className="size-4" />
               {isDefault ? tI18nComplete.raw('texte8cb80e5c5cb') : tI18nComplete.raw('texte8f43f910a4e')}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={configure.pending} onSelect={() => setConfirm('edit')}>
-              <AgentMark slug={MY_KORTIX_AGENT_NAME} />
+            {/* Both open the composer with the request to My Kortix, which proposes the change as a change request. */}
+            <DropdownMenuItem
+              disabled={configure.pending}
+              onSelect={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
+            >
+              {/* A 16px tile, the menu's icon slot (Star, Trash): the labels share one edge. The row names the agent, so no hint. */}
+              <AgentMark slug={MY_KORTIX_AGENT_NAME} tile={16} hint={false} />
               {t('askToEditAgent')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" disabled={configure.pending} onSelect={() => setConfirm('delete')}>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={configure.pending}
+              onSelect={() => configure.compose(t('deletePrompt', { name: agent.name, path: agent.path }))}
+            >
               <TrashIcon className="size-4" />
               {t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}
             </DropdownMenuItem>
@@ -630,30 +629,7 @@ function AgentActions({
         </DropdownMenu>
       ) : null}
 
-      {/* Both open a new chat with My Kortix, which proposes the change as a
-          change request. A new chat is a bigger step than a menu row, so ask. */}
-      <ConfirmDialog
-        open={confirm !== null}
-        onOpenChange={(open) => (open ? undefined : setConfirm(null))}
-        title={confirm === 'delete' ? t('deleteTitle', { name: agentDisplayName(agent.name, agent.title) }) : tI18nComplete.raw('text24ba36a8ec86')}
-        description={
-          confirm === 'delete'
-            ? t('deleteBody')
-            : tI18nComplete('text13324ae62b23', { value0: agent.name })
-        }
-        confirmLabel={tI18nComplete.raw('text0bce1a892dec')}
-        cancelLabel={tI18nComplete.raw('text19766ed6ccb2')}
-        confirmVariant={confirm === 'delete' ? 'destructive' : 'default'}
-        onConfirm={() => {
-          const kind = confirm;
-          setConfirm(null);
-          configure.start(
-            kind === 'delete'
-              ? t('deletePrompt', { name: agent.name, path: agent.path })
-              : editConfigPrompt('agent', agent.name, agent.path),
-          );
-        }}
-      />
+      {configure.composer}
     </>
   );
 }
@@ -793,6 +769,8 @@ function EditableAgentPage({
   useSaveShortcut(editor.isDirty, saveNow);
 
   const canManageMembers = useCanManageMembers(projectId);
+  // The agent rail (`agent_rail`): the workspace sidebar lists this page's rows on desktop.
+  const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
   const railGroups = useRailGroups(
     pathname,
     views,
@@ -829,6 +807,7 @@ function EditableAgentPage({
           <AgentTabBody>
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={draft}
@@ -850,7 +829,7 @@ function EditableAgentPage({
               editor={editor}
               sourcePath={sourcePath}
               showSpace={spacesOn}
-              onAskMyKortix={() => configure.start(editConfigPrompt('agent', agent.name, agent.path))}
+              onAskMyKortix={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
               focusInstructions={location.open === 'instructions'}
             />
           </AgentTabBody>
@@ -967,12 +946,14 @@ function EditableAgentPage({
     <LeaveGuardProvider value={leaveGuard.confirmLeave}>
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
         <AgentBreadcrumbHeader
+          bare={agentRailOn}
           listHref={capabilityTabHref(projectId, 'agent')}
           slug={agent.name}
           title={name}
           badges={<HeaderBadges agent={agent} config={config} block={draft} />}
           actions={
             <AgentActions
+              compact={agentRailOn}
               projectId={projectId}
               agent={agent}
               config={config}
@@ -981,7 +962,7 @@ function EditableAgentPage({
             />
           }
         />
-        <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} dirty={dirtyItems} />}>
+        <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} dirty={dirtyItems} desktop={!agentRailOn} />}>
           {body}
         </RailLayout>
         <SaveBar
@@ -1014,6 +995,7 @@ function EditableAgentPage({
             if (await onSave()) leaveGuard.leave();
           }}
         />
+        {configure.composer}
       </div>
     </LeaveGuardProvider>
   );
@@ -1060,6 +1042,7 @@ function ReadOnlyAgentPage({
   const facts = useOverviewFacts(projectId, agent.name, config, block);
   const spacesOn = useSpacesEnabled(projectId);
   const canManageMembers = useCanManageMembers(projectId);
+  const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;
   const railGroups = useRailGroups(pathname, READ_ONLY_VIEWS, facts, canManageMembers ? () => share.setOpen(true) : undefined);
   const name = agentDisplayName(agent.name, agent.title);
   // A reader has a page for Kortix permissions and Model only. Every other
@@ -1078,6 +1061,7 @@ function ReadOnlyAgentPage({
             {banner}
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={block}
@@ -1143,12 +1127,14 @@ function ReadOnlyAgentPage({
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">
       <AgentBreadcrumbHeader
+        bare={agentRailOn}
         listHref={capabilityTabHref(projectId, 'agent')}
         slug={agent.name}
         title={name}
         badges={<HeaderBadges agent={agent} config={config} block={block} />}
         actions={
           <AgentActions
+            compact={agentRailOn}
             projectId={projectId}
             agent={agent}
             config={config}
@@ -1157,7 +1143,7 @@ function ReadOnlyAgentPage({
           />
         }
       />
-      <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} />}>
+      <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} desktop={!agentRailOn} />}>
         {body}
       </RailLayout>
     </div>

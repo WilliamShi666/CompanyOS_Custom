@@ -7,6 +7,7 @@ import {
   type FolderGrant,
   type FolderSubject,
   folderAccess,
+  grantCounts,
   grantReaches,
   maxFolderAccess,
   pathWithinFolder,
@@ -28,7 +29,9 @@ export interface SearchReader {
  */
 export function personReader(grants: readonly FolderGrant[], subject: FolderSubject): SearchReader {
   const access = (path: string) => folderAccess(path, grants, subject);
-  const reached = grants.filter((g) => grantReaches(g, subject) && access(g.path) !== 'none').map((g) => g.path);
+  const reached = grants
+    .filter((g) => grantCounts(g, subject.projectFolderMade) && grantReaches(g, subject) && access(g.path) !== 'none')
+    .map((g) => g.path);
   const protectedRoots = new Set<string>(subject.privateChannelFolders ?? []);
   for (const g of grants) {
     const own = personalFolderOf(g.path);

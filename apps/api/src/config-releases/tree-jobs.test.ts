@@ -3,7 +3,7 @@
  * built for them (`__tests__/fixtures/test-tree-thread.ts`): a job that never
  * ends, a job that waits on a download, a thread that crashes.
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { ConfigArchiveTooLargeError } from './release-tree';
 import type { ReleaseTreeObjects } from './release-tree-git';
@@ -87,12 +87,53 @@ describe('tree threads', () => {
   });
 
   test('the time a job waits for a download the API process runs does not count against it; the wall bound does', async () => {
-    const slowDownload = { ensureObjects: async () => (await Bun.sleep(400), 42) };
-    expect(await start({ jobMillis: 200 }, slowDownload)('p', 'request', { text: 'x' })).toBe(42);
-    await jobs!.close();
-    await expect(start({ jobMillis: 200, wallMillis: 300 }, slowDownload)('p', 'request', { text: 'y' })).rejects.toBeInstanceOf(
-      TreeJobTimeoutError,
-    );
+    jest.useFakeTimers();
+    let now = 0;
+    const clock = spyOn(performance, 'now').mockImplementation(() => now);
+    const advance = (ms: number) => {
+      now += ms;
+      jest.advanceTimersByTime(ms);
+    };
+    const downloadStarted = Promise.withResolvers<void>();
+    const download = Promise.withResolvers<number>();
+    const slowDownload = {
+      ensureObjects: async () => {
+        downloadStarted.resolve();
+        return download.promise;
+      },
+    };
+    try {
+      // Freeze startup time, but keep the real worker and request/response protocol.
+      const result = start({ jobMillis: 200 }, slowDownload)('p', 'request', { text: 'x' });
+      await downloadStarted.promise;
+      advance(400);
+      download.resolve(42);
+      expect(await result).toBe(42);
+      await jobs!.close();
+
+      const wallDownloadStarted = Promise.withResolvers<void>();
+      const wallDownload = Promise.withResolvers<number>();
+      let settled = false;
+      const bounded = start(
+        { jobMillis: 200, wallMillis: 300 },
+        { ensureObjects: async () => (wallDownloadStarted.resolve(), wallDownload.promise) },
+      )('p', 'request', { text: 'y' });
+      const outcome = bounded.catch((error: unknown) => error);
+      void bounded.then(() => { settled = true; }, () => { settled = true; });
+      await wallDownloadStarted.promise;
+      advance(299);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      advance(1);
+      await Promise.resolve();
+      expect(settled).toBe(true);
+      expect(await outcome).toBeInstanceOf(TreeJobTimeoutError);
+      wallDownload.resolve(42);
+    } finally {
+      await jobs?.close();
+      clock.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   test('one job per project runs at a time; past the waiting bound a job answers busy; another project runs beside it', async () => {
@@ -117,15 +158,25 @@ describe('tree threads', () => {
     expect(order).toEqual(['a1', 'b', 'a2']);
   });
 
-  test('the timeout memo reads a bounded part of a job: a listing-sized argument costs its check no time', async () => {
+  // The check runs on every request of a project with a timed-out job. It is
+  // proven by the entries it reads, never by a clock: a wall-clock bound failed
+  // on a loaded CI runner (14 ms against 10).
+  test('the timeout memo reads a bounded part of a job: a listing-sized argument costs its check a few entry reads', async () => {
     const run = start({ jobMillis: 200 });
     const listing = Array.from({ length: 200_000 }, (_, at) => [`folder/${at}/file.ts`, '100644', at.toString(16).padStart(40, '0')]);
     await expect(run('p', 'spin', { listing })).rejects.toBeInstanceOf(TreeJobTimeoutError);
-    // The check runs on every request of a project with a timed-out job.
-    const started = performance.now();
-    const again = run('p', 'spin', { listing });
-    expect(performance.now() - started).toBeLessThan(10);
-    await expect(again).rejects.toBeInstanceOf(TreeJobTimeoutError);
+    // The same listing, each entry read counted. The memo answers before the
+    // job is sent to a thread, so the proxy is never cloned.
+    let reads = 0;
+    const counted = new Proxy(listing, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    await expect(run('p', 'spin', { listing: counted })).rejects.toBeInstanceOf(TreeJobTimeoutError);
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(32);
   });
 
   test('a job that waits past the wait bound answers busy', async () => {

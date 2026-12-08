@@ -4,15 +4,17 @@ import { useTranslations } from '@/i18n/use-translations';
 import { Button } from '@kortix/ui/button';
 import { infoToast } from '@kortix/ui/toast';
 import { X } from '@phosphor-icons/react';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  COARSE_POINTER_QUERY,
   INSTALL_DISMISSED_KEY,
   IOS_HINT_DISMISSED_KEY,
-  COARSE_POINTER_QUERY,
   STANDALONE_QUERY,
   dismiss,
   dismissed,
+  hidesInstallPrompts,
   isIosWithoutInstallPrompt,
   isStandalone,
   offersInstallCard,
@@ -48,6 +50,7 @@ export function PwaClient() {
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+  const quiet = hidesInstallPrompts(usePathname() ?? '');
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(() =>
     dismissed(window.localStorage, INSTALL_DISMISSED_KEY),
@@ -119,7 +122,10 @@ export function PwaClient() {
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
     const register = () => {
-      navigator.serviceWorker.register('/sw.js').then(watch).catch(() => undefined);
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then(watch)
+        .catch(() => undefined);
       // A signed-out surface is the one place the previous identity's cached
       // route HTML must not survive: the shell cache holds the server-rendered
       // session title of every route that user visited, and the sign-out reset
@@ -174,9 +180,17 @@ export function PwaClient() {
     setInstallEvent(null);
   };
 
+  // The scroll stories show neither card. The install event is still held
+  // above, so Chrome's own mini-infobar stays away there too.
+  if (quiet) return null;
+
   // Desktop keeps the browser's own Install entry in the address bar; the card
   // would cover app controls at the bottom-right.
-  if (installEvent && !installDismissed && offersInstallCard(window.matchMedia(COARSE_POINTER_QUERY).matches)) {
+  if (
+    installEvent &&
+    !installDismissed &&
+    offersInstallCard(window.matchMedia(COARSE_POINTER_QUERY).matches)
+  ) {
     return (
       <PwaCard
         t={t}
@@ -194,9 +208,7 @@ export function PwaClient() {
     return (
       <PwaCard
         t={t}
-        body={t.raw(
-          'autoComponentsPwaPwaClientJsxTextOnIphoneAndIpadTapShareThenAddToHomb51e7c3a',
-        )}
+        body={t.raw('autoComponentsPwaPwaClientJsxTextOnIphoneAndIpadTapShareThenAddToHomb51e7c3a')}
         onDismiss={dismissIosHint}
       />
     );

@@ -11,6 +11,11 @@ import {
   shouldDemoteReturnUrl,
 } from '@/lib/auth/return-url';
 import { clearAuthBounceCookie } from '@/lib/auth/sign-out-actions';
+import {
+  EMAIL_LINK_COOKIE,
+  EMAIL_LINK_COOKIE_MAX_AGE_SECONDS,
+  emailLinkRecipientHash,
+} from '@/lib/auth/email-link';
 import { resolveEmailLinkOrigin } from '@/lib/auth/email-link-origin';
 import {
   AUTH_EMAIL_COOLDOWN_SECONDS,
@@ -18,6 +23,7 @@ import {
   SIGNUPS_CLOSED_MESSAGE,
   SSO_REQUIRED_MESSAGE,
   authRateLimitCopy,
+  authWeakPasswordCopy,
   resolveEmailFlowMode,
 } from '@/lib/auth/unified-auth-flow';
 import { AUTH_BOUNCE_COOKIE, parseAuthBounceOwner } from '@kortix/ui/internal/lib/onboarding/landing-destination';
@@ -25,6 +31,7 @@ import { getServerPublicEnv } from '@/lib/public-env-server';
 import * as Sentry from '@sentry/nextjs';
 import { AuthApiError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
+import { toPublicSession } from '@/lib/auth/server-session';
 import { checkAccessEmail, submitAccessRequest } from '@kortix/sdk';
 import { getTranslations } from '@/i18n/get-translations';
 import type { UiTranslator } from '@/i18n/translator';
@@ -56,20 +63,26 @@ function timeoutAuthError(): AuthApiError {
 }
 
 /**
- * A GoTrue failure as the action result. Rate limits become human copy — a
- * raw Supabase string is infrastructure text a visitor cannot act on — and the
- * raw code stays in the server log only. Anything else keeps GoTrue's
- * message, the pre-existing behavior.
+ * A GoTrue failure as the action result. Rate limits and a refused new
+ * password become human copy — a raw Supabase string is infrastructure text a
+ * visitor cannot act on — and the raw code stays in the server log only.
+ * Anything else keeps GoTrue's message, the pre-existing behavior.
  */
 function authFailure(
-  error: { code?: string | null; message?: string | null },
+  error: { code?: string | null; message?: string | null; reasons?: readonly string[] | null },
   fallback: string,
   tI18nComplete: UiTranslator,
 ) {
-  const human = authRateLimitCopy(error, tI18nComplete);
-  if (human) console.warn('[auth] rate limited', error.code);
-  return { message: human || error.message || fallback };
+  const rateLimited = authRateLimitCopy(error, tI18nComplete);
+  if (rateLimited) console.warn('[auth] rate limited', error.code);
+  return { message: rateLimited || authWeakPasswordCopy(error, tI18nComplete) || error.message || fallback };
 }
+
+/**
+ * The shortest new password hosted Supabase accepts (`password_min_length`).
+ * Sign-in keeps the old 6: accounts created before 2026-12-05 may have one.
+ */
+const NEW_PASSWORD_MIN_LENGTH = 8;
 
 function normalizeTrustedOrigin(value?: string | null): string | null {
   if (!value) return null;
@@ -202,9 +215,32 @@ async function sentAuthEmailCooldown(email: string): Promise<number | null> {
   return left > 0 ? left : null;
 }
 
+/**
+ * Mark this browser as the one that asked for `email`'s auth email: its link
+ * then continues without a click here, and shows a button everywhere else (a
+ * mail scanner, another device). lib/auth/email-link.ts has the rule. An
+ * unwritable cookie store only costs that click.
+ */
+async function rememberEmailLinkRecipient(email: string): Promise<void> {
+  try {
+    (await cookies()).set({
+      name: EMAIL_LINK_COOKIE,
+      value: emailLinkRecipientHash(email),
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: EMAIL_LINK_COOKIE_MAX_AGE_SECONDS,
+    });
+  } catch {
+    console.warn('[auth] could not write the email link cookie');
+  }
+}
+
 /** Remember a send this visitor just made. An unwritable cookie store only
  * loses the skip: the cooldown stays enforced on the API's email routes. */
 async function markAuthEmailSent(email: string): Promise<void> {
+  await rememberEmailLinkRecipient(email);
   try {
     (await cookies()).set({
       name: AUTH_EMAIL_SENT_COOKIE,
@@ -455,6 +491,7 @@ export async function forgotPassword(_prevState: unknown, formData: FormData) {
     };
   }
 
+  await rememberEmailLinkRecipient(email);
   return {
     success: true,
     message: tI18nComplete.raw('text150bfa8e7f53'),
@@ -466,7 +503,7 @@ export async function resetPassword(prevState: any, formData: FormData) {
   const password = formData.get('password') as string;
   const confirmPassword = formData.get('confirmPassword') as string;
 
-  if (!password || password.length < 6) {
+  if (!password || password.length < NEW_PASSWORD_MIN_LENGTH) {
     return { message: tI18nComplete.raw('text2005290ddda9') };
   }
 
@@ -561,11 +598,12 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   redirectUrl.searchParams.set('auth_event', authEvent);
   redirectUrl.searchParams.set('auth_method', 'email');
 
+  // The session cookie is HttpOnly and set on this response; the browser gets
+  // only the public part (never the refresh token).
   return {
     success: true,
     redirectTo: `${redirectUrl.pathname}${redirectUrl.search}`,
-    accessToken: data.session?.access_token || null,
-    refreshToken: data.session?.refresh_token || null,
+    session: data.session ? toPublicSession(data.session, data.user) : null,
     mobileHandoffUrl: buildMobileSessionHandoffUrl({
       origin: trustedWebOrigin(origin),
       state: mobileState,
@@ -603,7 +641,7 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
   if (!email || !email.includes('@')) {
     return { message: tI18nComplete.raw('textb00f7e3ae5e8') };
   }
-  if (!password || password.length < 6) {
+  if (!password || password.length < NEW_PASSWORD_MIN_LENGTH) {
     return { message: tI18nComplete.raw('text2005290ddda9') };
   }
   if (password !== confirmPassword) {
@@ -653,7 +691,10 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
 
   const alreadyExists =
     !!emailRetryAfterSeconds ||
+    // GoTrue answers a refused password with 422 too (`weak_password`): that
+    // is a new account with a bad password, never an existing account.
     (signUpError &&
+      signUpError.code !== 'weak_password' &&
       (signUpError.message?.toLowerCase().includes('already registered') ||
         signUpError.message?.toLowerCase().includes('already exists') ||
         signUpError.status === 422));
@@ -724,11 +765,12 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
     : requestedReturnUrl;
   await clearAuthBounceCookie();
 
+  // The session cookie is HttpOnly and set on this response; the browser gets
+  // only the public part (never the refresh token).
   return {
     success: true,
     redirectTo,
-    accessToken: signInData.session?.access_token || null,
-    refreshToken: signInData.session?.refresh_token || null,
+    session: signInData.session ? toPublicSession(signInData.session, signInData.user) : null,
     mobileHandoffUrl: buildMobileSessionHandoffUrl({
       origin: trustedWebOrigin(origin),
       state: mobileState,

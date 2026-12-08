@@ -38,9 +38,22 @@
       <intent-filter android:autoVerify="true" data-generated="true">
         <action android:name="android.intent.action.VIEW"/>
         <data android:scheme="https" android:host="kortix.com" android:pathPrefix="/share"/>
+        <data android:scheme="https" android:host="kortix.com" android:pathPattern="/workspaces/.*/sessions/.*"/>
         <data android:scheme="https" android:host="www.kortix.com" android:pathPrefix="/share"/>
+        <data android:scheme="https" android:host="www.kortix.com" android:pathPattern="/workspaces/.*/sessions/.*"/>
         <data android:scheme="https" android:host="staging.kortix.com" android:pathPrefix="/share"/>
+        <data android:scheme="https" android:host="staging.kortix.com" android:pathPattern="/workspaces/.*/sessions/.*"/>
         <category android:name="android.intent.category.BROWSABLE"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <data android:mimeType="*/*"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.SEND_MULTIPLE"/>
+        <data android:mimeType="*/*"/>
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
     </activity>

@@ -181,9 +181,15 @@ describe('every account section has a palette row', () => {
     expect(VALID_TABS.length).toBeGreaterThan(0);
   });
 
+  // `members` has no account row: the one Members row (`proj-members`) opens
+  // the same section, /workspaces/<id>/admin/members.
+  const REACHED_BY_A_PROJECT_ROW: Record<string, string> = { members: 'proj-members' };
+
   for (const tab of VALID_TABS) {
     test(`?accountTab=${tab} is reachable`, () => {
-      expect({ tab, hasRow: paletteAccountTabs.has(tab) }).toEqual({ tab, hasRow: true });
+      const row = REACHED_BY_A_PROJECT_ROW[tab];
+      const hasRow = paletteAccountTabs.has(tab) || (!!row && paletteRows.some((item) => item.id === row));
+      expect({ tab, hasRow }).toEqual({ tab, hasRow: true });
     });
   }
 

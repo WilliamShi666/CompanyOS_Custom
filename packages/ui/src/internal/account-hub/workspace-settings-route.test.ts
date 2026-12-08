@@ -15,8 +15,8 @@ describe('workspaceSettingsHref — an old hub link opens a workspace section', 
   });
 
   test('every renamed tab lands on its workspace section, drill-downs kept', () => {
-    // The account Settings pane is Security now; Access merged into Members.
-    expect(workspaceSettingsHref('p1', hubTarget('a1', { tab: 'settings' }))).toBe('/workspaces/p1/admin/security');
+    // The account Settings pane is General now (Security moved into General, #13737); Access merged into Members.
+    expect(workspaceSettingsHref('p1', hubTarget('a1', { tab: 'settings' }))).toBe('/workspaces/p1/admin/general');
     expect(workspaceSettingsHref('p1', hubTarget('a1', { tab: 'tokens' }))).toBe('/workspaces/p1/admin/api-keys');
     expect(workspaceSettingsHref('p1', hubTarget('a1', { tab: 'billing' }))).toBe('/workspaces/p1/admin/plan');
     expect(workspaceSettingsHref('p1', hubTarget('a1', { tab: 'usage' }))).toBe('/workspaces/p1/admin/usage');

@@ -39,6 +39,8 @@ export function AutomationsPauseCard({ accountId }: { accountId: string }) {
       queryClient.invalidateQueries({ queryKey: accountAutomationsQueryKey(accountId) });
       // Every project's trigger listing (`qk.project.triggers`) carries the account switch.
       queryClient.invalidateQueries({ predicate: (query) => query.queryKey.at(-1) === 'triggers' });
+      // And every project's scheduling state (`useSchedulingState`), which the paused notice reads.
+      queryClient.invalidateQueries({ predicate: (query) => query.queryKey.at(-1) === 'scheduling-state' });
       setConfirmOpen(false);
     },
     onError: (err: Error) => errorToast(err.message || t('failedToast')),

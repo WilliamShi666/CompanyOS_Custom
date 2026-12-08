@@ -296,20 +296,24 @@ export function ConnectorTools({
       choice,
     });
 
+  const alwaysAsks = (path: string) => effective.find((e) => e.path === path)?.always_asks === true;
   // ── Bulk apply ──────────────────────────────────────────────────────────
   // One click that rewrites every row in a group is the one whose blast radius
   // is not visible from the control, so it goes through ConfirmDialog with the
   // exact count. Project-locked paths are excluded: writing a connector rule
-  // under a project rule changes nothing.
+  // under a project rule changes nothing. So are always-ask tools for Allow
+  // and Ask: only Block or Default changes what an agent meets there.
   const [bulk, setBulk] = useState<{ group: ToolGroup; choice: PolicyChoice } | null>(null);
-  const bulkPathsFor = (group: ToolGroup) => {
+  const bulkPathsFor = (group: ToolGroup, choice: PolicyChoice) => {
     const paths: string[] = [];
     for (const action of group.actions) {
-      if (!isLockedByProject(action.path, effective)) paths.push(action.path);
+      if (isLockedByProject(action.path, effective)) continue;
+      if ((choice === 'always_run' || choice === 'require_approval') && alwaysAsks(action.path)) continue;
+      paths.push(action.path);
     }
     return paths;
   };
-  const bulkPaths = bulk ? bulkPathsFor(bulk.group) : [];
+  const bulkPaths = bulk ? bulkPathsFor(bulk.group, bulk.choice) : [];
 
   if (!canWrite) {
     return (
@@ -330,9 +334,9 @@ export function ConnectorTools({
         ? t('toolsDecisionAsks')
         : t('toolsDecisionRuns');
   const inheritLabel = (path: string, choice: PolicyChoice, action: ConnectorAction) => {
-    const resolved = decisionWord(
-      inheritedAction(path, choice, effective, baseEffective, scope, fallback(action)),
-    );
+    const decided = inheritedAction(path, choice, effective, baseEffective, scope, fallback(action));
+    const resolved =
+      decided === 'require_approval' && alwaysAsks(path) ? t('toolsDecisionAlwaysAsks') : decisionWord(decided);
     return scope === 'set'
       ? t('toolsInheritAs', { action: resolved })
       : t('toolsDefaultAs', { action: resolved });
@@ -344,6 +348,7 @@ export function ConnectorTools({
     if (scope === 'set' && entry?.source !== 'risk_default' && entry?.source !== 'allow_all') {
       return t('toolsFromBase');
     }
+    if (entry?.source === 'always_ask') return t('toolsAlwaysAsks');
     if (entry?.source === 'connector') return t('toolsFromBase');
     if (sensitive) return t('toolsFromSensitive');
     return t('toolsFromDefault');
@@ -476,7 +481,7 @@ export function ConnectorTools({
                       size="sm"
                       variant="ghost"
                       className="shrink-0"
-                      disabled={frozen || busy || bulkPathsFor(group).length === 0}
+                      disabled={frozen || busy || bulkPathsFor(group, 'block').length === 0}
                     >
                       {tI18nComplete.raw('textd9d0b4384a58')}
                       <CaretDownIcon className="size-3.5 shrink-0" />
@@ -549,6 +554,7 @@ export function ConnectorTools({
                           onChange={(next) => setToolPolicy(action.path, next)}
                           disabled={frozen || busy}
                           lockedReason={locked ? t('toolsLockedByProject') : undefined}
+                          alwaysAsksReason={alwaysAsks(action.path) ? t('toolsAlwaysAsks') : undefined}
                           defaultLabel={inheritLabel(action.path, choice, action)}
                         />
                       </li>

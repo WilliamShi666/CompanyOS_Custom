@@ -37,6 +37,51 @@ export interface ChangeRequest {
   /** A closed request's replacement: the next request opened for the same
    *  branch, when the caller may read it. Absent on older servers. */
   superseded_by?: { cr_id: string; number: number } | null;
+  /** `'auto'` when the request merged by itself (the project flag
+   *  `change_request_automerge` and the agent's `project.config.automerge`).
+   *  Absent on a request a person merged, one another request's merge
+   *  carried, an open one, and older servers. */
+  merge_mode?: 'manual' | 'auto';
+  /** The outcome of auto-merge for a request an agent session opened from its
+   *  own branch: merged, or held open with the check that needs a person
+   *  (`code`, `reason`). Absent when auto-merge did not run (flag off, opened
+   *  outside a session) and on older servers. */
+  auto_merge?: {
+    /** `merged`: it merged by itself. `held`: it stays open; `code` and
+     *  `reason` say why. `checking`: a run is checking it now; `code` and
+     *  `reason` are null and `retryable` is absent. */
+    status: 'merged' | 'held' | 'checking';
+    /** A stable code, e.g. `CR_AUTOMERGE_NOT_PERMITTED` or
+     *  `CR_AUTOMERGE_FOREIGN_PUSH` (the branch moved outside the session's own
+     *  pushes through Kortix: a person decides). Null when merged. */
+    code: string | null;
+    reason: string | null;
+    agent: string | null;
+    /** The head commit a held request was checked at. Null when merged, and
+     *  when the hold came before any head was checked. */
+    head_commit_sha: string | null;
+    /** `held`: when that check ended. `merged`: stamped right before the
+     *  merge ran. `checking`: no check has ended yet, so it is the time of
+     *  this read, and it changes on every read. */
+    checked_at: string;
+    /** True on a transient hold: the next push to the branch checks it again.
+     *  False when it needs a person. Absent on older records. */
+    retryable?: boolean;
+  };
+  /** The commit that undid this request's merge on its base branch. The
+   *  request keeps `status: 'merged'`. Absent when it was not reverted, and
+   *  on older servers. */
+  revert?: {
+    commit_sha: string;
+    reverted_by: string;
+    reverted_at: string;
+  };
+  /** Only in the answer of `openChangeRequest`: `true` when an agent session
+   *  opened again while its request from the same branch into the same base
+   *  was open, and that request took the new title (HTTP 200, project flag
+   *  `change_request_lifecycle`). Absent when a new request was written, on
+   *  every other read, and on older servers. */
+  updated?: boolean;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -210,6 +255,43 @@ export async function mergeChangeRequest(
   return unwrap(
     await backendApi.post<ChangeRequestMergeResponse>(
       `/workspaces/${projectId}/change-requests/${crId}/merge`,
+      input ?? {},
+      { showErrors: false },
+    ),
+  );
+}
+
+export interface ChangeRequestRevertResponse {
+  /** The request, still `merged`, with its `revert` record. */
+  change_request: ChangeRequest;
+  revert: {
+    /** The new commit on the base branch that undoes the merge. */
+    commit_sha: string;
+    /** The merge commit it undoes. */
+    merge_commit_sha: string;
+    base_sha_before: string;
+    base_sha_after: string;
+  };
+  /** Other requests the same merge carried; the revert undid them too. */
+  also_reverted?: Array<{ cr_id: string; number: number }>;
+}
+
+/**
+ * Undo a merged change request: one new commit on its base branch whose tree
+ * removes exactly what the merge brought in. Later commits stay. The server
+ * runs the same checks as a merge; `allow_secrets` is the person's override
+ * of the secret scan, as on a merge. A request that is not merged, was
+ * already reverted, or conflicts with later commits answers 409 with a
+ * stable `code`.
+ */
+export async function revertChangeRequest(
+  projectId: string,
+  crId: string,
+  input?: { allow_secrets?: boolean },
+) {
+  return unwrap(
+    await backendApi.post<ChangeRequestRevertResponse>(
+      `/workspaces/${projectId}/change-requests/${crId}/revert`,
       input ?? {},
       { showErrors: false },
     ),

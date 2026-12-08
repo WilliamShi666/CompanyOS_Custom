@@ -440,3 +440,45 @@ export function addManifestImport(file: string, path: string): 'added' | 'presen
   writeManifest(file, doc.toString());
   return 'added';
 }
+
+/** True when the root manifest declares `environments.<name>` (an older `sandbox.templates` file counts: it reads as environments). */
+export function environmentExists(name: string, cwd?: string): boolean {
+  const environments = parseManifestText(readManifestText(cwd)).environments;
+  return Boolean(environments && typeof environments === 'object' && !Array.isArray(environments) && name in environments);
+}
+
+/**
+ * Create, change or delete `environments.<name>` in the root manifest, comments
+ * kept. An older `sandbox.templates` file is rewritten to `environments` first
+ * (the `environments` deprecation), so the edit lands on the current shape.
+ * `fields`: a value of `undefined` deletes that key; `null` for the whole
+ * argument deletes the environment. Returns what changed.
+ */
+export function editEnvironment(
+  name: string,
+  fields: Record<string, unknown> | null,
+  cwd?: string,
+): 'created' | 'updated' | 'removed' | 'absent' {
+  const file = manifestFile(cwd);
+  const doc = parseDocument(fixManifestText(readManifestText(cwd)).text);
+  const current = doc.getIn(['environments', name], true);
+  const exists = doc.hasIn(['environments', name]);
+  if (fields === null) {
+    if (!exists) return 'absent';
+    doc.deleteIn(['environments', name]);
+    writeManifest(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+    return 'removed';
+  }
+  if (!exists || !current || typeof current !== 'object' || !('set' in current)) {
+    const values = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+    if (!doc.has('environments')) doc.set('environments', doc.createNode({}));
+    doc.setIn(['environments', name], doc.createNode(values));
+  } else {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) doc.deleteIn(['environments', name, key]);
+      else doc.setIn(['environments', name, key], doc.createNode(value));
+    }
+  }
+  writeManifest(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+  return exists ? 'updated' : 'created';
+}

@@ -1,33 +1,33 @@
 'use client';
 
+import { SunDimIcon } from '@phosphor-icons/react';
 import { useParams } from 'next/navigation';
 
 import { useTranslations } from '@/i18n/use-translations';
-import { useFeatureFlag } from '@kortix/sdk/react';
-import { FeatureGateScreen } from '@kortix/ui/customize/shared/feature-gate-screen';
-import { CompanyMemoryPage } from '@kortix/ui/workspace';
+import { EmptyArt } from '@kortix/ui/empty-art';
+import { EmptyState } from '@kortix/ui/empty-state';
+import { CompanyMemoryPage, useWorkspaceMemory } from '@kortix/ui/workspace';
 
 /**
- * /workspaces/[id]/memory — the Company memory: what every agent in the project
- * knows. It exists only with the project's `chat` flag on: off, a
- * deep link shows only that the flag is off, and no memory loads.
+ * /workspaces/[id]/memory — the Workspace memory: what every agent in the
+ * project knows. Only `config_volume` serves its layer (`company`). Without
+ * it the page says so and loads nothing, whatever `chat` is: channels do not
+ * bring this layer back, so the page offers no flag to turn on.
  */
 export default function ProjectMemoryPage() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations('spaces.memory.company');
-  const tFlag = useTranslations('settings.featureFlags.flags.channels');
-  const channels = useFeatureFlag(id, 'chat');
+  const { page } = useWorkspaceMemory(id);
 
-  if (channels.isLoading) return null;
-  if (!channels.enabled) {
+  if (page === 'loading') return null;
+  if (page === 'unavailable') {
     return (
-      <div className="mx-auto w-full max-w-3xl p-4">
-        <FeatureGateScreen
-          featureKey="channels"
-          featureName={tFlag('name')}
-          description={t('gateDescription')}
-        />
-      </div>
+      <EmptyState
+        className="min-h-full"
+        media={<EmptyArt icon={SunDimIcon} />}
+        title={t('title')}
+        description={t('unavailable')}
+      />
     );
   }
   return <CompanyMemoryPage projectId={id} />;

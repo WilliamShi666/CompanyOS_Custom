@@ -17,18 +17,21 @@
 // the project runs there (platform/services/sandbox-region.ts
 // resolveSessionPlacement): a box mounts only a volume of its own region.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { logger } from '../lib/logger';
 import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
-import { SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
-import { groupFolderAccess } from '../shared/session-group-access';
+import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
+import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
-import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
-import { resolveSessionSandboxRegion } from '../platform/services/sandbox-region';
+import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
 import { SYSTEM_ACTOR, assignRole, revokeAssignment } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
 import { config } from '../config';
+import { runAfterCommit } from '../shared/after-commit';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { db, withDbTransaction } from '../shared/db';
 import { driveVolumeName, skippedDrivesMessage } from './access';
 import {
@@ -71,12 +74,30 @@ import {
   sandboxMountLimit,
   sandboxMountPaths,
   sandboxVolumeMounts,
+  unmountGuestMountsExcept,
   unmountInGuest,
   writeVolumeFile,
   type VolumeInfo,
 } from './volumes';
+import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
 import { isDriveSyncBox } from './sync';
+import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
+
+export { SESSION_REACH_LOCK } from './session-reach';
 import { moveFolderGrants } from './queries';
+import {
+  PROJECT_FOLDER_DIR,
+  PROJECT_FOLDER_MOUNT_PRIORITY,
+  PROJECT_FOLDER_UNMOUNTED_NOTE,
+  type ProjectDriveState,
+  type ProjectFolderRight,
+  driveStateOf,
+  personProjectFolderLevel,
+  projectDriveState,
+  projectFolderGrant,
+  projectFolderLive,
+  sessionProjectFolderLevel,
+} from './project-folder';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
 
@@ -230,7 +251,8 @@ export async function ensureProjectDrive(accountId: string, projectId: string): 
       name: PROJECT_DRIVE_NAME,
       platinumVolumeName: driveVolumeName(driveId),
       platinumVolumeId: storageBackend === 'object' ? `obj:${driveId}` : null,
-      platinumVolumeRegion: storageBackend === 'object' ? null : (resolveSessionSandboxRegion(project?.metadata ?? null) ?? null),
+      // An account with the EU data boundary keeps its Files in the home region (EU).
+      platinumVolumeRegion: storageBackend === 'object' ? null : ((await resolveProjectSandboxRegion(projectId, project?.metadata ?? null)) ?? null),
       storageBackend: storageBackend ?? 'platinum',
     })
     .onConflictDoNothing()
@@ -466,14 +488,22 @@ export async function driveSubjectFor(
   bound: string | null = null,
   /**
    * A person's own credential (browser login or PAT, no session binding,
-   * `isHumanCaller`): an admin then reaches people's own folders too. Never a
-   * session's or an agent's.
+   * `isHumanCaller`): with the account's oversight policy on, a workspace
+   * owner or admin then reaches people's own folders too. Never a session's
+   * or an agent's.
    */
   human = false,
   /** The agents the person may use (`filterAccessibleObjects`); absent: none. */
   usableAgents: () => Promise<readonly string[]> = async () => [],
+  /**
+   * The person's project rights the project folder follows (the request's own
+   * credential, `projectCapabilityAllowed`); absent: no person reaches it here.
+   * A session-bound credential reaches it at its session's mount level instead.
+   */
+  projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
 ): Promise<DriveCaller> {
-  const shared = await sharedDrivesOn(drive.projectId!);
+  const state = await projectDriveState(drive.projectId!);
+  const shared = state.sharedDrives;
   const [admin, groupIds, agents] = await Promise.all([
     may('write'),
     groupIdsOf(userId, drive.accountId),
@@ -497,6 +527,20 @@ export async function driveSubjectFor(
     if (!folder.startsWith(`${SESSION_GROUPS_DIR}/`)) continue;
     grants = [...grants, { path: folder, level: 'write', principalType: 'user', principalId: userId, source: 'system' }];
   }
+  // The project folder follows repository access the same way (`projectFolderGrantFor`).
+  // The admin rule stops there (`projectFolderMade`).
+  const projectFolder = await projectFolderGrantFor(drive, state, userId, bound, projectRights);
+  if (projectFolder) grants = [...grants, projectFolder];
+  const { projectFolderMade } = state;
+  // Using a Bot is the key to its folder (`/Bots/<bot_id>`: its files and memory), the
+  // same way: read for a Bot the person uses, write for one they configure. A
+  // session's own credential mounts its Bot's folder through `planSessionDrives`.
+  if (bound === null && drive.kind === 'project' && drive.projectId) {
+    const { botFolderGrantsFor } = await import('../projects/surface');
+    for (const bot of await botFolderGrantsFor(drive.projectId, drive.accountId, userId, admin)) {
+      grants = [...grants, { path: bot.path, level: bot.level, principalType: 'user', principalId: userId, source: 'system' }];
+    }
+  }
   const privateChannelFolders = folders.all;
   // A private channel's thread writes only its channel's folder (the twin of
   // `sessionMountCandidates`): its person's write elsewhere, admin included, is read here.
@@ -506,15 +550,45 @@ export async function driveSubjectFor(
       userId,
       grants: readOnlyOutside(grants, channelFolder),
       personalFolder,
-      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders },
+      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade },
     };
   }
+  // People's own folders are private by default, admins included. Only the
+  // account's owner-set "admins can open every session" policy opens them, to
+  // a workspace owner or admin as a person (`hasAccountSessionOversight`).
+  const adminPeople = admin && human && bound === null && (await hasAccountSessionOversight(userId, drive.accountId));
   return {
     userId,
     grants,
     personalFolder,
-    subject: { userId, groupIds, agentIds, admin, adminPeople: admin && human && bound === null, privateChannelFolders },
+    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade },
   };
+}
+
+/**
+ * The grant Kortix computes on the project folder for one caller while the
+ * folder is live (drives/project-folder.ts): a session-bound credential gets its
+ * session's mount level, never its person's rights; a person gets the level of
+ * their project rights (absent: none). `driveSubjectFor` and the artifact
+ * access check (artifacts/service.ts) share it.
+ */
+export async function projectFolderGrantFor(
+  drive: DriveRow,
+  state: ProjectDriveState,
+  userId: string,
+  bound: string | null,
+  projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
+): Promise<FolderGrant | null> {
+  if (!projectFolderLive(state)) return null;
+  const level = bound ? await boundProjectFolderLevel(drive, bound) : projectRights ? await personProjectFolderLevel(projectRights) : null;
+  return level ? projectFolderGrant(userId, level) : null;
+}
+
+/** A session-bound credential's level on the project folder: its session's mount level (`planSessionDrives`). */
+async function boundProjectFolderLevel(drive: DriveRow, sessionId: string): Promise<FolderLevel | null> {
+  const session = await sessionFacts(sessionId);
+  if (!session || session.projectId !== drive.projectId) return null;
+  return sessionProjectFolderLevel({ accountId: drive.accountId, projectId: drive.projectId, sessionId, session });
 }
 
 /** Every grant outside `channelFolder` at most `read`: what a private channel's thread may do with its person's access. */
@@ -682,12 +756,22 @@ export async function sessionSpaceFolder(projectId: string, sessionId: string, g
 /**
  * The session's space is filed in, with `session_groups` on: its own group, or
  * for a session another session started, its parent's (a child is never filed
- * itself). Null for no group or the flag off.
+ * itself). Null for no group, the flag off, or a session whose owner
+ * (`created_by`) no longer sees the group (`ownerSeesGroup`): a person removed
+ * from a private space keeps their sessions, but their boxes no longer mount
+ * its folder. Also null for a session of a private space that reaches people
+ * beyond its owner (`spaceFolderMountable`: shared with the project or named
+ * people). Read when the box's mounts are planned (`planSessionDrives`).
  */
 export async function sessionGroupOf(projectId: string, sessionId: string): Promise<{ groupId: string; name: string; description: string | null } | null> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return null;
   const rows = (await db.execute(sql`
-    SELECT g.group_id, g.name, g.description
+    SELECT g.group_id, g.name, g.description, g.visibility, g.created_by AS group_created_by,
+           s.created_by AS owner_id, s.account_id,
+           s.visibility::text AS session_visibility, p.visibility::text AS parent_visibility,
+           (s.created_by IS NOT NULL AND EXISTS (
+              SELECT 1 FROM kortix.project_session_group_members m WHERE m.group_id = g.group_id AND m.user_id = s.created_by
+           )) AS owner_is_member
       FROM kortix.project_sessions s
       LEFT JOIN kortix.project_sessions p
         ON p.project_id = s.project_id
@@ -697,9 +781,26 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
        AND g.group_id = coalesce(s.group_id, p.group_id)
      WHERE s.session_id = ${sessionId} AND s.project_id = ${projectId}
      LIMIT 1
-  `)) as unknown as Array<{ group_id: string; name: string; description: string | null }>;
+  `)) as unknown as Array<{
+    group_id: string;
+    name: string;
+    description: string | null;
+    visibility: string;
+    group_created_by: string | null;
+    owner_id: string | null;
+    account_id: string;
+    owner_is_member: boolean;
+    session_visibility: string | null;
+    parent_visibility: string | null;
+  }>;
   const row = rows[0];
   if (!row) return null;
+  const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
+  if (!spaceFolderMountable(audience)) return null;
+  const seen = await ownerSeesGroup({ visibility: row.visibility, createdBy: row.group_created_by }, row.owner_id, !!row.owner_is_member, () =>
+    hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+  );
+  if (!seen) return null;
   return { groupId: row.group_id, name: row.name, description: row.description };
 }
 
@@ -868,65 +969,120 @@ export class DriveMountError extends Error {
 }
 
 export interface SessionFacts {
+  projectId: string;
   createdBy: string | null;
   visibility: string;
   origin: string;
   agentName: string;
   metadata: unknown;
+  /** Another person reaches the session through the sessions that started it or a Space, or did once (`REACHED_BY_OTHERS`). Absent: no. */
+  reachedByOthers?: boolean;
+  /** When another person could first reach the session (`reached_by_others_at`, ./session-reach.ts). Set: never personal again. Absent: not marked. */
+  reachedByOthersAt?: Date | string | null;
 }
 
-async function sessionFacts(sessionId: string): Promise<SessionFacts | null> {
-  const [row] = await db
-    .select({
-      createdBy: projectSessions.createdBy,
-      visibility: projectSessions.visibility,
-      origin: projectSessions.origin,
-      agentName: projectSessions.agentName,
-      metadata: projectSessions.metadata,
-    })
-    .from(projectSessions)
-    .where(eq(projectSessions.sessionId, sessionId))
-    .limit(1);
-  return row ?? null;
+/** A session row aliased `s`, as {@link SessionFacts}. */
+const SESSION_FACT_COLUMNS = sql.raw(
+  `s.project_id as "projectId", s.created_by as "createdBy", s.visibility, s.origin, s.agent_name as "agentName", s.metadata, s.reached_by_others_at as "reachedByOthersAt"`,
+);
+
+/**
+ * The session's facts. `lock`: first one statement waits until no write that
+ * lets more people reach the session's project is open (its reach lock,
+ * `SESSION_REACH_LOCK`); the facts are read after it, in a new statement. One
+ * statement that waits and reads would not do: after a wait, Postgres reads
+ * the other tables (the Space, the starter) as they were before the wait. A
+ * mount pass that can add a person's folder to a box reads its session so,
+ * under the box's lease.
+ */
+async function sessionFacts(sessionId: string, lock = false): Promise<SessionFacts | null> {
+  if (lock) {
+    await db.execute(
+      sql`select pg_advisory_xact_lock_shared(${sessionReachLockKey(sql.raw('s.project_id::text'))}) from kortix.project_sessions s where s.session_id = ${sessionId}`,
+    );
+  }
+  const rows = (await db.execute(sql`
+    select ${SESSION_FACT_COLUMNS}, ${REACHED_BY_OTHERS} as "reachedByOthers"
+      from kortix.project_sessions s
+     where s.session_id = ${sessionId}
+     limit 1`)) as unknown as SessionFacts[];
+  return rows[0] ?? null;
 }
 
-const CHAT_SOURCES = new Set(['slack', 'teams']);
+/**
+ * Sources whose sessions are never one person's own: chat channels, the
+ * channels outside senders prompt (email, Telegram, Discord, phone: a session
+ * created from 2026-12 on also carries the reach mark from its insert,
+ * ./session-reach.ts `OUTSIDE_SENDER_SOURCES`), and a Bot's chat (`bot`, flag
+ * `kortix_bot`). A Bot chat is created by the Bot's
+ * owner and can be shared with more people at any time while its box runs;
+ * a box mounts its folders once, at boot, so the owner's folder never mounts
+ * in it, not even while only the owner is in the chat.
+ */
+const CHAT_SOURCES = new Set(['slack', 'teams', 'bot', ...OUTSIDE_SENDER_SOURCES]);
 
 /**
  * A session a person started for themselves: started by a user (not a
- * trigger, schedule, backend or chat channel), still private, and booted by
- * that same person. Only such a session mounts that person's folder and what
- * was shared with them.
+ * trigger, schedule, backend, chat channel or Bot chat), still private, never
+ * reached by another person (`reached_by_others_at`, ./session-reach.ts: once
+ * another person could reach it, its folders never come back), in no Space
+ * another person sees, started by no session that is not private, marked or
+ * in such a Space, up to the root (`REACHED_BY_OTHERS`), and booted by that
+ * same person. Only such a
+ * session mounts that person's folder and what was shared with them. A child a
+ * Bot session starts is never personal either (`botSessionFolder`, checked
+ * where the session's Bot is known: `planSessionDrives`, `sessionFilesScopeFor`,
+ * `isCallersPersonalSession`).
  */
 export function isPersonalSession(session: SessionFacts | null, bootingUserId: string | null): boolean {
   if (!session || !session.createdBy) return false;
   if (session.origin !== 'user' || session.visibility !== 'private') return false;
+  // Another person could reach it once: their turn may have left code and files in its box.
+  if (session.reachedByOthersAt) return false;
+  if (session.reachedByOthers) return false;
   const source = (session.metadata as Record<string, unknown> | null)?.source;
   if (typeof source === 'string' && CHAT_SOURCES.has(source)) return false;
   return session.createdBy === bootingUserId;
 }
 
 /**
- * Why a session token may not make this Files call, or null when it may. The
- * token acts as the person who started the session, with that person's folder
- * access, so only in that person's own private session: a shared, chat or
- * unattended session gets none of their folders (as `planSessionDrives` mounts
- * none), and a move or delete there could change who reaches a folder.
+ * How a session token reaches Files. `person`: in its person's own private
+ * session, as that person, with their folder access. `session`: in any other
+ * session (shared, chat, scheduled, triggered, or a turn another member
+ * prompted), exactly the folders the session mounts (`planSessionDrives` with
+ * no person), so an unattended run reaches what its agent was granted and
+ * never a person's folders. null: no such session.
  */
-export function sessionFilesRefusal(session: SessionFacts | null, tokenUserId: string | null): string | null {
-  if (!session?.createdBy || session.createdBy !== tokenUserId) return 'Only a session a person started can use Files';
-  if (!isPersonalSession(session, tokenUserId)) return 'Only your own private session can use Files';
-  return null;
+export function sessionFilesScope(session: SessionFacts | null, tokenUserId: string | null): 'person' | 'session' | null {
+  if (!session) return null;
+  return isPersonalSession(session, tokenUserId) ? 'person' : 'session';
 }
 
-/** {@link sessionFilesRefusal} for a session by id. */
-export async function sessionFilesRefusalFor(sessionId: string, tokenUserId: string | null): Promise<string | null> {
-  return sessionFilesRefusal(await sessionFacts(sessionId), tokenUserId);
+/** {@link sessionFilesScope} for a session by id, with the session's facts. */
+export async function sessionFilesScopeFor(
+  sessionId: string,
+  tokenUserId: string | null,
+): Promise<{ scope: 'person' | 'session'; session: SessionFacts } | null> {
+  const session = await sessionFacts(sessionId);
+  let scope = sessionFilesScope(session, tokenUserId);
+  if (scope === 'person' && (await isBotSession(session!.projectId, sessionId))) scope = 'session';
+  return scope && session ? { scope, session } : null;
 }
 
 /** Whether the session is the caller's own (its person's folder mounts in it). */
 export async function isCallersPersonalSession(sessionId: string, callerId: string | null): Promise<boolean> {
-  return isPersonalSession(await sessionFacts(sessionId), callerId);
+  const session = await sessionFacts(sessionId);
+  return isPersonalSession(session, callerId) && !(await isBotSession(session!.projectId, sessionId));
+}
+
+/** The Bot folder of a Bot session (its chat, or a child it started), or null. Loaded on use: the Bot module reaches this file through its own imports. */
+function botFolderOfSession(projectId: string, sessionId: string): Promise<string | null> {
+  return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId));
+}
+
+/** A session of a Bot (flag `kortix_bot`): never one person's own, whoever created it. */
+async function isBotSession(projectId: string, sessionId: string): Promise<boolean> {
+  return (await botFolderOfSession(projectId, sessionId)) !== null;
 }
 
 async function inAccount(userId: string, accountId: string): Promise<boolean> {
@@ -942,6 +1098,8 @@ export interface SessionFolderPlan {
   drive: DriveRow;
   mounts: PlannedFolderMount[];
   skipped: string[];
+  /** The import made the project folder (drives/project-folder.ts): its structure is fixed, whatever the session mounts. */
+  projectFolderMade: boolean;
 }
 
 /**
@@ -949,7 +1107,8 @@ export interface SessionFolderPlan {
  * (see {@link isPersonalSession}) its person's own folder read-write at
  * /drives/me, and with `shared_drives` on the shared Drives added to its
  * agent. Nothing through the project. Project admins get no folder by role here: a session sees only what
- * a grant gives it, so nobody's private folder lands in an admin's session.
+ * a grant gives it, so nobody's private folder lands in an admin's session. A Bot session (its chat or a
+ * child it started, flag `kortix_bot`) also mounts the Bot's folder `/Bots/<bot_id>` read-write at /drives/bot.
  */
 export async function planSessionDrives(input: {
   accountId: string;
@@ -958,11 +1117,15 @@ export async function planSessionDrives(input: {
   bootingUserId: string | null;
   agentName: string;
   slots?: number;
+  /** A mount pass that adds what the plan names to a running box: the session is read after its project's reach lock (`sessionFacts`). */
+  lock?: boolean;
 }): Promise<SessionFolderPlan> {
   const { accountId, projectId, sessionId, agentName } = input;
   const drive = await ensureProjectDrive(accountId, projectId);
-  const session = await sessionFacts(sessionId);
-  const personal = isPersonalSession(session, input.bootingUserId);
+  const session = await sessionFacts(sessionId, input.lock === true);
+  // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
+  const botFolder = await botFolderOfSession(projectId, sessionId);
+  const personal = !botFolder && isPersonalSession(session, input.bootingUserId);
   // Someone who left the account takes nothing of it into a session.
   const owner = personal && (await inAccount(session!.createdBy!, accountId)) ? session!.createdBy! : null;
   let grants = await listFolderGrants(drive);
@@ -971,8 +1134,9 @@ export async function planSessionDrives(input: {
     grants = await listFolderGrants(drive);
   }
   // `shared_drives` off: no folder mounts through the agent, only the person's own (and a private channel's).
-  const [agentId, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
-    sharedDrivesOn(projectId).then((on) => (on ? agentServiceAccountId(accountId, projectId, agentName) : null)),
+  // The one read of the project row answers both flags: with `config_volume` off it is the statement the plan always ran.
+  const [{ state, agentId }, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
+    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
@@ -982,15 +1146,21 @@ export async function planSessionDrives(input: {
   // A channel's folder wins over a space's: a session in both mounts the channel's.
   const spaceFolder = channelSpaceFolder ?? groupFolder;
   const own = owner ? personalFolderFor(grants, owner) : null;
+  // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
+  const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
+  const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
   // A private channel's folder mounts only in that channel's threads (and
   // their subagents, which inherit the channel), never through a member's grant.
   // With `chat` on, a public channel's or a DM's folder mounts in its threads
   // and their workers the same way (`spaceFolder`).
   // With `session_groups` on, a space's folder mounts in its sessions and
-  // their children the same way.
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, spaceFolder });
+  // their children the same way. With `kortix_bot` on, a Bot's folder mounts
+  // in its chat and the children it starts. Once the import made `/Project`,
+  // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
+  const { projectFolderMade } = state;
+  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, spaceFolder, projectFolder, botFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
-  return { drive, mounts: plan.mounts, skipped: plan.skipped };
+  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade };
 }
 
 const OPEN_TIMEOUT_MS = 8_000;
@@ -1105,24 +1275,79 @@ async function sessionSandboxRow(sessionId: string) {
   return row ?? null;
 }
 
-async function writeRecordedMounts(sandboxId: string, mounts: RecordedDriveMount[]): Promise<void> {
-  await db
+/**
+ * Writes keys of the box's metadata. Inside a pass of this box, only while the
+ * pass holds the box's lease: a pass whose lease another pass took over
+ * writes nothing and throws `MountLeaseLost`, so its plan never lands over the
+ * newer pass's record.
+ */
+async function writeBoxMetadata(sandboxId: string, keys: Record<string, unknown>): Promise<void> {
+  const lease = mountPassLease.getStore();
+  const fenced = lease?.sandboxId === sandboxId ? lease.leaseId : null;
+  const written = await db
     .update(sessionSandboxes)
     .set({
-      metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${JSON.stringify({ [DRIVE_MOUNTS_METADATA_KEY]: mounts })}::jsonb`,
+      metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${JSON.stringify(keys)}::jsonb`,
       updatedAt: new Date(),
     })
-    .where(eq(sessionSandboxes.sandboxId, sandboxId));
+    .where(and(eq(sessionSandboxes.sandboxId, sandboxId), fenced === null ? undefined : holdsMountLease(fenced)))
+    .returning({ sandboxId: sessionSandboxes.sandboxId });
+  if (fenced !== null && written.length === 0) throw new MountLeaseLost(sandboxId);
+}
+
+/**
+ * The box's mount record. `guestStale`: the box is not running and loses or
+ * lowers a folder now, so its guest may still hold the old mount after a
+ * resume from memory (`DRIVE_GUEST_STALE_KEY`).
+ */
+async function writeRecordedMounts(sandboxId: string, mounts: RecordedDriveMount[], opts: { guestStale?: boolean } = {}): Promise<void> {
+  await writeBoxMetadata(sandboxId, { [DRIVE_MOUNTS_METADATA_KEY]: mounts, ...(opts.guestStale ? { [DRIVE_GUEST_STALE_KEY]: crypto.randomUUID() } : {}) });
 }
 
 async function writeSkippedMounts(sandboxId: string, skipped: SkippedDrive[]): Promise<void> {
+  await writeBoxMetadata(sandboxId, { [DRIVE_SKIPPED_METADATA_KEY]: skipped });
+}
+
+
+/**
+ * Unmounts in the guest every mount point under `/drives` that Platinum does
+ * not list (`listed`: its mount paths now), then clears the box's mark when no
+ * later change set it again. After a resume from memory Platinum lists no
+ * folder, so every folder leaves the guest, and the box's pass attaches the
+ * ones it keeps again. Throws when the guest refuses.
+ */
+async function sweepStaleGuestMounts(box: { sandboxId: string; externalId: string }, listed: readonly string[], mark: string): Promise<void> {
+  await keepMountLease();
+  await unmountGuestMountsExcept(box.externalId, DRIVES_ROOT, listed);
   await db
     .update(sessionSandboxes)
-    .set({
-      metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${JSON.stringify({ [DRIVE_SKIPPED_METADATA_KEY]: skipped })}::jsonb`,
-      updatedAt: new Date(),
-    })
-    .where(eq(sessionSandboxes.sandboxId, sandboxId));
+    .set({ metadata: sql`${sessionSandboxes.metadata} - ${DRIVE_GUEST_STALE_KEY}::text` })
+    .where(and(eq(sessionSandboxes.sandboxId, box.sandboxId), sql`${sessionSandboxes.metadata} ->> ${DRIVE_GUEST_STALE_KEY}::text = ${mark}`));
+}
+
+/**
+ * A running box whose record lost or lowered a folder while it was stopped
+ * (`DRIVE_GUEST_STALE_KEY` in `metadata`, the box row as the caller read it):
+ * its guest loses every folder Platinum does not list. A stopped box's wake
+ * runs this before the box is marked active
+ * (projects/session-open/resume-stopped-sandbox.ts), and a turn before it
+ * reaches the box (`followPendingMountPass`). It only removes mounts, so it
+ * needs no mount lease: a folder a pass attaches meanwhile and the sweep
+ * removes stays in the record, the safe side, and the box's next pass attaches
+ * it again. Never throws: when the sweep fails, the mark stays, so no turn
+ * runs until a sweep lands, and the box's pass is queued now.
+ */
+export async function sweepStaleGuest(box: { sandboxId: string; externalId: string | null; provider: string; metadata: unknown }): Promise<void> {
+  const mark = guestStaleMark(box.metadata);
+  if (!mark || box.provider !== 'platinum' || !box.externalId) return;
+  try {
+    const listed = await sandboxMountPaths(box.externalId);
+    if (!listed) throw new Error('Platinum did not list the box mounts');
+    await sweepStaleGuestMounts({ sandboxId: box.sandboxId, externalId: box.externalId }, listed, mark);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: the guest of ${box.sandboxId} kept folders its record lost while it was stopped; no turn runs until its pass sweeps them:`, { error: err instanceof Error ? err.message : String(err) });
+    await queueMountPass(box.sandboxId, 'the guest kept folders its record lost while the box was stopped');
+  }
 }
 
 export interface SessionDriveView extends RecordedDriveMount {
@@ -1205,8 +1430,31 @@ async function liveSyncSandbox(sessionId: string) {
   return row;
 }
 
-const sameMount = (a: { subdir?: string; readOnly: boolean }, b: { subdir?: string; readOnly: boolean }) =>
-  (a.subdir ?? '/') === (b.subdir ?? '/') && a.readOnly === b.readOnly;
+const subdirOf = (subdir: string | undefined) => (subdir ?? '/').replace(/\/+$/, '') || '/';
+
+/**
+ * The same folder at the same access, reached the same way. Both sides are
+ * recorded mounts: a planned folder goes through `toRecorded` first (it names
+ * its folder `path`, a record `subdir`). The mount path is left out, because
+ * `placeNew` may number it; `role` and `viaPerson` count, because
+ * `widenSessionReach` reads them from the record.
+ */
+const sameMount = (a: RecordedDriveMount, b: RecordedDriveMount) =>
+  subdirOf(a.subdir) === subdirOf(b.subdir) &&
+  a.readOnly === b.readOnly &&
+  (a.role ?? 'drive') === (b.role ?? 'drive') &&
+  !!a.viaPerson === !!b.viaPerson;
+
+/** What a box holds of the drive against the plan: the held mounts it keeps or drops, and the planned folders it gains. */
+function compareMounts(drive: DriveRow, have: RecordedDriveMount[], plan: PlannedFolderMount[]) {
+  const wanted = plan.map((p) => ({ p, recorded: toRecorded(drive, p) }));
+  const stays = (h: RecordedDriveMount) => wanted.some((w) => sameMount(h, w.recorded));
+  return {
+    kept: have.filter(stays),
+    gone: have.filter((h) => !stays(h)),
+    fresh: wanted.filter((w) => !have.some((h) => sameMount(h, w.recorded))).map((w) => w.p),
+  };
+}
 
 /** Mount paths for the wanted mounts that are new, avoiding the ones kept. */
 function placeNew(drive: DriveRow, want: PlannedFolderMount[], kept: RecordedDriveMount[]): RecordedDriveMount[] {
@@ -1222,8 +1470,40 @@ function placeNew(drive: DriveRow, want: PlannedFolderMount[], kept: RecordedDri
 }
 
 /**
+ * A folder mount a synced box may hold (drives/sync.ts): no person's folder.
+ * A synced box keeps its own copy of each folder in its record, and its daemon
+ * keeps a copy with unsent changes aside when the folder leaves the record.
+ * Nothing confirms that copy left the box, so a person's folder (their own,
+ * or one shared with them: `isPersonalMount`) never goes into a synced box:
+ * the boot records none (platform/services/session-sandbox.ts), and a mount
+ * pass adds none the box does not hold already. A session that loses its
+ * person's folders (another person reaches it) then has nothing of theirs in
+ * the box.
+ */
+export function syncedBoxMayHold(m: RecordedDriveMount): boolean {
+  return !isPersonalMount(m);
+}
+
+/**
+ * A synced box records a person's folder that its session may no longer use
+ * (it recorded it before `syncedBoxMayHold`). The folder stays in the record,
+ * and the turn-time drop refuses every turn (`detachPersonalMounts`): only a
+ * new box is known not to hold the copy. The pass fails, so the box's
+ * revocation stays pending: the sync routes stop honoring the folder
+ * (`authorizedSyncMounts`) and the drive worker retries until the box stops.
+ */
+export class SyncedBoxKeepsPersonalFolder extends Error {
+  constructor(sessionId: string) {
+    super(`the synced box of session ${sessionId} records a person's folder that the session may no longer use; it stays refused until the box stops`);
+    this.name = 'SyncedBoxKeepsPersonalFolder';
+  }
+}
+
+/**
  * A synced box has nothing to attach: its record is what the box's daemon
  * syncs and what the sync routes authorize, so rewriting it is the change.
+ * It gains no person's folder (`syncedBoxMayHold`), and a person's folder it
+ * recorded before never leaves the record (`SyncedBoxKeepsPersonalFolder`).
  */
 async function applyDriveToSyncedSandbox(
   box: { sandboxId: string; externalId: string | null; provider: string; metadata: unknown },
@@ -1231,11 +1511,18 @@ async function applyDriveToSyncedSandbox(
 ): Promise<{ live: boolean; flushed?: boolean }> {
   const current = recordedDriveMounts(box.metadata);
   const slots = await driveSlotsFor({ externalId: null, metadata: box.metadata }, false);
-  const plan = await planSessionDrives({ ...input, slots });
+  const plan = await planSessionDrives({ ...input, slots, lock: true });
   const others = current.filter((m) => m.driveId !== plan.drive.driveId);
   const have = current.filter((m) => m.driveId === plan.drive.driveId);
-  const kept = have.filter((h) => plan.mounts.some((w) => sameMount(h, w)));
-  const added = placeNew(plan.drive, plan.mounts.filter((w) => !have.some((h) => sameMount(h, w))), [...others, ...kept]);
+  const { kept, gone, fresh } = compareMounts(plan.drive, have, plan.mounts);
+  const holds = (subdir: string | undefined) => have.some((h) => subdirOf(h.subdir) === subdirOf(subdir));
+  // A person's folder the box holds and the plan no longer names: it stays in
+  // the record, and the pass fails below.
+  const lost = gone.filter((m) => !syncedBoxMayHold(m) && !plan.mounts.some((p) => subdirOf(p.path) === subdirOf(m.subdir)));
+  // A person's folder enters no synced box. One the box already holds may
+  // change level (a share lowered to read-only lowers it here).
+  const entering = fresh.filter((p) => syncedBoxMayHold(toRecorded(plan.drive, p)) || holds(p.path));
+  const added = placeNew(plan.drive, entering, [...others, ...kept, ...lost]);
   // A writable folder leaving the box or turning read-only: push what the box
   // has not sent yet while the record still allows it. If the push does not
   // complete, the daemon keeps the copy aside rather than delete it.
@@ -1251,20 +1538,26 @@ async function applyDriveToSyncedSandbox(
       driveId: plan.drive.driveId,
     });
   }
-  await writeRecordedMounts(box.sandboxId, [...others, ...kept, ...added]);
+  await writeRecordedMounts(box.sandboxId, [...others, ...kept, ...lost, ...added]);
+  if (lost.length) throw new SyncedBoxKeepsPersonalFolder(input.sessionId);
   return { live: true, ...(flushed === undefined ? {} : { flushed }) };
 }
 
 /**
  * How many volume mounts a session's sandbox has for files: Platinum's
  * per-sandbox limit minus its volumes that are not files. A running sandbox
- * is asked; otherwise what its boot recorded.
+ * is asked, unless the caller already did (`held`: its mount paths, null when
+ * Platinum cannot say); otherwise what its boot recorded.
  */
-async function driveSlotsFor(box: { externalId: string | null; metadata: unknown } | null, live: boolean): Promise<number> {
+async function driveSlotsFor(
+  box: { externalId: string | null; metadata: unknown } | null,
+  live: boolean,
+  held?: string[] | null,
+): Promise<number> {
   const limit = await sandboxMountLimit();
   const recorded = Number((box?.metadata as Record<string, unknown> | null | undefined)?.[DRIVE_SLOTS_METADATA_KEY]);
   if (live && box?.externalId) {
-    const paths = await sandboxMountPaths(box.externalId);
+    const paths = held === undefined ? await sandboxMountPaths(box.externalId) : held;
     if (paths) {
       const drivePaths = new Set(recordedDriveMounts(box.metadata).map((m) => m.mountPath));
       return Math.max(0, limit - paths.filter((p) => !drivePaths.has(p)).length);
@@ -1272,8 +1565,6 @@ async function driveSlotsFor(box: { externalId: string | null; metadata: unknown
   }
   return Number.isFinite(recorded) && recorded >= 0 ? Math.min(recorded, limit) : limit;
 }
-
-const subdirOf = (subdir: string | undefined) => (subdir ?? '/').replace(/\/+$/, '') || '/';
 
 /**
  * Attach one folder at its path, resolving whatever already sits there rather
@@ -1285,7 +1576,7 @@ const subdirOf = (subdir: string | undefined) => (subdir ?? '/').replace(/\/+$/,
 async function attachDriveMount(externalId: string, m: RecordedDriveMount, volume: DriveVolume): Promise<void> {
   const input = { volume, readOnly: m.readOnly, subdir: m.subdir };
   try {
-    await attachSandboxVolume(externalId, m.mountPath, input);
+    await passAttach(externalId, m.mountPath, input);
     return;
   } catch (err) {
     if (!(err instanceof DriveStorageError) || err.code !== 'path_exists') throw err;
@@ -1296,19 +1587,21 @@ async function attachDriveMount(externalId: string, m: RecordedDriveMount, volum
   if (held && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
   if (held) {
     logger.warn(`[drives] ${externalId}: replacing the mount at ${m.mountPath} (${held.volume}:${held.subdir})`);
-    await detachSandboxVolume(externalId, m.mountPath);
+    await passDetach(externalId, m.mountPath);
   } else {
     if (!m.mountPath.startsWith(`${DRIVES_ROOT}/`)) throw new Error(`${m.mountPath} is in use in the sandbox`);
     logger.warn(`[drives] ${externalId}: unmounting a stale guest mount at ${m.mountPath}`);
-    await unmountInGuest(externalId, m.mountPath);
+    await passUnmountInGuest(externalId, m.mountPath);
   }
-  await attachSandboxVolume(externalId, m.mountPath, input);
+  await passAttach(externalId, m.mountPath, input);
 }
 
 /**
  * Bring the running sandbox's folder mounts in line with what the session may
- * use now: detach what it lost (or what changed access), attach what it gained.
- * A session that is not running needs nothing: its next sandbox mounts the plan.
+ * use now: detach what it lost (or what changed access), attach what it gained,
+ * and attach again a folder it keeps that Platinum no longer holds. A folder
+ * that did not change is left alone. A session that is not running needs
+ * nothing: its next sandbox mounts the plan.
  */
 async function applyDriveToRunningSandbox(input: {
   accountId: string;
@@ -1323,21 +1616,62 @@ async function applyDriveToRunningSandbox(input: {
   const box = await liveSandbox(input.sessionId);
   if (!box) return { live: false };
   const current = recordedDriveMounts(box.metadata);
-  const slots = await driveSlotsFor(box, true);
-  const plan = await planSessionDrives({ ...input, slots });
+  // One read of the box's mounts (null when Platinum cannot say): it sizes the
+  // plan and shows which recorded folders Platinum still holds.
+  const held = await sandboxMountPaths(box.externalId);
+  // The record lost or lowered a folder while the box was stopped: its guest
+  // may still hold the old mount. Every folder Platinum does not list leaves
+  // the guest first; the ones the plan keeps are attached again below (`lost`).
+  const stale = guestStaleMark(box.metadata);
+  if (stale) {
+    if (!held) throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
+    await sweepStaleGuestMounts(box, held, stale);
+  }
+  const slots = await driveSlotsFor(box, true, held);
+  const plan = await planSessionDrives({ ...input, slots, lock: true });
   const others = current.filter((m) => m.driveId !== plan.drive.driveId);
   const have = current.filter((m) => m.driveId === plan.drive.driveId);
-  const gone = have.filter((h) => !plan.mounts.some((w) => sameMount(h, w)));
-  const fresh = plan.mounts.filter((w) => !have.some((h) => sameMount(h, w)));
-  if (!gone.length && !fresh.length) return { live: true };
-  let kept = have.filter((h) => !gone.includes(h));
-  for (const m of gone) {
-    await detachSandboxVolume(box.externalId, m.mountPath);
-    kept = kept.filter((k) => k !== m);
-    await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
+  const { gone, fresh } = compareMounts(plan.drive, have, plan.mounts);
+  // A folder the plan keeps that Platinum's list leaves out (a VM resumed from
+  // memory, see `attachDriveMount`) is attached again at its path. It stays in
+  // the record whatever the attach answers: a recorded folder the box lacks is
+  // the safe side (its detach answers 404, which counts as done); a folder the
+  // box holds that the record lacks would outlive a revocation.
+  const lost = held ? have.filter((h) => !gone.includes(h) && !held.includes(h.mountPath)) : [];
+  // A folder Platinum holds that no record names: an attach that landed after
+  // its pass gave up on it (a timeout, a pass that lost its lease). It would
+  // outlive every revocation, so it leaves the box; a folder the plan keeps
+  // there is attached again below.
+  const orphans = held ? held.filter((path) => path.startsWith(`${DRIVES_ROOT}/`) && !current.some((m) => m.mountPath === path)) : [];
+  if (!gone.length && !fresh.length && !lost.length && !orphans.length) return { live: true };
+  for (const path of orphans) {
+    logger.warn(`[drives] ${box.externalId}: detaching ${path}, which Platinum holds and no record names`);
+    await passDetach(box.externalId, path);
   }
-  if (fresh.length) {
-    const placed = placeNew(plan.drive, fresh, [...others, ...kept]);
+  let kept = have.filter((h) => !gone.includes(h));
+  const placed = fresh.length || lost.length ? [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept])] : [];
+  // The record never holds less than the box, so a turn that reads it
+  // (`boxAboveLevelOfNow`) never runs on a box above it. A folder this pass
+  // takes out leaves the record only after its own detach (`leaving`). A
+  // folder it attaches enters the record before its attach, at its planned
+  // access (`entering`), unless a folder it takes out at that path grants as
+  // much: a lowering keeps the old access recorded until its detach lands, and
+  // a raise records read-write before it takes the read-only folder out. A
+  // folder whose attach does not land leaves the record at the end.
+  let leaving = [...gone];
+  let entering = placed.filter((m) => !kept.includes(m) && !gone.some((g) => g.mountPath === m.mountPath && (m.readOnly || !g.readOnly)));
+  const writeRecord = () =>
+    writeRecordedMounts(box.sandboxId, [...others, ...kept, ...leaving.filter((g) => !entering.some((m) => m.mountPath === g.mountPath)), ...entering]);
+  if (entering.length) await writeRecord();
+  for (const m of gone) {
+    await passDetach(box.externalId, m.mountPath);
+    // A folder Platinum does not list (or a list Platinum could not give) may
+    // still be in the guest (a resume from memory): it leaves the guest too.
+    if (!held?.includes(m.mountPath)) await passUnmountInGuest(box.externalId, m.mountPath);
+    leaving = leaving.filter((g) => g !== m);
+    await writeRecord();
+  }
+  if (placed.length) {
     // A box mounts only a volume of its own region, and none while a region
     // move copies it. A box that booted before the drive moved keeps running
     // without the new folders; its next box mounts them. Recorded, not
@@ -1362,6 +1696,8 @@ async function applyDriveToRunningSandbox(input: {
         try {
           await attachDriveMount(box.externalId, m, volume);
         } catch (err) {
+          // Another pass decides the box now: this one stops.
+          if (err instanceof MountLeaseLost) throw err;
           const code = err instanceof DriveStorageError ? err.code : undefined;
           const detail = err instanceof Error ? err.message.slice(0, 300) : undefined;
           if (code === 'sub_path_too_large') {
@@ -1393,8 +1729,11 @@ async function applyDriveToRunningSandbox(input: {
           refused.push({ driveId: m.driveId, name: m.subdir, reason: 'unavailable', detail });
           continue;
         }
+        // A lost folder is in the record already.
+        if (kept.includes(m)) continue;
         kept = [...kept, m];
-        await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
+        entering = entering.filter((e) => e !== m);
+        await writeRecord();
       }
       if (!elsewhere) {
         // Every folder was tried: it mounted, it is too large, or storage still refuses it.
@@ -1405,13 +1744,218 @@ async function applyDriveToRunningSandbox(input: {
         const next = [...settled, ...tooLarge, ...refused];
         if (next.length !== before.length || tooLarge.length || refused.length) await writeSkippedMounts(box.sandboxId, next);
       }
+      if (entering.length) {
+        entering = [];
+        await writeRecord();
+      }
       if (firstRefusal) throw firstRefusal;
+    }
+    // Not attached here (the box runs in another region, the drive moves, or the attach failed): out of the record.
+    if (entering.length) {
+      entering = [];
+      await writeRecord();
     }
   }
   // Awaited: the ownership pass inside makes a newly writable mount writable
   // for the agent by the time the caller hears back.
   await refreshDriveNotes(input.sessionId);
   return { live: true };
+}
+
+// ─── One mount pass at a time per box ──────────────────────────────────────
+//
+// A mount pass reads the box's recorded mounts and its session's level, then
+// changes the box over several provider round trips. Two passes that overlap
+// on one box can leave it holding what the older one planned: a raise that
+// lands after a lowering pass found nothing to change. So every pass of a box
+// (`enforceDriveMounts`, `reconcileSessionDrives`, the detach of
+// `widenSessionReach`, and the row write that ends a create, `recordBootedBox`) runs under the box's
+// lease, across every API process. The lease lives in the box
+// row, next to the record it guards: `metadata.driveMountsLease` holds an id
+// and an expiry in database milliseconds. A pass that finds it held waits for
+// it, then reads the box and the level of its own time. The holder renews it
+// while its pass runs; the lease of a holder that died frees the box after
+// `MOUNT_LEASE_TTL_MS`.
+//
+// An expiry alone does not show that its holder stopped: a holder whose
+// renewal stalled may still run. So the lease also fences the holder. Every
+// record write of a pass (`writeRecordedMounts`, `writeSkippedMounts`) lands
+// only while the pass holds the lease, and every provider call that changes
+// the box follows a renewal that finds it still held (`keepMountLease`). The
+// lease outlasts the longest such call, so a call that a pass started under
+// its lease ends before another pass can take the box over. A pass that finds
+// its lease taken stops (`MountLeaseLost`) and records the box as a pending
+// revocation, so a pass checks the box again.
+
+const MOUNT_LEASE_KEY = 'driveMountsLease';
+/** Longer than the longest provider call of a pass (an attach waits up to 45 s, `attachSandboxVolume`). */
+const MOUNT_LEASE_TTL_MS = 60_000;
+const MOUNT_LEASE_RENEW_MS = 5_000;
+/** A waiting pass asks again after this, doubling up to `MOUNT_LEASE_POLL_MAX_MS`. */
+const MOUNT_LEASE_POLL_MS = 20;
+const MOUNT_LEASE_POLL_MAX_MS = 250;
+
+/** True while a pass holds the lease in this box metadata: its expiry is ahead of the database clock. */
+const leaseLiveIn = (metadata: SQL) =>
+  sql<boolean>`(coalesce(case when jsonb_typeof(${metadata} -> ${MOUNT_LEASE_KEY}::text -> 'untilMs') = 'number' then (${metadata} -> ${MOUNT_LEASE_KEY}::text ->> 'untilMs')::numeric end, 0) > extract(epoch from now()) * 1000)`;
+/** True while a pass holds the box's lease. */
+const mountLeaseLive = leaseLiveIn(sql`${sessionSandboxes.metadata}`);
+/** The lease from the moment the statement writes it (`clock_timestamp`, not the transaction's start): a write that waited for a row lock still gets the whole lease. */
+const mountLeaseValue = (leaseId: string) =>
+  sql`jsonb_build_object(${MOUNT_LEASE_KEY}::text, jsonb_build_object('id', ${leaseId}::text, 'untilMs', floor(extract(epoch from clock_timestamp()) * 1000) + ${MOUNT_LEASE_TTL_MS}::int))`;
+const holdsMountLease = (leaseId: string) => sql`${sessionSandboxes.metadata} -> ${MOUNT_LEASE_KEY}::text ->> 'id' = ${leaseId}::text`;
+
+/** The pass that runs now and the box whose lease it holds: its record writes and provider calls are fenced by that lease. */
+const mountPassLease = new AsyncLocalStorage<{ sandboxId: string; leaseId: string }>();
+
+/** A pass found its box's lease taken over: another pass decides the box, and this one changes nothing more. */
+export class MountLeaseLost extends Error {
+  constructor(sandboxId: string) {
+    super(`the mount pass of ${sandboxId} lost the box's lease; another pass decides the box`);
+    this.name = 'MountLeaseLost';
+  }
+}
+
+/**
+ * Before a provider call that changes the box: the pass that runs now still
+ * holds its box's lease, renewed for `MOUNT_LEASE_TTL_MS` from now. Throws
+ * `MountLeaseLost` when another pass took it. Outside a pass: nothing.
+ */
+async function keepMountLease(): Promise<void> {
+  const lease = mountPassLease.getStore();
+  if (!lease) return;
+  const [held] = await db
+    .update(sessionSandboxes)
+    .set({ metadata: sql`${sessionSandboxes.metadata} || ${mountLeaseValue(lease.leaseId)}` })
+    .where(and(eq(sessionSandboxes.sandboxId, lease.sandboxId), holdsMountLease(lease.leaseId)))
+    .returning({ sandboxId: sessionSandboxes.sandboxId });
+  if (!held) throw new MountLeaseLost(lease.sandboxId);
+}
+
+/** A pass detaches a folder: only while it holds the box's lease (`keepMountLease`). A folder Platinum does not hold counts as detached (404). */
+async function passDetach(externalId: string, mountPath: string): Promise<void> {
+  await keepMountLease();
+  await detachSandboxVolume(externalId, mountPath);
+}
+
+/** A pass attaches a folder: only while it holds the box's lease (`keepMountLease`). */
+async function passAttach(externalId: string, mountPath: string, input: Parameters<typeof attachSandboxVolume>[2]): Promise<void> {
+  await keepMountLease();
+  await attachSandboxVolume(externalId, mountPath, input);
+}
+
+/** A pass unmounts a path in the guest: only while it holds the box's lease (`keepMountLease`). Nothing mounted there: nothing to do. */
+async function passUnmountInGuest(externalId: string, mountPath: string): Promise<void> {
+  await keepMountLease();
+  await unmountInGuest(externalId, mountPath);
+}
+
+/**
+ * The box as the pass that took its lease reads it. `pendingSince` is the box's
+ * pending revocation at that moment (its `not_before`, null for none): the
+ * pass clears only that request (`clearMountRevocation`).
+ */
+type LeasedBox = { provider: string; externalId: string | null; status: string; metadata: unknown; pendingSince: string | null };
+
+/**
+ * Takes the box's lease when no pass holds it: the box as it is now, `held`,
+ * or `gone` without a box row. `lapsedHolds`: a lease past its expiry still
+ * holds the box until its holder releases it or another pass takes it over.
+ */
+async function takeMountLease(sandboxId: string, leaseId: string, lapsedHolds = false): Promise<LeasedBox | 'held' | 'gone'> {
+  const [box] = await db
+    .update(sessionSandboxes)
+    .set({ metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${mountLeaseValue(leaseId)}` })
+    .where(and(
+      eq(sessionSandboxes.sandboxId, sandboxId),
+      lapsedHolds ? sql`not (coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) ? ${MOUNT_LEASE_KEY}::text)` : sql`not ${mountLeaseLive}`,
+    ))
+    .returning({
+      provider: sessionSandboxes.provider,
+      externalId: sessionSandboxes.externalId,
+      status: sessionSandboxes.status,
+      metadata: sessionSandboxes.metadata,
+      pendingSince: sql<string | null>`(select ${driveMountRevocations.notBefore}::text from ${driveMountRevocations} where ${driveMountRevocations.sandboxId} = ${qualifiedColumn(sessionSandboxes.sandboxId)})`,
+    });
+  if (box) return box;
+  const [row] = await db.select({ sandboxId: sessionSandboxes.sandboxId }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sandboxId)).limit(1);
+  return row ? 'held' : 'gone';
+}
+
+/**
+ * Runs `pass` as the box's only mount pass, with the box as it is once the
+ * lease is taken. Waits while another pass holds the lease, until `until`
+ * (epoch ms) when given: `late` when the lease is still held then, and `pass`
+ * does not run. False when the box row is gone: nothing is mounted there.
+ */
+async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>): Promise<boolean>;
+async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until: number | undefined, opts?: { lapsedHolds?: boolean }): Promise<boolean | 'late'>;
+async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until?: number, opts: { lapsedHolds?: boolean } = {}): Promise<boolean | 'late'> {
+  const leaseId = crypto.randomUUID();
+  let box: LeasedBox;
+  for (let wait = MOUNT_LEASE_POLL_MS; ; wait = Math.min(wait * 2, MOUNT_LEASE_POLL_MAX_MS)) {
+    const taken = await takeMountLease(sandboxId, leaseId, opts.lapsedHolds === true);
+    if (taken === 'gone') return false;
+    if (taken !== 'held') {
+      box = taken;
+      break;
+    }
+    const left = until === undefined ? wait : until - Date.now();
+    if (left <= 0) return 'late';
+    await Bun.sleep(Math.min(wait, left));
+  }
+  let running = true;
+  let renewal: ReturnType<typeof setTimeout> | undefined;
+  const renewLater = (): void => {
+    renewal = setTimeout(() => {
+      void db
+        .update(sessionSandboxes)
+        .set({ metadata: sql`${sessionSandboxes.metadata} || ${mountLeaseValue(leaseId)}` })
+        .where(and(eq(sessionSandboxes.sandboxId, sandboxId), holdsMountLease(leaseId)))
+        .catch((err) => logger.error(`[drives] renewing the mount lease of ${sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) }))
+        .finally(() => running && renewLater());
+    }, MOUNT_LEASE_RENEW_MS);
+    renewal.unref?.();
+  };
+  renewLater();
+  let lost = false;
+  try {
+    await mountPassLease.run({ sandboxId, leaseId }, () => pass(box));
+    return true;
+  } catch (err) {
+    if (err instanceof MountLeaseLost) lost = true;
+    throw err;
+  } finally {
+    running = false;
+    clearTimeout(renewal);
+    const released = await db
+      .update(sessionSandboxes)
+      .set({ metadata: sql`${sessionSandboxes.metadata} - ${MOUNT_LEASE_KEY}::text` })
+      .where(and(eq(sessionSandboxes.sandboxId, sandboxId), holdsMountLease(leaseId)))
+      .returning({ sandboxId: sessionSandboxes.sandboxId })
+      .catch((err) => {
+        logger.error(`[drives] releasing the mount lease of ${sandboxId} failed; it frees itself when it expires:`, { error: err instanceof Error ? err.message : String(err) });
+        return null;
+      });
+    // Another pass took the lease over while this one ran: what this pass did
+    // before it noticed may not be what that pass read. A pass checks the box
+    // again (the drive worker; the next turn's follow). A box that is gone has
+    // nothing mounted.
+    if (lost || released?.length === 0) await queueLostLeasePass(sandboxId);
+  }
+}
+
+/** A pass lost its box's lease: the box is recorded as a pending revocation due now, unless the box row is gone. Never throws. */
+async function queueLostLeasePass(sandboxId: string): Promise<void> {
+  logger.warn(`[drives] a mount pass of ${sandboxId} lost the box's lease to another pass; the box is checked again`);
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      select ${sessionSandboxes.sandboxId}, 'a mount pass lost the box''s lease', now() from ${sessionSandboxes} where ${sessionSandboxes.sandboxId} = ${sandboxId}
+      on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: queueing a check of ${sandboxId} after its pass lost the lease failed:`, { error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /**
@@ -1432,16 +1976,20 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
       .limit(1);
     if (!row || !sessionDriveMountEnabled()) return;
     const drive = await ensureProjectDrive(row.accountId, row.projectId);
-    await applyDriveToRunningSandbox({
-      accountId: row.accountId,
-      projectId: row.projectId,
-      sessionId,
-      bootingUserId: row.createdBy,
-      agentName: row.agentName,
-      driveId: drive.driveId,
-    });
     const box = await sessionSandboxRow(sessionId);
-    if (box) await clearMountRevocation(box.sandboxId);
+    if (box) {
+      await withMountLease(box.sandboxId, async (leased) => {
+        await applyDriveToRunningSandbox({
+          accountId: row.accountId,
+          projectId: row.projectId,
+          sessionId,
+          bootingUserId: row.createdBy,
+          agentName: row.agentName,
+          driveId: drive.driveId,
+        });
+        await clearMountRevocation(box.sandboxId, leased.pendingSince);
+      });
+    }
     await refreshDriveNotes(sessionId);
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -1457,8 +2005,479 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
   }
 }
 
+/**
+ * A session's stored repository access changed (projects/lib/session-repository-access.ts,
+ * at each point that decides it again), its tokens' agent grant was
+ * rewritten (projects/lib/session-token-grant.ts `remintSessionAgentGrant`), or
+ * its tokens act as another person from this turn on
+ * (projects/lib/on-behalf-of.ts `bindSessionTurnIdentity`); the last two wait
+ * for this. While the project folder is live, the session's box
+ * gains, loses or re-levels it now, running or stopped, after any pass that
+ * holds the box's mount lease, waiting at most `PROMPT_FOLLOW_BUDGET_MS`
+ * (`followWithinBudget`). A box whose record holds `/Project` at the level of
+ * now, with no pass running and no pending revocation, is left alone: the
+ * level is read, and no provider call goes out. With the flag off,
+ * one read of the project row and nothing else. A box that is not brought in
+ * line is recorded for the drive worker to retry (`enforceDriveMounts`); only
+ * a failed read of the project row or the box row throws, and each caller
+ * catches it.
+ */
+export async function followRepositoryAccess(sessionId: string, projectId: string): Promise<void> {
+  if (!projectFolderLive(await projectDriveState(projectId))) return;
+  // One box row per session (`session_sandboxes.session_id` is unique); none yet: its create plans the mounts.
+  const [box] = await db
+    .select({
+      sandboxId: sessionSandboxes.sandboxId,
+      accountId: projectSessions.accountId,
+      metadata: sessionSandboxes.metadata,
+      passRunning: mountLeaseLive,
+      pending: sql<boolean>`exists (select 1 from ${driveMountRevocations} where ${driveMountRevocations.sandboxId} = ${qualifiedColumn(sessionSandboxes.sandboxId)})`,
+    })
+    .from(sessionSandboxes)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+    .where(eq(sessionSandboxes.sessionId, sessionId))
+    .limit(1);
+  if (!box) return;
+  if (!box.passRunning && !box.pending && (await projectFolderInLine({ ...box, sessionId, projectId }))) return;
+  await followWithinBudget(box.sandboxId);
+}
+
+/**
+ * Does the box's record hold `/Project` as a pass would leave it now: absent
+ * at no level, read-only at `read`, read-write at `write`? A box with no
+ * mount record (a create that has not written its row, a box from before the
+ * record) or a level that cannot be read is not in line: its pass runs.
+ */
+async function projectFolderInLine(box: { sessionId: string; accountId: string; projectId: string; metadata: unknown }): Promise<boolean> {
+  if (!Array.isArray((box.metadata as Record<string, unknown> | null)?.[DRIVE_MOUNTS_METADATA_KEY])) return false;
+  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
+  try {
+    const session = await sessionFacts(box.sessionId);
+    if (!session) return false;
+    const level = await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session });
+    return level === null ? !held : !!held && held.readOnly === (level === 'read');
+  } catch (err) {
+    logger.warn(`[drives] the project folder level of session ${box.sessionId} could not be read; its box runs a mount pass:`, { error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
+/**
+ * An IAM change that can take a right away (a role, a custom role, a group, a
+ * session credential, the super-admin bit) can lower the level of
+ * `/Project` for the sessions it reaches (`sessionProjectFolderLevel`): every
+ * box in `scope` that holds the folder above its session's level today is
+ * brought in line now, running or stopped. Only a box that holds it can lose
+ * it, so a scope where none does costs this one read. A box whose level did
+ * not drop is left alone. A box that a pass changes at this moment (its mount
+ * lease is held) is brought in line after that pass: the pass planned from a
+ * level read before this change, and its record is not the box yet (a raise
+ * takes the folder out of the record before it attaches it again). The caller
+ * runs this after its write and its IAM cache bust, and waits for it:
+ * `enforceDriveMounts` answers once each box is in line or recorded as a
+ * pending revocation, which the API fences and the drive worker retries.
+ * Inside a SCIM write's transaction it runs after the
+ * commit, outside the transaction and the directory lock, and the SCIM answer
+ * still waits for it (shared/after-commit.ts). Never throws.
+ */
+export async function followAccessChange(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
+  await runAfterCommit(() => followAccessChangeNow(scope));
+}
+
+/**
+ * A new box was planned from its session when its create began, and its row
+ * records the mounts (`booted`) only when the create ends: at its activation,
+ * or at its stop when the session stopped during the create. A change in
+ * between finds no record, so it leaves the box alone. That row write runs
+ * through this: `write` writes the row with the mounts the box keeps
+ * (`kept`), and the result is what `write` answered.
+ * - A box that mounted its person's folders (`/drives/me`, shares with that
+ *   person) is written as a pass under its mount lease, after that pass reads
+ *   whether the session is still that person's own, after the project's reach
+ *   lock. A write that lets more people reach the session (its sharing, its
+ *   Space: `widenSessionReach`) holds that lock until it commits and looks at
+ *   the box first: the read waits for such a write, and a write that comes
+ *   later finds this pass or its record. A session that is no longer its person's own loses those
+ *   folders before the write: on Platinum through the provider, elsewhere by
+ *   leaving them out of the record (a synced box receives only recorded
+ *   folders). A folder that does not detach keeps the row from being
+ *   written: this throws a `DriveMountError`, and the create fails and
+ *   removes the box, so no box goes live or stays stopped with it. When the
+ *   box row is gone (the session was deleted), `write` runs without the lease
+ *   and finds no row.
+ * - Once written, a box that mounted `/Project` follows the level of now,
+ *   lower only (`followAccessChange`). A lowering after the write finds the
+ *   record itself.
+ * With neither in `booted`, nothing is read.
+ */
+export async function recordBootedBox<T>(
+  sessionId: string,
+  box: { provider: string; externalId: string },
+  booted: readonly RecordedDriveMount[],
+  write: (kept: readonly RecordedDriveMount[]) => Promise<T | null>,
+): Promise<T | null> {
+  const personal = booted.filter(isPersonalMount);
+  let kept = booted;
+  let written: T | null = null;
+  // A created box's row has `sandbox_id` = `session_id` (session-sandbox.ts `createOrClaimSessionSandboxRow`).
+  const leased =
+    personal.length > 0 &&
+    (await withMountLease(sessionId, async () => {
+      const session = await sessionFacts(sessionId, true);
+      if (!isPersonalSession(session, session?.createdBy ?? null)) kept = await withoutPersonalFolders(sessionId, box, booted, personal);
+      written = await write(kept);
+    }));
+  if (!leased) written = await write(booted);
+  if (written !== null && kept.some((m) => m.subdir === PROJECT_FOLDER_DIR)) await followAccessChange({ sessionId });
+  return written;
+}
+
+/** A new box's mounts without its person's folders: on Platinum they leave the box first. Throws when one does not. */
+async function withoutPersonalFolders(
+  sessionId: string,
+  box: { provider: string; externalId: string },
+  booted: readonly RecordedDriveMount[],
+  personal: readonly RecordedDriveMount[],
+): Promise<RecordedDriveMount[]> {
+  if (box.provider === 'platinum') {
+    try {
+      for (const m of personal) await passDetach(box.externalId, m.mountPath);
+    } catch (err) {
+      if (err instanceof MountLeaseLost) throw err;
+      logger.error(`[drives] the personal folders of shared session ${sessionId} did not leave its new box; the box does not start:`, { error: err instanceof Error ? err.message : String(err) });
+      throw new DriveMountError('This session was shared while it started, and its owner’s personal folders could not be removed from its new sandbox, so it did not start. Try again in a moment.', []);
+    }
+  }
+  return booted.filter((m) => !personal.includes(m));
+}
+
+async function followAccessChangeNow(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
+  const where =
+    'sessionId' in scope
+      ? eq(projectSessions.sessionId, scope.sessionId)
+      : 'projectId' in scope
+        ? eq(projectSessions.projectId, scope.projectId)
+        : eq(projectSessions.accountId, scope.accountId);
+  let rows: ProjectFolderBox[];
+  try {
+    rows = await db
+      .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId, accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata, passRunning: mountLeaseLive })
+      .from(sessionSandboxes)
+      .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+      .where(and(where, or(sql`${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY} @> ${JSON.stringify([{ subdir: PROJECT_FOLDER_DIR }])}::jsonb`, mountLeaseLive)));
+  } catch (err) {
+    logger.error('[drives] REVOCATION: finding the boxes that hold the project folder failed:', { error: err instanceof Error ? err.message : String(err) });
+    return;
+  }
+  const lowered: string[] = [];
+  const queue = [...rows];
+  await Promise.all(
+    Array.from({ length: Math.min(ENFORCE_CONCURRENCY, queue.length) }, async () => {
+      for (let row = queue.shift(); row; row = queue.shift()) if (await projectFolderLowered(row)) lowered.push(row.sandboxId);
+    }),
+  );
+  if (!lowered.length) return;
+  // Recorded before the passes run: until a box's pass lands, its record still
+  // shows the old level. So the sync routes fence the box at once
+  // (`authorizedSyncMounts`), and a pass that never ends leaves the box to the
+  // drive worker. Each pass clears the request it found when it lands.
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      select ${sessionSandboxes.sandboxId}, 'project folder: an access change lowers it', now() from ${sessionSandboxes} where ${inArray(sessionSandboxes.sandboxId, lowered)}
+      on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error('[drives] REVOCATION: recording the boxes an access change lowers failed; their passes run now:', { error: err instanceof Error ? err.message : String(err) });
+  }
+  await enforceDriveMounts({ sandboxIds: lowered });
+}
+
+type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown; passRunning: boolean };
+
+/**
+ * Does the box hold `/Project` above its session's level today: the plan
+ * would drop it or make it read-only? A level that cannot be read counts as
+ * dropped, so the box is brought in line or recorded as pending. A box that
+ * a pass changes now counts too: its record is not the box yet.
+ */
+async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
+  if (box.passRunning) return true;
+  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
+  if (!held) return false;
+  try {
+    const session = await sessionFacts(box.sessionId);
+    const level =
+      session && projectFolderLive(await projectDriveState(box.projectId))
+        ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session })
+        : null;
+    return level === null || (level === 'read' && !held.readOnly);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: the project folder level of session ${box.sessionId} could not be read; bringing its box in line:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+}
+
+/**
+ * The project's default branch moved: a session whose change landed on the
+ * old one without a person may no longer write `/Project`
+ * (`sessionProjectFolderLevel`, rule 1). Every box of the project that holds
+ * the folder writable, or that a pass changes now (its mount lease is held:
+ * the pass read the level before the move, and its record is not the box
+ * yet), is recorded as a pending revocation, in one statement: the sync
+ * routes fence it at once (`authorizedSyncMounts`), and the drive worker
+ * brings it in line (`retryMountRevocations`), a batch per tick. The request
+ * is new for any pass that runs now, so that pass does not clear it
+ * (`clearMountRevocation`). So the settings write waits on one statement,
+ * never on a re-plan of the project's boxes. A box that holds the folder
+ * read-only keeps it: rule 2 does not read the default branch. Never throws.
+ */
+export async function queueProjectFolderRecheck(projectId: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      select ${sessionSandboxes.sandboxId}, 'project folder: the default branch moved', now()
+        from ${sessionSandboxes}
+        join ${projectSessions} on ${projectSessions.sessionId} = ${sessionSandboxes.sessionId}
+       where ${projectSessions.projectId} = ${projectId}
+         and (${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY}::text @> ${JSON.stringify([{ subdir: PROJECT_FOLDER_DIR, readOnly: false }])}::jsonb
+              or ${mountLeaseLive})
+      on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: queueing the boxes of project ${projectId} after its default branch moved failed:`, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 /** How long a sharing change waits for running sessions before it answers. */
 const ENFORCE_ANSWER_BUDGET_MS = 10_000;
+
+/**
+ * How long a prompt or a gateway call waits for its session's box to follow
+ * (`followWithinBudget`): the sharing change's budget. A pass that holds the
+ * box's lease can run for 45 s (an attach), and a lease whose holder died
+ * blocks for `MOUNT_LEASE_TTL_MS` (60 s); the prompt never waits that long.
+ */
+let promptFollowBudgetMs = ENFORCE_ANSWER_BUDGET_MS;
+
+/** False: the prompt's own deadline timer never fires (a test of a timer that fires late). */
+let promptFollowTimer = true;
+
+/** Tests set a budget of a few ms, and can turn the deadline timer off; null sets both back. */
+export function setPromptFollowBudgetForTests(ms: number | null, opts: { timer?: boolean } = {}): void {
+  promptFollowBudgetMs = ms ?? ENFORCE_ANSWER_BUDGET_MS;
+  promptFollowTimer = ms === null || opts.timer !== false;
+}
+
+/** The deadline (epoch ms) that every follow in one prompt's preparation shares (`withinPromptFollowBudget`), and whether a follow logged it. */
+type PromptFollowDeadline = { until: number; logged: boolean };
+const promptFollowDeadline = new AsyncLocalStorage<PromptFollowDeadline>();
+
+/**
+ * Runs a prompt's preparation (the turn bind, the grant re-mint, the pending
+ * mount pass) under one follow budget: the follows inside wait at most
+ * `promptFollowBudgetMs` together, not each.
+ */
+export function withinPromptFollowBudget<T>(run: () => Promise<T>): Promise<T> {
+  return promptFollowDeadline.run({ until: Date.now() + promptFollowBudgetMs, logged: false }, run);
+}
+
+/**
+ * The box's mount pass, for a caller on the prompt or the gateway path
+ * (`followRepositoryAccess`, `followPendingMountPass`): it waits until the
+ * prompt's deadline (`withinPromptFollowBudget`; outside one,
+ * `promptFollowBudgetMs` from now), for another pass's lease and for its own
+ * pass. At the deadline it stops waiting: the box is recorded as a pending
+ * revocation due now (`queueMountPass`), fenced at the sync routes, and the
+ * drive worker finishes the pass. A pass of its own that runs past the
+ * deadline goes on and settles the box when it ends; the request recorded at
+ * the deadline is newer than the one that pass read, so it stays for the
+ * drive worker too. Logs once per deadline. Never throws. The drive worker's
+ * own passes keep waiting with no deadline.
+ */
+async function followWithinBudget(sandboxId: string): Promise<void> {
+  const deadline = promptFollowDeadline.getStore() ?? { until: Date.now() + promptFollowBudgetMs, logged: false };
+  const { until } = deadline;
+  const left = until - Date.now();
+  let outcome: 'done' | 'late' = 'late';
+  if (left > 0) {
+    const run = enforceDriveMounts({ sandboxIds: [sandboxId] }, { until });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'late'>((resolve) => {
+      if (promptFollowTimer) timer = setTimeout(() => resolve('late'), left);
+    });
+    outcome = await Promise.race([run.then(() => 'done' as const), timeout]);
+    clearTimeout(timer);
+  }
+  // At the deadline: this pass did not end, or it found another pass's lease held (`enforceDriveMounts` answers then).
+  const late = outcome === 'late' || Date.now() >= until;
+  if (late) await queueMountPass(sandboxId, 'a prompt went on before its mount pass ended');
+  // The first follow of this prompt that reaches the deadline logs it.
+  if (late && !deadline.logged) {
+    deadline.logged = true;
+    logger.warn(`[drives] the mount pass of ${sandboxId} did not end within the prompt's budget; the prompt goes on, and the drive worker brings the box in line`);
+  }
+}
+
+/**
+ * Records the box as a pending revocation due now, or makes its pending one
+ * due now: fenced at the sync routes at once, and brought in line by the next
+ * drive worker tick. The request is new for any pass that runs now, so that
+ * pass does not clear it (`clearMountRevocation`). Never throws.
+ */
+async function queueMountPass(sandboxId: string, why: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      values (${sandboxId}, ${why}, now())
+      on conflict (sandbox_id) do update set not_before = now(), last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: queueing the mount pass of ${sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * A refused turn queues its box's mount pass (`dropPersonalFoldersOfReachedSession`):
+ * due now when none is pending. A pending pass keeps its due time: the turn
+ * is retried (the client, the delivery queue), and each retry must not undo
+ * the backoff the drive worker set after a failed pass. Never throws.
+ */
+async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      select b.sandbox_id, ${why}, now() from kortix.session_sandboxes b where b.session_id = ${sessionId}
+      on conflict (sandbox_id) do update set last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: queueing the mount pass of session ${sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * Before a turn reaches the session's box: a box whose guest may keep a folder
+ * its record lost while it was stopped (`DRIVE_GUEST_STALE_KEY`) sweeps its
+ * guest (`sweepStaleGuest`). A box with a pending revocation (a default-branch
+ * move, `queueProjectFolderRecheck`; an access change whose pass runs now,
+ * `followAccessChangeNow`; a pass that failed, did not end or lost its lease)
+ * runs its mount pass, within `promptFollowBudgetMs` (`followWithinBudget`).
+ * A turn below write waits for a pass that holds the box (it may raise the box
+ * on a plan made before the level dropped) and is refused while one still
+ * does. Then the turn is refused while the box holds more than the session
+ * may use now (`boxAboveLevelOfNow`): the level is read at every turn of a box
+ * whose record holds `/Project`. The record never holds less than the box (a
+ * pass records a folder before its attach and drops one after its detach). A
+ * box with none of these and no `/Project` costs one read. A failed read lets
+ * the turn go on, and the drive worker retries the box.
+ */
+export async function followPendingMountPass(sessionId: string): Promise<void> {
+  let box = await turnBox(sessionId).catch((err) => {
+    logger.error(`[drives] the box of session ${sessionId} could not be read before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  });
+  if (!box) return;
+  const stale = !!guestStaleMark(box.metadata);
+  if (stale || box.pending) {
+    if (stale) await sweepStaleGuest(box);
+    if (box.pending) {
+      try {
+        await followWithinBudget(box.sandboxId);
+      } catch (err) {
+        logger.error(`[drives] the pending mount pass of session ${sessionId} did not run before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    // The sweep or the pass changed the box: the decision reads it as they left it.
+    box = await turnBox(sessionId);
+    if (!box) return;
+  }
+  // A pass on its way may raise the box past the level of now: it planned
+  // before a change lowered the level. A turn below write waits for it, within
+  // the budget (the follow runs a pass at the level of now after it), and is
+  // refused while a pass still holds the box.
+  if (box.passRunning && (await belowWriteNow(sessionId, box))) {
+    try {
+      await followWithinBudget(box.sandboxId);
+    } catch (err) {
+      logger.error(`[drives] the mount pass of session ${sessionId} did not end before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+    }
+    box = await turnBox(sessionId);
+    if (!box) return;
+    if (box.passRunning) throw new ProjectFolderStayed(sessionId);
+  }
+  if (await boxAboveLevelOfNow(sessionId, box)) throw new ProjectFolderStayed(sessionId);
+}
+
+/**
+ * Is the session's `/Project` level of now below write: read, none, or a
+ * level that cannot be read? A project whose folder is not live mounts no
+ * `/Project`, so no pass can raise it there.
+ */
+async function belowWriteNow(sessionId: string, box: { accountId: string; projectId: string }): Promise<boolean> {
+  if (!projectFolderLive(await projectDriveState(box.projectId))) return false;
+  try {
+    const session = await sessionFacts(sessionId);
+    const level = session ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId, session }) : null;
+    return level !== 'write';
+  } catch (err) {
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn waits for the box's pass:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+}
+
+/** The session's box for its turn: one read of the box row by its unique session, its session and its pending revocation. */
+async function turnBox(sessionId: string) {
+  const [box] = await db
+    .select({
+      sandboxId: sessionSandboxes.sandboxId,
+      provider: sessionSandboxes.provider,
+      externalId: sessionSandboxes.externalId,
+      accountId: projectSessions.accountId,
+      projectId: projectSessions.projectId,
+      metadata: sessionSandboxes.metadata,
+      pending: sql<boolean>`exists (select 1 from ${driveMountRevocations} where ${driveMountRevocations.sandboxId} = ${qualifiedColumn(sessionSandboxes.sandboxId)})`,
+      passRunning: mountLeaseLive,
+    })
+    .from(sessionSandboxes)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+    .where(eq(sessionSandboxes.sessionId, sessionId))
+    .limit(1);
+  return box ?? null;
+}
+
+/**
+ * A box still holds more than its session may use now after the turn's
+ * follow budget: `/Project` above its session's level of now (read-write
+ * where the level is read, or at all where it is none), or a folder its
+ * record lost while it was stopped. The turn is refused. The proxy answers
+ * 502; the client retries the turn, and the drive worker brings the box in
+ * line.
+ */
+export class ProjectFolderStayed extends Error {
+  constructor(sessionId: string) {
+    super(`the box of session ${sessionId} still holds a folder above the level of this turn; the turn waits for the box's mount pass`);
+    this.name = 'ProjectFolderStayed';
+  }
+}
+
+/**
+ * Does the box hold more than its session may use now? Its guest may keep a
+ * folder its record lost while it was stopped (`DRIVE_GUEST_STALE_KEY`), or
+ * its record holds `/Project` above the session's level of now. A record is
+ * written when a pass lands, so a pass still on its way reads as the old
+ * level. With the project folder not live, any `/Project` is above. A level
+ * that cannot be read counts as above: the turn is refused, not run.
+ */
+async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; projectId: string; metadata: unknown }): Promise<boolean> {
+  if (guestStaleMark(box.metadata)) return true;
+  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
+  if (!held) return false;
+  if (!projectFolderLive(await projectDriveState(box.projectId))) return true;
+  try {
+    const session = await sessionFacts(sessionId);
+    const level = session ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId, session }) : null;
+    return level === null || (level === 'read' && !held.readOnly);
+  } catch (err) {
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn is refused:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+}
 
 /**
  * Running sessions of the project pick up a sharing change at once, and
@@ -1501,8 +2520,11 @@ export function renderDriveNotes(
   conflicts: Array<{ mountPath: string; path: string }>,
   skippedMessage?: string | null,
   spaceLines: readonly string[] = [],
-  /** A private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder. */
-  opts: { privateChannel?: boolean } = {},
+  /**
+   * `privateChannel`: a private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder.
+   * `projectFolderUnmounted`: the project folder is live (drives/project-folder.ts) and this session does not mount it.
+   */
+  opts: { privateChannel?: boolean; projectFolderUnmounted?: boolean } = {},
 ): string {
   // A shared volume is live: no merge, so no conflict copy. Mounts of one session are all of the project's one drive.
   const live = mounts.some((m) => m.live);
@@ -1518,10 +2540,25 @@ export function renderDriveNotes(
     '| --- | --- | --- |',
     ...mounts.map(
       (m) =>
-        `| ${m.mountPath} | ${m.subdir}${m.role === 'me' ? ' (the user’s own folder, their desktop)' : ' (a shared Drive: everyone who may use this agent sees it)'} | ${m.readOnly ? 'read-only' : 'read-write'} |`,
+        `| ${m.mountPath} | ${m.subdir}${
+          m.role === 'me'
+            ? ' (the user’s own folder, their desktop)'
+            : m.subdir === PROJECT_FOLDER_DIR
+              ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
+              : ' (a shared Drive: everyone who may use this agent sees it)'
+        } | ${m.readOnly ? 'read-only' : 'read-write'} |`,
     ),
     '',
   ];
+  const project = mounts.find((m) => m.subdir === PROJECT_FOLDER_DIR);
+  if (project) {
+    lines.push(
+      `${project.mountPath} is the workspace’s project folder: the workspace’s memory in ${PROJECT_FOLDER_MEMORY_DIR}/, app sources in ${PROJECT_FOLDER_APPS_DIR}/<name>/, and the workspace’s other files.`,
+      '',
+    );
+  } else if (opts.projectFolderUnmounted) {
+    lines.push(PROJECT_FOLDER_UNMOUNTED_NOTE, '');
+  }
   const me = mounts.find((m) => m.role === 'me');
   if (me && opts.privateChannel) {
     lines.push(
@@ -1529,7 +2566,7 @@ export function renderDriveNotes(
       '',
     );
   } else if (me) {
-    const shared = mounts.find((m) => m.role !== 'me');
+    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR);
     lines.push(
       `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
       `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
@@ -1590,7 +2627,22 @@ export async function sessionDriveNotes(sessionId: string): Promise<{ mounts: Se
   const { message: skippedMessage } = await readSkippedSessionDrives(sessionId);
   const space = await sessionNotesSpace(sessionId);
   const privateChannel = space?.kind === 'channel' && space.visibility === 'private';
-  return { mounts, text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel }) };
+  const projectFolderUnmounted = !mounts.some((m) => m.subdir === PROJECT_FOLDER_DIR) && (await projectFolderLiveFor(sessionId));
+  return {
+    mounts,
+    text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel, projectFolderUnmounted }),
+  };
+}
+
+/** The session's project folder is live (`projectFolderLive`): one read of its project row, asked only for a session that does not mount it. */
+async function projectFolderLiveFor(sessionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ metadata: projectsView.metadata })
+    .from(projectSessions)
+    .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  return !!row && projectFolderLive(driveStateOf(row.metadata));
 }
 
 /** The channel or DM a session is a thread of (a channel with its newest pinned links), with `chat` on; else null. */
@@ -1696,7 +2748,11 @@ const ENFORCE_CONCURRENCY = 4;
  */
 export async function enforceDriveMounts(
   scope: { driveIds: string[] } | { accountId: string } | { projectId: string } | { sandboxIds: string[] },
-  opts: { progress?: EnforceProgress } = {},
+  opts: {
+    progress?: EnforceProgress;
+    /** Epoch ms: a box whose lease another pass still holds then is recorded as pending (`queueMountPass`), not waited for. */
+    until?: number;
+  } = {},
 ): Promise<{ sessions: number; failed: number }> {
   let rows: Array<{
     sandboxId: string;
@@ -1760,27 +2816,48 @@ export async function enforceDriveMounts(
   }
   if (opts.progress) opts.progress.total = rows.length;
   let failed = 0;
-  // A row is either brought in line (its pending revocation, if any, cleared)
-  // or recorded as pending: fenced at the API and retried by the drive worker.
+  // A row is either brought in line (the pending revocation its pass found, if
+  // any, cleared) or recorded as pending: fenced at the API and retried by the
+  // drive worker. Both happen under the box's mount lease, from the box as the
+  // lease reads it, so the newest pass decides the box and its revocation.
+  // Each row counts its own failures: the rows run side by side.
   const one = async (row: (typeof rows)[number]): Promise<void> => {
-    const before = failed;
+    let rowFailures = 0;
+    const settle = (seen?: string | null) =>
+      (rowFailures > 0 ? recordMountRevocation(row.sandboxId, 'mounts not brought in line') : clearMountRevocation(row.sandboxId, seen)).catch((err) =>
+        logger.error(`[drives] REVOCATION: recording the state of ${row.sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) }),
+      );
     try {
-      await bringInLine(row);
+      const leased = await withMountLease(
+        row.sandboxId,
+        async (box) => {
+          try {
+            rowFailures += await bringInLine({ ...row, ...box });
+          } catch (err) {
+            rowFailures++;
+            logger.error(`[drives] REVOCATION: session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+          }
+          await settle(box.pendingSince);
+        },
+        opts.until,
+      );
+      // Another pass still holds the box at the deadline: the caller records it for the drive worker and logs it.
+      if (leased === 'late') rowFailures++;
     } catch (err) {
-      failed++;
-      logger.error(`[drives] REVOCATION: session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+      // The lease could not be read or taken: the box is not known to be in line.
+      rowFailures++;
+      logger.error(`[drives] REVOCATION: the mount lease of session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+      await settle();
     }
-    const rowFailed = failed > before;
+    failed += rowFailures;
     if (opts.progress) {
       opts.progress.done++;
-      if (rowFailed) opts.progress.failed++;
+      if (rowFailures > 0) opts.progress.failed++;
     }
-    await (rowFailed ? recordMountRevocation(row.sandboxId, 'mounts not brought in line') : clearMountRevocation(row.sandboxId)).catch(
-      (err) => logger.error(`[drives] REVOCATION: recording the state of ${row.sandboxId} failed:`, { error: err instanceof Error ? err.message : String(err) }),
-    );
   };
-  const bringInLine = async (row: (typeof rows)[number]): Promise<void> => {
-    if (!sessionDriveMountEnabled()) return;
+  /** Brings one box in line; answers how many of its changes failed. */
+  const bringInLine = async (row: (typeof rows)[number]): Promise<number> => {
+    if (!sessionDriveMountEnabled()) return 0;
     const base = {
       accountId: row.accountId,
       projectId: row.projectId,
@@ -1795,30 +2872,35 @@ export async function enforceDriveMounts(
       try {
         await applyDriveToRunningSandbox({ ...base, driveId: drive.driveId });
       } catch (err) {
-        failed++;
         logger.error(`[drives] REVOCATION: folders could not be brought in line in running session ${row.sessionId}; retried by the drive worker:`, { error: err instanceof Error ? err.message : String(err) });
+        return 1;
       }
-      return;
+      return 0;
     }
     const mounts = recordedDriveMounts(row.metadata);
-    if (!mounts.length) return;
+    if (!mounts.length) return 0;
     const plan = await planSessionDrives({ ...base, slots: await driveSlotsFor(row, false) });
+    let failures = 0;
     let kept = mounts;
     for (const m of mounts) {
       const still = plan.mounts.some((w) => (w.path === m.subdir) && (m.readOnly || !w.readOnly));
       if (still) continue;
       if (row.provider === 'platinum' && row.externalId) {
         try {
-          await detachSandboxVolume(row.externalId, m.mountPath);
+          await passDetach(row.externalId, m.mountPath);
         } catch (err) {
-          failed++;
+          if (err instanceof MountLeaseLost) throw err;
+          failures++;
           logger.error(`[drives] REVOCATION: ending mount ${m.mountPath} of stopped session ${row.sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
           continue;
         }
       }
       kept = kept.filter((k) => k !== m);
     }
-    if (kept.length !== mounts.length) await writeRecordedMounts(row.sandboxId, kept);
+    // A Platinum box that resumes from memory keeps the mounts its guest had:
+    // the folder it lost here leaves its guest at its wake (`sweepGuestMountsAtWake`).
+    if (kept.length !== mounts.length) await writeRecordedMounts(row.sandboxId, kept, { guestStale: row.provider === 'platinum' });
+    return failures;
   };
   const queue = [...rows];
   await Promise.all(
@@ -1863,8 +2945,19 @@ export async function queueDriveAttach(sandboxId: string, why: string): Promise<
   await recordMountRevocation(sandboxId, `attach: ${why}`);
 }
 
-async function clearMountRevocation(sandboxId: string): Promise<void> {
-  await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, sandboxId));
+/**
+ * The box is in line: its pending revocation goes. A pass names the request
+ * its lease found (`seen`: the revocation's `not_before`, null for none) and
+ * clears that request only. A request recorded or renewed after the pass took
+ * the lease (a default-branch move, an attach refused at boot) came after the
+ * pass read the level, so it stays for the drive worker. Without `seen`
+ * (a box that is gone), the row goes.
+ */
+async function clearMountRevocation(sandboxId: string, seen?: string | null): Promise<void> {
+  if (seen === null) return;
+  await db
+    .delete(driveMountRevocations)
+    .where(and(eq(driveMountRevocations.sandboxId, sandboxId), seen === undefined ? undefined : sql`${driveMountRevocations.notBefore} = ${seen}::timestamptz`));
 }
 
 /** True while this sandbox has a revocation that has not reached its mounts. */
@@ -1941,29 +3034,264 @@ export async function authorizedSyncMounts(row: {
   return out;
 }
 
+/** A folder that reached the box through its session's person: their own folder, or a share with them. */
+function isPersonalMount(m: RecordedDriveMount): boolean {
+  return m.role === 'me' || !!m.viaPerson;
+}
+
 /**
- * Before a private session is shared: take every folder that reached it
- * through its person (their own folder, shares with them) out of the running
- * sandbox. False when one is still attached, so the caller keeps the session
- * private. Once shared, the session is no longer personal and its next
- * sandbox mounts none of them.
+ * Under the box's mount lease: its person's folders leave the box and its
+ * record. False when one is still attached. A synced box (off Platinum,
+ * drives/sync.ts `isDriveSyncBox`) holds its own copy of each folder its
+ * record names, and its daemon keeps a copy with unsent changes aside when
+ * the folder leaves the record. Nothing confirms that the copy left the box,
+ * so a synced box that records one of its person's folders is always still
+ * attached. On Platinum a detach that answers 404 does not show that the
+ * folder left the guest: a box resumed from memory keeps the mounts its kernel
+ * had. So a running box also unmounts each folder in its guest. A box that is
+ * not running cannot be asked: its record marks the guest stale, and the
+ * folders leave the guest at its wake, before it is active
+ * (`sweepGuestMountsAtWake`), or at its next pass.
  */
-export async function detachPersonalDrives(sessionId: string): Promise<boolean> {
-  const row = await sessionSandboxRow(sessionId);
-  const mounts = recordedDriveMounts(row?.metadata);
-  const personal = mounts.filter((m) => m.role === 'me' || m.viaPerson);
-  if (!row || personal.length === 0) return true;
-  if (row.provider === 'platinum' && row.externalId) {
+async function detachPersonalMounts(sessionId: string, sandboxId: string, box: LeasedBox): Promise<boolean> {
+  const mounts = recordedDriveMounts(box.metadata);
+  const personal = mounts.filter(isPersonalMount);
+  if (personal.length === 0) return true;
+  if (isDriveSyncBox(box)) {
+    logger.warn(`[drives] session ${sessionId} syncs its person's folders into its box, which cannot confirm it dropped its copy; they stay`);
+    return false;
+  }
+  const platinum = box.provider === 'platinum' && !!box.externalId;
+  const running = box.status === 'active';
+  if (platinum) {
     try {
-      for (const m of personal) await detachSandboxVolume(row.externalId, m.mountPath);
+      for (const m of personal) {
+        await passDetach(box.externalId!, m.mountPath);
+        if (running) await passUnmountInGuest(box.externalId!, m.mountPath);
+      }
     } catch (err) {
+      if (err instanceof MountLeaseLost) throw err;
       logger.warn(`[drives] detaching personal folders from session ${sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
       return false;
     }
   }
-  await writeRecordedMounts(row.sandboxId, mounts.filter((m) => !personal.includes(m)));
+  await writeRecordedMounts(sandboxId, mounts.filter((m) => !personal.includes(m)), { guestStale: platinum && !running });
   void refreshDriveNotes(sessionId);
   return true;
+}
+
+export type { ReachScope } from './session-reach';
+
+/** Rolls back a write that left a box with a person's folders in a session that is no longer that person's own. */
+const KEEPS_PERSONAL_FOLDERS = Symbol('keeps-personal-folders');
+/** Rolls back a write whose sessions go on past `STARTER_DEPTH` down: not all of them can be marked and looked at. */
+const SCOPE_TOO_DEEP = Symbol('scope-too-deep');
+
+/**
+ * Why `widenSessionReach` wrote nothing: a person's folder stayed in a box
+ * (`personal_drive_detach_failed`), or the sessions of the write go on past
+ * `STARTER_DEPTH` starters down (`session_chain_too_deep`).
+ */
+export type WidenReachRefusal = 'personal_drive_detach_failed' | 'session_chain_too_deep';
+
+/**
+ * A write that lets more people reach sessions: a session's sharing, its
+ * filing into a Space, a Space's sharing. A session that is no longer its
+ * person's own (`isPersonalSession`) keeps none of that person's folders in
+ * its box. One transaction takes the project's reach lock
+ * (`SESSION_REACH_LOCK`), runs `write`, then reads the boxes of the sessions
+ * in `scope` as the write left them. When a session that is no longer its
+ * person's own has a box that records one of those folders, or that a mount
+ * pass changes at this moment, the transaction rolls back: each such box loses
+ * the folders under its mount lease (`detachPersonalMounts`), and the write
+ * runs again. Each session in `scope` that another person reaches before or
+ * after the write carries the mark (`markReachedSessions`) from this write on,
+ * even after the reach ends. A write whose sessions go on past
+ * `STARTER_DEPTH` down is not made: `session_chain_too_deep`. A pass that adds a folder to a box reads its session after that
+ * lock (`sessionFacts`): a pass that took its box after the look reads the
+ * write. Two such writes in one project run one after the other, so each one
+ * reads the other's result (a Space shared while a session is filed into it).
+ * Each try waits for the passes it found, and it tries again for up to
+ * `WIDEN_REACH_TRY_MS`. `personal_drive_detach_failed` when a folder stays in
+ * a box, or when a box is still under a pass then: nothing is written. With no such box: the lock,
+ * the write and one read, no provider call. Call it outside a transaction: it
+ * waits for leases between its tries.
+ */
+export async function widenSessionReach<T>(scope: ReachScope, write: () => Promise<T>): Promise<{ value: T } | { refused: WidenReachRefusal }> {
+  const projectId = sql`${scope.projectId}::uuid::text`;
+  const deadline = Date.now() + WIDEN_REACH_TRY_MS;
+  do {
+    let keeping: ReachBox[] = [];
+    try {
+      return await withDbTransaction(async () => {
+        await db.execute(sql`select pg_advisory_xact_lock(${sessionReachLockKey(projectId)})`);
+        // Before the write too: a write that narrows the reach (a session moved
+        // out of a Space, a Space made private or losing a member) leaves the
+        // mark on every session another person reached until now.
+        await markReachedSessions(db, sql`select session_id from reached`, reachScopeCte(scope));
+        const value = await write();
+        if (await scopeGoesTooDeep(scope)) throw SCOPE_TOO_DEEP;
+        // Every session the write lets another person reach carries the mark from now on, after the write too.
+        await markReachedSessions(db, sql`select session_id from reached`, reachScopeCte(scope));
+        keeping = await boxesKeepingPersonalFolders(scope);
+        if (keeping.length) throw KEEPS_PERSONAL_FOLDERS;
+        return { value };
+      });
+    } catch (err) {
+      if (err === SCOPE_TOO_DEEP) return { refused: 'session_chain_too_deep' };
+      if (err !== KEEPS_PERSONAL_FOLDERS) throw err;
+    }
+    for (const box of keeping) {
+      let detached = true;
+      try {
+        await withMountLease(box.sandboxId, async (leased) => {
+          detached = await detachPersonalMounts(box.sessionId, box.sandboxId, leased);
+        });
+      } catch (err) {
+        // Another pass took the box over: the next try reads the box again.
+        if (!(err instanceof MountLeaseLost)) throw err;
+      }
+      if (!detached) return { refused: 'personal_drive_detach_failed' };
+    }
+  } while (Date.now() < deadline);
+  return { refused: 'personal_drive_detach_failed' };
+}
+
+/**
+ * How long `widenSessionReach` tries again while a box it reaches is under a
+ * mount pass: longer than a pass takes. A lease whose holder died holds the
+ * box for up to `MOUNT_LEASE_TTL_MS`, longer than this: a share that meets one
+ * is refused, and a later try finds the box free.
+ */
+const WIDEN_REACH_TRY_MS = 30_000;
+
+type ReachBox = { sandboxId: string; sessionId: string };
+
+/** A session of `scope` at `STARTER_DEPTH` started another session: the walk down did not reach the end. */
+async function scopeGoesTooDeep(scope: ReachScope): Promise<boolean> {
+  const rows = (await db.execute(sql`
+    ${reachScopeCte(scope)}
+    select exists (
+      select 1 from reached t
+        join kortix.project_sessions c on c.project_id = ${scope.projectId}::uuid and ${sql.raw(STARTER_OF('c'))} = t.session_id
+       where t.depth = ${STARTER_DEPTH}) as "tooDeep"`)) as unknown as Array<{ tooDeep: boolean }>;
+  return rows[0]?.tooDeep === true;
+}
+
+/**
+ * In `widenSessionReach`'s transaction, after its write: the boxes of the
+ * sessions in `scope` that are no longer their person's own and that record
+ * one of that person's folders, or that a mount pass changes now (it may be
+ * recording one).
+ */
+async function boxesKeepingPersonalFolders(scope: ReachScope): Promise<ReachBox[]> {
+  const rows = (await db.execute(sql`
+    ${reachScopeCte(scope)}
+    select ${SESSION_FACT_COLUMNS}, ${REACHED_BY_OTHERS} as "reachedByOthers", s.session_id as "sessionId",
+           b.sandbox_id as "sandboxId", b.metadata as "boxMetadata", ${leaseLiveIn(sql.raw('b.metadata'))} as "passRunning"
+      from kortix.project_sessions s
+      left join kortix.session_sandboxes b on b.session_id = s.session_id
+     where s.session_id in (select session_id from reached)`)) as unknown as Array<SessionFacts & { sessionId: string; sandboxId: string | null; boxMetadata: unknown; passRunning: boolean }>;
+  return rows
+    .filter((r) => r.sandboxId !== null && !isPersonalSession(r, r.createdBy) && (r.passRunning || recordedDriveMounts(r.boxMetadata).some(isPersonalMount)))
+    .map((r) => ({ sandboxId: r.sandboxId!, sessionId: r.sessionId }));
+}
+
+/**
+ * Before a private session is shared: every folder that reached its box, or
+ * the box of a session it started at any depth, through that session's person
+ * (their own folder, shares with them) leaves the box, then `share` writes the
+ * sharing (`widenSessionReach`). The refusal when one is still attached or the
+ * chain is too deep: the share is not written, and the session stays private.
+ * Null when the share is written. Once shared, the session and
+ * the sessions it started are no longer personal (`REACHED_BY_OTHERS`: whoever
+ * prompts the session prompts its agent, which prompts the sessions it
+ * started), and their next boxes mount none of them, even after the share is
+ * withdrawn: each of them carries the mark (./session-reach.ts).
+ */
+export async function detachPersonalDrives(projectId: string, sessionId: string, share: () => Promise<void>): Promise<WidenReachRefusal | null> {
+  const reached = await widenSessionReach({ sessionAndStarted: sessionId, projectId }, share);
+  return 'refused' in reached ? reached.refused : null;
+}
+
+/**
+ * A turn of another person, or of no person, runs in the session
+ * (projects/lib/on-behalf-of.ts `bindSessionTurnIdentity`,
+ * `markSessionReachedByTurn`), or any turn of a session that carries the
+ * reach mark: when its box records a folder of its creator, or a mount pass
+ * changes the box now (it may be attaching one), and the session is no longer
+ * the creator's own, the folder leaves the box before the turn. The decision
+ * runs under the box's mount lease: it waits for the pass, then reads the
+ * record and the session (after the project's reach lock) and detaches what
+ * the record holds. A pass that takes the lease after this reads the mark,
+ * which the caller wrote before, and plans no personal folder. A lease past
+ * its expiry counts as a pass until its holder releases it or another pass
+ * takes it over: the drop never takes over a lapsed lease. A box with no such
+ * folder and no lease entry costs one read.
+ *
+ * The prompt's deadline bounds the whole drop (`withinPromptFollowBudget`;
+ * outside one, `promptFollowBudgetMs` from now): the lease wait, the reach
+ * lock and the provider's detach. At the deadline the drop answers false and
+ * goes on by itself: a detach that ends later writes the record and frees the
+ * lease.
+ *
+ * False when a folder stays (a synced box, a detach the provider refused, the
+ * deadline, a failed read): the box's mount pass is queued
+ * (`queuePassOfRefusedTurn`, which keeps the drive worker's backoff), so the sync
+ * routes fence the box and the drive worker's pass removes the folder; the
+ * caller refuses the turn. Never throws.
+ */
+export async function dropPersonalFoldersOfReachedSession(sessionId: string): Promise<boolean> {
+  const until = promptFollowDeadline.getStore()?.until ?? Date.now() + promptFollowBudgetMs;
+  const drop = dropUnderMountLease(sessionId, until);
+  const left = until - Date.now();
+  // `Bun.sleep`, not a timer this function clears: the tests move a fake clock through it.
+  const deadline = left > 0 ? Bun.sleep(left).then(() => 'late' as const) : ('late' as const);
+  const outcome = await Promise.race([drop, deadline]);
+  if (outcome === 'dropped') return true;
+  await queuePassOfRefusedTurn(sessionId, DROP_REFUSAL[outcome]);
+  return false;
+}
+
+const DROP_REFUSAL = {
+  stayed: "a folder of the session's creator did not leave the box before a turn of another person",
+  late: "the personal folders of the session's creator did not leave the box within the prompt's deadline",
+  failed: "the personal folders of the session's creator did not leave the box before a turn of another person",
+} as const;
+
+/** `dropPersonalFoldersOfReachedSession` without its deadline. Never throws. */
+async function dropUnderMountLease(sessionId: string, until: number): Promise<'dropped' | keyof typeof DROP_REFUSAL> {
+  try {
+    const [box] = await db
+      .select({
+        sandboxId: sessionSandboxes.sandboxId,
+        metadata: sessionSandboxes.metadata,
+        leaseCarried: sql<boolean>`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) ? ${MOUNT_LEASE_KEY}::text`,
+      })
+      .from(sessionSandboxes)
+      .where(eq(sessionSandboxes.sessionId, sessionId))
+      .limit(1);
+    // A box under a pass may be attaching a personal folder: its record is not
+    // the box yet. A lease past its expiry counts too: its holder's renewal
+    // failed, and the pass may still attach and record what it planned.
+    if (!box || (!box.leaseCarried && !recordedDriveMounts(box.metadata).some(isPersonalMount))) return 'dropped';
+    let outcome: 'dropped' | 'stayed' = 'dropped';
+    // `lapsedHolds`: the drop waits for a lapsed lease to be released (its
+    // holder ends) or taken over (the drive worker's pass reaps it), never
+    // takes it over itself. At the deadline the turn is refused and the box's
+    // pass is queued: that pass reaps a lease whose holder died.
+    const leased = await withMountLease(box.sandboxId, async (held) => {
+      const session = await sessionFacts(sessionId, true);
+      if (isPersonalSession(session, session?.createdBy ?? null)) return;
+      if (!(await detachPersonalMounts(sessionId, box.sandboxId, held))) outcome = 'stayed';
+    }, until, { lapsedHolds: true });
+    // False: the box row is gone, so nothing is mounted there.
+    if (leased === 'late') return 'late';
+    return leased === false ? 'dropped' : outcome;
+  } catch (err) {
+    logger.warn(`[drives] the personal folders of session ${sessionId} did not leave its box before the turn:`, { error: err instanceof Error ? err.message : String(err) });
+    return 'failed';
+  }
 }
 
 /**
@@ -2006,7 +3334,11 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
   } catch (err) {
     logger.error(`[drives] releasing the folders of a removed member of ${accountId} failed:`, { error: err instanceof Error ? err.message : String(err) });
   } finally {
-    await enforceDriveMounts({ accountId });
+    // A SCIM deactivation runs this inside its write's transaction: the boxes
+    // follow after the commit, and the SCIM answer waits (shared/after-commit.ts).
+    await runAfterCommit(async () => {
+      await enforceDriveMounts({ accountId });
+    });
   }
 }
 

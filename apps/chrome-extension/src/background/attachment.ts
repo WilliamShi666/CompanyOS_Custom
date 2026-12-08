@@ -3,7 +3,8 @@
 import { Shim, type ShimHost, type TabInfo } from './shim';
 import { acquire, release } from './pool';
 import { getToken } from './auth';
-import { getStored, wsUrl } from './state';
+import { authorizedBridgeUrl } from './bridge-url';
+import { getStored } from './state';
 import type { AttachmentRecord, ChromeConnection, TabScope } from './types';
 
 const SCHEME = /^(https?:|file:|about:blank$)/;
@@ -61,7 +62,15 @@ export class Attachment {
     const token = await getToken();
     const { apiUrl } = await getStored();
     if (!token || !apiUrl) return this.end('error');
-    const ws = new WebSocket(`${wsUrl(apiUrl, this.rec.bridgePath)}&token=${encodeURIComponent(token)}`);
+    // A fresh single-use ticket per dial, never the token in the URL.
+    let url: string;
+    try {
+      url = await authorizedBridgeUrl(apiUrl, this.rec.bridgePath, token);
+    } catch {
+      return this.redial();
+    }
+    if (this.ended) return;
+    const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
       this.retries = 0;
@@ -83,9 +92,14 @@ export class Attachment {
       clearInterval(this.ping);
       if (this.ws !== ws || this.ended) return;
       this.shim.closeAll(); // clients are gone with the bridge
-      if (++this.retries > 5) return this.end('error');
-      setTimeout(() => void this.dial(), Math.min(15_000, 1000 * 2 ** this.retries));
+      this.redial();
     };
+  }
+
+  /** Dial again with backoff; give up after 5 tries. */
+  private redial() {
+    if (++this.retries > 5) return void this.end('error');
+    setTimeout(() => void this.dial(), Math.min(15_000, 1000 * 2 ** this.retries));
   }
 
   private send(o: unknown) {

@@ -9,7 +9,7 @@
 //
 // Why Electron: a prior Tauri/WKWebView shell routed EVERY navigation —
 // including cross-origin IFRAME loads — through one hook, so embedded overlays
-// (the Pipedream Connect iframe) got punted to the system browser and failed
+// (a third-party connect iframe) got punted to the system browser and failed
 // with "Must be inside iframe". Electron's will-navigate fires for the top
 // frame only, so iframes "just work", and real popups (OAuth) keep a working
 // window.opener. We expose the same `KortixDesktop` UA token + a
@@ -213,8 +213,8 @@ function currentBackgroundColor() {
 // route list equal to the web middleware's DESKTOP_ALLOWED_ROUTES.
 /**
  * Should `urlStr` render inside the desktop window? (Top-frame navigations
- * only — iframes are never gated, which is the whole point: the Pipedream
- * Connect overlay loads in-app instead of failing "Must be inside iframe".)
+ * only — iframes are never gated, which is the whole point: an embedded
+ * connect overlay loads in-app instead of failing "Must be inside iframe".)
  */
 function shouldLoadInApp(urlStr) {
   let u;
@@ -503,7 +503,7 @@ function createMainWindow() {
 
   // Navigation gate — top-frame only. Anything that isn't a logged-in product/
   // auth page or a sandbox preview opens in the user's real browser. Iframes
-  // (Pipedream Connect) are NOT gated and load freely in-app.
+  // are NOT gated and load freely in-app.
   const gateTopNavigation = (event, url) => {
     if (shouldLoadInApp(url)) return;
     event.preventDefault();
@@ -532,11 +532,11 @@ function createMainWindow() {
   // window.open(...) / <a target="_blank">.
   //
   // This is the crux of why Electron beats Tauri for the connectors flow.
-  // Pipedream Connect (and other OAuth flows) open the provider in a REAL popup
-  // and rely on `window.opener` + postMessage back into the page. Tauri forces
-  // `window.open` to return `null` (everything is punted to the system browser,
-  // no second window can exist) → Pipedream reports "Connect account popup
-  // blocked." Here we ALLOW genuine popups as child windows so the
+  // Connector sign-in (and other OAuth flows) opens the provider in a REAL
+  // popup and relies on `window.opener` + postMessage back into the page. Tauri
+  // forces `window.open` to return `null` (everything is punted to the system
+  // browser, no second window can exist) → the sign-in reports its popup as
+  // blocked. Here we ALLOW genuine popups as child windows so the
   // popup → OAuth → postMessage-back handshake completes like a normal browser,
   // and only send plain "open in new tab" links to the system browser.
   mainWindow.webContents.setWindowOpenHandler(({ url, disposition, features }) => {

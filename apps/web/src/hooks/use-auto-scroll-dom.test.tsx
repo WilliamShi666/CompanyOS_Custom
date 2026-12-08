@@ -5,35 +5,47 @@ import { Window } from 'happy-dom';
 import { useAutoScroll } from '@kortix/ui/internal/hooks/use-auto-scroll';
 
 /**
- * The DOM half of the anchor contract, through the real hook.
- *
- * `pickAnchorIndex` (the pure physics) is pinned in `use-auto-scroll.test.ts`.
- * What only a DOM can pin is the SELECTION `sizeRoom` runs over it: a
- * compaction and the work after it carry `data-turn-continues` and must never
- * become the anchor — anchoring on a running compaction is the reported
- * blank page (KRTX-2565): the marker alone at the top of the screen, the
- * whole conversation above it scrolled out, a large empty room under it.
- *
- * Geometry is stubbed per element (`getBoundingClientRect`, `clientHeight`),
- * so the numbers below are chosen so that the anchored turn CHANGES the
- * spacer: anchoring the continued turn and anchoring the continuation row
- * produce different `spacer.style.height` values. The spacer height is
- * `sizeRoom`'s output — that is what the assertions read.
+ * A sent message sits at the top of the viewport with its reply filling the page under it, the
+ * way ChatGPT and Claude.ai move a chat (KRTX-5238), through the real hook. The room under the
+ * content belongs to the sent message, never to the agent being busy: the old hook sized a room
+ * that appeared while the agent worked and vanished when it stopped, the reported jumping.
  */
 
 const win = new Window({ width: 1000, height: 600 });
+let frames: ((t: number) => void)[] = [];
+/** Run the queued animation frames at each time (ms), in order. */
+const runFrames = (...times: number[]) => {
+  for (const t of times) {
+    const due = frames;
+    frames = [];
+    act(() => due.forEach((cb) => cb(t)));
+  }
+};
+/** A ResizeObserver a test fires by hand (`live().resize`), the way layout fires it. */
+const observers = new Set<TestResizeObserver>();
+class TestResizeObserver {
+  constructor(private readonly callback: () => void) {}
+  observe() {
+    observers.add(this);
+  }
+  unobserve() {}
+  disconnect() {
+    observers.delete(this);
+  }
+  fire() {
+    this.callback();
+  }
+}
 Object.defineProperties(globalThis, {
   window: { value: win, configurable: true },
   document: { value: win.document, configurable: true },
+  // Frames run only when a test runs them (`runFrames`), at the times it names.
   requestAnimationFrame: {
-    value: (cb: (t: number) => void) => {
-      cb(0);
-      return 0;
-    },
+    value: (cb: (t: number) => void) => frames.push(cb),
     configurable: true,
   },
   cancelAnimationFrame: { value: () => {}, configurable: true },
-  ResizeObserver: { value: win.ResizeObserver, configurable: true },
+  ResizeObserver: { value: TestResizeObserver, configurable: true },
   MutationObserver: { value: win.MutationObserver, configurable: true },
   IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
 });
@@ -60,10 +72,12 @@ const stubRect = (el: Element, rect: Rect) => {
   });
 };
 
-/** A viewport that never scrolls: end = scrollHeight − clientHeight = 0. */
-const stubViewport = (el: Element, clientHeight: number) => {
+/** A viewport over `scrollHeight` px of content; `scrollTop` is a plain value the hook writes. */
+const stubViewport = (el: Element, clientHeight: number, scrollHeight = clientHeight) => {
+  let top = 0;
   Object.defineProperty(el, 'clientHeight', { value: clientHeight, configurable: true });
-  Object.defineProperty(el, 'scrollHeight', { value: clientHeight, configurable: true });
+  Object.defineProperty(el, 'scrollHeight', { value: scrollHeight, configurable: true });
+  Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = v), configurable: true });
 };
 
 /** The stubbed geometry of one fixture row. */
@@ -109,13 +123,13 @@ document.body.appendChild(host);
 const root = createRoot(host);
 
 /** Mount the fixture and stub the geometry `sizeRoom` reads. */
-function mount(rows: Row[], viewport = 600) {
+function mount(rows: Row[], viewport = 600, scrollHeight = viewport) {
   act(() => {
     root.render(<Harness rows={rows} />);
   });
   const content = host.querySelector('[data-test="content"]')!;
   const scroll = host.querySelector('[data-test="scroll"]')!;
-  stubViewport(scroll, viewport);
+  stubViewport(scroll, viewport, scrollHeight);
   const els = Array.from(content.querySelectorAll('[data-turn-id]'));
   for (const [i, row] of rows.entries()) stubRect(els[i]!, { top: row.top, height: row.height });
   // The spacer lives at the end of the content: its top edge is the content end.
@@ -124,80 +138,170 @@ function mount(rows: Row[], viewport = 600) {
   return { content, scroll };
 }
 
-/** The spacer height after a fresh `sizeRoom` (`scrollToBottom` drives it). */
+/**
+ * A live layout: each row's rect and the spacer's follow `scrollTop`, `scrollHeight` is the
+ * content plus the room, and a shorter content clamps `scrollTop` the way a browser does.
+ */
+function live(rows: { id: string; height: number }[], viewport = 600) {
+  const heights = new Map(rows.map((row) => [row.id, row.height] as const));
+  act(() => {
+    root.render(<Harness rows={rows.map((row) => ({ id: row.id, top: 0, height: row.height }))} />);
+  });
+  const el = host.querySelector<HTMLElement>('[data-test="scroll"]')!;
+  const content = host.querySelector('[data-test="content"]')!;
+  const spacer = content.querySelector<HTMLElement>('[data-test="spacer"]')!;
+  let top = 0;
+  const contentEnd = () => [...heights.values()].reduce((sum, h) => sum + h, 0);
+  const room = () => parseFloat(spacer.style.height || '0');
+  const max = () => Math.max(0, contentEnd() + room() - viewport);
+  Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
+  Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
+  Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
+  const rowEls = Array.from(content.querySelectorAll('[data-turn-id]'));
+  const docTop = (id: string) => {
+    let y = 0;
+    for (const [rowId, h] of heights) {
+      if (rowId === id) return y;
+      y += h;
+    }
+    return y;
+  };
+  rows.forEach((row, i) => stubLive(rowEls[i]!, () => docTop(row.id) - top, () => heights.get(row.id)!));
+  stubLive(spacer, () => contentEnd() - top, room);
+  return {
+    el,
+    room,
+    /** A settle, the way the content observer drives one. */
+    settle: () => act(() => autoRef?.scrollToBottom()),
+    /** A row changes height: the browser clamps first, then the observer settles. */
+    resize: (id: string, height: number) => {
+      heights.set(id, height);
+      top = Math.min(top, max());
+      act(() => observers.forEach((observer) => observer.fire()));
+    },
+    /** The reader scrolls: the scroll event follows the move. */
+    scrollTo: (y: number) => {
+      top = y;
+      act(() => {
+        el.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -1 }) as unknown as Event);
+        el.dispatchEvent(new win.Event('scroll') as unknown as Event);
+      });
+    },
+  };
+}
+
+const stubLive = (el: Element, top: () => number, height: () => number) => {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    value: () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: top(), toJSON: () => ({}) }),
+    configurable: true,
+  });
+};
+
+/** The spacer height after a settle (`scrollToBottom` drives one). */
 function spacerHeight(): string | null {
   const spacer = host.querySelector<HTMLElement>('[data-test="spacer"]');
   act(() => autoRef?.scrollToBottom());
   return spacer?.style.height ?? null;
 }
 
-const room = (viewport: number, span: number) => Math.max(24, viewport - span - 24);
-
 afterEach(async () => {
   await act(async () => root.render(null));
   autoRef = null;
+  frames = [];
 });
 
-describe('sizeRoom over the real DOM — the anchor never lands on a continuation', () => {
-  test('a running compaction under a turn: the anchor stays the continued turn', () => {
-    // The recorded shape (KRTX-2565): one prompt answered, then a mid-turn
-    // compaction and its continuation. u1 is 300px tall, the marker and the
-    // empty continuation ~100px together — content SHORTER than the viewport
-    // below the continued turn, so the two anchor choices differ:
-    //   u1  → span 400 → room 176 (the fix: the conversation stays in view)
-    //   cont → span  40 → room 536 (the bug: the marker alone on a blank page)
+describe('a sent message sits at the top, its reply fills the page under it', () => {
+  test('a session opened from the list ends with the 24 px gap only', () => {
     mount([
-      { id: 'u1', top: 0, height: 300 },
-      { id: 'm1', top: 300, height: 60, continues: true },
-      { id: 'm1:continued', top: 360, height: 40, continues: true },
+      { id: 'u0', top: 0, height: 400 },
+      { id: 'u1', top: 400, height: 40 },
     ]);
-    expect(spacerHeight()).toBe(`${room(600, 400)}px`);
+    expect(spacerHeight()).toBe('24px');
   });
 
-  test('the continuation streaming cannot pull the anchor onto itself', () => {
-    const rows: Row[] = [
-      { id: 'u1', top: 0, height: 300 },
-      { id: 'm1', top: 300, height: 60, continues: true },
-      { id: 'm1:continued', top: 360, height: 40, continues: true },
+  test('a send leaves one page under the sent message: 600 − 16 − 40 = 544 px', () => {
+    mount([
+      { id: 'u0', top: 0, height: 400 },
+      { id: 'u1', top: 400, height: 40 },
+    ]);
+    act(() => autoRef?.anchorTurn('u1'));
+    expect(spacerHeight()).toBe('544px');
+  });
+
+  test('the room shrinks as the reply grows, so the content height and the screen stay put', () => {
+    const rows = [
+      { id: 'u0', top: 0, height: 400 },
+      { id: 'u1', top: 400, height: 40 },
     ];
-    const { content } = mount(rows);
-    expect(spacerHeight()).toBe(`${room(600, 400)}px`);
-    // A streaming frame: the continuation grew 100px, the content end moved.
-    const cont = content.querySelectorAll('[data-turn-id]')[2]!;
-    stubRect(cont, { top: 360, height: 140 });
-    stubRect(content.querySelector('[data-test="spacer"]')!, { top: 500, height: 0 });
-    //   u1   → span 500 → room  76 (the anchor held)
-    //   cont → span 140 → room 436 (re-anchored: the bug again)
-    expect(spacerHeight()).toBe(`${room(600, 500)}px`);
-  });
-
-  test('a transcript of only compactions still finds an anchor (the fallback list)', () => {
-    // `prompts.length ? prompts : all rows` — every row is a continuation
-    // (back-to-back compactions keep their own turns), so the filtered list is
-    // empty. Anchoring the LAST row is the only choice left.
+    mount(rows);
+    act(() => autoRef?.anchorTurn('u1'));
+    expect(spacerHeight()).toBe('544px');
+    // The reply streamed 200 px, the turn ended, another agent's report folded in under it.
     mount([
-      { id: 'c1', top: 0, height: 60, continues: true },
-      { id: 'c2', top: 60, height: 40, continues: true },
+      { id: 'u0', top: 0, height: 400 },
+      { id: 'u1', top: 400, height: 240 },
+      { id: 'report', top: 640, height: 20, continues: true },
     ]);
-    expect(spacerHeight()).toBe(`${room(600, 40)}px`);
-  });
-});
-
-describe('sizeRoom over the real DOM — the first prompt stand-in', () => {
-  test('while the stand-in sits above server turn 0, the stand-in is the anchor', () => {
-    // KRTX-2931: turn 0 renders under the stand-in before the hand-off. Anchoring
-    // turn 0 pushed the bubble just sent off the top, then glided back.
-    //   optimistic → span 300 → room 276 (the fix: the bubble stays put)
-    //   t0         → span 180 → room 396 (the bug)
-    mount([
-      { id: 'optimistic', top: 0, height: 120 },
-      { id: 't0', top: 120, height: 180 },
-    ]);
-    expect(spacerHeight()).toBe(`${room(600, 300)}px`);
+    expect(spacerHeight()).toBe('324px');
   });
 
-  test('once the stand-in leaves, turn 0 takes the anchor', () => {
-    mount([{ id: 't0', top: 0, height: 300 }]);
-    expect(spacerHeight()).toBe(`${room(600, 300)}px`);
+  test('a turn above the view that shrinks never opens blank space under the content', () => {
+    // A live layout: rects follow scrollTop, scrollHeight is the content plus the room.
+    const page = live([{ id: 'u0', height: 400 }, { id: 'u1', height: 900 }]);
+    act(() => autoRef?.anchorTurn('u1'));
+    page.settle();
+    // 900 px of reply: more than the page, so only the gap, and the view at the end (1324 − 600).
+    expect(page.room()).toBe(24);
+    expect(page.el.scrollTop).toBe(724);
+    // The turn above scrolls out and stands in 80 px shorter, three times: the browser clamps
+    // the view, so the lines on screen stay put and the end stays the end.
+    for (const height of [320, 240, 160]) {
+      page.resize('u0', height);
+      expect(page.room()).toBe(24);
+      expect(page.el.scrollHeight - page.el.scrollTop - page.el.clientHeight).toBe(0);
+    }
+    expect(page.el.scrollTop).toBe(484);
+  });
+
+  test('the sent message stays where the glide lands: a long reply runs on below, the chevron offers its end', () => {
+    const page = live([{ id: 'u0', height: 400 }, { id: 'u1', height: 40 }]);
+    act(() => autoRef?.anchorTurn('u1'));
+    runFrames(0, 225, 450);
+    // At the top: 400 px above it, then the page of room under it (600 − 16 − 40).
+    expect(page.el.scrollTop).toBe(384);
+    expect(page.el.dataset.follow).toBe('false');
+    // The reply streams 1500 px: the view does not follow it.
+    page.resize('u1', 1540);
+    expect(page.el.scrollTop).toBe(384);
+    expect(autoRef?.showScrollButton).toBe(true);
+  });
+
+  test('a reply longer than the page leaves only the gap, and the viewport glides to the end', () => {
+    const { scroll } = mount([{ id: 'u0', top: 0, height: 2000 }], 600, 2000);
+    act(() => autoRef?.anchorTurn('u0'));
+    expect(spacerHeight()).toBe('24px');
+    expect((scroll as HTMLElement).dataset.follow).toBe('true');
+    runFrames(0, 225, 450);
+    expect((scroll as HTMLElement).scrollTop).toBe(1400);
+  });
+
+  test('the send glide eases toward the end and re-aims when the end moves mid-glide', () => {
+    const { scroll } = mount([{ id: 'u0', top: 0, height: 2000 }], 600, 2000);
+    const el = scroll as HTMLElement;
+    act(() => autoRef?.anchorTurn('u0'));
+    runFrames(0, 225);
+    // Halfway in time is 87.5% of the way on the ease-out curve: 1400 × 0.875.
+    expect(el.scrollTop).toBe(1225);
+    // The reply grew 300 px during the glide: it lands on the new end, not the old one.
+    Object.defineProperty(scroll, 'scrollHeight', { value: 2300, configurable: true });
+    runFrames(450);
+    expect(el.scrollTop).toBe(1700);
+  });
+
+  test('the send glide waits for the sent message to render', () => {
+    const { scroll } = mount([{ id: 'u0', top: 0, height: 2000 }], 600, 2000);
+    act(() => autoRef?.anchorTurn('later'));
+    runFrames(0, 450);
+    expect((scroll as HTMLElement).scrollTop).toBe(0);
   });
 });

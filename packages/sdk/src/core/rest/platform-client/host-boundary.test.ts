@@ -20,6 +20,7 @@ afterEach(() => {
 const boundary = await import('./host-boundary');
 import type {
   OAuthConsentRequest,
+  PublicArtifact,
   SecretSetupLinkInfo,
   SecretSetupLinkLogin,
   SecretSetupLinkSubmitResult,
@@ -467,5 +468,23 @@ describe('instance branding', () => {
 
     expect(requests[0]?.url).toBe('https://api.example.test/v1/access/branding');
     expect(result.branding).toBeNull();
+  });
+});
+
+describe('public artifact', () => {
+  test('a public file artifact carries its kind, the entry file the viewer opens and its files', async () => {
+    responseFactory = () =>
+      Response.json({
+        artifact_id: 'a1', title: 'Pitch', description: null, type: 'file', kind: 'slides', entry: 'Pitch.pptx',
+        files: ['Pitch.pdf', 'Pitch.pptx'], updated_at: '2026-12-05T00:00:00.000Z', content_url: 'https://api.example.test/v1/artifacts/p/a1/',
+      });
+    const artifact: PublicArtifact = await boundary.getPublicArtifact('a1', { backendUrl: 'https://api.example.test/v1' });
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/artifacts/meta/a1');
+    const type: 'doc' | 'html' | 'file' = artifact.type;
+    expect(type).toBe('file');
+    expect(artifact.kind).toBe('slides');
+    expect(artifact.entry).toBe('Pitch.pptx');
+    const files: string[] | undefined = artifact.files;
+    expect(files).toEqual(['Pitch.pdf', 'Pitch.pptx']);
   });
 });

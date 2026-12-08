@@ -494,6 +494,7 @@ describe('MultiAgentDetailPanel progressive disclosure, TaskDagGraph & TeamActiv
       projectSessionId: 'ses-lead',
       files: [],
       context: { files: [], web: [], tools: [] },
+      sources: [],
       apps: [],
       isSessionBusy: false,
       detail: null,

@@ -34,7 +34,7 @@ import {
 import type { SessionLogMessage } from '@kortix/sdk';
 import type { KeyEvent } from '@opentui/core';
 import { resolve } from 'node:path';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   CommandContext,
@@ -42,6 +42,7 @@ import type {
   MenuEntry,
   RuntimeCommand,
 } from '../../../commands/registry.ts';
+import type { StartPicks } from '../../../commands/session-actions.ts';
 import { AgentsSegment, useAgentsSummary } from '../../agents/agents-segment.tsx';
 import { OutputsPicker } from '../../artifacts/outputs-picker.tsx';
 import { type SessionOutput, outputReference, outputsSummary } from '../../artifacts/session-outputs.ts';
@@ -57,6 +58,8 @@ import { ModelPicker } from '../pickers/model-picker.tsx';
 import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
+import { useLocalAttachments } from './use-local-attachments.ts';
+import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
 
@@ -67,17 +70,28 @@ export interface ComposerProps {
   session: SessionState;
   projectId: string;
   sessionId: string;
+  /** The model and effort picked in the draft that created this session. */
+  initialPicks?: StartPicks | null;
   focused: boolean;
   width: number;
   context: CommandContext;
   /** Every built-in this composer does not run itself, with its arguments. */
   onCommand(command: CommandName, args: string): void;
+  /**
+   * The agent picker chose an agent this running session cannot run (a session
+   * runs only the agent it started with): open a new session with that agent
+   * and the current draft.
+   */
+  /** The agent picker chose another agent: switch this session to it, conversation kept. */
+  onSwitchAgent?(agent: string, draft: string): void;
   onToast?(message: string, kind?: 'info' | 'error'): void;
   onRequestFocus?(): void;
   /** Sizing for the transcript above (`session-view.tsx`). Memoize it. */
   onMetrics?(metrics: PromptInputMetrics): void;
   /** A host panel above the input (`/sessions`, a confirm). It takes the keyboard. */
   panel?: ReactNode;
+  /** False for a hint panel (the computer offer): the input keeps the keyboard. */
+  panelTakesKeyboard?: boolean;
   /** Left side of the tray: where you are. */
   trayLeft?: string;
   /** Replace the draft (e.g. `/rename <title>`). */
@@ -118,14 +132,17 @@ export function Composer({
   session,
   projectId,
   sessionId,
+  initialPicks = null,
   focused,
   width,
   context,
   onCommand,
+  onSwitchAgent,
   onToast,
   onRequestFocus,
   onMetrics,
   panel = null,
+  panelTakesKeyboard = true,
   trayLeft = '',
   seed: hostSeed = null,
   messages = [],
@@ -147,6 +164,7 @@ export function Composer({
   });
 
   const inbox = useSessionPrompts(projectId, sessionId);
+  const attachments = useLocalAttachments(projectId, onToast);
   // What this session started (agents, workflow runs) and held messages; `/agents` lists them.
   const agentsSummary = useAgentsSummary(projectId, sessionId);
   // The model the session's newest message ran on: the server pins every
@@ -163,6 +181,16 @@ export function Composer({
   const outputsLine = outputsSummary(outputs);
 
   const covered = picker !== null || panel !== null;
+  const blocked = picker !== null || (panel !== null && panelTakesKeyboard);
+  // A started session runs only its own agent: the picker opens a new session for any other.
+  const sessionAgent = sessionId ? (session.agentName ?? null) : null;
+  const draftRef = useRef('');
+  const onDraft = useCallback((text: string) => {
+    draftRef.current = text;
+  }, []);
+  // The subagent list under the input: `↓` on an empty prompt selects its first row.
+  const [stripIndex, setStripIndex] = useState<number | null>(null);
+  const [stripCount, setStripCount] = useState(0);
 
   // The host sizes the transcript from this: the input's own rows, plus a
   // fixed reserve while a picker or a host panel stands above it.
@@ -171,8 +199,24 @@ export function Composer({
       rows: inputMetrics.rows,
       aboveRows: covered ? PICKER_RESERVE_ROWS : inputMetrics.aboveRows,
       menuOpen: !covered && inputMetrics.menuOpen,
+      empty: inputMetrics.empty ?? true,
+      belowRows: stripHeight(stripCount),
     });
-  }, [inputMetrics, covered, onMetrics]);
+  }, [inputMetrics, covered, onMetrics, stripCount]);
+
+  // The draft's model and effort become this session's picks, so the prompts
+  // after the first use them too. One render late on purpose: `useSessionPicks`
+  // empties the picks in its own effect when the session id changes, and that
+  // effect runs after this (child) component's effects of the same commit.
+  const [seedFor, setSeedFor] = useState<string | null>(null);
+  const seeded = useRef<string | null>(null);
+  useEffect(() => setSeedFor(sessionId), [sessionId]);
+  useEffect(() => {
+    if (!initialPicks || seedFor !== sessionId || seeded.current === sessionId) return;
+    seeded.current = sessionId;
+    if (initialPicks.model) session.picks.setModel(initialPicks.model);
+    if (initialPicks.variant) session.picks.setVariant(initialPicks.variant);
+  }, [initialPicks, seedFor, sessionId, session.picks]);
 
   const closePicker = useCallback(() => {
     setPicker(null);
@@ -194,12 +238,12 @@ export function Composer({
   }, [session.picks.model, session.picks.agent, selection.variant]);
 
   const enqueue = useCallback(
-    async (text: string) => {
+    async (text: string, files: readonly SessionPromptPart[] = []) => {
       const clientMessageId =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `tui_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const parts: SessionPromptPart[] = [{ type: 'text', text }];
+      const parts: SessionPromptPart[] = [{ type: 'text', text }, ...files];
       await inbox.enqueue({
         clientMessageId,
         messageId: mintSessionWireMessageId(sessionId, clientMessageId),
@@ -215,21 +259,25 @@ export function Composer({
   const sendText = useCallback(
     (text: string) => {
       setQueueError(null);
-      const queued = session.isBusy || inbox.prompts.length > 0;
-      if (!queued) {
-        session.send(text);
-        return;
-      }
-      void enqueue(text).catch((error: unknown) => {
+      const fail = (error: unknown) => {
         // The row never became durable, so the draft is the only copy left.
         // Put it back rather than losing what the user typed.
         const message = error instanceof Error ? error.message : String(error);
         setQueueError(message);
         setRestore((current) => ({ text, seq: (current?.seq ?? 0) + 1 }));
         onToast?.(`Could not send: ${message}`, 'error');
-      });
+      };
+      // Files from this computer ride as file parts on an inbox row: `send` takes text only.
+      void attachments
+        .take(text)
+        .then((files) => {
+          const queued = session.isBusy || inbox.prompts.length > 0;
+          if (files.length === 0 && !queued) return void session.send(text);
+          return enqueue(text, files);
+        })
+        .catch(fail);
     },
-    [session, inbox.prompts.length, enqueue, onToast],
+    [session, inbox.prompts.length, enqueue, onToast, attachments],
   );
 
   const stop = useCallback(() => {
@@ -290,6 +338,18 @@ export function Composer({
   // Alt+M / Alt+E / Alt+G / Alt+O open the pickers from anywhere in the input.
   const onKey = useCallback(
     (key: KeyEvent) => {
+      if (
+        key.name === 'down' &&
+        !key.ctrl &&
+        !key.meta &&
+        !key.shift &&
+        stripCount > 0 &&
+        draftRef.current === '' &&
+        !inputMetrics.menuOpen
+      ) {
+        setStripIndex(0);
+        return true;
+      }
       const opened: Picker = matchesComposerBinding(key, 'composer.model')
         ? 'model'
         : matchesComposerBinding(key, 'composer.effort')
@@ -306,7 +366,7 @@ export function Composer({
       if (opened) setPicker(opened);
       return opened !== null;
     },
-    [outputs.length, onToast],
+    [outputs.length, onToast, stripCount, inputMetrics.menuOpen],
   );
 
   // ── outputs ───────────────────────────────────────────────────────────────
@@ -490,8 +550,11 @@ export function Composer({
           width={pickerWidth}
           onClose={closePicker}
           onPick={(name) => {
-            selection.setAgent(name);
             closePicker();
+            // A started session runs one agent: another one is a switch of the
+            // whole session (`PUT …/agent`), never a per-prompt pick it would drop.
+            if (sessionAgent && name !== sessionAgent && onSwitchAgent) return onSwitchAgent(name, draftRef.current);
+            selection.setAgent(name);
           }}
         />
       ) : null}
@@ -516,7 +579,14 @@ export function Composer({
       ) : null}
 
       <PromptInput
-        focused={focused && !covered}
+        key={sessionId}
+        lastPrompt={messages
+          .findLast((message) => message.role === 'user' && message.kind === 'turn')
+          ?.blocks.filter((block) => block.type === 'text' && !block.synthetic)
+          .map((block) => (block.type === 'text' ? block.text : ''))
+          .join('\n\n')}
+        onDraft={onDraft}
+        focused={focused && !blocked && stripIndex === null}
         width={width}
         placeholder={
           session.isBusy
@@ -535,8 +605,20 @@ export function Composer({
         onActivate={onRequestFocus}
         seed={seed}
         insert={insert}
+        attachments={attachments}
         footer={showTray ? tray : null}
       />
+
+      {projectId && sessionId ? (
+        <AgentsStrip
+          projectId={projectId}
+          sessionId={sessionId}
+          width={width}
+          selected={focused ? stripIndex : null}
+          onSelect={setStripIndex}
+          onRows={setStripCount}
+        />
+      ) : null}
     </box>
   );
 }

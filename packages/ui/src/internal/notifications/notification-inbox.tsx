@@ -38,8 +38,8 @@ import { useWebNotificationStore } from '../stores/web-notification-store';
 import type { InboxNotification, InboxNotificationKind } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
 import {
-  AtIcon,
   BellIcon,
+  ChatCircleSlashIcon,
   ChecksIcon,
   GearSixIcon,
   QuestionIcon,
@@ -63,8 +63,8 @@ const solid = (Icon: PhosphorIcon): KindIcon =>
   };
 
 /** The glyph names the kind by shape; the hue reports the state (color.md, D5). */
-// `message` (Rooms) is retired: the API hides its stored rows.
-type LiveKind = Exclude<InboxNotificationKind, 'message'>;
+// `message` (Rooms) and `mention` (the calendar, 2026-12-04) are retired: the API hides their stored rows.
+type LiveKind = Exclude<InboxNotificationKind, 'message' | 'mention'>;
 
 const KIND_MARK: Record<LiveKind, { icon: KindIcon; className: string }> = {
   turn_done: { icon: SolidCheckIcon, className: 'text-kortix-green' },
@@ -76,7 +76,9 @@ const KIND_MARK: Record<LiveKind, { icon: KindIcon; className: string }> = {
   automation_recovered: { icon: SolidCheckIcon, className: 'text-kortix-green' },
   capture_device_down: { icon: solid(WarningIcon), className: 'text-kortix-red' },
   capture_device_recovered: { icon: SolidCheckIcon, className: 'text-kortix-green' },
-  mention: { icon: solid(AtIcon), className: 'text-muted-foreground' },
+  // A channel whose messages start no session (an email inbox, a Slack team…).
+  channel_failed: { icon: solid(ChatCircleSlashIcon), className: 'text-kortix-red' },
+  channel_recovered: { icon: SolidCheckIcon, className: 'text-kortix-green' },
 };
 
 /** Where "Notification settings" goes: a page (outside a project) or the Settings overlay (inside one). */

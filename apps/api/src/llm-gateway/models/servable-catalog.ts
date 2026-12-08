@@ -7,7 +7,7 @@ import { getAccountModelDefaults } from '../../repositories/model-preferences';
 import { getProjectRoutingPolicy } from '../../repositories/project-routing-policies';
 import { resolveEnablement } from '../model-enablement';
 import { toWireModel } from '../resolution/effective';
-import { gatewayModelCatalog } from './catalog-models';
+import { gatewayModelCatalog, platinumGatewayModel } from './catalog-models';
 import { projectPickerCatalog, type UnavailableModelMark } from './picker-catalog';
 import { platformDefaultModelId } from './served-managed-models';
 import { customProviderCatalog } from '../custom-providers';
@@ -16,6 +16,8 @@ import { platinumByokCatalog } from './platinum-byok-models';
 import { aicodewithProvider, resolveAicodewithApiKey } from '../providers/aicodewith';
 import { defaultEnabledAicodewithModelIds, loadAicodewithCatalogModels } from '../providers/aicodewith-models';
 import { wireApisForModel } from './wire-apis';
+import { getRuntimeManagedModel } from './managed-models';
+import { managedTransportAvailable } from '../resolution/descriptors';
 
 type GatewayModel = ReturnType<typeof gatewayModelCatalog>[string];
 
@@ -127,6 +129,16 @@ export async function servableProjectCatalog(input: {
     })(),
   ]);
 
+  // Restricted managed models (restricted-models.ts): only those an operator
+  // turned on for this project, on by default once granted.
+  const restricted: Record<string, GatewayModel> = {};
+  if (!freeManagedOnly) {
+    for (const id of resolution.restrictedModels ?? []) {
+      const model = getRuntimeManagedModel(id);
+      if (model && managedTransportAvailable(model)) restricted[id] = platinumGatewayModel(model, 'kortix');
+    }
+  }
+
   const requiredSet = new Set(requiredModels.map(toWireModel));
   const basePickerModels = projectPickerCatalog(
     gatewayModelCatalog(projectId, { freeManagedOnly }),
@@ -145,12 +157,14 @@ export async function servableProjectCatalog(input: {
   const customProviderIds = new Set((resolution.customProviders ?? []).map((p) => p.id));
   const models: Record<string, GatewayModel & { wire_apis?: readonly WireDialect[] } & Partial<UnavailableModelMark>> = {
     ...basePickerModels,
+    ...restricted,
     ...platinum,
     ...aicodewith,
     ...custom,
   };
   const enabled = resolveEnablement(models, routing?.modelOverrides ?? {}, [
     ...requiredModels,
+    ...Object.keys(restricted),
     ...Object.keys(platinum),
     ...defaultEnabledAicodewithModelIds(aicodewith),
     ...Object.keys(custom),

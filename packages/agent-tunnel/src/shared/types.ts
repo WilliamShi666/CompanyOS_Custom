@@ -72,6 +72,8 @@ export const TunnelMethods = {
   'desktop.cua.list_tools': 'desktop',
   'desktop.cua.describe': 'desktop',
   'desktop.cua.call': 'desktop',
+  /** Link a private session's sandbox to this computer's files, clipboard and browser (`computer-link.ts`). */
+  'computer.link': 'filesystem',
   'tunnel.ping': null,
   'tunnel.pong': null,
   'tunnel.permission.revoked': null,

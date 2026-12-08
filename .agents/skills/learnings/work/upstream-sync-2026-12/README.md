@@ -1,6 +1,6 @@
 ---
 title: Upstream origin/dev Sync & CN Feature Preservation Merge (2026-12-08)
-status: in progress (local dev b3e62bdad0 <- origin/dev 0caa3c1a93; NO push, NO PR)
+status: completed (local dev merged origin/dev 0caa3c1a93; NO push, NO PR)
 owner: coordinator + swarm (Hydrogen High coders / Neon High reviewers & QA)
 updated: 2026-12-08
 ---
@@ -121,13 +121,17 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] `cn-ecosystem` worktree and branch deleted; `git status` clean of untracked `gitnexus-*` dirs.
-- [ ] Zero conflict markers across repository; all 123 conflicts resolved cleanly preserving both upstream and CN capabilities.
-- [ ] TDD tests written and passing for integration seams (`commitVolume` on `ObjectDriveStorageBackend`/`volumes.ts`, `REPLY_NOTE_TYPE` in `external-turn-guards.ts`, `use-session-model-selection.ts` combined behavior, `cn-e2b` network policy compatibility).
-- [ ] `pnpm --filter @kortix/db lint` passes; Drizzle `_journal.json` and `schema/kortix.ts` consistent.
-- [ ] `tsc --noEmit` passes across all touched packages (`packages/db`, `packages/manifest-schema`, `packages/api-contract`, `packages/shared`, `packages/llm-gateway`, `packages/sdk`, `packages/ui`, `apps/api`, `apps/kortix-sandbox-agent-server`, `apps/llm-gateway`, `apps/cli`, `apps/web`).
-- [ ] `@kortix/sdk` gates pass (`typecheck` + full `test` + `smoke:install`) with strictly additive public surface.
-- [ ] Targeted unit tests pass across CN connectors/channels, multi-harness, `cn-e2b`, drives, reaping, snapshots, and UI composer/panel.
-- [ ] Headed browser QA (`agent-browser --headed`) passes with screenshots and zero critical console/network errors.
-- [ ] Local merge committed on `dev` (ZERO push, ZERO PR).
-- [ ] `gitnexus analyze --index-only` completes and `gitnexus status` reports current HEAD indexed.
+- [x] `cn-ecosystem` worktree and branch deleted; `git status` clean of untracked `gitnexus-*` dirs (added to local `.git/info/exclude`).
+- [x] Zero conflict markers across repository (`6,229` merge-touched files scanned); all 123 conflicts resolved cleanly preserving both upstream (`0caa3c1a93`) and CN capabilities (`daytona.ts` and `provider-auth.ts` removed per `#13923`).
+- [x] TDD tests written and passing for integration seams:
+  - `commitVolume` on `DriveStorageBackend` / `ObjectDriveStorageBackend` / `volumes.ts` (`apps/api/src/drives/volumes-commit-volume.test.ts`: RED `0/5` -> GREEN `5/5`).
+  - `REPLY_NOTE_TYPE` in `external-turn-guards.ts` (`pi-reply-guard.test.ts` + `pi-follow-through.test.ts` + `external-turn-guards.test.ts`: RED -> GREEN).
+  - `use-session-model-selection.ts` combined `useCallback` stability + `SESSION_DELETED` refusal (`6/6` pass) and `use-workspace-access.ts` `refetchInterval` (`9/9` pass).
+  - `cn-e2b` outbound network-policy fail-closed guard (`apps/api/src/platform/services/cn-e2b-network-policy.test.ts`: `3/3` pass).
+- [x] `bun packages/db/scripts/lint-migrations.ts` snapshot chain passes (`idx: 309` `20261208062627_merged_cn_schema` chained cleanly onto `680f4761`); all 71 pending upstream migrations applied cleanly to local Docker Supabase DB alongside the 9 CN migrations (`exit 0`).
+- [x] `tsgo`/`tsc --noEmit` passes (0 errors) across all 12 touched packages (`packages/db`, `packages/manifest-schema`, `packages/api-contract`, `packages/shared`, `packages/llm-gateway`, `packages/sdk` incl. `examples/tsconfig.json`, `packages/ui`, `apps/api`, `apps/kortix-sandbox-agent-server`, `apps/llm-gateway`, `apps/cli`, `apps/web`).
+- [x] `@kortix/sdk` gates pass (`typecheck` 0 errors, `smoke:install` passed, 536 test files pass with strictly additive public surface: 0 removals vs `origin/dev`, 0 CN/multi-harness removals vs pre-merge `HEAD`).
+- [x] Targeted unit tests pass across CN connectors/channels (`217/217`), multi-harness & projects (`378/378`), `cn-e2b`/drives/snapshots/proxy (`309/309`), kortixd runtime (`326/326`), DB/contracts/shared/gateway/CLI (`348/348`), UI (`95/95`), and web (`59/59`), independently re-verified by `neon-reviewer`.
+- [x] Headed browser QA (`agent-browser 0.45.0 --headed`, `1440x900`) passes across auth boot, workspace home, unified CN composer underbar, 6-harness switcher, model selector, session chat + right panel harness meta, upstream transcript rewrite, China Ecosystem 26 apps + Feishu detail, and Feishu/DingTalk/WeCom channel setup dialogs with 0 uncaught page errors, 0 console errors, and 0 HTTP 5xx errors.
+- [x] Local merge committed on `dev` (ZERO push, ZERO PR).
+- [x] `gitnexus analyze --index-only` completed and `gitnexus status` verified on merge HEAD.

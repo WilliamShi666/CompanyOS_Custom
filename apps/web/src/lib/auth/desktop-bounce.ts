@@ -42,18 +42,29 @@ export function serializeForInlineScript(value: unknown): string {
   );
 }
 
+/** Session tokens: a deep link carries them in its fragment, never its query (CASA ADA 2.1.1). */
+const SESSION_TOKEN_PARAMS: readonly string[] = ['access_token', 'refresh_token'];
+
 /**
  * Build the `kortix://auth/callback` deep link from an inbound web callback.
  * A supplied transport marker is omitted; every value is re-encoded via
- * URLSearchParams before it reaches either native client.
+ * URLSearchParams before it reaches either native client. `fragmentKeys` go in
+ * the fragment instead of the query.
  */
-export function buildNativeDeepLink(searchParams: URLSearchParams, transportFlag?: string): string {
+export function buildNativeDeepLink(
+  searchParams: URLSearchParams,
+  transportFlag?: string,
+  fragmentKeys: readonly string[] = [],
+): string {
   const forwardParams = new URLSearchParams();
+  const fragmentParams = new URLSearchParams();
   for (const [k, v] of searchParams) {
-    if (!transportFlag || k !== transportFlag) forwardParams.set(k, v);
+    if (transportFlag && k === transportFlag) continue;
+    (fragmentKeys.includes(k) ? fragmentParams : forwardParams).set(k, v);
   }
   const qs = forwardParams.toString();
-  return `kortix://auth/callback${qs ? `?${qs}` : ''}`;
+  const hash = fragmentParams.toString();
+  return `kortix://auth/callback${qs ? `?${qs}` : ''}${hash ? `#${hash}` : ''}`;
 }
 
 /** Build the desktop callback deep link, dropping the desktop marker. */
@@ -61,25 +72,39 @@ export function buildDesktopDeepLink(searchParams: URLSearchParams): string {
   return buildNativeDeepLink(searchParams, 'desktop');
 }
 
-/** Build the mobile callback deep link, retaining the registration marker. */
+/**
+ * Build the mobile callback deep link, retaining the registration marker.
+ * Session tokens move to the fragment, also when an older web build sent them
+ * in the query: the app reads them from either place.
+ */
 export function buildMobileDeepLink(searchParams: URLSearchParams): string {
   // Unlike desktop, mobile needs this marker after the browser fallback so it
   // can admit a newly-created user only for a state-validated web handoff.
-  return buildNativeDeepLink(searchParams);
+  return buildNativeDeepLink(searchParams, undefined, SESSION_TOKEN_PARAMS);
 }
 
-/** Render the native handoff document, optionally starting the app automatically. */
+/**
+ * Render the native handoff document, optionally starting the app automatically.
+ *
+ * A URL fragment never reaches the server, so the hand-off's session tokens
+ * (`mobile-handoff.ts`) are not in `searchParams`. The inline script adds the
+ * page's own `location.hash` to the deep link in the browser, unless the
+ * server already wrote a fragment. The mobile page only rewrites the link: it
+ * never navigates, because iOS Safari rejects a scripted custom-scheme
+ * navigation.
+ */
 function buildNativeBounceHtml(deepLink: string, autoOpen: boolean): string {
   const hrefSafe = escapeHtmlAttribute(deepLink);
   const scriptSafe = serializeForInlineScript(deepLink);
   const message = autoOpen
     ? `Opening Kortix… you can close this tab.<br/>
-    If nothing happens, <a href="${hrefSafe}">click here</a> to open the app.`
+    If nothing happens, <a id="kortix-open" href="${hrefSafe}">click here</a> to open the app.`
     : `Your sign-in is ready.<br/>
-    <a href="${hrefSafe}">Open Kortix</a> to continue.`;
+    <a id="kortix-open" href="${hrefSafe}">Open Kortix</a> to continue.`;
+  const withFragment = `var l=${scriptSafe};if(location.hash&&l.indexOf('#')<0)l+=location.hash;var a=document.getElementById('kortix-open');if(a)a.href=l;`;
   const automaticRedirect = autoOpen
-    ? `<script>window.location.replace(${scriptSafe});</script>`
-    : '';
+    ? `<script>${withFragment}window.location.replace(l);</script>`
+    : `<script>${withFragment}</script>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"/>
 <title>Opening Kortix…</title>

@@ -2,7 +2,7 @@ import { isWireIdAheadOf } from '../../projects/wire-message-id';
 import type { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { syncSandboxEnvForPrompt } from '../../projects/lib/sandbox-env-sync';
 import { remintGrantForAgentSwitch } from '../../projects/lib/session-token-grant';
-import { bindSessionTurnIdentity } from '../../projects/lib/on-behalf-of';
+import { bindSessionTurnIdentity, markSessionReachedByTurn } from '../../projects/lib/on-behalf-of';
 import { generateSessionTitleFromFirstPrompt } from '../../projects/session-title-generate';
 import {
   convergeModelCatalogForTurnStart,
@@ -41,11 +41,11 @@ import {
 } from '../prompt-dedupe';
 import { recordSessionActivity } from '../../projects/session-activity';
 import { MEMORY_TURN_SYSTEM_MAX_CHARS } from '@kortix/api-contract';
-import { isMemoryTurnRoute, memoryChannelsOn, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem } from '../../memory/turn-body';
+import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem, workspaceMemoryOn } from '../../memory/turn-body';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { driveStorageAvailable } from '../../drives/volumes';
-import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
 import type { ForwardRequest, ForwardState } from './context';
 
 // Turn-start preparation on the forward path: runtime convergence before the
@@ -54,15 +54,31 @@ import type { ForwardRequest, ForwardState } from './context';
 
 // The REAL collaborators for the pre-prompt turn-start block. Built HERE, not in
 // ../pre-prompt-env-sync.ts: this module is re-evaluated by every proxy suite
-// under its own `mock.module` stubs, so binding the five modules here is what
+// under its own `mock.module` stubs, so binding the six modules here is what
 // keeps those stubs effective. Binding them in the extracted module instead
 // would cache the real ones for the whole process the first time any test
-// touched it.
+// touched it. Each one is read when it is called, not when this module loads:
+// a suite whose own imports load this module before its stubs still reaches them.
 const REAL_PRE_PROMPT_DEPS: PrePromptEnvSyncDeps = {
-  syncEnv: syncSandboxEnvForPrompt,
-  remintGrant: remintGrantForAgentSwitch,
-  bindTurnIdentity: bindSessionTurnIdentity,
-  generateTitle: generateSessionTitleFromFirstPrompt,
+  syncEnv: (...args) => syncSandboxEnvForPrompt(...args),
+  remintGrant: (...args) => remintGrantForAgentSwitch(...args),
+  bindTurnIdentity: (...args) => bindSessionTurnIdentity(...args),
+  markTurnReach: (input) => markSessionReachedByTurn(input),
+  // Loaded on use: the drive service must not load with the proxy modules.
+  followPendingMounts: (input) =>
+    import('../../drives/service')
+      .then(({ followPendingMountPass }) => followPendingMountPass(input.sessionId))
+      .catch((error: unknown) => {
+        // A box that still holds `/Project` above this turn's level refuses the turn (by name: no value import of the drive service).
+        if (error instanceof Error && error.name === 'ProjectFolderStayed') throw error;
+        logger.warn('[turn-start] the pending mount pass did not run before the turn; the drive worker retries it', { session_id: input.sessionId, error: error instanceof Error ? error.message : String(error) });
+      }),
+  // One deadline for every box follow of the turn's preparation; a suite whose drive service lacks it runs without one.
+  withinFollowBudget: async (run) => {
+    const { withinPromptFollowBudget } = await import('../../drives/service');
+    return withinPromptFollowBudget ? withinPromptFollowBudget(run) : run();
+  },
+  generateTitle: (...args) => generateSessionTitleFromFirstPrompt(...args),
   claudeSubscriptionMissing: async (input) =>
     missingClaudeSubscription({
       accountId: input.accountId,
@@ -306,14 +322,14 @@ export async function syncEnvBeforeTurnStart(
   providerHeaders: Record<string, string>,
 ): Promise<Response | null> {
   const { record, sandboxId, port, userId, origin, serviceKey, access, incomingHeaders, promptDedupeKey } = req;
-  const requestedAgent = requestedPromptAgent(state.requestBody, incomingHeaders);
+  const requestedAgent = requestedPromptAgent(state.requestBody);
   // Authorization runs before the dedupe claim. Drop only the legacy
   // 'default' sentinel so the runtime resolves the manifest's `default_agent` (the
   // real default the session booted with). A *concrete* requested agent
   // stays on the authorized switch path: the caller's grant decides, and
   // the pre-prompt env sync re-scopes box and token to that agent.
   if (requestedAgent === DEFAULT_AGENT_SENTINEL) {
-    state.requestBody = bodyWithoutPromptAgent(state.requestBody, incomingHeaders);
+    state.requestBody = bodyWithoutPromptAgent(state.requestBody);
   }
   const refusal = await runPrePromptEnvSync(
     {
@@ -327,6 +343,13 @@ export async function syncEnvBeforeTurnStart(
       serviceKey,
       requestedAgent,
       bindTurnIdentity: access.kind === 'principal' && access.bindTurnIdentity === true,
+      // A session token or the sandbox's own key: no bind marks this turn, so
+      // the reach mark and the drop run before the forward, as for a queued
+      // delivery. A server delivery (`sandboxAuthored` false) marked in `continueSession`.
+      reachTurn:
+        access.kind === 'principal' && access.sandboxAuthored && access.bindTurnIdentity !== true
+          ? { viaSessionId: access.boundCredentialSessionId }
+          : undefined,
       body: state.requestBody,
       incomingHeaders,
     },
@@ -364,8 +387,8 @@ export async function syncEnvBeforeTurnStart(
  * any agent: its space, the surface it started from, who started it, its
  * parent session; `sessionWhereTurn`, one read), then the memory the turn
  * lists. My Kortix in the person's DM with it, or in no space: the person's
- * own index (`myKortixMemoryTurn`) and, under `chat`, the board of the chat's
- * other threads. Any other thread filed in a space, My Kortix in a channel
+ * own index and the workspace memory note (`personalTurnMemory`) and, under
+ * `chat`, the board of the chat's other threads. Any other thread filed in a space, My Kortix in a channel
  * included: that space's memory layers (`memoryTurnContext`); a My Kortix
  * channel thread also gets the board. The first turn records the list
  * ("Used memory"). A `system` the client sent is always dropped: only the API
@@ -378,11 +401,29 @@ export async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardSta
   // Once per request: a retry attempt keeps the body the first attempt built.
   if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return;
   state.memoryLayersChecked = true;
-  state.requestBody = withoutClientSystem(state.requestBody);
+  state.requestBody = await withTurnStartLayers(req, state.requestBody);
+}
+
+/** What the turn-start layers read of a request: the proxy's, or the boot claim's (boot-claim.ts). */
+export interface TurnLayerRequest {
+  record: Pick<SandboxRecord, 'projectId' | 'sessionId' | 'agentName'>;
+  userId: string;
+  sandboxAuthored: boolean;
+  promptAuthor?: string | null;
+}
+
+/**
+ * The body with the API's own turn-start layers (see `addMemoryTurnLayers`).
+ * The proxy runs it on every Kortix prompt; the boot claim runs it on a
+ * composer's first prompt, so the box admits the body the proxy would forward.
+ */
+export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuffer | undefined): Promise<ArrayBuffer | undefined> {
+  const state = { requestBody: withoutClientSystem(input) };
   // Who wrote the prompt, from the API's own delivery only (KRTX-5121).
   if (req.promptAuthor) state.requestBody = withPromptAuthor(state.requestBody, req.promptAuthor);
   const sessionId = req.record.sessionId;
-  const where = await sessionWhereTurn(req.record.projectId, sessionId).catch((error: unknown) => {
+  // The prompter: the caller's person, never a sandbox's own request (no person: the owner rule alone).
+  const where = await sessionWhereTurn(req.record.projectId, sessionId, req.sandboxAuthored ? null : req.userId).catch((error: unknown) => {
     logger.warn('[turn] turn start forwarded without its origin block', {
       session_id: sessionId,
       error: error instanceof Error ? error.message : String(error),
@@ -404,8 +445,10 @@ export async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardSta
   if (where?.space?.kind === 'channel' && req.userId && !req.sandboxAuthored) {
     void notifyPersonMentions(req, state.requestBody);
   }
+  // Reactions people left on the thread since the agent's last turn (`channels`): feedback, never a turn of their own.
+  const reactions = where?.space ? await threadReactionsForTurn(req, sessionId) : null;
   const put = (parts: readonly (string | null | undefined)[]) => {
-    const system = turnSystemText(where?.system ?? null, [thread?.system, where?.spaceBrief, ...parts]);
+    const system = turnSystemText(where?.system ?? null, [thread?.system, ...parts, reactions, where?.spaceBrief]);
     if (system) state.requestBody = withMemoryTurn(state.requestBody, { system });
   };
   try {
@@ -413,25 +456,28 @@ export async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardSta
     if (myKortix && myKortixTurnMemory(where?.space ?? null, isMyKortixAgentName) === 'personal') {
       const [memory, board] = await Promise.all([
         driveStorageAvailable()
-          ? import('../../memory/my-memory').then(({ myKortixMemoryTurn }) => myKortixMemoryTurn(req.record.projectId, sessionId, req.userId))
-          : null,
+          ? import('../../memory/turn-context').then(({ personalTurnMemory }) => personalTurnMemory(req.record.projectId, sessionId, req.userId))
+          : [],
         chatThreadBoardTurn(req.record.projectId, sessionId, req.userId),
       ]);
       // The board before the memory list: the end is what gets cut.
-      put([board, memory?.system]);
-      return;
+      put([board, ...memory]);
+      return state.requestBody;
     }
     const board = myKortix ? await chatThreadBoardTurn(req.record.projectId, sessionId, req.userId) : null;
-    // Flag off: the memory and drives services are never loaded on this path.
-    if (!(await memoryChannelsOn(req.record.projectId))) return put([board]);
+    // Flags off (`chat`, `kortix_bot` for a Bot session, `config_volume` for workspace memory): the memory and drives services are never loaded on this path.
+    if (!(await memoryChannelsOn(req.record.projectId)) && !(await botMemoryOn(req.record.projectId)) && !(await workspaceMemoryOn(req.record.projectId))) {
+      put([board]);
+      return state.requestBody;
+    }
     const { memoryTurnContext } = await import('../../memory/turn-context');
     // The prompter decides whether the thread's personal layer is listed (its owner only).
     const turn = await memoryTurnContext(req.record.projectId, sessionId, req.userId);
     put([board, turn?.system]);
-    if (!turn) return;
+    if (!turn) return state.requestBody;
     // "Used memory" is the first turn's list, recorded only when the list went out.
     // ponytail: recorded before delivery; a refused prompt or a daemon older than the `system` field still records it.
-    if (!turn.firstTurn || turn.system.length > MEMORY_TURN_SYSTEM_MAX_CHARS) return;
+    if (!turn.firstTurn || turn.system.length > MEMORY_TURN_SYSTEM_MAX_CHARS) return state.requestBody;
     // Off the turn's path: a lost record only hides the "Used memory" chip.
     void import('../../memory/thread-loads').then(({ recordThreadLoad }) => recordThreadLoad(sessionId, turn.loaded)).catch((error: unknown) =>
       logger.warn('[memory] the thread load was not recorded', {
@@ -446,6 +492,7 @@ export async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardSta
       error: error instanceof Error ? error.message : String(error),
     });
   }
+  return state.requestBody;
 }
 
 /**
@@ -469,7 +516,7 @@ export async function markMessageForPeople(input: {
     const message = personMessageOf(input.body);
     if (!message?.text.includes('@')) return input.body;
     if (!(await memoryChannelsOn(input.record.projectId))) return input.body;
-    const where = await sessionWhereTurn(input.record.projectId, input.record.sessionId);
+    const where = await sessionWhereTurn(input.record.projectId, input.record.sessionId, input.userId);
     if (where?.space?.kind !== 'channel') return input.body;
     const forPeople = await messageAddressesOnlyPeople({ accountId: input.record.accountId, projectId: input.record.projectId, authorId: input.userId, text: message.text });
     return forPeople ? withNoReply(input.body, input.path) : input.body;
@@ -483,7 +530,7 @@ export async function markMessageForPeople(input: {
 }
 
 /** The people a person's message @mentions get a notification (`notifyMessageMentions`); `chat` off: nothing. Never throws. */
-async function notifyPersonMentions(req: ForwardRequest, body: ArrayBuffer | undefined): Promise<void> {
+async function notifyPersonMentions(req: TurnLayerRequest, body: ArrayBuffer | undefined): Promise<void> {
   try {
     if (!(await memoryChannelsOn(req.record.projectId))) return;
     const { personMessageOf } = await import('../../memory/thread-files');
@@ -505,7 +552,21 @@ async function notifyPersonMentions(req: ForwardRequest, body: ArrayBuffer | und
 }
 
 /** The thread-files turn of a session in a space (`memory/thread-files.ts`), or null: `chat` off, no space, any failure. */
-async function threadFilesForTurn(req: ForwardRequest) {
+/** The thread's unseen reactions as `system` lines; null when the flag is off, there are none, or the read fails. */
+async function threadReactionsForTurn(req: TurnLayerRequest, sessionId: string): Promise<string | null> {
+  try {
+    if (!(await channelsFlagOn(req.record.projectId))) return null;
+    return await reactionsTurnContext(sessionId);
+  } catch (error) {
+    logger.warn('[turn] turn start forwarded without its reactions', {
+      session_id: sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+async function threadFilesForTurn(req: TurnLayerRequest) {
   try {
     if (!(await memoryChannelsOn(req.record.projectId))) return null;
     const { threadFilesTurn } = await import('../../memory/thread-files');

@@ -58,7 +58,7 @@ import { isSessionSandboxCredential } from '../../middleware/session-sandbox-cre
 import { storedLogReadDenial } from '../../middleware/rate-limit';
 import { auth, boundedIssues, errors, json } from '../../openapi';
 import type { AppEnv } from '../../types';
-import { assertProjectCapability, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
+import { agentSessionReadRefusal, assertProjectCapability, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { resolveInteractiveCrossSessionContext } from '../lib/interactive-cross-session';
 import { parseBoundedPositiveInt } from '../lib/serializers';
@@ -232,6 +232,7 @@ async function sessionReadGate(
   // an interactive same-user session token may read the person's own sessions read-only.
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, boundSessionId, {
     spawnAncestorRead: true,
+    peerRead: true,
     triggerReaderRead: true,
     personRead: true,
     ...(boundSessionId !== null
@@ -241,11 +242,16 @@ async function sessionReadGate(
             : true,
         }
       : {}),
+    oversight: true,
   });
   // A deleted session reads nothing (KRTX-2744): its stored log and
   // loss report are content of a session the trash model advertises as gone. The restore
   // claim takes the session sandbox credential, not this gate, so a fresh box still claims.
-  if (!visible || sessionIsTombstoned(visible.row)) {
+  if (!visible) {
+    const refusal = await agentSessionReadRefusal(loaded, sessionId, boundSessionId);
+    return { denied: refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404) };
+  }
+  if (sessionIsTombstoned(visible.row)) {
     return { denied: c.json({ error: 'Not found' }, 404) };
   }
   return {
@@ -275,6 +281,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/log/blobs/{sha256}',
+      operationId: 'sessions.log.blobs.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Find the stored object of a session-log attachment by its sha256',
       description: 'Session sandbox credential only. `{ ref }`: the `kortix-attachment://` ref of the object, or null when the session has none.',
@@ -295,6 +304,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/log/blobs/{sha256}',
+      operationId: 'sessions.log.blobs.set',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Store the bytes of a session-log attachment',
       description:
@@ -335,6 +347,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/log/journal',
+      operationId: 'sessions.log.journal',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Journal session-log records from the session daemon',
       description:
@@ -395,6 +410,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/log/manifest',
+      operationId: 'sessions.log.manifest.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Read the session-log manifest for the daemon boot reconcile',
       ...auth,
@@ -418,6 +436,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/log/restore',
+      operationId: 'sessions.log.restore',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['projects'],
       summary: 'Claim the session and read its whole session log, for a fresh box',
       description:
@@ -451,6 +472,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/log',
+      operationId: 'sessions.log.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Read a page of the session log',
       description:
@@ -535,6 +559,9 @@ export function registerSessionLogRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/log/switch-preflight',
+      operationId: 'sessions.log.switch_preflight',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List what a session would lose on another harness',
       description:

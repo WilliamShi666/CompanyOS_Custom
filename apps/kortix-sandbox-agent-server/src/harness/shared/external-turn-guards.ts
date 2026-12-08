@@ -17,13 +17,19 @@ export const LOOPS_FLAG = 'reminders'
 export const GOAL_MODE_BOX_FLAG = 'goal_mode'
 /** Must stay in `HIDDEN_NOTE_TYPES`: the session log hides these notes. */
 export const GOAL_NOTE_TYPE = 'kortix-goal' as const
+/** Reply guard hidden note type (matches `pi/extensions/reply-guard.ts`). */
+export const REPLY_NOTE_TYPE = 'kortix-reply' as const
 /** Nudges per run: each one is a model request. */
 export const MAX_NUDGES = 3
 
 export type HiddenNoteType = typeof FOLLOW_THROUGH_NOTE_TYPE | typeof GOAL_NOTE_TYPE
 
 /** The hidden notes the runtime adds before a run may settle. */
-export const HIDDEN_NOTE_TYPES: Set<string> = new Set([FOLLOW_THROUGH_NOTE_TYPE, GOAL_NOTE_TYPE])
+export const HIDDEN_NOTE_TYPES: Set<string> = new Set([
+  FOLLOW_THROUGH_NOTE_TYPE,
+  GOAL_NOTE_TYPE,
+  REPLY_NOTE_TYPE,
+])
 
 /** Why the run must not settle yet under follow-through. */
 export type OpenWait =
@@ -133,6 +139,12 @@ const DELEGATING = new Set([
   'kortix_workflow',
   'kortix_send_message',
 ])
+/**
+ * Connector calls whose answer Kortix delivers by itself: a browser handoff and a Browser account
+ * sign-in link wake the session when the person presses Done, or when the request times out. They
+ * need no wake-up, and a note asking for one made the agent explain to the person why it set none.
+ */
+const REPORTS_BACK = new Set(['kortix-browser.request_human', 'kortix-browser.create_account'])
 const WAKE_COMMAND = /\bkortix\s+(?:loops?\s+(?!ls\b|list\b|rm\b|delete\b|pause\b)|triggers\s+add\b|goals\s+new\b)/
 
 function blocks(message: GuardMessage): GuardBlock[] {
@@ -186,25 +198,36 @@ export function setWakeUp(run: readonly GuardMessage[]): boolean {
   )
 }
 
-/** The run handed work to a colleague, a workflow or another session. */
+/** Each connector call of the run, as `[slug, action]`, in order. */
+function connectorCalls(run: readonly GuardMessage[]): [string, string][] {
+  return run.flatMap((message) =>
+    blocks(message)
+      .filter((block) => block.type === 'toolCall')
+      .flatMap((block) =>
+        [...callText(block).matchAll(CONNECTOR_CALL)].map(
+          ([, slug, action]): [string, string] => [slug!, action!],
+        ),
+      ),
+  )
+}
+
+/** The run handed work to a colleague, a workflow, another session or the person (a browser handoff). */
 function delegated(run: readonly GuardMessage[]): boolean {
-  return run.some((message) =>
-    blocks(message).some(
-      (block) => block.type === 'toolCall' && DELEGATING.has(normalizeGuardToolName(block.name)),
-    ),
+  return (
+    run.some((message) =>
+      blocks(message).some(
+        (block) => block.type === 'toolCall' && DELEGATING.has(normalizeGuardToolName(block.name)),
+      ),
+    ) || connectorCalls(run).some(([slug, action]) => REPORTS_BACK.has(`${slug}.${action}`))
   )
 }
 
 /** `gmail.reply_to_thread`: each outward connector call of the run, in order, once. */
 export function outwardActions(run: readonly GuardMessage[]): string[] {
   const found = new Set<string>()
-  for (const message of run) {
-    for (const block of blocks(message)) {
-      if (block.type !== 'toolCall') continue
-      for (const [, slug, action] of callText(block).matchAll(CONNECTOR_CALL)) {
-        if (!READ.test(action!) && OUTWARD.test(action!)) found.add(`${slug}.${action}`)
-      }
-    }
+  for (const [slug, action] of connectorCalls(run)) {
+    const call = `${slug}.${action}`
+    if (!REPORTS_BACK.has(call) && !READ.test(action) && OUTWARD.test(action)) found.add(call)
   }
   return [...found]
 }

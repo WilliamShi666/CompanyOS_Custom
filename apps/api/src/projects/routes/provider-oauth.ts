@@ -152,6 +152,9 @@ export function registerProviderOauthRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/oauth/{provider}/start',
+      operationId: 'oauth.provider_logins.start',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SECRET_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['secrets'],
       summary: 'Start an LLM provider OAuth login',
       ...auth,
@@ -168,7 +171,7 @@ export function registerProviderOauthRoutes(): void {
           ...errors(400, 401, 403, 404, 502, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const provider = c.req.param('provider');
     const body = await readJsonObject(c);
@@ -250,6 +253,9 @@ export function registerProviderOauthRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/oauth/{provider}/poll',
+      operationId: 'oauth.provider_logins.poll',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
       tags: ['secrets'],
       summary: 'Poll an LLM provider OAuth login',
       ...auth,
@@ -264,7 +270,7 @@ export function registerProviderOauthRoutes(): void {
           ...errors(400, 401, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const provider = c.req.param('provider');
     const body = await readJsonObject(c);
@@ -368,6 +374,9 @@ export function registerProviderOauthRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/oauth',
+      operationId: 'oauth.provider_logins.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'List connected LLM provider logins',
       ...auth,
@@ -377,7 +386,7 @@ export function registerProviderOauthRoutes(): void {
           ...errors(401, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -419,6 +428,9 @@ export function registerProviderOauthRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/oauth/{provider}',
+      operationId: 'oauth.provider_logins.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Disconnect an LLM provider login',
       ...auth,
@@ -428,7 +440,7 @@ export function registerProviderOauthRoutes(): void {
           ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const provider = c.req.param('provider');
     const loaded = await loadProjectForUser(c, projectId, 'read');

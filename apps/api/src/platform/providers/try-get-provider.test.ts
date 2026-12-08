@@ -8,8 +8,8 @@ describe('tryGetProvider', () => {
     expect(tryGetProvider('some-retired-provider')).toBeNull();
   });
 
-  test('returns null for a legacy e2b row: E2B support is discontinued', () => {
-    expect(tryGetProvider('e2b')).toBeNull();
+  test.each(['daytona', 'e2b'])('returns null for a legacy %s row: the provider was removed', (name) => {
+    expect(tryGetProvider(name)).toBeNull();
   });
 
   test('returns null for cn-e2b while uninitialized in Phase 0', () => {

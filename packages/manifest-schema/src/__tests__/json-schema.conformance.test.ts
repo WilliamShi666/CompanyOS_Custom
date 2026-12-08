@@ -52,7 +52,12 @@ const FIXTURES: Fixture[] = [
   {
     name: 'connector missing required slug',
     valid: false,
-    input: 'connectors:\n  - provider: pipedream\n    app: github\n',
+    input: 'connectors:\n  - provider: composio\n    app: github\n',
+  },
+  {
+    name: 'a Pipedream connector is deprecated: it validates, and readers drop it',
+    valid: true,
+    input: 'connectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n',
   },
   {
     name: 'connector unknown provider',
@@ -60,9 +65,9 @@ const FIXTURES: Fixture[] = [
     input: 'connectors:\n  - slug: x\n    provider: made-up\n',
   },
   {
-    name: 'pipedream connector missing app',
+    name: 'composio connector missing app',
     valid: false,
-    input: 'connectors:\n  - slug: gh\n    provider: pipedream\n',
+    input: 'connectors:\n  - slug: gh\n    provider: composio\n',
   },
   {
     name: 'sandbox template with neither image nor dockerfile (the platform base image)',
@@ -201,7 +206,7 @@ const FIXTURES: Fixture[] = [
     name: 'reserved slug "computer" rejects a mismatched (otherwise-valid) provider — regression guard for the computer-slug accept bug',
     valid: false,
     input:
-      'connectors:\n  - slug: computer\n    provider: pipedream\n    app: x\n',
+      'connectors:\n  - slug: computer\n    provider: composio\n    app: x\n',
   },
   {
     name: 'provider="computer" is always rejected (synth-only, never hand-authored)',
@@ -675,43 +680,43 @@ const FIXTURES: Fixture[] = [
     name: 'connector credential per_user rejected outright',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    credential: per_user\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    credential: per_user\n',
   },
   {
     name: 'connector credential shared accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    credential: shared\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    credential: shared\n',
   },
   {
     name: 'connector project authorization strategy accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-shared\n    name: Shared Gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: project\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-shared\n    name: Shared Gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: project\n',
   },
   {
     name: 'connector user authorization strategy accepted',
     valid: true,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-personal\n    name: Personal Gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: user\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail-personal\n    name: Personal Gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: user\n',
   },
   {
     name: 'connector both authorization strategy rejected',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    authorization_strategy: both\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    authorization_strategy: both\n',
   },
   {
     name: 'connector blank name rejected',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    name: ""\n    provider: pipedream\n    app: gmail\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    name: ""\n    provider: composio\n    app: gmail\n',
   },
   {
     name: 'connector agent_scope rejected outright',
     valid: false,
     input:
-      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n    agent_scope: [support]\n',
+      'default_agent: w\nagents:\n  w: {}\nconnectors:\n  - slug: gmail\n    provider: composio\n    app: gmail\n    agent_scope: [support]\n',
   },
   {
     name: '[[channels]] rejected outright',
@@ -959,12 +964,12 @@ const FIXTURES: Fixture[] = [
   {
     name: 'agent file rejected',
     valid: false,
-    input: swapV3('    mode: primary\n', '    mode: primary\n    file: agents/a.md\n'),
+    input: swapV3('    primary: true\n', '    primary: true\n    file: agents/a.md\n'),
   },
   {
     name: 'agent harnesses rejected',
     valid: false,
-    input: swapV3('    mode: primary\n', '    mode: primary\n    harnesses: {}\n'),
+    input: swapV3('    primary: true\n', '    primary: true\n    harnesses: {}\n'),
   },
   {
     name: 'permission.skill rejected',

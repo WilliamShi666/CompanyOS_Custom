@@ -19,9 +19,13 @@ import { infoToast, successToast } from '../../primitives/toast';
 import { useProjectContext } from '../../files/project/context';
 import { getFileIcon } from '../../files/project/components/file-icon';
 import {
+  useChangeRequest,
   useChangeRequestDiff,
   useChangeRequestMergePreview,
 } from '../../files/project/hooks/use-change-requests';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
+import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
+import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';
 import { ShowContentRenderer } from '../../files/renderers/show-content-renderer';
 import { getShowFileCategory } from '../../files/renderers/show-type-utils';
 import {
@@ -159,7 +163,7 @@ function ChangeBody({
             {verification.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {verification.map((v) => (
-                  <Badge key={v.label} variant={VERIFICATION_BADGE[v.tone]} size="sm">
+                  <Badge key={v.label} variant={VERIFICATION_BADGE[v.tone]}>
                     {v.label}
                   </Badge>
                 ))}
@@ -283,7 +287,7 @@ function ApprovalActionRow({
         </div>
         <div className="shrink-0">
           {action.decided ? (
-            <Badge variant={action.decided === 'approved' ? 'success' : 'destructive'} size="sm">
+            <Badge variant={action.decided === 'approved' ? 'success' : 'destructive'}>
               {action.decided === 'approved' ? 'Approved' : 'Denied'}
             </Badge>
           ) : readOnly ? null : (
@@ -585,7 +589,7 @@ function DecisionBody({
               <div className="flex items-center gap-2">
                 <span className="text-foreground text-sm font-medium">{opt.label}</span>
                 {opt.recommended && (
-                  <Badge variant="kortix" size="xs">
+                  <Badge variant="kortix">
                     {tI18nComplete.raw('textd70604e84304')}
                   </Badge>
                 )}
@@ -628,7 +632,7 @@ function BatchBody({ item }: { item: Extract<ReviewItem, { kind: 'batch' }> }) {
               )}
               <span className="text-foreground min-w-0 flex-1 truncate text-sm">{c.title}</span>
               {c.status === 'needs_review' && (
-                <Badge variant="warning" size="xs">
+                <Badge variant="warning">
                   {tI18nComplete.raw('texta0de5719f595')}
                 </Badge>
               )}
@@ -697,6 +701,7 @@ function ActionBar({
   checkingConflicts,
   composing,
   setComposing,
+  revert,
 }: {
   item: ReviewItem;
   actions: ReviewActions;
@@ -705,6 +710,8 @@ function ActionBar({
   checkingConflicts: boolean;
   composing: boolean;
   setComposing: (v: boolean) => void;
+  /** A merged change request's Revert, for a viewer who may merge. */
+  revert?: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Decisions and native approvals decide inside their body, with their own session link.
@@ -733,6 +740,7 @@ function ActionBar({
           {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
         </span>
         {openSession}
+        {revert}
       </div>
     );
   }
@@ -809,7 +817,7 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
     <>
       {hasRefs && (
         <span className="flex items-center gap-1.5">
-          <Badge variant="secondary" className="border-0 align-middle font-mono ring-0" size="sm">
+          <Badge variant="secondary" className="align-middle font-mono">
             {adv.baseRef || '—'}
           </Badge>
           <ArrowLeft
@@ -818,8 +826,7 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
           />
           <Badge
             variant="secondary"
-            size="sm"
-            className="line-clamp-1 max-w-96 truncate border-0 align-middle font-mono ring-0"
+            className="line-clamp-1 max-w-96 truncate align-middle font-mono"
           >
             <span className="truncate">{adv.headRef || '—'}</span>
           </Badge>
@@ -952,8 +959,12 @@ export function ReviewDetail({
   onResolved: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const crId = item.kind === 'change' ? (item.detail.crId ?? null) : null;
   const mergePreview = useChangeRequestMergePreview(crId, Boolean(crId));
+  // The request itself: the review item does not carry auto-merge or revert.
+  const record = useChangeRequest(crId).data?.change_request ?? null;
+  const outcome = record ? changeRequestOutcome(record) : null;
   const [composing, setComposing] = useState(false);
 
   const previewHasConflicts = Boolean(
@@ -972,10 +983,33 @@ export function ReviewDetail({
   // A change waiting on you is "Open", the way a pull request is; every other
   // state keeps the inbox's own label.
   const open = item.status === 'needs_you' && item.kind === 'change';
-  const statusLabel = open
-    ? tI18nComplete.raw('texted077f3d8125')
-    : reviewStatusLabel(item.status, tI18nComplete);
-  const statusBadge = open ? 'success' : STATUS_META[item.status].badge;
+  const outcomeLabel =
+    outcome?.kind === 'reverted'
+      ? tChange('reverted')
+      : outcome?.kind === 'merged' && outcome.auto
+        ? tChange('mergedAutomatically')
+        : outcome?.kind === 'checking'
+          ? tChange('checking')
+          : null;
+  const statusLabel =
+    outcomeLabel ??
+    (open ? tI18nComplete.raw('texted077f3d8125') : reviewStatusLabel(item.status, tI18nComplete));
+  const statusBadge =
+    outcome?.kind === 'reverted' || outcome?.kind === 'checking'
+      ? 'secondary'
+      : open
+        ? 'success'
+        : STATUS_META[item.status].badge;
+  // Mounted for every merged request, so a refused revert's dialog stays
+  // when the read after it turns `canRevert` false (another person reverted it).
+  const revert =
+    record?.status === 'merged' ? (
+      <ChangeRequestRevertButton
+        cr={record}
+        canRevert={canRevertChangeRequest(record, actions.allows(item, 'approve'))}
+        size="sm"
+      />
+    ) : null;
   const secondaryLabel = item.secondaryAction;
 
   return (
@@ -996,7 +1030,7 @@ export function ReviewDetail({
           {item.kind === 'change' ? item.project : reviewKindLabel(item.kind, tI18nComplete)}
           {number != null && <span className="tabular-nums"> #{number}</span>}
         </span>
-        <Badge variant={statusBadge} size="sm" className="shrink-0">
+        <Badge variant={statusBadge} className="shrink-0">
           {statusLabel}
         </Badge>
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -1008,6 +1042,7 @@ export function ReviewDetail({
             checkingConflicts={Boolean(crId) && mergePreview.isLoading}
             composing={composing}
             setComposing={setComposing}
+            revert={revert}
           />
           <ClosePaneButton onClick={onBack} part="close" />
         </div>
@@ -1040,6 +1075,7 @@ export function ReviewDetail({
               {tI18nComplete.raw('text526e0087cc3f')}
             </h2>
             <div className="space-y-4">
+              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
               <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
             </div>
           </section>

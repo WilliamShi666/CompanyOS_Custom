@@ -23,6 +23,12 @@ export interface ToolPolicyControlProps {
   lockedReason?: string;
   /** Replaces the Default segment's label with what it resolves to: "Default · runs", "Inherit · asks". */
   defaultLabel?: string;
+  /**
+   * Set when the platform decides the tool and only Block can tighten it (a
+   * `kortix` operation an agent always needs a person for): Allow and Ask are
+   * disabled and the control says why.
+   */
+  alwaysAsksReason?: string;
 }
 
 /**
@@ -48,6 +54,7 @@ export function ToolPolicyControl({
   disabled = false,
   lockedReason,
   defaultLabel,
+  alwaysAsksReason,
 }: ToolPolicyControlProps) {
   const policySegments = useLocalizedUiCatalog(POLICY_SEGMENTS);
   const locked = Boolean(lockedReason);
@@ -60,12 +67,14 @@ export function ToolPolicyControl({
     >
       {policySegments.map((segment) => {
         const selected = value === segment.choice;
+        // Allow could never take effect, and Ask is what Default already does.
+        const fixed = Boolean(alwaysAsksReason) && (segment.choice === 'always_run' || segment.choice === 'require_approval');
         return (
           <button
             key={segment.choice}
             type="button"
             aria-pressed={selected}
-            disabled={disabled || locked}
+            disabled={disabled || locked || fixed}
             // Re-pressing the current choice is a no-op, not a redundant PUT
             // that rewrites the rule set to what it already is.
             onClick={() => {
@@ -91,9 +100,9 @@ export function ToolPolicyControl({
   // A disabled control with no explanation is a dead end. The segments carry
   // `disabled:pointer-events-none`, so the pointer reaches this wrapper and the
   // tooltip still opens on a locked row.
-  if (lockedReason) {
+  if (lockedReason || alwaysAsksReason) {
     return (
-      <Hint label={lockedReason} side="bottom">
+      <Hint label={lockedReason ?? alwaysAsksReason} side="bottom">
         <div className="shrink-0">{group}</div>
       </Hint>
     );

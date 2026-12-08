@@ -35,3 +35,4 @@ export * from './workspace-actions';
 export * from './session-delivery';
 export * from './otel-batcher';
 export * from './rate-limit-store';
+export * from './bot-chat-markers';

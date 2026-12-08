@@ -65,6 +65,9 @@ export function registerApprovalsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/approvals',
+      operationId: 'approvals.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'List approvals of a project',
       ...auth,
@@ -77,7 +80,7 @@ export function registerApprovalsRoutes(): void {
         ...errors(400, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -133,7 +136,7 @@ export function registerApprovalsRoutes(): void {
           expires_at: r.expiresAt?.toISOString() ?? null,
           detail: r.resultSummary ?? null,
         })),
-      });
+      }, 200);
     },
   );
 
@@ -149,6 +152,9 @@ export function registerApprovalsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/approvals/needs-input',
+      operationId: 'approvals.needs_input.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'List approvals waiting for input',
       ...auth,
@@ -158,7 +164,7 @@ export function registerApprovalsRoutes(): void {
         ...errors(400, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -221,7 +227,7 @@ export function registerApprovalsRoutes(): void {
       const kortixIds = [
         ...new Set([...Object.keys(approvalsByKortix), ...Object.keys(questionsByKortix)]),
       ];
-      if (kortixIds.length === 0) return c.json({ total: 0, sessions: {} });
+      if (kortixIds.length === 0) return c.json({ total: 0, sessions: {} }, 200);
 
       // Look these sessions up to (a) gate non-managers to their own and (b) map to
       // the runtime session id (`runtime_session_id`) the sidebar list keys on. The response carries BOTH
@@ -268,7 +274,7 @@ export function registerApprovalsRoutes(): void {
         for (const surface of surfacesOf[s.sessionId] ?? []) sessions[surface] = (sessions[surface] ?? 0) + n;
         total += n;
       }
-      return c.json({ total, sessions });
+      return c.json({ total, sessions }, 200);
     },
   );
 
@@ -282,6 +288,9 @@ export function registerApprovalsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/approvals/{executionId}',
+      operationId: 'approvals.resolve',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
       tags: ['access'],
       summary: 'Approve or deny a gated action',
       ...auth,
@@ -293,11 +302,11 @@ export function registerApprovalsRoutes(): void {
           }) } } },
       },
       responses: {
-        200: json(OkSchema, 'Resolved'),
+        200: json(z.object({ ok: z.boolean() }), 'Resolved'),
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const executionId = c.req.param('executionId');
       if (!isUuid(executionId)) return c.json({ error: 'Invalid execution id' }, 400);
@@ -372,7 +381,7 @@ export function registerApprovalsRoutes(): void {
         return c.json({ error: 'Approval already resolved' }, 409);
       }
 
-      return c.json({ ok: true });
+      return c.json({ ok: true }, 200);
     },
   );
 }

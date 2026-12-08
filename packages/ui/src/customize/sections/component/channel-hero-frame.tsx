@@ -17,6 +17,7 @@ export function ChannelHeroFrame({
   title,
   lede,
   status,
+  failure,
   actions,
   preview,
 }: {
@@ -26,6 +27,8 @@ export function ChannelHeroFrame({
   lede: string;
   /** The connected line: a green dot and what it is connected to. */
   status?: ReactNode;
+  /** Under the connected line: a delivery failure streak (`ChannelDeliveryFailure`). */
+  failure?: ReactNode;
   actions?: ReactNode;
   preview: ReactNode;
 }) {
@@ -39,7 +42,12 @@ export function ChannelHeroFrame({
           {/* text-pretty so a three-line lede never leaves one orphan word */}
           <p className="text-muted-foreground text-sm leading-relaxed text-pretty">{lede}</p>
         </div>
-        {status ? <div className="text-foreground flex min-w-0 items-center gap-2 text-sm">{status}</div> : null}
+        {status || failure ? (
+          <div className="flex min-w-0 flex-col gap-2">
+            {status ? <div className="text-foreground flex min-w-0 items-center gap-2 text-sm">{status}</div> : null}
+            {failure ? <div className="text-foreground flex min-w-0 flex-col gap-2 text-sm">{failure}</div> : null}
+          </div>
+        ) : null}
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
 

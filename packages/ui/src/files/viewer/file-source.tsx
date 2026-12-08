@@ -99,6 +99,12 @@ export interface FileSource {
    */
   bytesOnly?: boolean;
   /**
+   * The `fileOwnerScope` of the session these files belong to, when it is not
+   * the active one: the viewer reads that session's captions, never the
+   * active session's caption at the same path.
+   */
+  captionScope?: string;
+  /**
    * Clickable path breadcrumbs shown in the header (when `showHeader`). These
    * are store-coupled per surface (each feature navigates its own file store),
    * so the adapter supplies the right one. Omit to render no breadcrumbs.

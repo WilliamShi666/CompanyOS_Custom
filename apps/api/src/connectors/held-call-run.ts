@@ -20,7 +20,7 @@
  * leaves this module: only `output_preview` (≤ 4 KB, redacted) and error text
  * (≤ 500 chars) go to the outcome, the resume text and the audit event.
  */
-import { connectorCalls, connectorHeldCalls, sessionLifecycleCommands } from '@kortix/db';
+import { connectorCalls, connectorHeldCalls, connectors, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { buildContinueSessionCommandValues, drainSessionLifecycleQueue } from '../projects/surface';
@@ -40,6 +40,7 @@ import {
   HeldInputRefusedError,
   openHeldInput,
 } from './held-call-store';
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import type { ConnectorPrincipal } from './router-contract';
 
 const MAX_OUTPUT_PREVIEW = 4_096;
@@ -145,7 +146,8 @@ export async function runHeldCall(
   }
 
   const { principal, policySet } = caller;
-  const base = makeDeps(principal);
+  // A person approved this exact call: the `kortix` connector tells the API (approvedExecutionId).
+  const base = makeDeps({ ...principal, approvedExecutionId: executionId });
   let lastRecorded: string | null = null;
   const deps: GatewayDeps = {
     ...base,
@@ -170,6 +172,7 @@ export async function runHeldCall(
       approvalContext: held.approval_context,
       policySet,
       heldApproval: { executionId, approvedBy: row.approvedBy },
+      agentGrant: principal.agentGrant ?? null,
     });
   } catch (error) {
     logger.warn('[approvals] held call run threw after dispatch', {
@@ -180,8 +183,9 @@ export async function runHeldCall(
     return;
   }
   const outcome = outcomeOf(result);
-  const callerOnly = result.status === 'ok' ? callerOnlyText(result.output) : null;
-  await settleAfterDispatch(row, outcome, result.status === 'pending_approval' ? null : lastRecorded, callerOnly);
+  const withheld = result.status === 'ok' && callerOnlyText(result.output) !== null && (await withholdsCallerOnly(row.connectorId));
+  const callerOnly = result.status === 'ok' && !withheld ? callerOnlyText(result.output) : null;
+  await settleAfterDispatch(row, outcome, result.status === 'pending_approval' ? null : lastRecorded, callerOnly, withheld);
 }
 
 const SETTLE_ATTEMPTS = 3;
@@ -197,10 +201,11 @@ async function settleAfterDispatch(
   outcome: HeldRunOutcome,
   runExecutionId: string | null,
   callerOnly: string | null = null,
+  withheld = false,
 ): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await settle(row, 'dispatched', outcome, runExecutionId, callerOnly);
+      await settle(row, 'dispatched', outcome, runExecutionId, callerOnly, withheld);
       return;
     } catch (error) {
       const name = error instanceof Error ? error.name : 'unknown';
@@ -289,13 +294,30 @@ export function callerOnlyText(output: unknown): string | null {
   return text.length > MAX_OUTPUT_PREVIEW ? `${text.slice(0, MAX_OUTPUT_PREVIEW)}… [truncated]` : text;
 }
 
-/** The prompt that tells the agent what its approved call did. */
-export function heldRunResumeText(actionPath: string, outcome: HeldRunOutcome, callerOnly: string | null = null): string {
+/**
+ * Whether the connector's caller-only values stay out of the resume message, which is the session's
+ * transcript. The Browser connector's is its browser's CDP URL, a credential: agent-browser in the
+ * session drives that browser, so the agent never needs it. A lookup that fails withholds too.
+ */
+async function withholdsCallerOnly(connectorId: string | null): Promise<boolean> {
+  if (!connectorId) return false;
+  try {
+    const [row] = await db.select({ config: connectors.config }).from(connectors).where(eq(connectors.connectorId, connectorId)).limit(1);
+    const url = (row?.config as { url?: unknown } | null | undefined)?.url;
+    return typeof url === 'string' && kortixAgentServiceForUrl(url) === 'browser';
+  } catch {
+    return true;
+  }
+}
+
+/** The prompt that tells the agent what its approved call did. `withheld`: its caller-only values were kept out. */
+export function heldRunResumeText(actionPath: string, outcome: HeldRunOutcome, callerOnly: string | null = null, withheld = false): string {
   switch (outcome.status) {
     case 'ok':
       return (
         `Your approved call ${actionPath} ran once. Do not repeat it. Result:\n${outcome.output_preview ?? 'null'}` +
-        (callerOnly ? `\n${CALLER_ONLY_KEY} (for you only, not shown to reviewers):\n${callerOnly}` : '')
+        (callerOnly ? `\n${CALLER_ONLY_KEY} (for you only, not shown to reviewers):\n${callerOnly}` : '') +
+        (withheld ? '\nIts connection details are not shown: agent-browser in this session drives that browser.' : '')
       );
     case 'error':
       return `Your approved call ${actionPath} ran, but failed: ${outcome.message ?? 'unknown error'}. Check its effect before you repeat it.`;
@@ -325,6 +347,7 @@ async function settle(
   outcome: HeldRunOutcome,
   runExecutionId: string | null,
   callerOnly: string | null = null,
+  withheld = false,
 ): Promise<void> {
   const now = new Date();
   const idempotencyKey = `approval-run:${row.executionId}`;
@@ -352,7 +375,7 @@ async function settle(
             accountId: row.accountId,
             sessionId: row.sessionId,
             actorUserId: row.approvedBy,
-            text: withReplyTarget(heldRunResumeText(row.actionPath, outcome, callerOnly), row.chatDecider),
+            text: withReplyTarget(heldRunResumeText(row.actionPath, outcome, callerOnly, withheld), row.chatDecider),
             executionId: row.executionId,
             availableAt: now,
             idempotencyKey,

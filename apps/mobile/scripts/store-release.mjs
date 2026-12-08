@@ -186,9 +186,13 @@ export function describeError(error) {
 }
 
 const report = [];
-/** `changed`: the run changed something a person should hear about. */
-function note(level, text, changed = false) {
-  report.push({ level, text, changed });
+/**
+ * `changed`: the run changed something a person should hear about.
+ * `slack`: a changed step as `{ platform, build, step }`. The Slack message
+ * joins the steps of one platform into one line.
+ */
+function note(level, text, changed = false, slack = null) {
+  report.push({ level, text, changed, slack });
   console.log(`::${level}::${text}`);
   //codeql[js/http-to-file-access] Non-exploit: internal release tooling run in CI — writes the run's own report lines (including Expo API error text) to GITHUB_STEP_SUMMARY, the CI run's trusted log file.
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${text}\n`);
@@ -370,7 +374,12 @@ export async function releaseIos({ projectId, appId, version, buildNumber, dryRu
   await asc('PATCH', `/v1/reviewSubmissions/${submission.id}`, {
     data: { type: 'reviewSubmissions', id: submission.id, attributes: { submitted: true } },
   });
-  note('notice', `${label} submitted for App Review; release policy: ${target.attributes.releaseType}.`, true);
+  const releaseType = target.attributes.releaseType;
+  note('notice', `${label} submitted for App Review; release policy: ${releaseType}.`, true, {
+    platform: 'ios',
+    build: buildNumber,
+    step: releaseType === 'AFTER_APPROVAL' ? 'in App Review, goes live after approval' : `in App Review (release: ${releaseType})`,
+  });
 }
 
 async function releasePlatform({ platform, expo, easConfig, dryRun, finishOnly }) {
@@ -393,7 +402,10 @@ async function releasePlatform({ platform, expo, easConfig, dryRun, finishOnly }
     if (dirty) throw new Error(`refusing to build from a checkout with uncommitted changes:\n${dirty.slice(0, 500)}`);
     console.log(`building ${platform} ${version} on EAS (profile ${PROFILE})`);
     [build] = await easJson(['build', '--platform', platform, '--profile', PROFILE, '--wait']);
-    note('notice', `${platform} ${version} (${build.appBuildVersion}) built: https://expo.dev/accounts/kortix/projects/kortix/builds/${build.id}`, true);
+    const buildUrl = `https://expo.dev/accounts/kortix/projects/kortix/builds/${build.id}`;
+    note('notice', `${platform} ${version} (${build.appBuildVersion}) built: ${buildUrl}`, true, {
+      platform, build: build.appBuildVersion, step: `<${buildUrl}|built>`,
+    });
   } else {
     let diff;
     try {
@@ -411,7 +423,11 @@ async function releasePlatform({ platform, expo, easConfig, dryRun, finishOnly }
     if (dryRun) return note('notice', `${platform} ${version} (${build.appBuildVersion}): would submit build ${build.id} (dry run).`);
     await eas(['submit', '--platform', platform, '--profile', PROFILE, '--id', build.id, '--non-interactive', '--wait']);
     const where = platform === 'ios' ? 'App Store Connect' : `the Google Play ${track} track`;
-    note('notice', `${platform} ${version} (${build.appBuildVersion}) submitted to ${where}.`, true);
+    note('notice', `${platform} ${version} (${build.appBuildVersion}) submitted to ${where}.`, true, {
+      platform,
+      build: build.appBuildVersion,
+      step: platform === 'ios' ? 'submitted to App Store Connect' : `submitted to Google Play ${track}`,
+    });
   } else if (platform === 'android') {
     note('notice', `android ${version} (${build.appBuildVersion}) is already on the Google Play ${track} track.`);
   }
@@ -421,18 +437,47 @@ async function releasePlatform({ platform, expo, easConfig, dryRun, finishOnly }
   }
 }
 
-async function postToSlack() {
+const PLATFORM_NAME = { ios: 'iOS', android: 'Android' };
+const escapeSlack = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The run's Slack message, or null when nothing changed: one line per
+ * platform ("built → submitted → in App Review"), then each warning and
+ * error in full, then the run link.
+ */
+export function slackMessage(entries, { version, runUrl } = {}) {
+  const changed = entries.filter((r) => r.level !== 'notice' || r.changed);
+  if (changed.length === 0) return null;
+  const lines = [version ? `📱 *Kortix mobile ${version}*` : '📱 *Kortix mobile*'];
+  const steps = new Map();
+  for (const r of changed) {
+    if (r.level !== 'notice' || !r.slack) continue;
+    const key = r.slack.platform;
+    if (!steps.has(key)) steps.set(key, { build: r.slack.build, steps: [] });
+    steps.get(key).steps.push(r.slack.step);
+  }
+  for (const [platform, { build, steps: done }] of steps) {
+    lines.push(`• *${PLATFORM_NAME[platform] ?? platform}* (build ${build}): ${done.join(' → ')}`);
+  }
+  const icon = { notice: '•', warning: '⚠️', error: '🛑' };
+  for (const r of changed) {
+    if (r.level === 'notice' && r.slack) continue;
+    lines.push(`${icon[r.level]} ${escapeSlack(r.text)}`);
+  }
+  if (runUrl) lines.push(`<${runUrl}|Mobile Store run>`);
+  return lines.join('\n');
+}
+
+async function postToSlack(version) {
   const { SLACK_BOT_TOKEN: token, SLACK_RELEASE_CHANNEL: channel, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
-  const changed = report.filter((r) => r.level !== 'notice' || r.changed);
-  if (!token || !channel || changed.length === 0) return;
-  const link = GITHUB_RUN_ID ? `\n<${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}|Mobile Store run>` : '';
-  const icon = { notice: '📱', warning: '⚠️', error: '🛑' };
-  const text = changed.map((r) => `${icon[r.level]} ${r.text}`).join('\n') + link;
+  const runUrl = GITHUB_RUN_ID ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}` : '';
+  const text = slackMessage(report, { version, runUrl });
+  if (!token || !channel || !text) return;
   const res = await fetch('https://slack.com/api/chat.postMessage', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
     //codeql[js/file-access-to-http] Non-exploit: internal release tooling run in CI — posts the run's own report to the fixed https://slack.com host; nothing data-derived chooses the request.
-    body: JSON.stringify({ channel, text, unfurl_links: false }),
+    body: JSON.stringify({ channel, text, unfurl_links: false, unfurl_media: false }),
   });
   const body = await res.json().catch(() => ({}));
   if (!body.ok) console.log(`::warning::Slack post failed: ${body.error ?? res.status}`);
@@ -454,7 +499,7 @@ export async function main({ release = releasePlatform, notify = postToSlack } =
       note('error', `${platform} ${expo.version}: ${describeError(error)}`);
     }
   }
-  if (!dryRun) await notify();
+  if (!dryRun) await notify(expo.version);
   if (failed) throw new Error('Mobile store delivery incomplete; see the platform errors above.');
 }
 

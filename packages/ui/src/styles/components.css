@@ -218,3 +218,46 @@
     animation-name: kx-fade;
   }
 }
+
+/* A mention chip's hover card: its kind, then where it lives (a path, a URL,
+   a session id, an email). `mention-chip.tsx`'s `chipTip` writes the two
+   data attributes; the composer's chip is plain DOM inside a contenteditable,
+   so the card is a pseudo-element rather than a React tooltip. Same ink and
+   surface as the app's tooltip. It shows after the tooltip delay (150ms) and
+   does not animate (motion.md: tooltips open with no animation). */
+.kortix-chip-tip::after {
+  content: attr(data-chip-kind);
+  /* Above the chip, the side `Hint` opens on. */
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: max-content;
+  max-width: 20rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--foreground);
+  color: var(--background);
+  font: inherit;
+  font-size: var(--text-xs, 0.8125rem);
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+}
+.kortix-chip-tip[data-chip-info]::after {
+  content: attr(data-chip-kind) "\A" attr(data-chip-info);
+}
+.kortix-chip-tip:hover::after {
+  visibility: visible;
+  transition: visibility 0s 150ms;
+}
+
+/* Inside the composer the card is drawn on the body instead
+   (`editor/chip-hover-card.ts`): the editor clips anything inside it. */
+.kortix-composer-editor .kortix-chip-tip::after {
+  display: none;
+}

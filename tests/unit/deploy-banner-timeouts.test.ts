@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROLLOUT_NOTICE_MAX_AGE_MS } from '../../packages/shared/src/rollout-notice';
 import { readWorkflow as read } from '../src/fixtures/repo';
 
 /** Split a workflow into `{ jobId: text }` using the 2-space job keys under `jobs:`. */
@@ -41,6 +42,14 @@ describe('deploy-prod rollout banner', () => {
 
   it('never fails the run when the banner endpoint is down', () => {
     expect(all['maintenance-banner-off']).toMatch(/Lower rollout banner\n\s+if: [^\n]+\n\s+continue-on-error: true/);
+  });
+
+  it('readers keep a rollout notice longer than the longest raise-to-lower path', () => {
+    // The roll after the raise, then the lower: the notice must not expire mid-rollout.
+    const path = ['deploy-ecs', 'verify-live-version', 'deploy-web-vercel', 'frontend-auth-proof', 'maintenance-banner-off'];
+    const minutes = path.reduce((sum, job) => sum + Number(/^ {4}timeout-minutes: (\d+)$/m.exec(all[job])?.[1]), 0);
+    expect(minutes).toBeGreaterThan(0);
+    expect(ROLLOUT_NOTICE_MAX_AGE_MS).toBeGreaterThan(minutes * 60_000);
   });
 });
 

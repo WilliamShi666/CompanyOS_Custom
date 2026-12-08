@@ -714,7 +714,7 @@ describe('pi harness', () => {
     }
     expect(await r.user('/command').then((res) => res.json())).toEqual([])
     const tools = toolIds(r)
-    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     expect((await r.user('/session/status').then((res) => res.json()))).toEqual({})
     expect((await r.user('/no/such/route')).status).toBe(404)
   })
@@ -731,8 +731,8 @@ describe('pi harness', () => {
     await waitFor(() => !r.service.runtime()!.busy())
     // Step 2 of 2 is the last: the model may not call another tool.
     expect(gateway.sampling.slice(before)).toEqual([
-      { temperature: 0.3, top_p: 0.8, tool_choice: undefined, tools: 16, toolNames: expect.arrayContaining(['bash', 'codemode']) },
-      { temperature: 0.3, top_p: 0.8, tool_choice: 'none', tools: 16, toolNames: expect.arrayContaining(['bash', 'codemode']) },
+      { temperature: 0.3, top_p: 0.8, tool_choice: undefined, tools: 17, toolNames: expect.arrayContaining(['bash', 'codemode', 'monitor']) },
+      { temperature: 0.3, top_p: 0.8, tool_choice: 'none', tools: 17, toolNames: expect.arrayContaining(['bash', 'codemode', 'monitor']) },
     ])
   })
 
@@ -757,6 +757,30 @@ describe('pi harness', () => {
     }
     // `medium` is not offered by this model, so the turn runs at the provider default.
     expect(gateway.sampling.slice(before).map((s) => s.reasoning_effort)).toEqual(['high', 'max', undefined])
+  })
+
+  test('every agent runs on the one harness: the short prompt, its own instructions, every tool, bash with a description, high effort', async () => {
+    const r = await boot({
+      script: [{ tool: 'bash', args: { command: 'echo hi', description: 'Say hi' } }, { text: 'Done.' }],
+      catalog: testModel({ reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'high'] }] }),
+      env: { KORTIX_AGENT_NAME: 'coder', KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { coder: { prompt: 'CODER-RULES: cite the ticket.' } } }) },
+    })
+    const root = r.service.runtime()!.rootId
+    const before = gateway.sampling.length
+    expect((await prompt(r, root, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
+    await waitFor(() => !r.service.runtime()!.busy())
+    const calls = gateway.sampling.slice(before)
+    // The full set: the file tools, bash and monitor, delegation, question and show; codemode beside them.
+    expect(calls[0]!.toolNames).toEqual(expect.arrayContaining(['bash', 'read', 'edit', 'write', 'glob', 'grep', 'monitor', 'agent', 'workflow', 'question', 'show', 'codemode']))
+    expect(calls.map((c) => c.reasoning_effort)).toEqual(['high', 'high'])
+    const system = systemSent(gateway.sent.at(-1)!)
+    expect(system).toStartWith('You are a Kortix agent, running in the cloud on Kortix.')
+    expect(system).toContain('\n\nCODER-RULES: cite the ticket.')
+    expect(system).toContain("Today's date")
+    // The person sees the bash call by its description.
+    const page = (await r.bearer(`/kortix/runtime/messages/${root}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
+    const bash = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'bash')!
+    expect(bash.state.title).toBe('Say hi')
   })
 
   test('a permission policy of ask pauses the tool until the product replies', async () => {
@@ -1155,6 +1179,56 @@ describe('pi harness', () => {
     }
   })
 
+  test('a Kortix Bot session (kortix.bot.skills = all) lists every workspace skill past a narrowed agent grant', async () => {
+    const skill = (dir: string, name: string) => {
+      mkdirSync(join(dir, name), { recursive: true })
+      writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: The ${name} skill\n---\nDo ${name}.\n`)
+    }
+    const managed = mkdtempSync(join(tmpdir(), 'pi-managed-'))
+    skill(managed, 'kortix-memory')
+    const previous = process.env.KORTIX_MANAGED_SKILLS_DIR
+    process.env.KORTIX_MANAGED_SKILLS_DIR = managed
+    // What compileAgentConfig emits for `skills: [deploy]`, with two registered skills.
+    const compiled = JSON.stringify({
+      schema: 3,
+      agent: { build: { permission: { skill: { deploy: 'allow', '*': 'deny' } } } },
+      skills: { deploy: 'skills/deploy', review: 'skills/review' },
+    })
+    const prepare = (workspace: string) => {
+      skill(join(workspace, 'skills'), 'deploy')
+      skill(join(workspace, 'skills'), 'review')
+      // pi's own project skill dir: never read, also for a Bot.
+      skill(join(workspace, '.pi', 'skills'), 'secrets-dump')
+    }
+    try {
+      const bot = await boot({
+        script: [{ text: 'ok' }],
+        env: { KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.bot.skills': 'all' }) },
+        prepare,
+      })
+      expect(skillList(bot).map((s) => s.name).sort()).toEqual(['deploy', 'kortix-memory', 'review'])
+      const root = bot.service.runtime()!.rootId
+      const before = gateway.sent.length
+      expect((await prompt(bot, root, { parts: [{ type: 'text', text: 'hi' }] })).status).toBe(204)
+      await waitFor(() => !bot.service.runtime()!.busy())
+      const system = JSON.stringify(gateway.sent[before]!.filter((m) => m.role === 'system'))
+      for (const listed of ['deploy', 'review', 'kortix-memory']) expect(system).toContain(listed)
+      expect(system).not.toContain('secrets-dump')
+
+      // Any other value is not a Bot: the agent's grant still hides the rest.
+      const other = await boot({
+        script: [{ text: 'ok' }],
+        env: { KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.bot.skills': true }) },
+        prepare,
+      })
+      expect(skillList(other).map((s) => s.name)).toEqual(['deploy'])
+    } finally {
+      if (previous === undefined) delete process.env.KORTIX_MANAGED_SKILLS_DIR
+      else process.env.KORTIX_MANAGED_SKILLS_DIR = previous
+      rmSync(managed, { recursive: true, force: true })
+    }
+  })
+
   test('the kortix-genui skill is always listed, also with flag-era env that turned it off', async () => {
     const managed = mkdtempSync(join(tmpdir(), 'pi-managed-'))
     for (const name of ['kortix-memory', 'kortix-genui']) {
@@ -1225,6 +1299,30 @@ describe('pi harness', () => {
     expect((await prompt(r, root, { parts: [{ type: 'text', text: 'hi' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy())
     expect(JSON.stringify(gateway.sent[before]!.filter((m) => m.role === 'system'))).toContain('You write docs.')
+  })
+
+  test('a program agent boots and runs with no model: no KORTIX_MODEL, an empty catalog, and no model call', async () => {
+    const compiled = JSON.stringify({ default_agent: 'runner', agent: { runner: { run: 'echo program-ran', tools: { '*': false }, prompt: 'Program agent.' } } })
+    const r = await boot({
+      script: [],
+      catalog: {},
+      env: { KORTIX_AGENT_NAME: 'runner', KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_FEATURE_FLAGS: 'program_agents', PATH: process.env.PATH ?? '' },
+    })
+    const runtime = r.service.runtime()!
+    expect(runtime.selectedModel()).toMatchObject({ providerID: 'program', modelID: 'runner' })
+    const before = gateway.sent.length
+    await promptAndSettle(r, 'hi')
+    const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as WirePage
+    const reply = page.messages.filter((m) => m.info.role === 'assistant').at(-1)!
+    expect(reply.parts.filter((part) => part.type === 'text').map((part) => part.text).join('').trim()).toBe('program-ran')
+    expect(reply.info.error).toBeUndefined()
+    expect(gateway.sent.length).toBe(before)
+  })
+
+  test('a model agent with no KORTIX_MODEL and an empty catalog still does not start', async () => {
+    await expect(
+      boot({ script: [], catalog: {}, env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { prompt: 'You build.' } } }) } }),
+    ).rejects.toThrow('pi harness has no model')
   })
 
   test('a permission ask is reported for the approval push (W1 B9)', async () => {
@@ -1633,7 +1731,7 @@ describe('project tools on pi', () => {
       env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ lookup_order: 'integrations/orders/lookup.ts' }) },
       prepare: (workspace) => write(workspace, 'integrations/orders/lookup.ts', LOOKUP),
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     await promptAndSettle(r, 'look up order 42')
     const part = toolParts(await page(r), 'lookup_order')[0]!
     expect(part.state.status).toBe('completed')
@@ -1662,7 +1760,7 @@ describe('project tools on pi', () => {
       script: [{ tool: 'show', args: { action: 'show', type: 'text', content: 'hi' } }, { tool: 'memory', args: { command: 'view', path: 'memory' } }, { text: 'done' }],
       env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: {} }, kortix_tools: ['web_search', 'image_search', 'scrape_webpage', 'memory'] }) },
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     await promptAndSettle(r, 'show hi, then view memory')
     const show = toolParts(await page(r), 'show')[0]!
     expect(show.state.status).toBe('error')
@@ -1809,7 +1907,7 @@ describe('pi extensions', () => {
     const parent = '22222222-2222-4222-8222-222222222222'
     const r = await boot({
       script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general', session: 'same' } }, { text: 'child done' }, { text: 'parent done' }],
-      env: { KORTIX_SESSION_ID: session, KORTIX_PROJECT_ID: 'project-1', KORTIX_PARENT_SESSION_ID: parent, KORTIX_SPACE_ID: 'space-1' },
+      env: { KORTIX_SESSION_ID: session, KORTIX_PROJECT_ID: 'project-1', KORTIX_PARENT_SESSION_ID: parent, KORTIX_SPACE_ID: 'space-1', KORTIX_FRONTEND_URL: 'https://kortix.com/' },
     })
     const sentBefore = gateway.sent.length
     await promptAndSettle(r, 'one')
@@ -1819,6 +1917,20 @@ describe('pi extensions', () => {
     expect(root).toContain('`kortix sessions log <session_id> -n 50`')
     expect(child).toContain(`- parent: the main conversation of this session (${session}), which started you`)
     expect(child).not.toContain('parent_session_id')
+    // A link the agent writes (a Slack reply, a report) uses the box's own web origin, never a guessed host.
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain(`- web link: https://kortix.com/workspaces/project-1/sessions/${session} (this session in the Kortix web app; build every Kortix web link from https://kortix.com, never another host)`)
+      expect(prompt).not.toContain('app.kortix.com')
+    }
+  })
+
+  test('a box with no web origin gets no web link line, so it never names a host it was not given', async () => {
+    const r = await boot({ script: [{ text: 'a' }], env: { KORTIX_SESSION_ID: '33333333-3333-4333-8333-333333333333', KORTIX_PROJECT_ID: 'project-1' } })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    const [root] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(root).toContain('## Session ids')
+    expect(root).not.toContain('- web link:')
   })
 
   test('a box whose /workspace is a volume tells the model, a subagent included, that the computer is temporary; on a new computer it also says programs from before are not running; a box on its own disk says neither', async () => {
@@ -2636,7 +2748,7 @@ describe('pi subagents extension', () => {
       const page = (await r.bearer(`/kortix/runtime/messages/${r.service.runtime()!.rootId}`).then((res) => res.json())) as WirePage
       const refused = toolParts(page, 'agent')[2]!
       expect(refused.state.status).toBe('error')
-      expect(JSON.stringify(refused.state)).toContain('\\"nope\\" is not an agent of this project. Pick one of: mykortix, researcher.')
+      expect(JSON.stringify(refused.state)).toContain('\\"nope\\" is not an agent of this project. Pick one of: mykortix, researcher, cron-bot.')
       // The roster is read once (boot warm-up and first turn share the read) and is cached across the turn.
       expect(detailReads).toBe(1)
       const systems = gateway.sent.slice(sentBefore).map(systemSent)
@@ -2647,7 +2759,8 @@ describe('pi subagents extension', () => {
       expect(systems[0]).toContain('## Agents you can hand work to\n- mykortix (the default)')
       expect(systems[0]).toContain('- researcher: Finds facts on the web and cites sources.')
       expect(systems[0]).not.toContain('retired')
-      expect(systems[0]).not.toContain('cron-bot')
+      // `hidden` restricts nothing: the agent is on the roster.
+      expect(systems[0]).toContain('- cron-bot: Internal')
     } finally {
       server.stop(true)
     }
@@ -2679,7 +2792,7 @@ describe('pi subagents extension', () => {
     await promptAndSettle(r, 'Build the three prototypes.')
     const systems = gateway.sent.slice(sentBefore).map(systemSent)
     expect(systems.length).toBeGreaterThan(0)
-    expect(systems.every((system) => system.startsWith('You are a product designer and prototyper.'))).toBe(true)
+    expect(systems.every((system) => system.includes('You are a product designer and prototyper.'))).toBe(true)
     expect(systems.some((system) => system.includes('You code.'))).toBe(false)
   })
 
@@ -2766,6 +2879,46 @@ describe('pi subagents extension', () => {
       expect(part.state.output).toContain('<task_started>')
       expect(part.state.output).toContain('This continued your earlier subagent in its same session (bg-child-7): it keeps its context and its computer. No new session was started.')
       expect(part.state.metadata).toMatchObject({ sessionId: 'bg-child-7', continued: true })
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  // QualiLoop on dev: 3 of 10 failed hand-offs in 32 sessions were follow-ups with a task_id and no
+  // description, refused by the schema ("description: must have required properties").
+  test('a follow-up with a task_id needs no description; a new hand-off still does', async () => {
+    const prompts: Array<Record<string, any>> = []
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const url = new URL(req.url)
+        if (req.method === 'GET' && url.pathname === '/v1/workspaces/proj-pi-test/sessions') return Response.json([])
+        if (req.method === 'GET' && url.pathname === '/v1/workspaces/proj-pi-test/sessions/bg-child-7') {
+          return Response.json({ session_id: 'bg-child-7', parent_session_id: 'sess-pi-test', status: 'stopped', metadata: { notify_parent: true }, working: { state: 'idle' } })
+        }
+        if (req.method === 'POST' && url.pathname === '/v1/workspaces/proj-pi-test/sessions/bg-child-7/prompts') {
+          prompts.push((await req.json()) as Record<string, any>)
+          return Response.json({ prompt_id: 'p1', state: 'queued' }, { status: 202 })
+        }
+        return new Response('not found', { status: 404 })
+      },
+    })
+    try {
+      const r = await boot({
+        script: [
+          { tool: 'agent', args: { prompt: 'now the tests', task_id: 'bg-child-7' } },
+          { tool: 'agent', args: { prompt: 'write sub.txt', subagent_type: 'general' } },
+          { text: 'done' },
+        ],
+        env: { KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1` },
+      })
+      await promptAndSettle(r, 'follow up')
+      expect(prompts.map((p) => p.parts)).toEqual([[{ type: 'text', text: 'now the tests' }]])
+      const page = (await r.bearer(`/kortix/runtime/messages/${r.service.runtime()!.rootId}`).then((res) => res.json())) as WirePage
+      const [followUp, fresh] = toolParts(page, 'agent')
+      expect(followUp!.state.status).toBe('completed')
+      expect(fresh!.state.status).toBe('error')
+      expect(fresh!.state.error).toContain('description')
     } finally {
       server.stop(true)
     }
@@ -3070,14 +3223,14 @@ describe('pi subagents extension', () => {
     const compiled = (tools?: Record<string, boolean>) => JSON.stringify({ agent: { build: { tools } } })
     const r = await boot({ script: [{ text: 'ok' }], env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ bash: false }) } })
     const ids = async () => toolIds(r)
-    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     const runtime = r.service.runtime()! as unknown as { env: NodeJS.ProcessEnv; reconfigure: () => Promise<unknown> }
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled()
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled({ grep: false })
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
   })
 
   test('several task calls in one message run their subagents concurrently', async () => {
@@ -4749,14 +4902,28 @@ describe('pi per-prompt agent (R7.2)', () => {
     }
   })
 
-  test('a subagent, a disabled agent and an unknown name are not run as the session agent', async () => {
+  test('mode restricts nothing: a prompt that picks a `mode: subagent` agent runs on it', async () => {
     const ends: string[] = []
     const r = await boot({
-      script: [{ text: 'one' }, { text: 'two' }, { text: 'three' }],
+      script: [{ text: 'reviewed' }],
       env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify(agents) },
       hooks: { onTurnEnd: ({ messageId }) => void ends.push(messageId) },
     })
-    for (const [index, pick] of ['reviewer', 'retired', 'nobody'].entries()) {
+    const before = gateway.sent.length
+    const id = await send(r, 'review it', 'reviewer')
+    await waitFor(() => ends.length === 1)
+    expect(systemOf(before)).toContain('PROMPT-OF-REVIEWER')
+    expect((await page(r)).messages.find((m) => m.info.id === id)!.info.agent).toBe('reviewer')
+  })
+
+  test('a disabled agent and an unknown name are not run as the session agent', async () => {
+    const ends: string[] = []
+    const r = await boot({
+      script: [{ text: 'one' }, { text: 'two' }],
+      env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify(agents) },
+      hooks: { onTurnEnd: ({ messageId }) => void ends.push(messageId) },
+    })
+    for (const [index, pick] of ['retired', 'nobody'].entries()) {
       const before = gateway.sent.length
       const id = await send(r, `pick ${pick}`, pick)
       await waitFor(() => ends.length === index + 1)
@@ -4959,7 +5126,7 @@ describe('pi session-log export (P2.5)', () => {
       'user:turn', 'assistant:turn', 'assistant:turn',
       'user:turn', 'assistant:turn',
     ])
-    expect((thread!.messages[0]!.blocks[0] as { text: string }).text).toContain('You are a coding agent')
+    expect((thread!.messages[0]!.blocks[0] as { text: string }).text).toContain('You are a Kortix agent, running in the cloud on Kortix.')
     const image = thread!.messages.find((m) => m.message_id === imageId)!
     expect(image.blocks.map((b) => b.type)).toEqual(['text', 'attachment'])
     expect(image.blocks[1]).toMatchObject({ mime: 'image/png', name: 'shot.png', ref: expect.stringMatching(/^blob:[0-9a-f]{64}$/) })
@@ -6287,6 +6454,12 @@ describe('kortix.yaml on pi', () => {
     expect((await children(r)).length).toBe(1)
   })
 
+  test('mode restricts nothing: a primary agent is offered to the agent tool', async () => {
+    const set = v3({ agent: { build: { mode: 'primary', permission: { '*': 'allow', task: { lead: 'allow', '*': 'deny' } } }, lead: { mode: 'primary', description: 'Leads', permission: 'allow' } } })
+    const r = await boot({ script: [], env: { KORTIX_COMPILED_AGENT_CONFIG: set } })
+    expect(taskTool(r).description).toContain('- lead: Leads')
+  })
+
   test('with every subagent granted, general is still unknown to a kortix.yaml set', async () => {
     const set = v3({ agent: { build: { mode: 'primary', permission: 'allow' }, reviewer: { mode: 'subagent', description: 'Reviews', permission: 'allow' } } })
     const r = await boot({ script: [TASK('general'), { text: 'done' }], env: { KORTIX_COMPILED_AGENT_CONFIG: set } })
@@ -6295,8 +6468,8 @@ describe('kortix.yaml on pi', () => {
     expect(toolParts(page, 'task')[0]!.state.error).toBe('Unknown subagent_type "general". Available: reviewer.')
   })
 
-  test('a kortix.yaml set with only primary agents runs an untyped call inline, never an absent general', async () => {
-    const set = v3({ agent: { kortix: { mode: 'primary', permission: 'allow' }, 'memory-reflector': { mode: 'primary', permission: 'allow' } } })
+  test('a kortix.yaml set with no other enabled agent runs an untyped call inline, never an absent general', async () => {
+    const set = v3({ agent: { kortix: { permission: 'allow' }, 'memory-reflector': { disable: true } } })
     const untyped = { tool: 'task', args: { description: 'Delegate', prompt: 'do it' } }
     const r = await boot({ script: [untyped, { text: 'child done' }, TASK('general'), { text: 'done' }], env: { KORTIX_COMPILED_AGENT_CONFIG: set } })
     const tool = taskTool(r)
@@ -6810,8 +6983,23 @@ describe('pi prompt author', () => {
     ])
   })
 
+  // QualiLoop on dev, 2026-11-30: DeepSeek ended two turns with reasoning only, and the person got nothing.
+  test('a run that ends with no text goes back to the model once, with a note the person never sees', async () => {
+    const r = await boot({ script: [{ text: '' }, { text: 'Slack asks for channels:read.' }, { text: 'unreachable' }] })
+    const calls = gateway.requests.length
+    expect((await say(r, 'msg_0198e2a4b0d6REPLYGUARDAAAA', 'Which access does Slack ask for?')).status).toBe(202)
+    await waitFor(() => r.service.runtime()!.idle() && gateway.requests.length - calls === 2)
+    await Bun.sleep(100)
+    expect(gateway.requests.length - calls).toBe(2)
+    expect(userTexts(-1).at(-1)).toContain('[reply] Your turn ended with no reply')
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+    const texts = log.threads[0]!.messages.flatMap((m) => m.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])))
+    expect(texts).toContain('Slack asks for channels:read.')
+    expect(texts.some((text) => text.includes('[reply]'))).toBe(false)
+  })
+
   test('a steer and a noReply message carry their author; a name cannot break out of its quotes', async () => {
-    const r = await boot({ script: [{ tool: 'bash', args: { command: 'sleep 0.6' } }, { text: 'read the steer' }, { text: 'read the note' }] })
+    const r = await boot({ script: [{ tool: 'bash', args: { command: 'sleep 0.6' } }, { text: 'read the steer' }, { text: 'read the note' }, { text: 'done' }] })
     const runtime = r.service.runtime()!
     const root = runtime.rootId
     expect((await say(r, 'msg_0198e2a4b0d3AUTHORAUTHORCC', 'Run the check.', { author: { name: 'Alice Reyes' } })).status).toBe(202)

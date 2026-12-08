@@ -953,7 +953,23 @@
     "every15Min": "A cada 15 minutos",
     "everyHour": "A cada hora",
     "dailyAt9Am": "Diariamente às 9h",
-    "weekdays9Am": "Dias úteis às 9h"
+    "weekdays9Am": "Dias úteis às 9h",
+    "pausedNotice": {
+      "title": "Os gatilhos estão pausados",
+      "bodyReminder": "Este lembrete está salvo, mas só será executado quando os gatilhos deste espaço de trabalho forem retomados.",
+      "bodyTrigger": "Este gatilho está salvo, mas só será executado quando os gatilhos deste espaço de trabalho forem retomados.",
+      "bodyMany": "Estes agendamentos estão salvos, mas só serão executados quando os gatilhos deste espaço de trabalho forem retomados.",
+      "resume": "Retomar todos os gatilhos",
+      "runThisOne": "Executar só este",
+      "runThese": "Executar só estes",
+      "askOwner": "Um proprietário ou administrador pode retomá-los.",
+      "askManager": "Qualquer pessoa que gerencie este espaço de trabalho pode retomá-los.",
+      "runningWhilePaused": "Executa enquanto os gatilhos estão pausados",
+      "confirmTitle": "Retomar todos os gatilhos?",
+      "confirmDescription": "Os gatilhos pausados neste espaço de trabalho voltam a ser executados. Os que você pausou um por um continuam pausados. Um agendamento perdido durante a pausa é executado uma vez.",
+      "resumeFailed": "Não foi possível retomar os gatilhos. Tente novamente.",
+      "exemptFailed": "Não foi possível executar só este. Tente novamente."
+    }
   },
   "files": {
     "title": "Arquivos",
@@ -1146,6 +1162,7 @@
   "account": {
     "title": "Conta",
     "preferences": "Preferências",
+    "personalPreferences": "Preferências pessoais",
     "sounds": "Sons",
     "richAnswers": "Respostas enriquecidas",
     "workspace": "Espaço de trabalho",
@@ -1200,7 +1217,9 @@
     "archivedView": "Arquivadas",
     "archivedEmpty": "As sessões que você arquivar aparecerão aqui.",
     "stoppedBy": "Interrompido por {{name}}",
-    "stopNotAllowed": "Somente o membro que iniciou esta execução, o proprietário da sessão ou um gerente do espaço de trabalho pode interrompê-la."
+    "stopNotAllowed": "Somente o membro que iniciou esta execução, o proprietário da sessão ou um gerente do espaço de trabalho pode interrompê-la.",
+    "turnSources_one": "{{count}} fonte",
+    "turnSources_other": "{{count}} fontes"
   },
   "genui": {
     "call": "Ligar",
@@ -1336,6 +1355,8 @@
     "name": "Nome do espaço de trabalho",
     "billing": "Faturamento",
     "billingAndMembers": "Faturamento e membros",
+    "access": "Acesso ao workspace",
+    "management": "Gerenciamento",
     "onWeb": "Em kortix.com",
     "members": "Membros",
     "git": "Git",
@@ -1355,7 +1376,9 @@
       "serverTitle": "Não foi possível abrir seu espaço de trabalho",
       "serverBody": "Tente novamente ou abra outro espaço de trabalho.",
       "signInAgain": "Entrar novamente"
-    }
+    },
+    "restoreFailed": "Não foi possível restaurar este espaço de trabalho",
+    "setUpFailed": "Não foi possível configurar este espaço de trabalho"
   },
   "artifacts": {
     "title": "Artefatos",
@@ -1368,7 +1391,8 @@
     },
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Arquivo"
     },
     "loadError": "Não foi possível carregar os artefatos.",
     "retry": "Tentar novamente",
@@ -1403,6 +1427,64 @@
     "movedToFolder": "Movido para {{name}}",
     "moveFailed": "Não foi possível mover o artefato",
     "emptyFolder": "Nenhum artefato nesta pasta",
-    "emptyUnfiled": "Nenhum artefato sem pasta"
+    "emptyUnfiled": "Nenhum artefato sem pasta",
+    "askAgent": "Perguntar à IA",
+    "askAgentRemove": "Remover {{title}}",
+    "askAgentLoadError": "Não foi possível anexar “{{title}}”. Toque para tentar de novo ou remova.",
+    "askAgentLoading": "“{{title}}” ainda está sendo anexado. Envie de novo em instantes.",
+    "download": "Baixar",
+    "fileNoPreview": "Baixe o arquivo para abri-lo neste dispositivo."
+  },
+  "library": {
+    "title": "Biblioteca",
+    "search": "Pesquisar na biblioteca",
+    "kindSection": "Tipo",
+    "showSection": "Mostrar",
+    "kind": {
+      "all": "Todos",
+      "doc": "Documentos",
+      "slides": "Slides",
+      "sheet": "Planilhas",
+      "page": "Páginas",
+      "app": "Apps"
+    },
+    "empty": "Sua biblioteca ainda está vazia",
+    "emptyFiltered": "Nada corresponde",
+    "loadError": "Não foi possível carregar a biblioteca.",
+    "openAppError": "Não foi possível abrir este app",
+    "clearFilter": "Mostra tudo de novo"
+  },
+  "versions": {
+    "title": "Versões",
+    "heldTitle": "Aguardando uma pessoa",
+    "heldAutomerge": "O agente não pode aplicar alterações de configuração por conta própria.",
+    "historyTitle": "Todas as versões",
+    "current": "Atual",
+    "noMessage": "Sem mensagem",
+    "showMore": "Mostrar mais",
+    "gitOnly": "Este workspace mantém a configuração no git. O histórico dele são os commits do repositório.",
+    "loadFailed": "Não foi possível carregar as versões",
+    "detailFailed": "Não foi possível carregar esta versão",
+    "filesChanged": "Arquivos alterados",
+    "status": {
+      "added": "Adicionado",
+      "removed": "Removido",
+      "changed": "Alterado"
+    },
+    "restoreVersion": "Restaurar versão",
+    "revertVersion": "Reverter versão",
+    "restoreTitle": "Restaurar esta versão?",
+    "restoreDescription": "A configuração volta a esta versão, como uma nova versão. Todas as versões continuam na lista.",
+    "restoreConfirm": "Restaurar",
+    "revertTitle": "Reverter esta versão?",
+    "revertDescription": "As alterações dela são desfeitas na configuração atual, como uma nova versão. Todas as versões continuam na lista.",
+    "revertConfirm": "Reverter",
+    "restoredToast": "Versão restaurada",
+    "revertedToast": "Versão revertida",
+    "heldToast": "Aguardando uma pessoa",
+    "noopToast": "Nada mudou",
+    "restoreFailed": "Não foi possível restaurar a versão",
+    "revertFailed": "Não foi possível reverter a versão",
+    "openReviewHint": "Abre o Review"
   }
 }

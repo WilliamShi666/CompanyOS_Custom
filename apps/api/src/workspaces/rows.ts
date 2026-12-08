@@ -218,8 +218,13 @@ export function metadataMerge(patch: Record<string, unknown> = {}, deleteKeys: s
  * lose each other's update. Creates `topKey` when absent; preserves every sibling
  * top-level key (the pin included).
  */
-export function metadataMergeSubtree(topKey: string, subPatch: Record<string, unknown>): SQL {
-  return sql`${metadataBase()} || jsonb_build_object(${topKey}::text, coalesce(${projects.metadata} -> ${topKey}, '{}'::jsonb) || ${JSON.stringify(subPatch)}::jsonb)`;
+export function metadataMergeSubtree(topKey: string, subPatch: Record<string, unknown>, dropKeys: readonly string[] = []): SQL {
+  return sql`${metadataBase()} || jsonb_build_object(${topKey}::text, ${subtreeWithout(topKey, dropKeys)} || ${JSON.stringify(subPatch)}::jsonb)`;
+}
+
+/** The CURRENT nested object under `topKey` (`{}` when absent), without `keys`. */
+function subtreeWithout(topKey: string, keys: readonly string[]): SQL {
+  return keys.reduce<SQL>((acc, key) => sql`(${acc} - ${key}::text)`, sql`coalesce(${projects.metadata} -> ${topKey}, '{}'::jsonb)`);
 }
 
 /**
@@ -242,8 +247,8 @@ export function metadataMergeGitSeed(seed: object, topLevel: Record<string, unkn
  * when the last override is cleared" behavior). Re-reads the CURRENT sub-object
  * in-SQL, so it never reverts a concurrent write to a DIFFERENT sub-key.
  */
-export function metadataClearSubtreeKey(topKey: string, subKey: string): SQL {
-  const remaining = sql`(coalesce(${projects.metadata} -> ${topKey}, '{}'::jsonb) - ${subKey})`;
+export function metadataClearSubtreeKey(topKey: string, subKey: string | readonly string[]): SQL {
+  const remaining = subtreeWithout(topKey, typeof subKey === 'string' ? [subKey] : subKey);
   return sql`CASE WHEN ${remaining} = '{}'::jsonb THEN ${metadataBase()} - ${topKey} ELSE ${metadataBase()} || jsonb_build_object(${topKey}::text, ${remaining}) END`;
 }
 

@@ -25,6 +25,7 @@ import {
   useModelStore,
 } from '@kortix/sdk/react';
 import {
+  ArrowCounterClockwiseIcon as ArrowCounterClockwise,
   CheckIcon as Check,
   CaretDownIcon as ChevronDown,
   CaretRightIcon as CaretRight,
@@ -40,6 +41,7 @@ import { useUiComponents } from '../../providers/ui-provider';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ModelSearchEmpty } from './model-search-empty';
 import {
+  claudePlanToConnect,
   isRunnableModel,
   resolveAvailableSelectedModel,
   unavailableModelConnection,
@@ -386,6 +388,8 @@ export interface ModelSelectorProps {
   unsetLabel?: string;
   disabled?: boolean;
   modelsLoading?: boolean;
+  /** The catalog failed to load: the empty list offers this retry instead of "No models available". */
+  onRetryModels?: () => void;
   triggerLabelClassName?: string;
   /** `secondary` for a page-level control; the composer keeps `ghost`. */
   triggerVariant?: 'ghost' | 'secondary';
@@ -443,6 +447,7 @@ export function ModelSelector({
   unsetLabel,
   disabled = false,
   modelsLoading = false,
+  onRetryModels,
   triggerLabelClassName,
   triggerVariant = 'ghost',
   appearance = 'chip',
@@ -478,7 +483,6 @@ export function ModelSelector({
     openConnectProvider,
     openUpgrade,
     modal: connectionModal,
-    entitlementsPending,
     isSelectableModel,
     showUpgradeOption,
   } = useModelConnectionGate(models);
@@ -505,9 +509,7 @@ export function ModelSelector({
     !projectId || caps[PROJECT_ACTIONS.PROJECT_MODEL_WRITE]?.allowed === true;
   const rowDefaultControls = canManageModels ? defaultControls : undefined;
 
-  const availableSelectedModel = entitlementsPending
-    ? selectedModel
-    : resolveAvailableSelectedModel(selectedModel, isSelectableModel);
+  const availableSelectedModel = resolveAvailableSelectedModel(selectedModel, isSelectableModel);
   const current = models.find(
     (m) =>
       m.providerID === availableSelectedModel?.providerID &&
@@ -515,7 +517,7 @@ export function ModelSelector({
   );
   // The pill names the model, never its plan suffix: "GPT-6 Luna", not "GPT-6 Luna (ChatGPT)".
   const displayName = (current && pickerModelName(current)) || unsetLabel || t('noModel');
-  const triggerLoading = !current && (modelsLoading || entitlementsPending);
+  const triggerLoading = !current && modelsLoading;
   const triggerLabel = triggerLoading
     ? <span className="bg-primary/10 inline-block h-3.5 w-20 animate-pulse rounded-md" aria-hidden="true" />
     : displayName;
@@ -675,6 +677,15 @@ export function ModelSelector({
     [openConnectProvider, setOpen],
   );
 
+  // The Claude tab's sign-in: the provider list's Anthropic row, the same
+  // place the composer's Claude plan offer opens. A personal login, so only
+  // interactive pickers offer it, like ChatGPT.
+  const handleOpenClaude = useCallback(() => {
+    setOpen(false);
+    openConnectProvider('providers', 'anthropic');
+  }, [openConnectProvider, setOpen]);
+  const claudeConnectable = offerProviderAccounts && canConnectProvider && claudePlanToConnect(models);
+
   const handleOpenChatGpt = useCallback(() => {
     setOpen(false);
     setChatGptOpen(true);
@@ -718,7 +729,7 @@ export function ModelSelector({
   const searchRight =
     canManageModels && canConnectProvider ? (
     <div className="-mr-0.5 flex shrink-0 items-center gap-0.5">
-      <Hint label={tModel('connectProvider')} side="top" className="z-50">
+      <Hint label={tModel('connectProvider')} side="top">
         <button
           type="button"
           aria-label={tModel('addProvider')}
@@ -728,7 +739,7 @@ export function ModelSelector({
           <Plus className="size-4" />
         </button>
       </Hint>
-      <Hint label={tModel('manageModels')} side="top" className="z-50">
+      <Hint label={tModel('manageModels')} side="top">
         <button
           type="button"
           aria-label={tModel('manageModels')}
@@ -750,7 +761,17 @@ export function ModelSelector({
     />
   );
 
-  const noModelsState = (
+  const noModelsState = onRetryModels ? (
+    <div className="px-3 py-5 text-center" role="alert">
+      <div className="text-foreground text-sm font-medium">{tModel('loadFailed')}</div>
+      <div className="mt-4 flex justify-center">
+        <Button type="button" size="xs" variant="outline" onClick={onRetryModels}>
+          <ArrowCounterClockwise className="size-3.5" />
+          {tModel('retry')}
+        </Button>
+      </div>
+    </div>
+  ) : (
     <div className="px-3 py-5 text-center">
       <div className="text-foreground text-sm font-medium">{tModel('empty.title')}</div>
       <p className="text-muted-foreground mx-auto mt-1 max-w-[220px] text-xs leading-5">
@@ -798,7 +819,7 @@ export function ModelSelector({
       {grouped.length > 1 && <CommandSeparator className="bg-border/60" />}
 
       <CommandList className={inline ? 'max-h-none min-h-0 flex-1' : 'max-h-[380px]'}>
-        {modelsLoading || entitlementsPending ? (
+        {modelsLoading ? (
           <div
             className="flex min-h-32 items-center justify-center"
             role="status"
@@ -966,7 +987,7 @@ export function ModelSelector({
           shouldFilter={false}
           className={cn(
             'min-h-0 flex-1 rounded-none bg-transparent',
-            '[&_[cmdk-group]]:px-1.5 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
+            '[&_[cmdk-group]]:px-1 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
             // No hairlines in a host pane: the search is a filled field, groups part by space.
             '[&_[data-slot=command-input-wrapper]]:bg-muted [&_[data-slot=command-input-wrapper]]:mx-2 [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:rounded-md [&_[data-slot=command-input-wrapper]]:border-b-0 [&_[data-slot=command-input-wrapper]]:px-2.5',
             '[&_[data-slot=command-input]]:h-8 [&_[data-slot=command-input]]:text-sm',
@@ -1004,23 +1025,29 @@ export function ModelSelector({
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
             variant={triggerVariant}
-            size="sm"
+            size="xs"
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
-            className={cn('min-w-0 shrink rounded-lg hit-area-y-3', triggerVariant === 'ghost' && 'text-muted-foreground')}
+            // While models load, the button itself is the skeleton: the same
+            // height and full rounding as the controls beside it, no caret.
+            className={cn('min-w-0 shrink', triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
           >
-            <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
-            {showEffort && (
-              <span className="shrink-0">
-                {currentEffort ? effortLabel(currentEffort) : t('auto')}
-              </span>
+            {triggerLoading ? null : (
+              <>
+                <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
+                {showEffort && (
+                  <span className="shrink-0">
+                    {currentEffort ? effortLabel(currentEffort) : t('auto')}
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn(
+                    'duration-moderate size-3 transition-transform ease-out',
+                    open && 'rotate-180',
+                  )}
+                />
+              </>
             )}
-            <ChevronDown
-              className={cn(
-                'duration-moderate size-3 transition-transform ease-out',
-                open && 'rotate-180',
-              )}
-            />
           </Button>
           )}
         </CommandPopoverTrigger>
@@ -1052,10 +1079,11 @@ export function ModelSelector({
               onPick={handleSelect}
               isFavorite={pickerModelStore.isFavorite}
               setFavorite={pickerModelStore.setFavorite}
-              loading={modelsLoading || entitlementsPending}
+              loading={modelsLoading}
               emptyState={noModelsState}
               searchEmpty={searchEmptyState}
               onConnectChatGpt={chatGptAvailable ? handleOpenChatGpt : undefined}
+              onConnectClaude={claudeConnectable ? handleOpenClaude : undefined}
               onForeignDialog={closePicker}
               connectLabel={tPooled('connect')}
               effort={

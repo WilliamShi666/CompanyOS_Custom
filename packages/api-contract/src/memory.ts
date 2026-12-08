@@ -2,9 +2,11 @@
  * Memory: `/v1/projects/:projectId/memory/*`.
  *
  * Memory is Markdown files in the project's Drive. A layer is one folder:
- * Company (`/Company/Memory`), one channel (`/Company/Channels/<slug>/Memory`)
- * or one DM (the owner's `/Users/<person>/Memory`, its agent folder
- * `Memory/<agent>` first). A page is one `.md` file; its type comes from
+ * workspace memory (key `company`: the project folder's `/Project/Memory`,
+ * flag `config_volume` on; 404 with it off), one channel
+ * (`/Company/Channels/<slug>/Memory`) or one DM (the owner's
+ * `/Users/<person>/Memory`, its agent folder `Memory/<agent>` first). A page
+ * is one `.md` file; its type comes from
  * front-matter `type:`, else its first folder (`people/`, `decisions/`,
  * `workstreams/`, `playbooks/`), else `Notes.md` = `note`, else `other`.
  * People read and edit pages over REST; agents read and write the same files
@@ -67,8 +69,17 @@ export type MemorySourceKind = z.infer<typeof MemorySourceKindSchema>;
  */
 export const MY_KORTIX_MEMORY_LAYER_KEY = 'mykortix';
 
-/** A layer in a route path: `company`, `mykortix` (the caller's My Kortix memory), or the space id of a channel or DM. */
-export const MemoryLayerKeySchema = z.union([z.literal('company'), z.literal(MY_KORTIX_MEMORY_LAYER_KEY), z.string().uuid()]);
+/**
+ * A layer in a route path: `company` (workspace memory), `mykortix` (the caller's My Kortix
+ * memory), the space id of a channel or DM, or a Bot's key (`bot:<bot_id>`,
+ * `bot:<bot_id>:me`; see `botMemoryLayerKey` in bots.ts).
+ */
+export const MemoryLayerKeySchema = z.union([
+  z.literal('company'),
+  z.literal(MY_KORTIX_MEMORY_LAYER_KEY),
+  z.string().uuid(),
+  z.string().regex(/^bot:[0-9a-f-]{36}(:me)?$/i),
+]);
 export type MemoryLayerKey = z.infer<typeof MemoryLayerKeySchema>;
 
 /** Who last changed a page: front-matter `updated_by`, else `system`. */

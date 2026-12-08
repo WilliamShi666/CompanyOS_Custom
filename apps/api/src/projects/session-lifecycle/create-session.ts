@@ -7,6 +7,7 @@ import { isRepositoryDisconnectedError, repositoryDisconnectedBody } from '../..
 import { projectSessions, serviceAccounts, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { adoptChatThreads, bindChatThread, releaseCreateClaims } from '../../channels/core/threads';
+import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 import { logger } from '../../lib/logger';
 import { mayRequeueFailedCreate } from './requeue-policy';
 import { db } from '../../shared/db';
@@ -206,6 +207,8 @@ export async function finalizeCreatedSession(input: {
           input.sessionId,
         )
       : false;
+    // The channel that asked for this session delivered its message.
+    if (applied && input.row) await recordChannelCommandOutcome(input.row, { ok: true });
     return { ok: true, applied };
   }
   const outcome = input.row
@@ -385,6 +388,7 @@ export async function executeQueuedCreate(
     createCommandId: row.commandId,
     idempotencyKey: row.idempotencyKey,
     source: row.source as CreateSessionCommand['source'],
+    analyticsSource: payload.analyticsSource,
     project,
     userId,
     requestingPrincipalType,
@@ -402,6 +406,7 @@ export async function executeQueuedCreate(
     inSession: payload.inSession,
     callerSessionId: payload.callerSessionId,
     parentActor: payload.parentActor,
+    botChatId: payload.botChatId,
   });
 }
 
@@ -464,6 +469,8 @@ async function executeCreateSession(
     callerSessionId,
     parentActor,
     mayManageSystemConnections: command.mayManageSystemConnections,
+    analyticsSource: command.analyticsSource,
+    botChatId: command.botChatId,
   });
 
   if (result.error) {

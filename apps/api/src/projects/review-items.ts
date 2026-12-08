@@ -16,6 +16,7 @@ import { captureException } from '../lib/sentry';
 import { db } from '../shared/db';
 import { type StatusRule, transitionStatus, transitionStatusAll } from '../shared/status-transition';
 import { isUuid } from '../shared/validate';
+import { changeRequestRowsVisible } from './change-requests';
 import type { ProjectReadView } from './lib/project-read-view';
 import {
   type ApprovalDecision,
@@ -458,9 +459,10 @@ async function connectorCallVerdicts(
 
 /**
  * The caller's read filter (`projectReadView`): a non-manager reads only the
- * items they created or whose origin session they may open.
+ * items they created or whose origin session they may open. A change request
+ * also needs both its branches visible (`changeRequestRowsVisible`).
  */
-type ReadView = Pick<ProjectReadView, 'where' | 'allows'>;
+type ReadView = Pick<ProjectReadView, 'where' | 'allows' | 'refsWhere' | 'refsVisible'>;
 
 /** One page of the project's inbox for the caller (`GET /review/items`). */
 export async function listInboxItems(
@@ -510,7 +512,7 @@ export async function listInboxItems(
               eq(changeRequests.projectId, projectId),
               statuses ? inArray(changeRequests.status, statuses) : undefined,
               q.sessionId ? eq(changeRequests.originSessionId, q.sessionId) : undefined,
-              view.where(changeRequests.originSessionId, changeRequests.createdBy),
+              changeRequestRowsVisible(view),
               afterCursorSql(
                 q.after,
                 SOURCE_RANK.change_request,
@@ -555,6 +557,8 @@ export async function getInboxItem(
       .where(and(eq(changeRequests.crId, rawId), eq(changeRequests.projectId, projectId)))
       .limit(1);
     if (!row || !(await view.allows({ sessionId: row.originSessionId, createdBy: row.createdBy }))) return null;
+    // A request reads its branches: one that names a branch the caller may not open is not theirs to read (`readableCr`).
+    if (!(await view.refsVisible(row.baseRef, row.headRef))) return null;
     return changeRequestToReviewItem(row);
   }
   if (source === 'call') {
@@ -636,7 +640,7 @@ export async function reviewSummary(
           and(
             eq(changeRequests.projectId, projectId),
             inArray(changeRequests.status, changeRequestStatusesForSegment('needs_you')),
-            view.where(changeRequests.originSessionId, changeRequests.createdBy),
+            changeRequestRowsVisible(view),
           ),
         )
         .groupBy(changeRequests.originSessionId),

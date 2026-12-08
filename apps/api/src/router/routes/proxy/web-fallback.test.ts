@@ -17,6 +17,14 @@ const fetched: string[] = [];
 const config: Record<string, unknown> = { KORTIX_BILLING_INTERNAL_ENABLED: true, SERPER_API_URL: 'https://google.serper.dev' };
 mock.module('../../../config', () => ({ config }));
 
+// No account here has the EU data boundary on (integration-web-search-eu.test.ts covers it).
+mock.module('../../../accounts/data-boundary-core', () => ({
+  accountDataBoundary: async () => null,
+  dataBoundaryRefusal: () => ({}),
+  EU_WEB_SEARCH_FROM: '9999-12-31',
+  euWebSearchState: () => 'no_key',
+}));
+
 mock.module('./helpers', () => ({
   tryAuthenticate: async () =>
     authMode === 'kortix-key'
@@ -262,6 +270,23 @@ describe('page scrape fallback (KRTX-5162)', () => {
     // Rescanning the body for every & blocked the event loop ~29 s here.
     expect(performance.now() - started).toBeLessThan(2_000);
   });
+
+  for (const type of ['application/x-notjson-binary', 'image/xmlish', 'application/jsonp', 'application/xml-binary']) {
+    test(`an unsupported media type does not become scrape text: ${type}`, async () => {
+      network(PLAN_LIMIT, SERPER_OK, { status: 200, body: 'synthetic binary', type });
+      const response = await call('firecrawl', '/v2/scrape', { url: 'https://page.example/binary' });
+      expect(response.status).toBe(503);
+    });
+  }
+
+  for (const type of ['text/plain', 'application/json; charset=utf-8', 'application/xml', 'application/ld+json', 'application/rss+xml']) {
+    test(`a supported text media type remains readable: ${type}`, async () => {
+      network(PLAN_LIMIT, SERPER_OK, { status: 200, body: 'synthetic text', type });
+      const response = await call('firecrawl', '/v2/scrape', { url: 'https://page.example/text' });
+      expect(response.status).toBe(200);
+      expect((await response.json() as ScrapeBody).data.markdown).toBe('synthetic text');
+    });
+  }
 
   test("a PDF is not read by the fallback: the provider's 503 stays", async () => {
     network(PLAN_LIMIT, SERPER_OK, { status: 200, body: '%PDF-1.7', type: 'application/pdf' });

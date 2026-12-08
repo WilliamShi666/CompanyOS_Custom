@@ -87,18 +87,21 @@ function ManifestIssuesRowWithFix({ projectId, health }: { projectId: string; he
   const myKortix = useProjectConfig(projectId)?.builtin_agents?.my_kortix === true;
   const configure = useConfigureThread(projectId, { resetOnNavigate: true });
   return (
-    <ManifestIssuesRowView
-      health={health}
-      myKortix={myKortix}
-      pending={configure.pending}
-      onFix={() =>
-        configure.start({
-          text: manifestFixPrompt(health),
-          agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
-          model: null,
-          variant: null,
-        })
-      }
-    />
+    <>
+      <ManifestIssuesRowView
+        health={health}
+        myKortix={myKortix}
+        pending={configure.pending}
+        onFix={() =>
+          configure.compose({
+            text: manifestFixPrompt(health),
+            agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
+            model: null,
+            variant: null,
+          })
+        }
+      />
+      {configure.composer}
+    </>
   );
 }

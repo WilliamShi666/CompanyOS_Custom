@@ -81,6 +81,8 @@ export function localEnvironmentOverrides(input: LocalProfileInput): Record<stri
     KE2E_CAP_MANAGED_GIT_PUSH: "0",
     KE2E_CAP_FUNDED: "0",
     KE2E_CAP_PROJECT_SNAPSHOTS: "0",
+    // The local stack starts a fake Platinum for config volumes (local-stack.ts).
+    KE2E_CAP_CONFIG_VOLUME: "1",
     KE2E_DEFAULT_FLOW_ATTEMPTS: "1",
     KE2E_API_WORKERS: String(localWorkerCount()),
     KE2E_SANDBOX_WORKERS: "1",
@@ -142,6 +144,17 @@ export const LOCAL_AUTH_EMAIL_HOOK_SECRET =
  * local stack.
  */
 export const LOCAL_STRIPE_WEBHOOK_SECRET = 'whsec_local_flow_runner_disabled';
+
+/**
+ * The local profile's iMessage line (Bots over iMessage, `BOT-2`). The local
+ * API runs the dev-only `local` provider (`IMESSAGE_PROVIDER=local`, refused
+ * in prod by `imessageConfigured()`), which verifies webhooks with this fixed
+ * secret, so a flow can sign a webhook the running API accepts. Nothing leaves
+ * the process: the provider records its sends in memory.
+ */
+export const LOCAL_IMESSAGE_WEBHOOK_SECRET = 'local-flow-runner-imessage-webhook-secret';
+/** The synthetic number of that line (a 555-01xx fictional number). */
+export const LOCAL_IMESSAGE_LINE_HANDLE = '+15555550100';
 
 /**
  * Gateway-to-API internal token for the local profile. Fixed (not random) so

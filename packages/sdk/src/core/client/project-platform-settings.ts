@@ -13,6 +13,9 @@ export function bindProjectPlatformSettings(projectId: string) {
     /** Set the agent used when a new project session does not name one explicitly. */
     setDefaultAgent: (agentName: string) => P.updateWorkspaceDefaultAgent(projectId, agentName),
 
+    /** The environments kortix.yaml declares (`environments`): image, network, repos and setup of each. */
+    environments: () => P.listWorkspaceEnvironments(projectId),
+
     /** Sandbox templates + snapshot builds — Dockerfile/image/warm-pool config, beyond `sandboxHealth`/`sandboxTemplates`. */
     sandbox: {
       list: () => P.listWorkspaceSandboxes(projectId),

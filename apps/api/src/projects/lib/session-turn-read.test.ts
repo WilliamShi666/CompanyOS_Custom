@@ -51,7 +51,7 @@ const liveBox = {
   status: 'active',
   sandboxId: 'sandbox-1',
   externalId: 'ext-1',
-  provider: 'daytona',
+  provider: 'platinum',
   metadata: {
     activeTurns: {
       'token-live': { token: 'token-live', state: 'delivering', runtimeSessionId: null, messageId: null, startedAtMs: startedAt.getTime() },

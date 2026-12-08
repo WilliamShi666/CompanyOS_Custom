@@ -175,7 +175,7 @@ function CardText({ props }: { props: GenuiNode['props'] }) {
               <Badge
                 key={badge.id}
                 variant="secondary"
-                className="gap-1.5 px-2 py-0.5 font-sans text-xs ring-0 has-[>svg]:gap-1.5 [&>svg]:!size-[1em] [&>svg]:translate-y-[0.04em]"
+                className="gap-1.5 px-2 py-0.5 font-sans text-xs has-[>svg]:gap-1.5 [&>svg]:!size-[1em] [&>svg]:translate-y-[0.04em]"
               >
                 {badge.props.tone === 'good' ? <StarIcon weight="fill" className="fill-kortix-yellow text-kortix-yellow" aria-hidden /> : null}
                 {String(badge.props.label)}

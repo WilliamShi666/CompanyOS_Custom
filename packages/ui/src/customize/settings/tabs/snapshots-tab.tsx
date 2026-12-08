@@ -25,7 +25,6 @@ import {
   describeFailedBuild,
   formatSandboxProvider,
   formatSandboxProviders,
-  isLegacySandboxProvider,
 } from '../../../workspace/sidebar/footer/sandbox-alert-state';
 import { useSandboxRecovery } from '../../../workspace/sidebar/footer/sandbox-health';
 import { APP_REGISTRY_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/app-registry-translation-keys.generated';
@@ -104,12 +103,10 @@ const BUILD_STATUS_TILE: Record<
 };
 
 function ProviderBadge({ provider }: { provider: string | null | undefined }) {
-  const t = useTranslations('settings.sandbox');
   if (!provider) return null;
   return (
-    <Badge variant="muted" size="sm">
+    <Badge variant="muted">
       {formatSandboxProvider(provider)}
-      {isLegacySandboxProvider(provider) ? ` · ${t('provider.legacy')}` : null}
     </Badge>
   );
 }
@@ -214,7 +211,6 @@ export function BuildDetails({
   copy?: SnapshotMessages;
 }) {
   const translatedCopy = useSnapshotMessages();
-  const tSandbox = useTranslations('settings.sandbox');
   const copy = copyOverride ?? translatedCopy;
   const duration = formatBuildDuration(build.started_at, build.finished_at, copy.duration);
   const category = build.error_category ?? 'unknown';
@@ -248,11 +244,7 @@ export function BuildDetails({
           <FactCell
             icon={HardDrivesIcon}
             label={copy.facts.runsOn}
-            value={
-              isLegacySandboxProvider(provider)
-                ? `${formatSandboxProvider(provider)} · ${tSandbox('provider.legacy')}`
-                : formatSandboxProvider(provider)
-            }
+            value={formatSandboxProvider(provider)}
           />
         ) : null}
       </dl>
@@ -602,7 +594,7 @@ function SandboxStatusBanner({
         <span
           className={cn(
             'inline-flex size-10 shrink-0 items-center justify-center self-start rounded-sm',
-            blocked ? 'bg-kortix-red/10 text-kortix-red' : 'bg-kortix-orange/10 text-kortix-orange',
+            blocked ? 'bg-kortix-red/15 text-kortix-red' : 'bg-kortix-orange/15 text-kortix-orange',
           )}
         >
           {blocked ? (
@@ -643,7 +635,7 @@ function SandboxStatusBanner({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {failure?.error_category ? (
-                <Badge size="sm" variant={blocked ? 'destructive' : 'warning'}>
+                <Badge variant={blocked ? 'destructive' : 'warning'}>
                   {copy.categoryLabels[failure.error_category] ?? failure.error_category}
                 </Badge>
               ) : null}
@@ -793,7 +785,7 @@ export function SnapshotsTabView({
             sandbox template, not a separate pane — and `SandboxTabView`,
             mounted directly above this one on `/workspaces/[id]/config`, already
             renders the shared pane heading (title, description, and its own
-            `docsHref` to the same `/docs/developers#sandbox-templates` page). A second
+            `docsHref` to the same `/docs/developers#environments` page). A second
             top-level heading here would be a duplicate, not a fix for the
             'snapshots' id no longer existing in either heading registry. */}
         {isLoading ? (

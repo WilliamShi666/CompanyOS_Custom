@@ -596,6 +596,7 @@ flow('SEC-POOL-6', {
     'GET /v1/accounts/:accountId/secret-resources',
     'PUT /v1/projects/:projectId/sessions/:sessionId/provider-secret-pools/:providerId',
     'POST /v1/llm/chat/completions',
+    'PATCH /v1/accounts/:accountId/iam/session-oversight',
     'DELETE /v1/accounts/:accountId/secret-resources/:secretId',
   ],
 }, deletingSandboxRows(async (ctx, track) => {
@@ -693,9 +694,28 @@ flow('SEC-POOL-6', {
       .has('$.error.message', '2 selected ChatGPT accounts need reconnection: "ChatGPT · Newer", "ChatGPT · Older".');
   });
 
-  await ctx.step('the owner sees the member accounts marked too', async () => {
-    const marked = await marks(owner);
-    if (!marked[newer] || !marked[older]) throw new Error(`the owner does not see the marks: ${JSON.stringify(marked)}`);
+  // A member's own login is private work: the owner lists it only while the
+  // account's session oversight (Security) is on.
+  await ctx.step('with session oversight off, the owner lists neither member account', async () => {
+    const listed = await owner.get(listPath, { params });
+    listed.status(200);
+    const ids = listed.json<{ secrets: Array<{ secret_id: string }> }>().secrets.map((secret) => secret.secret_id);
+    if (ids.includes(newer) || ids.includes(older)) throw new Error('the owner lists a member\'s own ChatGPT account without session oversight');
+  });
+
+  await ctx.step('with session oversight on, the owner sees both member accounts marked', async () => {
+    const { waitFor } = await import('../core/poll');
+    (await owner.patch('/v1/accounts/:accountId/iam/session-oversight', { enabled: true }, { params })).status(200);
+    try {
+      // Another API process can hold a refused oversight check for up to 15 s.
+      const marked = await waitFor(() => marks(owner), {
+        until: () => true, timeoutMs: 30_000, intervalMs: 500,
+        description: 'the owner to list the member accounts', retryOnError: (error) => /is not listed/.test(String(error)),
+      });
+      if (!marked[newer] || !marked[older]) throw new Error(`the owner does not see the marks: ${JSON.stringify(marked)}`);
+    } finally {
+      (await owner.patch('/v1/accounts/:accountId/iam/session-oversight', { enabled: false }, { params })).status(200);
+    }
   });
 
   await ctx.step('the member deletes both accounts', async () => {
@@ -852,6 +872,117 @@ flow('SEC-POOL-7', {
   } finally {
     (await owner.del('/v1/workspaces/:projectId/gateway/keys/:keyId', { params: { ...params, keyId } })).status([200, 404]);
     (await owner.del('/v1/accounts/:accountId/secret-resources/:secretId', { params: { ...resourceParams, secretId } })).status([200, 404]);
+  }
+}));
+
+flow('SEC-POOL-11', {
+  domain: 'secrets', requires: ['database'],
+  routes: [
+    'POST /v1/accounts/:accountId/secret-resources',
+    'PATCH /v1/accounts/:accountId/secret-resources/:secretId',
+    'GET /v1/accounts/:accountId/secret-resources',
+    'DELETE /v1/accounts/:accountId/secret-resources/:secretId',
+    'PATCH /v1/accounts/:accountId/members/:userId',
+    'POST /v1/workspaces/:projectId/gateway/keys',
+    'DELETE /v1/workspaces/:projectId/gateway/keys/:keyId',
+    'POST /v1/llm/chat/completions',
+  ],
+}, deletingSandboxRows(async (ctx, track) => {
+  const team = await ctx.fixtures.team();
+  track(team.id);
+  const project = await team.project({ seed: true, allowAllSecrets: true });
+  const owner = ctx.client.as(ctx.P.OWNER);
+  const member = ctx.client.as(await team.addMember('member'));
+  const adminPrincipal = await team.addMember('admin');
+  const admin = ctx.client.as(adminPrincipal);
+  const params = { projectId: project.id };
+  const resourceParams = { accountId: team.id };
+  const chat = { model: 'anthropic/claude-sonnet-4.6', max_tokens: 8, messages: [{ role: 'user', content: 'Reply with: pong' }] };
+  type Resource = { secret_id: string; paused_at: string | null; paused_by: string | null; usage_limit_percent: number | null };
+  const created = await owner.post('/v1/accounts/:accountId/secret-resources', {
+    project_id: project.id, access_mode: 'project', label: 'Paused key', provider_id: 'anthropic',
+    name: 'ANTHROPIC_API_KEY', value: 'sk-ant-api03-kortix-e2e-not-a-key', consumer: 'llm_gateway', strategy: 'broker',
+  }, { params: resourceParams });
+  created.status(201).body().has('$.paused_at', null).has('$.usage_limit_percent', null);
+  const secretId = created.json<Resource>().secret_id;
+  const secretParams = { ...resourceParams, secretId };
+  const listed = async () => (await owner.get('/v1/accounts/:accountId/secret-resources', {
+    params: resourceParams, query: { project_id: project.id },
+  })).status(200).json<{ secrets: Resource[] }>().secrets.find((row) => row.secret_id === secretId);
+  const gatewayKey = await owner.post('/v1/workspaces/:projectId/gateway/keys', { name: ctx.fixtures.name('gw') }, { params });
+  gatewayKey.status(200);
+  const { key_id: keyId, secret_key: gatewaySecret } = gatewayKey.json<{ key_id: string; secret_key: string }>();
+  const viaGatewayKey = ctx.client.withBearer(gatewaySecret, 'GATEWAY_KEY');
+  try {
+    await ctx.step('a paused key is listed as paused, and the gateway refuses with "paused" and where to resume it', async () => {
+      const paused = await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: secretParams });
+      paused.status(200).body().has('$.paused_by', ctx.P.OWNER.userId!);
+      const pausedAt = paused.json<Resource>().paused_at;
+      if (!pausedAt || Number.isNaN(Date.parse(pausedAt))) throw new Error(`paused_at is not a time: ${paused.text().slice(0, 300)}`);
+      if ((await listed())?.paused_at !== pausedAt) throw new Error('the list does not show the key as paused');
+      // Pausing again keeps the first pause.
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: secretParams }))
+        .status(200).body().has('$.paused_at', pausedAt);
+      const refused = await viaGatewayKey.post('/v1/llm/chat/completions', chat);
+      refused.status(400).body().has('$.error.code', 'provider_not_connected');
+      if (!/are paused/.test(refused.text()) || !/Resume one under Models/.test(refused.text())) {
+        throw new Error(`the refusal does not say the keys are paused: ${refused.text().slice(0, 300)}`);
+      }
+    });
+    await ctx.step('a resumed key serves again: the gateway sends the request to the provider', async () => {
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: false }, { params: secretParams }))
+        .status(200).body().has('$.paused_at', null).has('$.paused_by', null);
+      const served = await viaGatewayKey.post('/v1/llm/chat/completions', chat);
+      reachedProvider(served, 'resumed key');
+      if (/are paused/.test(served.text())) throw new Error(`the resumed key is still paused: ${served.text().slice(0, 300)}`);
+    });
+    await ctx.step('an API key has no plan usage, so it takes no usage limit; bad values and unknown fields answer 400', async () => {
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { usage_limit_percent: 50 }, { params: secretParams })).status(400);
+      for (const body of [{}, { usage_limit_percent: 0 }, { usage_limit_percent: 100 }, { usage_limit_percent: 50.5 }, { paused: 'yes' }, { paused: true, label: 'x' }]) {
+        (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', body, { params: secretParams })).status(400);
+      }
+      // Clearing a limit that was never set is allowed on any key.
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { usage_limit_percent: null }, { params: secretParams }))
+        .status(200).body().has('$.usage_limit_percent', null);
+      if ((await listed())?.paused_at !== null) throw new Error('a refused write changed the key');
+    });
+    await ctx.step('a member who did not add the key cannot pause it; an unknown key answers 404', async () => {
+      (await member.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: secretParams })).status(403);
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, {
+        params: { ...resourceParams, secretId: '00000000-0000-4000-8000-000000000000' },
+      })).status(404);
+      if ((await listed())?.paused_at !== null) throw new Error("the member's refused pause changed the key");
+    });
+    await ctx.step('a member pauses their own private key; a creator demoted to member cannot pause the key they shared', async () => {
+      const own = await member.post('/v1/accounts/:accountId/secret-resources', {
+        project_id: project.id, access_mode: 'members', user_ids: [], label: 'My key', provider_id: 'anthropic',
+        name: 'ANTHROPIC_API_KEY', value: 'sk-ant-api03-kortix-e2e-own-key', consumer: 'llm_gateway', strategy: 'broker',
+      }, { params: resourceParams });
+      own.status(201);
+      const ownId = own.json<Resource>().secret_id;
+      (await member.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: { ...resourceParams, secretId: ownId } }))
+        .status(200).body().has('$.paused_by', (await member.get('/v1/me')).json<{ user_id: string }>().user_id);
+      const shared = await admin.post('/v1/accounts/:accountId/secret-resources', {
+        project_id: project.id, access_mode: 'project', label: 'Admin key', provider_id: 'anthropic',
+        name: 'ANTHROPIC_API_KEY', value: 'sk-ant-api03-kortix-e2e-admin-key', consumer: 'llm_gateway', strategy: 'broker',
+      }, { params: resourceParams });
+      shared.status(201);
+      const sharedParams = { ...resourceParams, secretId: shared.json<Resource>().secret_id };
+      // As an admin the creator controls it; demoted, the key still serves everyone, so they no longer do.
+      (await admin.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: sharedParams })).status(200);
+      (await owner.patch('/v1/accounts/:accountId/members/:userId', { role: 'member' }, {
+        params: { accountId: team.id, userId: adminPrincipal.userId! },
+      })).status(200);
+      (await admin.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: false }, { params: sharedParams })).status(403);
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: false }, { params: sharedParams }))
+        .status(200).body().has('$.paused_at', null);
+      for (const params of [{ ...resourceParams, secretId: ownId }, sharedParams]) {
+        (await owner.del('/v1/accounts/:accountId/secret-resources/:secretId', { params })).status([200, 404]);
+      }
+    });
+  } finally {
+    (await owner.del('/v1/workspaces/:projectId/gateway/keys/:keyId', { params: { ...params, keyId } })).status([200, 404]);
+    (await owner.del('/v1/accounts/:accountId/secret-resources/:secretId', { params: secretParams })).status([200, 404]);
   }
 }));
 
@@ -2690,3 +2821,27 @@ flow('SEC-LOGIN-1', {
     } finally { await db.end(); }
   });
 }));
+
+flow('SEC-SA-1', {
+  domain: 'secrets',
+  routes: [
+    'POST /v1/projects/:projectId/secrets/service-account',
+    'POST /v1/workspaces/:projectId/secrets/service-account',
+    'GET /v1/projects/:projectId/secrets',
+  ],
+}, async ctx => {
+  const team = await ctx.fixtures.team();
+  const project = await team.project({ seed: true });
+  const owner = ctx.client.as(ctx.P.OWNER);
+  const params = { projectId: project.id };
+  await ctx.step('a person token cannot mint a service-account credential through either workspace route', async () => {
+    for (const route of [
+      '/v1/projects/:projectId/secrets/service-account',
+      '/v1/workspaces/:projectId/secrets/service-account',
+    ]) {
+      (await owner.post(route, { secret_name: 'SERVICE_TEST', name: 'Flow service account', role: 'member' }, { params })).status(403);
+    }
+    const secrets = (await owner.get('/v1/projects/:projectId/secrets', { params })).status(200).text();
+    if (secrets.includes('SERVICE_TEST')) throw new Error('a refused credential request stored a secret');
+  });
+});

@@ -121,6 +121,8 @@ const read = (caller: Actor | SessionActor, target: string, personRead = true) =
     spawnAncestorRead: true,
     triggerReaderRead: true,
     personRead,
+    // The session read route's options: account session oversight opens a chat read.
+    oversight: true,
   });
 };
 

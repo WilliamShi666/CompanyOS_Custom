@@ -13,19 +13,23 @@ import type {
   RefObject,
   SetStateAction,
 } from 'react';
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SpaceMentionContext } from './menus/space-mentions';
 import type { DriveMentionSource } from './menus/mention-menu';
-import { useFeatureFlag } from '@kortix/sdk/react';
+import { useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
+import { useIsMobile } from '../../internal/hooks';
 
 import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
 import { AttachmentTiles } from './attachment-tiles';
+import { DictationBar } from './dictation/dictation-bar';
 import { DictationControl } from './dictation/dictation-control';
+import { DictationGlow } from './dictation/dictation-glow';
 import { useComposerDictation } from './dictation/use-composer-dictation';
 import {
+  COMPOSER_DOCK_TRAY_BOTTOM_CLASS,
   EMPTY_AGENTS,
   EMPTY_COMMANDS,
   EMPTY_MODELS,
@@ -38,9 +42,10 @@ import { ComposerToolbar } from './composer-toolbar';
 import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
-import type { SlashAction } from './menus/slash-actions';
+import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
 import type { AttachedFile } from './types';
 import { resolveProgramAgent } from './agent-selector';
+import { availableMentionCategories, categoryTrigger, type MentionCategoryId } from './menus/mention-categories';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 /** What the attach picker offers when the host names no list. */
@@ -78,6 +83,8 @@ export interface ComposerCardDerived {
   removeAttachedFile: (index: number) => void;
   /** The project's Drive files in the `@` menu; null where Drive is off. */
   driveMentions: DriveMentionSource | null;
+  /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
+  mentionProjectId: string | null;
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
@@ -134,6 +141,7 @@ export function ComposerCard({
   promptAttachmentItems,
   removeAttachedFile,
   driveMentions,
+  mentionProjectId,
   retryAttachedFile,
   pastes,
   removePaste,
@@ -198,6 +206,7 @@ export function ComposerCard({
   stopDisabled = false,
   canStop = true,
   modelsLoading = false,
+  onRetryModels,
   modelRequired = false,
   onModelChange,
   modelDefaultControls,
@@ -229,6 +238,7 @@ export function ComposerCard({
   onHarnessOptionsChange,
   harnessLocked = false,
   onStartNewWithHarness,
+  hideContextMeter = false,
 }: ComposerCardProps) {
   const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
@@ -259,8 +269,67 @@ export function ComposerCard({
     observer.observe(editable);
     return () => observer.disconnect();
   }, [inline, isEmpty]);
+  const dictation = useComposerDictation({ projectId, editorRef });
+  // A take in progress: the toolbar row becomes `DictationBar` and the card glows with the voice.
+  const recording = !!dictation && (dictation.phase === 'recording' || dictation.phase === 'transcribing');
+  // The pickers are not on screen during a take: a `/` command that opens one
+  // must not leave it to pop up when the toolbar returns.
+  useEffect(() => {
+    if (!recording || !(agentMenuOpen || modelMenuOpen || reasoningMenuOpen)) return;
+    setAgentMenuOpen(false);
+    setModelMenuOpen(false);
+    setReasoningMenuOpen(false);
+  }, [recording, agentMenuOpen, modelMenuOpen, reasoningMenuOpen, setAgentMenuOpen, setModelMenuOpen, setReasoningMenuOpen]);
+  // A held Enter that ended a take (in the editor, or on a focused Done) must
+  // not send the words it inserts: from the moment the take ends, Enter's
+  // auto-repeat is dropped until the key comes up or a fresh press lands.
+  const dropRepeatEnterRef = useRef(false);
+  const dictationPhase = dictation?.phase;
+  useEffect(() => {
+    if (dictationPhase === 'transcribing') dropRepeatEnterRef.current = true;
+  }, [dictationPhase]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return;
+      if (!event.repeat) {
+        dropRepeatEnterRef.current = false;
+        return;
+      }
+      if (!dropRepeatEnterRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') dropRepeatEnterRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+  // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
+  // screen during a take, so Tab keeps its usual job: moving focus to the
+  // bar's controls. Capture on the card stops it before the editor sees it.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!recording || !card) return;
+    const keepTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') event.stopPropagation();
+    };
+    card.addEventListener('keydown', keepTab, true);
+    return () => card.removeEventListener('keydown', keepTab, true);
+  }, [recording, cardRef]);
+  // Browsing prompt history opens the card too: its "x of y" line needs the two-row layout.
   const collapsed =
-    inline && !wrapped && attachedFiles.length === 0 && pastes.length === 0 && commandAttachmentPlan.kind !== 'refuse';
+    !recording &&
+    inline &&
+    !wrapped &&
+    !historyPosition &&
+    attachedFiles.length === 0 &&
+    pastes.length === 0 &&
+    commandAttachmentPlan.kind !== 'refuse';
 
   /*
     `chat_input` on: one control under the card for the agent, model, effort
@@ -270,12 +339,26 @@ export function ComposerCard({
     drawing itself (`ChatInputOverridesProvider`). Off, nothing here changes.
   */
   const chatInputEnabled = useFeatureFlag(projectId ?? null, 'chat_input').enabled;
-  const dictation = useComposerDictation({ projectId, editorRef });
+  // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
+  // sidebar is open, so the composer offers no second way to change it.
+  const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  const isMobile = useIsMobile();
+  const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  // The `+` menu's categories: the same list a bare `@` shows.
+  const mentionCategories = useMemo(
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
+    [spaceMentions, driveMentions, mentionProjectId],
+  );
+  const handleMentionCategory = useCallback(
+    (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
+    [editorRef],
+  );
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
   // A program agent (`run` in kortix.yaml) has no model: its listing names provider `program`.
   const programAgent = resolveProgramAgent(primaryAgents, selectedAgent);
+  const defaultAgent = useProjectConfig(projectId ?? null)?.default_agent ?? null;
   const chatInput = useMemo<ComposerUnderbarProps['chatInput']>(() => {
     if (!chatInputEnabled) return undefined;
     return {
@@ -294,6 +377,7 @@ export function ComposerCard({
       showModel: modelPickerEnabled && (models.length > 0 || modelRequired) && !!onModelChange,
       models,
       modelsLoading,
+      onRetryModels,
       selectedModel: availableSelectedModel,
       inheritedModel,
       onModelChange,
@@ -317,6 +401,7 @@ export function ComposerCard({
     modelRequired,
     onModelChange,
     modelsLoading,
+    onRetryModels,
     availableSelectedModel,
     inheritedModel,
     providers,
@@ -330,16 +415,22 @@ export function ComposerCard({
   return (
     <ChatInputOverridesProvider enabled={chatInputEnabled}>
     {connectionsAbove ? <ModelConnectionBar show={noModelsConnected} /> : null}
+    {/* Docked ask: the bottom of the muted tray, around the card only, so the
+        underbar stays outside it. Always this one wrapper, so docking never
+        remounts the card (and its editor); without an ask it is `display: contents`. */}
+    <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
     <div
       ref={cardRef}
+      // `inline` only: the card is one row (attach, text, send). A host styles the
+      // two shapes through `cardClassName` (`data-[composer-collapsed]:…`).
+      data-composer-collapsed={collapsed ? '' : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDropFiles}
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
-        // surface; not `border-strong` (Jay, 2026-11-26). No shadow: it sits in
-        // the page, flat.
+        // surface. No shadow: it sits in the page, flat.
         'bg-background relative isolate z-10 w-full rounded-xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
@@ -354,12 +445,12 @@ export function ComposerCard({
         isDragOver && 'border-ring! ring-ring/15 ring',
         // A layer above (`ComposerAboveCard`) owns the top corners: a notice,
         // or a visible strip (known only to CSS, through `data-composer-stack`).
-        (notice || questionActive) &&
-          'rounded-t-none',
-        '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
-        // The bottom half of the ring the docked question starts (see
-        // `ComposerAboveCard`); the clip drops it along the seam.
-        questionActive && 'ring-muted/15 ring-3 [clip-path:inset(0_-8px_-8px_-8px)]',
+        !questionActive && notice && 'rounded-t-none',
+        !questionActive &&
+          '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
+        // Docked ask: the card sits inset on the muted tray
+        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
+        questionActive && 'rounded-lg',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said
@@ -376,6 +467,14 @@ export function ComposerCard({
         </div>
       )}
 
+      {dictation && (
+        <DictationGlow
+          active={dictation.phase === 'recording'}
+          level={dictation.level}
+          radiusClassName={questionActive ? 'rounded-lg' : 'rounded-xl'}
+        />
+      )}
+
       <div
         className={cn(
           'relative z-[1] flex w-full flex-col overflow-visible',
@@ -389,7 +488,11 @@ export function ComposerCard({
         {historyPosition && (
           <div
             aria-live="polite"
-            className="text-muted-foreground px-4 pb-1 text-xs tabular-nums select-none"
+            className={cn(
+              'text-muted-foreground text-xs tabular-nums select-none',
+              // Inline: on the typed text's left edge (card p-1.5 + editor px-1.5), above it.
+              inline ? 'px-3 pt-2.5' : 'px-4 pb-1',
+            )}
           >
             {tHardcodedUi('promptHistory', historyPosition)}
           </div>
@@ -485,14 +588,15 @@ export function ComposerCard({
           >
             <AnimatedComposerPlaceholder
               placeholder={editorPlaceholder}
-              active={animatePlaceholder}
+              active={animatePlaceholder && !recording}
             />
             <Suspense fallback={<ComposerEditorFallback />}>
               <ComposerEditorLazy
                 ref={setEditorRef}
-                placeholder={animatePlaceholder ? '' : editorPlaceholder}
+                placeholder={animatePlaceholder && !recording ? '' : editorPlaceholder}
                 disabled={editorDisabled}
-                onSubmit={handleSubmit}
+                // During a take Enter means Done (Escape means Discard); Send is not on screen.
+                onSubmit={recording && dictation ? dictation.finish : handleSubmit}
                 onArrowUpAtStart={handleArrowUpAtStart}
                 onArrowDownAtEnd={handleArrowDownAtEnd}
                 onEmptyChange={setIsEmpty}
@@ -502,8 +606,10 @@ export function ComposerCard({
                 currentSessionId={sessionId}
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
+                mentionProjectId={mentionProjectId}
                 commands={commands}
-                actions={slashActions}
+                // The pickers are off screen during a take: no palette row may open one.
+                actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}
                 files={slashFiles}
                 onSelectAction={handleSelectAction}
                 slashDockSelector={`#${dockId}`}
@@ -525,12 +631,15 @@ export function ComposerCard({
             leading={
               inlineUnderbar ? (
                 <ComposerUnderbar
-                  hideAgentPicker={hideAgentPicker}
+                  hideAgentPicker={noAgentPicker}
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
+                  mentionCategories={mentionCategories}
+                  onMentionCategory={handleMentionCategory}
                   agents={primaryAgents}
                   selectedAgent={selectedAgent}
+                  defaultAgent={defaultAgent}
                   onAgentChange={onAgentChange}
                   agentMenuOpen={agentMenuOpen}
                   onAgentMenuOpenChange={setAgentMenuOpen}
@@ -544,8 +653,9 @@ export function ComposerCard({
                   onHarnessOptionsChange={onHarnessOptionsChange}
                   harnessLocked={harnessLocked}
                   onStartNewWithHarness={onStartNewWithHarness}
-                  messages={messages}
+                  messages={hideContextMeter ? undefined : messages}
                   modelsLoading={modelsLoading}
+                  onRetryModels={onRetryModels}
                   models={models}
                   selectedModel={availableSelectedModel}
                   onModelChange={onModelChange}
@@ -560,7 +670,7 @@ export function ComposerCard({
                   selectedVariant={selectedVariant}
                   onVariantChange={onVariantChange}
                   projectId={projectId}
-                  onContextClick={onContextClick}
+                  onContextClick={hideContextMeter ? undefined : onContextClick}
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -597,11 +707,12 @@ export function ComposerCard({
             agentUnavailable={agentUnavailable}
             call={call}
             dictation={dictation ? <DictationControl dictation={dictation} disabled={disabled} /> : undefined}
-            dictationActive={!!dictation && dictation.phase !== 'idle' && dictation.phase !== 'starting'}
+            recordingBar={recording && dictation ? <DictationBar dictation={dictation} /> : undefined}
             onSubmit={() => handleSubmit()}
           />
         </div>
       </div>
+    </div>
     </div>
 
     {/*
@@ -618,12 +729,19 @@ export function ComposerCard({
       Attach + agent + harness + model + effort + context ring, in a row UNDER
       the card — not in the toolbar inside it. See `composer-underbar.tsx`.
     */}
+    {/* A take hides the toolbar row INSIDE the card (`DictationBar` takes it,
+        which also takes the inline underbar on the project home). This row
+        under the card stays: attach, agent and the context ring keep working
+        while you dictate on a session page. */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
-        hideAgentPicker={hideAgentPicker}
+        hideAgentPicker={noAgentPicker}
         onAttachClick={handleAttachClick}
+        mentionCategories={mentionCategories}
+        onMentionCategory={handleMentionCategory}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
+        defaultAgent={defaultAgent}
         onAgentChange={onAgentChange}
         agentMenuOpen={agentMenuOpen}
         onAgentMenuOpenChange={setAgentMenuOpen}
@@ -637,8 +755,9 @@ export function ComposerCard({
         onHarnessOptionsChange={onHarnessOptionsChange}
         harnessLocked={harnessLocked}
         onStartNewWithHarness={onStartNewWithHarness}
-        messages={messages}
+        messages={hideContextMeter ? undefined : messages}
         modelsLoading={modelsLoading}
+        onRetryModels={onRetryModels}
         models={models}
         selectedModel={availableSelectedModel}
         onModelChange={onModelChange}
@@ -653,7 +772,7 @@ export function ComposerCard({
         selectedVariant={selectedVariant}
         onVariantChange={onVariantChange}
         projectId={projectId}
-        onContextClick={onContextClick}
+        onContextClick={hideContextMeter ? undefined : onContextClick}
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
         chatInput={chatInput}

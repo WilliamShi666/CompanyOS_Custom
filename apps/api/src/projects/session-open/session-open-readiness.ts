@@ -4,6 +4,7 @@
  * writers. Split out of the former routes/shared.ts (KRTX-274); every
  * block below moved verbatim.
  */
+import { recordSessionStarted } from '../speed/session-timings';
 import type { SessionStartResult } from '@kortix/api-contract';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -45,7 +46,6 @@ import {
   serializeSandboxRow,
   sessionRuntimeUrlPath,
 } from './stopped-wake-result';
-import { captureProductEvent } from '../../shared/product-analytics';
 import { recordProviderEvent } from '../../platform/services/provider-events';
 
 // A provider-running box normally binds the daemon within seconds. A daemon
@@ -493,18 +493,18 @@ export async function judgeBootBudget(
     const answered = await markRuntimeAnswered(row);
     if (answered.firstProof) {
       // Once per boot: the runtime of this session answered for the first time.
-      captureProductEvent({
+      // `session_started` carries the boot's step timings (projects/speed): it
+      // goes out once the box's own boot report is in too.
+      void recordSessionStarted({
         userId: loaded.userId,
         accountId: loaded.row.accountId,
-        event: 'session_started',
-        dedupeKey: `${row.sandboxId}:${answered.bootEpochMs ?? 'unknown'}`,
-        properties: {
-          project_id: projectId,
-          session_id: sessionId,
-          provider: visible.row.sandboxProvider,
-          boot_ms: answered.bootMs,
-          stage: 'ready',
-        },
+        sandboxId: row.sandboxId,
+        projectId,
+        sessionId,
+        provider: visible.row.sandboxProvider,
+        bootMs: answered.bootMs,
+        bootEpochMs: answered.bootEpochMs,
+        afterWake: answered.afterWake,
       });
       // The last phase of a resume (KRTX-1642): provider running to the
       // runtime's first answer. The admin provider analytics pairs it with the

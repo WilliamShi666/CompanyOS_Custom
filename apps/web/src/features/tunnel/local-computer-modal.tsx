@@ -57,6 +57,8 @@ import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
 import {
   ComputerCapabilities,
+  ComputerConnectedNote,
+  connectedJustNow,
   computerDisplayName,
   ComputerGlyph,
   ComputerStateDot,
@@ -137,6 +139,9 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
   const access = useComputerAccess(machine, readAt);
   const grants = useComputerGrants();
   const { user } = useAuth();
+  // Opened right after this desktop connected in one click: the dialog is the
+  // connect flow's confirmation, with the macOS setup as its next step.
+  const [welcome] = useState(() => connectedJustNow());
 
   // Any account of this machine in the project, shared or private, names the
   // connector; an older project may use another slug than `computer`.
@@ -257,7 +262,11 @@ function LocalComputerContent({ projectId, onClose }: { projectId: string; onClo
         }
       />
       <ModalBody className="min-h-0 space-y-6 overflow-y-auto">
+        {welcome ? (
+          <p className="text-sm text-pretty">{t('ready.description', { name })}</p>
+        ) : null}
         <ComputerSetup machine={machine} />
+        {welcome ? <ComputerConnectedNote name={name} machine={machine} /> : null}
         {access.current?.pendingRequest && !access.current.pendingRequest.change ? (
           <AccessRequestBanner
             capability={access.current.pendingRequest.capability}

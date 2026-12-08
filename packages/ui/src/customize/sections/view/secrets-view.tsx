@@ -87,6 +87,7 @@ import { errorToast, infoToast, successToast, warningToast } from '../../../prim
 import { EmptyState } from '../../../primitives/empty-state';
 import { ErrorState } from '../../../primitives/error-state';
 import { CapabilityPageShell } from '../../shared/capability-page-shell';
+import { VaultPointer } from '../vault-items';
 import {
   type AgentGrant,
   GrantModeTabs,
@@ -409,19 +410,23 @@ export function SecretsView({
       titleAddon={<SecretsAccessInfo />}
       action={
         showContent && canManage ? (
-          <NewEntityMenu
-            label={tI18nComplete.raw('text18fdd549b2ed')}
-            pending={configure.pending}
-            onChat={() => configure.start(newConfigPrompt('secret'))}
-            manual={{
-              description: tI18nComplete.raw('textefd041115e9e'),
-              onSelect: openCreate,
-            }}
-          />
+          <>
+            <NewEntityMenu
+              label={tI18nComplete.raw('text18fdd549b2ed')}
+              pending={configure.pending}
+              onChat={() => configure.compose(newConfigPrompt('secret'))}
+              manual={{
+                description: tI18nComplete.raw('textefd041115e9e'),
+                onSelect: openCreate,
+              }}
+            />
+            {configure.composer}
+          </>
         ) : undefined
       }
     >
       <div className="space-y-4">
+        {agentGrant ? null : <VaultPointer projectId={projectId} connectors={connectorsQuery.data?.connectors} />}
         {secretsQuery.isLoading ? (
           <div className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -588,11 +593,11 @@ function SecretsAccessInfo() {
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           className="text-muted-foreground"
           aria-label={heading}
         >
-          <InfoIcon className="size-4" />
+          <InfoIcon />
         </Button>
       </HoverCardTrigger>
       <HoverCardContent
@@ -1474,6 +1479,7 @@ function SecretDialog({
     nextStrategy: strategy,
     nextConsumer,
     enforcedPolicyValid: enforcedPolicy !== null,
+    policyChanged: hosts !== storedHosts || legacyInject !== (currentPolicy?.inject ?? null),
     selectedConnectorCount: effectiveSelectedConnectorSlugs.length,
     audienceChanged:
       row !== null && nextSharedWith !== null && !sameSharedWith(row.sharedWith, nextSharedWith),

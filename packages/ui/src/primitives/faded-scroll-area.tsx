@@ -4,6 +4,15 @@ import { cn } from '../lib/utils';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+/** A mask that hides the content toward each edge that has more to scroll. */
+function fadeMask(horizontal: boolean, start: boolean, end: boolean): string | undefined {
+  if (!start && !end) return undefined;
+  const dir = horizontal ? 'to right' : 'to bottom';
+  const head = start ? 'transparent 0, black var(--fade-size)' : 'black 0';
+  const tail = end ? 'black calc(100% - var(--fade-size)), transparent 100%' : 'black 100%';
+  return `linear-gradient(${dir}, ${head}, ${tail})`;
+}
+
 export const FadedScrollArea = React.forwardRef<
   HTMLDivElement,
   React.ComponentProps<'div'> & {
@@ -12,6 +21,13 @@ export const FadedScrollArea = React.forwardRef<
     rootClassName?: string;
     /** Tailwind spacing unit (`10` → `h-10`) or a CSS length (`1.5rem`). */
     fadeSize?: string;
+    /**
+     * `overlay` paints a `fadeColor` gradient over the content. It only
+     * matches an opaque surface. `mask` fades the content itself with
+     * `mask-image`, so the edge matches any surface behind it, including a
+     * translucent or blurred one. `fadeColor` is ignored in `mask` mode.
+     */
+    fadeMode?: 'overlay' | 'mask';
   }
 >(function FadedScrollArea(
   {
@@ -21,6 +37,7 @@ export const FadedScrollArea = React.forwardRef<
     orientation = 'vertical',
     rootClassName,
     fadeSize = '10',
+    fadeMode = 'overlay',
     style,
     ...props
   },
@@ -113,28 +130,32 @@ export const FadedScrollArea = React.forwardRef<
       )}
       style={{ '--fade-size': fadeSizeValue, ...style } as React.CSSProperties}
     >
-      <div
-        className={cn(
-          'pointer-events-none absolute z-10 transition-opacity',
-          fadeColor,
-          isHorizontal
-            ? 'inset-y-0 left-0 w-(--fade-size) bg-gradient-to-r to-transparent'
-            : 'inset-x-0 top-0 h-(--fade-size) bg-gradient-to-b to-transparent',
-          showStartFade ? 'opacity-100' : 'opacity-0',
-        )}
-        aria-hidden
-      />
-      <div
-        className={cn(
-          'pointer-events-none absolute z-10 transition-opacity',
-          fadeColor,
-          isHorizontal
-            ? 'inset-y-0 right-0 w-(--fade-size) bg-gradient-to-l to-transparent'
-            : 'inset-x-0 bottom-0 h-(--fade-size) bg-gradient-to-t to-transparent',
-          showEndFade ? 'opacity-100' : 'opacity-0',
-        )}
-        aria-hidden
-      />
+      {fadeMode === 'overlay' ? (
+        <>
+          <div
+            className={cn(
+              'pointer-events-none absolute z-10 transition-opacity',
+              fadeColor,
+              isHorizontal
+                ? 'inset-y-0 left-0 w-(--fade-size) bg-gradient-to-r to-transparent'
+                : 'inset-x-0 top-0 h-(--fade-size) bg-gradient-to-b to-transparent',
+              showStartFade ? 'opacity-100' : 'opacity-0',
+            )}
+            aria-hidden
+          />
+          <div
+            className={cn(
+              'pointer-events-none absolute z-10 transition-opacity',
+              fadeColor,
+              isHorizontal
+                ? 'inset-y-0 right-0 w-(--fade-size) bg-gradient-to-l to-transparent'
+                : 'inset-x-0 bottom-0 h-(--fade-size) bg-gradient-to-t to-transparent',
+              showEndFade ? 'opacity-100' : 'opacity-0',
+            )}
+            aria-hidden
+          />
+        </>
+      ) : null}
       <div
         ref={setScrollRef}
         className={cn(
@@ -142,6 +163,11 @@ export const FadedScrollArea = React.forwardRef<
           isHorizontal ? 'touch-pan-x overflow-x-auto overflow-y-hidden' : 'overflow-y-auto',
           className,
         )}
+        style={
+          fadeMode === 'mask'
+            ? { maskImage: fadeMask(isHorizontal, showStartFade, showEndFade) }
+            : undefined
+        }
         {...props}
       >
         {children}

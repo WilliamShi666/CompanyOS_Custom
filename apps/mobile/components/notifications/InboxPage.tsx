@@ -14,7 +14,7 @@
  */
 
 import * as React from 'react';
-import { RefreshControl, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
@@ -82,6 +82,14 @@ export function InboxPage() {
   // The page re-renders on every inbox poll (60 s), which keeps the times current.
   const now = Date.now();
 
+  const refreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      tintColor={colorScheme === 'dark' ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       <SettingsHeader
@@ -96,14 +104,7 @@ export function InboxPage() {
         }
       />
       {rows.length > 0 ? (
-        <SettingsPage
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={colorScheme === 'dark' ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
-            />
-          }>
+        <SettingsPage refreshControl={refreshControl}>
           <SettingsGroup>
             {rows.map((row) => (
               <SettingsRow
@@ -121,7 +122,12 @@ export function InboxPage() {
           </SettingsGroup>
         </SettingsPage>
       ) : (
-        <View className="flex-1 items-center justify-center gap-3 px-8">
+        // Empty or failed, a pull still reloads.
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow items-center justify-center gap-3 px-8"
+          showsVerticalScrollIndicator={false}
+          refreshControl={refreshControl}>
           {inbox.isPending ? (
             // One loader at a time: none under the open drawer.
             isDrawerOpen ? null : <KortixLoader />
@@ -139,7 +145,7 @@ export function InboxPage() {
               No notifications yet
             </Text>
           )}
-        </View>
+        </ScrollView>
       )}
     </View>
   );

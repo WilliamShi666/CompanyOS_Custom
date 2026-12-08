@@ -18,7 +18,7 @@ import { isPayingSubscriptionStatus } from './billing-state';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
 import { isUuid } from '../../shared/validate';
 import { handleChargeRefunded, handleDisputeClosed, handleDisputeCreated } from './refund-clawback';
-import { planKeyFromMetadata, activateSubscriptionForAccount, allowanceForSubscription } from './stripe-checkout-webhooks';
+import { planKeyFromMetadata, activateSubscriptionForAccount, allowanceForSubscription, grantSignupTrial, isSignupTrial } from './stripe-checkout-webhooks';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
 
 export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
@@ -137,7 +137,9 @@ async function handleSubscriptionCheckout(
     return;
   }
 
-  if (session.payment_status !== 'paid') {
+  // A signup trial's checkout pays nothing (`no_payment_required`): it
+  // activates on the trial itself, and the trial's end bills the plan.
+  if (session.payment_status !== 'paid' && !isSignupTrial(subscription)) {
     await applyStripeSync(
       accountId,
       {
@@ -419,7 +421,9 @@ export async function syncSubscriptionState(accountId: string, subscription: Str
     reason: 'customer.subscription.sync',
   });
 
-  if (shouldGrantRecoveryCredits && resolvedTier) {
+  if (shouldGrantRecoveryCredits && resolvedTier && isSignupTrial(subscription)) {
+    await grantSignupTrial(accountId, subscription.id);
+  } else if (shouldGrantRecoveryCredits && resolvedTier) {
     const recoveryCredits = allowanceForSubscription(resolvedTier, subscription, account);
     if (recoveryCredits > 0) {
       await wallet.reset({

@@ -151,3 +151,18 @@ test('blocking maintenance redirects signed-in locale-prefixed app routes', asyn
     await setMaintenanceConfig(original, 'synthetic-token');
   }
 });
+
+// A scroll story is a paid-campaign landing page: every ad click must render
+// without a Supabase round trip, and a product lockdown must not take it down.
+test('a scroll story skips the identity lookup and stays up in blocking maintenance', async () => {
+  const original = await getMaintenanceConfig();
+  await setMaintenanceConfig({ ...original, level: 'blocking' }, 'synthetic-token');
+  try {
+    const response = await middleware(new NextRequest('https://example.test/stories/go-home?utm_source=x'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-middleware-rewrite')).toContain('/en/stories/go-home');
+    expect(createServerClient).not.toHaveBeenCalled();
+  } finally {
+    await setMaintenanceConfig(original, 'synthetic-token');
+  }
+});

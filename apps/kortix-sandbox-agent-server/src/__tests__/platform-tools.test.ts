@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { KortixToolResult } from '@kortix/api-contract/kortix-tool-card'
 import { PLATFORM_TOOLS, loadTools, runTool } from '@/services/tools/host'
 import { adminHref, runKortix } from '@/services/tools/platform/platform'
+import { RUN_NOW_WAIT } from '@/services/tools/platform/kortix_schedules'
 import { isWorkspaceSettingsSection, workspaceSettingsPath } from '@kortix/shared/workspace-settings'
 
 /**
@@ -31,6 +32,8 @@ esac
 }
 
 const env = () => ({ PATH: `${bin}:/usr/bin:/bin`, KORTIX_PROJECT_ID: 'proj_1' })
+RUN_NOW_WAIT.pollMs = 1
+
 const run = async (name: string, args: Record<string, unknown>) =>
   JSON.parse(await runTool({ ...PLATFORM_TOOLS[name]!, name }, args, { sessionId: 'ses_1', agent: 'meta', directory: bin, env: env(), signal: new AbortController().signal })) as KortixToolResult
 const argvs = () => readFileSync(calls, 'utf8').trim().split('\n')
@@ -70,14 +73,14 @@ describe('kortix_agents', () => {
 
   test('create: sends the whole block in a file (the CLI refuses `--file -`) and shows every new setting', async () => {
     fakeKortix(`'agents config writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent writer"}}' >&2; exit 1 ;;
-  'agents config writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'stdin.json'))}; echo '{"ok":true,"agent":"writer","block":{"description":"Writes posts","behavior":{"prompt":"You write.","mode":"subagent","hidden":true},"connectors":["gmail"]}}' ;;`.replaceAll('$BIN', bin))
+  'agents config writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'stdin.json'))}; echo '{"ok":true,"agent":"writer","block":{"description":"Writes posts","behavior":{"prompt":"You write."},"connectors":["gmail"]}}' ;;`.replaceAll('$BIN', bin))
     const result = await run('kortix_agents', { action: 'create', name: 'writer', description: 'Writes posts', instructions: 'You write.', connectors: ['gmail'] })
     expect(result.card.title).toBe('Created writer')
     // The PUT schema has no top-level `description`: it lives in `behavior` with the prompt.
-    // KRTX-4810: an agent My Kortix creates is a subagent, hidden from the pickers, until the person promotes it.
-    expect(JSON.parse(readFileSync(join(bin, 'stdin.json'), 'utf8'))).toEqual({ behavior: { prompt: 'You write.', description: 'Writes posts', mode: 'subagent', hidden: true }, connectors: ['gmail'] })
+    // A created agent carries no `primary`, `mode` or `hidden`: it is not shown up front, and anything can start it.
+    expect(JSON.parse(readFileSync(join(bin, 'stdin.json'), 'utf8'))).toEqual({ behavior: { prompt: 'You write.', description: 'Writes posts' }, connectors: ['gmail'] })
     expect(result.card.changes).toContainEqual({ field: 'connectors', before: null, after: 'gmail' })
-    expect(result.card.changes).toContainEqual({ field: 'mode', before: null, after: 'subagent' })
+    expect((result.card.changes ?? []).some((change) => change.field === 'primary' || change.field === 'mode')).toBe(false)
   })
 
   test('create: omitted tools mean every tool, and the card says so; listed tools do not', async () => {
@@ -91,30 +94,59 @@ describe('kortix_agents', () => {
     expect(listed.card.subtitle).toBe('Saved to the workspace settings.')
   })
 
-  test.each(['subagent', 'primary', 'all'] as const)('create: explicit %s role controls picker visibility', async (mode) => {
+  test.each([true, false] as const)('create: primary %s is written as given', async (primary) => {
     fakeKortix(`'agents config explicit-writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent explicit-writer"}}' >&2; exit 1 ;;
   'agents config explicit-writer --file '*' --json') cp "$5" ${JSON.stringify(join(bin, 'explicit.json'))}; echo '{"ok":true,"agent":"explicit-writer","block":{}}' ;;`)
-    const result = await run('kortix_agents', { action: 'create', name: 'explicit-writer', description: 'Explicit role', mode })
+    const result = await run('kortix_agents', { action: 'create', name: 'explicit-writer', description: 'Explicit role', primary })
     expect(result.ok).toBe(true)
     expect(JSON.parse(readFileSync(join(bin, 'explicit.json'), 'utf8'))).toEqual({
-      behavior: { description: 'Explicit role', mode, ...(mode === 'subagent' ? { hidden: true } : {}) },
+      behavior: { description: 'Explicit role', primary },
     })
   })
 
-  test('create: the person asked for a primary agent — no subagent default, nothing hidden', async () => {
-    fakeKortix(`'agents config primary-writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent primary-writer"}}' >&2; exit 1 ;;
-  'agents config primary-writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'primary.json'))}; echo '{"ok":true,"agent":"primary-writer","block":{}}' ;;`.replaceAll('$BIN', bin))
-    const result = await run('kortix_agents', { action: 'create', name: 'primary-writer', description: 'Writes posts', mode: 'primary' })
-    expect(result.ok).toBe(true)
-    expect(JSON.parse(readFileSync(join(bin, 'primary.json'), 'utf8'))).toEqual({ behavior: { description: 'Writes posts', mode: 'primary' } })
+  test('update: making an old hidden subagent primary drops `mode` and `hidden` and keeps its instructions', async () => {
+    fakeKortix(`'agents config support-replies --json') echo '{"block":{"behavior":{"prompt":"Never send anything.","mode":"subagent","hidden":true}}}' ;;
+  'agents config support-replies --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'promote.json'))}; echo '{"ok":true,"agent":"support-replies","block":{}}' ;;`.replaceAll('$BIN', bin))
+    expect((await run('kortix_agents', { action: 'update', name: 'support-replies', primary: true, model: 'kortix/glm-5.3-flash' })).ok).toBe(true)
+    expect(JSON.parse(readFileSync(join(bin, 'promote.json'), 'utf8'))).toEqual({ behavior: { prompt: 'Never send anything.', primary: true, model: 'kortix/glm-5.3-flash' } })
   })
 
-  test('update: the role defaults never fire — an existing agent keeps its declared mode and pickers choice', async () => {
+  // Agent Evals on dev: the card said "Changed support-replies" while its pin kept it on DeepSeek.
+  test('update: a model change moves the agent\'s pin too, and get shows the pin', async () => {
+    fakeKortix(`'agents config support-replies --json') echo '{"block":{"behavior":{"prompt":"Draft replies."}}}' ;;
+  'agents config support-replies --file '*' --json') echo '{"ok":true,"agent":"support-replies","block":{"behavior":{"prompt":"Draft replies.","model":"kortix/glm-5.3-flash"}}}' ;;
+  'agents ls --json') echo '{"agentDefaults":{"support-replies":"deepseek-v4.1-flash"},"agents":[]}' ;;
+  'agents model support-replies glm-5.3-flash') echo 'pinned' ;;`)
+    const result = await run('kortix_agents', { action: 'update', name: 'support-replies', model: 'kortix/glm-5.3-flash' })
+    expect(result.ok).toBe(true)
+    expect(result.card.changes).toContainEqual({ field: 'model (pinned)', before: 'deepseek-v4.1-flash', after: 'glm-5.3-flash' })
+    expect(argvs()).toContain('agents model support-replies glm-5.3-flash')
+    const got = await run('kortix_agents', { action: 'get', name: 'support-replies' })
+    expect(got.card.rows).toContainEqual({ title: 'model (pinned)', detail: 'deepseek-v4.1-flash' })
+  })
+
+  test('update: an agent with no pin gets no pin call', async () => {
+    fakeKortix(`'agents config writer --json') echo '{"block":{"behavior":{"prompt":"Write."}}}' ;;
+  'agents config writer --file '*' --json') echo '{"ok":true,"agent":"writer","block":{"behavior":{"prompt":"Write.","model":"kortix/glm-5.3-flash"}}}' ;;
+  'agents ls --json') echo '{"agentDefaults":{},"agents":[]}' ;;`)
+    expect((await run('kortix_agents', { action: 'update', name: 'writer', model: 'kortix/glm-5.3-flash' })).ok).toBe(true)
+    expect(argvs().some((a) => a.startsWith('agents model'))).toBe(false)
+  })
+
+  test('create: the person asked for a primary agent — primary: true, no mode, nothing hidden', async () => {
+    fakeKortix(`'agents config primary-writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent primary-writer"}}' >&2; exit 1 ;;
+  'agents config primary-writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'primary.json'))}; echo '{"ok":true,"agent":"primary-writer","block":{}}' ;;`.replaceAll('$BIN', bin))
+    const result = await run('kortix_agents', { action: 'create', name: 'primary-writer', description: 'Writes posts', primary: true })
+    expect(result.ok).toBe(true)
+    expect(JSON.parse(readFileSync(join(bin, 'primary.json'), 'utf8'))).toEqual({ behavior: { description: 'Writes posts', primary: true } })
+  })
+
+  test('update: an agent with the deprecated `mode: primary` stays primary, written as `primary: true`', async () => {
     fakeKortix(`'agents config writer --json') echo '{"block":{"behavior":{"prompt":"Old.","mode":"primary"}}}' ;;
   'agents config writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'updated.json'))}; echo '{"ok":true,"agent":"writer","block":{"behavior":{"prompt":"New.","mode":"primary"}}}' ;;`.replaceAll('$BIN', bin))
     const result = await run('kortix_agents', { action: 'update', name: 'writer', instructions: 'New.' })
     expect(result.ok).toBe(true)
-    expect(JSON.parse(readFileSync(join(bin, 'updated.json'), 'utf8'))).toEqual({ behavior: { prompt: 'New.', mode: 'primary' } })
+    expect(JSON.parse(readFileSync(join(bin, 'updated.json'), 'utf8'))).toEqual({ behavior: { prompt: 'New.', primary: true } })
   })
 
   test('update sends back only the keys the PUT accepts, and shows what changed', async () => {
@@ -204,59 +236,207 @@ describe('kortix_connectors', () => {
     ])
   })
 
+  // A dev session asking about one app read the whole list (about 50 KB) into its context.
+  test('list with slug: only that connector, in the card and the data; an unknown slug says to add it', async () => {
+    fakeKortix(`'connectors ls --json') echo '{"connectors":[{"state":"connected","slug":"kortix-browser","name":"Browser","provider":"mcp","status":"active","accounts":[{"id":"acc_1"}],"actions":[{"path":"open"}]},{"state":"connected","slug":"notion","name":"Notion","provider":"mcp","status":"active","accounts":[{"id":"acc_2"}]}]}' ;;`)
+    const one = await run('kortix_connectors', { action: 'list', slug: 'kortix-browser' })
+    expect(one.card.rows).toEqual([{ title: 'Browser', detail: 'kortix-browser', badge: 'connected' }])
+    expect(JSON.stringify(one.data)).not.toContain('notion')
+    expect((one.data as { connectors: Array<{ actions: unknown[] }> }).connectors[0]!.actions).toEqual([{ path: 'open' }])
+    const missing = await run('kortix_connectors', { action: 'list', slug: 'gmail' })
+    expect(missing.error?.kind).toBe('not_found')
+  })
+
   // QualiLoop on dev: connect before add answered "not a supported connect connector" (17 calls).
   test('connect on a connector the workspace has not added says to add it first', async () => {
-    fakeKortix(`'connectors connect gmail --owner me') echo '{"kortix_error":{"kind":"failed","status":404,"message":"not a supported connect connector"}}' >&2; exit 1 ;;`)
+    fakeKortix(`'connectors connect gmail --owner me --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"not a supported connect connector"}}' >&2; exit 1 ;;`)
     const result = await run('kortix_connectors', { action: 'connect', slug: 'gmail' })
     expect(result.card.title).toBe('gmail is not added yet')
     expect(result.error?.message).toContain('Add it first')
   })
 
+  // secret-request on three models (2026-11-28): the models ran `kortix secrets request` in the shell and
+  // copied its ~600-character link by hand. Kimi cut it short (a dead link); GLM left it out of the reply.
+  test('secret: the save link is the card action, from the CLI, never copied by the model', async () => {
+    fakeKortix(`'secrets request ACME_API_KEY --json') echo '{"url":"https://kortix.example.test/secret-intake/ksl_abc","names":["ACME_API_KEY"],"scope":"runtime","expires_at":"2026-12-05T10:00:00.000Z","withheld":[]}' ;;`)
+    const result = await run('kortix_connectors', { action: 'secret', names: ['acme_api_key'] })
+    expect(result.card.status).toBe('needs_you')
+    expect(result.card.title).toBe('Save ACME_API_KEY')
+    expect(result.card.links).toEqual([{ label: 'Save the key', href: 'https://kortix.example.test/secret-intake/ksl_abc' }])
+    expect(result.card.subtitle).toContain('never in chat')
+    expect(argvs()).toEqual(['secrets ls --json', 'secrets request ACME_API_KEY --json'])
+  })
+
+  // Agent Evals on dev: a schedule could not see a key saved for the person alone, and a new link was minted to save it again.
+  test('secret: a key already saved returns who it reaches instead of a new link, unless replace is set', async () => {
+    const ls = '{"secrets":[{"identifier":"REPORTS_API_KEY","name":"REPORTS_API_KEY","configured":true,"shared_with":["owner@example.test"],"reaches_scheduled_runs":false},{"identifier":"MAPS_KEY","name":"MAPS_KEY","configured":true,"shared_with":[],"reaches_scheduled_runs":true}]}'
+    fakeKortix(`'secrets ls --json') echo '${ls}' ;;
+  'secrets request REPORTS_API_KEY --json') echo '{"url":"https://kortix.example.test/secret-intake/ksl_r","names":["REPORTS_API_KEY"],"expires_at":"2026-12-05T10:00:00.000Z","withheld":[]}' ;;`)
+    const held = await run('kortix_connectors', { action: 'secret', names: ['REPORTS_API_KEY'] })
+    expect(held.ok).toBe(true)
+    expect(held.card.title).toBe('REPORTS_API_KEY is already saved')
+    expect(held.card.subtitle).toContain('shared only with owner@example.test: a schedule or an automation never receives it')
+    expect(held.card.subtitle).toContain('--user <each person it has> --agent <agent>')
+    expect((held.data as { minted: boolean }).minted).toBe(false)
+    const usable = await run('kortix_connectors', { action: 'secret', names: ['MAPS_KEY'] })
+    expect(usable.card.subtitle).toBe('MAPS_KEY is saved: no link is needed. To replace the value, call secret again with replace: true.')
+    expect(argvs().filter((a) => a.startsWith('secrets request'))).toEqual([])
+    const replaced = await run('kortix_connectors', { action: 'secret', names: ['REPORTS_API_KEY'], replace: true })
+    expect(replaced.card.title).toBe('Save REPORTS_API_KEY')
+    expect(argvs()).toContain('secrets request REPORTS_API_KEY --json')
+  })
+
+  test('secret: a key only a connector spends is minted with --scope connector, and a withheld name is said', async () => {
+    fakeKortix(`'secrets request STRIPE_KEY --scope connector --json') echo '{"url":"https://kortix.example.test/secret-intake/ksl_x","names":["STRIPE_KEY"],"scope":"connector","expires_at":"2026-12-05T10:00:00.000Z","withheld":[{"name":"STRIPE_KEY"}]}' ;;`)
+    const result = await run('kortix_connectors', { action: 'secret', names: 'STRIPE_KEY', for_connector: true })
+    expect(result.card.links?.[0]?.href).toBe('https://kortix.example.test/secret-intake/ksl_x')
+    expect(result.card.subtitle).toContain('This session will not receive STRIPE_KEY')
+  })
+
+  test('secret without a name asks which key', async () => {
+    fakeKortix('')
+    const result = await run('kortix_connectors', { action: 'secret' })
+    expect(result.error?.message).toContain('Pass names')
+    expect(argvs().filter(Boolean)).toEqual([])
+  })
+
   test('connect: the sign-in link is the card action and the person must act', async () => {
-    fakeKortix(`'connectors connect gmail --owner me') echo 'Open this link to sign in: https://auth.example.com/connect?x=1' ;;`)
+    fakeKortix(`'connectors connect gmail --owner me --json') echo '{"provider":"composio","slug":"gmail","url":"https://auth.example.com/connect?x=1","connected":false}' ;;`)
     const result = await run('kortix_connectors', { action: 'connect', slug: 'gmail' })
     expect(result.card.status).toBe('needs_you')
     expect(result.card.links).toEqual([{ label: 'Sign in', href: 'https://auth.example.com/connect?x=1' }])
   })
 
+  // A connector declared `auth: api_key` minted an OAuth authorize URL its server refused (2026-11-25).
+  test('connect on a key-based connector asks for the key with a secret link, never a sign-in', async () => {
+    fakeKortix(`'connectors connect acme --owner me --json') echo '{"provider":"mcp","slug":"acme","url":null,"connected":false,"needs_credential":true,"auth_type":"api_key","next":["kortix secrets request ACME_API_KEY --scope connector","kortix connectors secret acme ACME_API_KEY"]}' ;;`)
+    const result = await run('kortix_connectors', { action: 'connect', slug: 'acme' })
+    expect(result.card.title).toBe('acme takes a key, not a sign-in')
+    expect(result.card.status).toBe('needs_you')
+    expect(result.card.subtitle).toContain('names: ["ACME_API_KEY"], for_connector: true')
+    expect(result.card.subtitle).toContain('kortix connectors secret acme ACME_API_KEY')
+    expect(result.card.links?.some((link) => link.label === 'Sign in')).toBe(false)
+  })
+
+  test('connect that answers with no link and no connection is not reported ready', async () => {
+    fakeKortix(`'connectors connect acme --owner me --json') echo '{"provider":"mcp","slug":"acme","url":null,"connected":false,"is_no_auth":false}' ;;`)
+    const result = await run('kortix_connectors', { action: 'connect', slug: 'acme' })
+    expect(result.ok).toBe(false)
+    expect(result.card.title).toBe('No sign-in link for acme')
+  })
+
   // An e2e run on dev: "watch my Gmail" posted a private card, then a shared
   // one, because a trigger runs only on the workspace's shared sign-in.
   test('connect for a trigger mints ONE shared sign-in, never a private one first', async () => {
-    fakeKortix(`'connectors connect gmail --owner project') echo 'Open this link to sign in: https://auth.example.com/connect?shared=1' ;;`)
+    fakeKortix(`'connectors connect gmail --owner project --json') echo '{"provider":"composio","slug":"gmail","url":"https://auth.example.com/connect?shared=1","connected":false}' ;;`)
     const result = await run('kortix_connectors', { action: 'connect', slug: 'gmail', for_trigger: true })
     expect(result.card.subtitle).toBe('Everyone in the workspace will use this sign-in, so triggers can run on it.')
     expect(result.card.links).toEqual([{ label: 'Sign in', href: 'https://auth.example.com/connect?shared=1' }])
-    expect(argvs()).toEqual(['connectors connect gmail --owner project'])
+    expect(argvs()).toEqual(['connectors connect gmail --owner project --json'])
   })
 
   test('connect for a trigger that the person may not share is refused, with no private card', async () => {
-    fakeKortix(`'connectors connect gmail --owner project') echo '{"kortix_error":{"kind":"denied","message":"forbidden","status":403}}' >&2; exit 1 ;;
+    fakeKortix(`'connectors connect gmail --owner project --json') echo '{"kortix_error":{"kind":"denied","message":"forbidden","status":403}}' >&2; exit 1 ;;
   ${ROSTER}`)
     const result = await run('kortix_connectors', { action: 'connect', slug: 'gmail', for_trigger: true })
     expect(result.card.status).toBe('denied')
-    expect(argvs().filter((line) => line.startsWith('connectors connect'))).toEqual(['connectors connect gmail --owner project'])
+    expect(argvs().filter((line) => line.startsWith('connectors connect'))).toEqual(['connectors connect gmail --owner project --json'])
   })
 })
 
 describe('kortix_schedules', () => {
   test('create without an agent is a reminder to this session; with one, each run starts its session', async () => {
     // Each schedule value is one --flag=value word, so it can never read as an option (CWE-88).
-    fakeKortix(`'triggers add Check the report --runtime --in=2h') echo 'trigger.abc123' ;;
-  'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher') echo 'Created trigger.def456' ;;
-  'triggers pause trigger.def456') echo 'Paused trigger.def456 (paused)' ;;`)
+    fakeKortix(`'triggers add Check the report --runtime --in=2h --json') echo '{"id":"trigger.abc123abc123","origin":"runtime","state":"active"}' ;;
+  'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher --json') echo '{"id":"trigger.def456def456","origin":"runtime","state":"active"}' ;;
+  'triggers pause trigger.def456def456') echo 'Paused trigger.def456def456 (paused)' ;;`)
     const reminder = await run('kortix_schedules', { action: 'create', prompt: 'Check the report', in: '2h' })
     expect(reminder.card.title).toBe('Reminder set: in 2h')
-    expect(reminder.data).toMatchObject({ id: 'trigger.abc123', agent: null })
+    expect(reminder.data).toMatchObject({ id: 'trigger.abc123abc123', agent: null })
     const weekly = await run('kortix_schedules', { action: 'create', prompt: 'Send the summary', cron: '0 9 * * 1', timezone: 'Europe/Berlin', agent: 'researcher' })
     // An agent's schedule is saved paused until it is tested; a reminder to this session stays live.
-    expect(weekly.data).toMatchObject({ id: 'trigger.def456', agent: 'researcher', state: 'paused' })
+    expect(weekly.data).toMatchObject({ id: 'trigger.def456def456', agent: 'researcher', state: 'paused' })
     expect(weekly.card.title).toBe('Saved paused: researcher, cron 0 9 * * 1')
     expect(weekly.card.rows).toEqual([{ title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' }])
     expect(argvs()).toEqual([
-      'triggers add Check the report --runtime --in=2h',
-      'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher',
-      'triggers pause trigger.def456',
+      'triggers add Check the report --runtime --in=2h --json',
+      'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher --json',
+      'triggers pause trigger.def456def456',
     ])
+  })
+
+  test('a schedule set while triggers are paused: data names the row and the state; the card adds no notice (the client alert is the one)', async () => {
+    const scheduling = '{"paused":true,"account_paused":true,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}'
+    fakeKortix(`'loop Check the deploy --in=30m --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","prompt":"Check the deploy","state":"active","next_fire_at":"2026-10-31T15:00:00.000Z","scheduling":${scheduling}}' ;;
+  'triggers add Check the report --runtime --in=2h --json') echo '{"id":"trigger.abc123abc123","origin":"runtime","state":"active","target":{"kind":"session","session_id":"ses_1"},"scheduling":${scheduling}}' ;;
+  'triggers add Ping --runtime --in=2h --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":true,"project_paused":false,"exempt":true,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}}' ;;`)
+    const loop = await run('kortix_schedules', { action: 'follow_up', text: 'Check the deploy', in: '30m' })
+    expect(loop.card.status).toBe('done')
+    expect(loop.card.rows?.map((row) => row.title)).toEqual(['Next check'])
+    expect(loop.data).toMatchObject({
+      id: 'reminder.aaaaaaaaaaaa',
+      scheduling: { paused: true, account_paused: true },
+      trigger_ref: { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1' },
+    })
+    expect((loop.data as { scheduling_note?: string }).scheduling_note).toContain('do not say it will fire')
+
+    const reminder = await run('kortix_schedules', { action: 'create', prompt: 'Check the report', in: '2h' })
+    expect(reminder.card.status).toBe('done')
+    expect(reminder.data).toMatchObject({ trigger_ref: { kind: 'runtime', id: 'trigger.abc123abc123', session_id: 'ses_1' } })
+
+    // An exempt row fires through the pause: no note, but the state is still reported (paused false).
+    const exempt = await run('kortix_schedules', { action: 'create', prompt: 'Ping', in: '2h' })
+    expect(exempt.card.status).toBe('done')
+    expect(exempt.data).toMatchObject({ scheduling: { paused: false, exempt: true }, trigger_ref: { kind: 'runtime', id: 'trigger.bbbbbbbbbbbb' } })
+    expect(exempt.data).not.toHaveProperty('scheduling_note')
+  })
+
+  test('scheduling is always reported for an armed row; an agent schedule saved paused reports paused false and asks nothing', async () => {
+    const paused = '{"paused":true,"account_paused":false,"project_paused":true,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}'
+    fakeKortix(`'loop Look again --every=1h --json') echo '{"id":"reminder.cccccccccccc","session_id":"ses_1","state":"active","scheduling":{"paused":false,"account_paused":false,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}}' ;;
+  'triggers add Weekly digest --runtime --every=7d --agent=researcher --json') echo '{"id":"trigger.dddddddddddd","origin":"runtime","state":"active","scheduling":${paused}}' ;;
+  'triggers pause trigger.dddddddddddd') echo 'Paused trigger.dddddddddddd (paused)' ;;
+  'loop Old server --in=1h --json') echo '{"id":"reminder.eeeeeeeeeeee","session_id":"ses_1","state":"active"}' ;;`)
+    const running = await run('kortix_schedules', { action: 'follow_up', text: 'Look again', every: '1h' })
+    expect(running.card.status).toBe('done')
+    expect(running.data).toMatchObject({ scheduling: { paused: false }, trigger_ref: { kind: 'reminder', id: 'reminder.cccccccccccc', session_id: 'ses_1' } })
+
+    // Disabled until tested: "Run just this one" would not make it fire, so no card.
+    const saved = await run('kortix_schedules', { action: 'create', prompt: 'Weekly digest', every: '7d', agent: 'researcher' })
+    expect(saved.card.status).toBe('done')
+    expect(saved.data).toMatchObject({ state: 'paused', scheduling: { paused: false, project_paused: true }, trigger_ref: { id: 'trigger.dddddddddddd' } })
+    expect(saved.data).not.toHaveProperty('scheduling_note')
+
+    // An API that reports no state: no scheduling; a client decides from the live state.
+    const old = await run('kortix_schedules', { action: 'follow_up', text: 'Old server', in: '1h' })
+    expect(old.data).not.toHaveProperty('scheduling')
+    expect(old.data).not.toHaveProperty('trigger_ref')
+  })
+
+  test('resume of a runtime row while triggers are paused: data names the row and the state; the card adds no notice', async () => {
+    const paused = '{"paused":true,"account_paused":false,"project_paused":true,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":true}'
+    fakeKortix(`'loops resume reminder.aaaaaaaaaaaa --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","state":"active","scheduling":${paused}}' ;;
+  'triggers resume trigger.bbbbbbbbbbbb --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":false,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":false}}' ;;
+  'triggers resume weekly-digest --apply') echo 'Enabled' ;;`)
+    const loop = await run('kortix_schedules', { action: 'resume', id: 'reminder.aaaaaaaaaaaa' })
+    expect(loop.card.status).toBe('done')
+    expect(loop.card.rows ?? []).toEqual([])
+    expect(loop.data).toMatchObject({
+      id: 'reminder.aaaaaaaaaaaa',
+      scheduling: { paused: true, project_paused: true },
+      trigger_ref: { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1' },
+    })
+    expect((loop.data as { scheduling_note?: string }).scheduling_note).toContain('do not say it will fire')
+
+    // Nothing paused: the state is reported, no card asks anything.
+    const live = await run('kortix_schedules', { action: 'resume', id: 'trigger.bbbbbbbbbbbb', force: true })
+    expect(live.card.status).toBe('done')
+    expect(live.data).toMatchObject({ scheduling: { paused: false }, trigger_ref: { kind: 'runtime', id: 'trigger.bbbbbbbbbbbb' } })
+    expect(live.data).not.toHaveProperty('scheduling_note')
+
+    // A kortix.yaml trigger has no runtime row: no --json, no state.
+    const declared = await run('kortix_schedules', { action: 'resume', id: 'weekly-digest', force: true })
+    expect(declared.data).toEqual({ id: 'weekly-digest' })
   })
 
   test('an option-shaped id never reaches the CLI, so pause cannot fall through to the project-wide switch (CWE-88)', async () => {
@@ -310,7 +490,7 @@ describe('kortix_schedules', () => {
     expect((await run('kortix_schedules', { action: 'remove', id: 'reminder.aaaaaaaaaaaa' })).ok).toBe(true)
     expect((await run('kortix_schedules', { action: 'run_now', id: 'automation.bbbbbbbbbbbb' })).ok).toBe(true)
     expect((await run('kortix_schedules', { action: 'remove', id: 'automation.bbbbbbbbbbbb' })).ok).toBe(true)
-    expect(argvs()).toEqual(['loops rm reminder.aaaaaaaaaaaa', 'triggers run automation.bbbbbbbbbbbb', 'triggers rm automation.bbbbbbbbbbbb'])
+    expect(argvs()).toEqual(['loops rm reminder.aaaaaaaaaaaa', 'triggers run automation.bbbbbbbbbbbb', 'triggers runs automation.bbbbbbbbbbbb --limit=5 --json', 'triggers rm automation.bbbbbbbbbbbb'])
   })
 
   test('read: the latest answer is the newest text block of the root thread (kortix.session/2)', async () => {
@@ -464,7 +644,7 @@ describe('kortix_schedules follow-through', () => {
     fakeKortix(`'triggers add ${TEXT} --on=cr-merged --cr=42 --json') echo '${trigger('{"type":"change_request","cr_id":"42","base":null}')}' ;;
   'triggers add ${TEXT} --on=webhook --secret-env=ORDERS_SECRET --json') echo '${trigger('{"type":"webhook","secret_env":"ORDERS_SECRET","webhook_url":"https://api.example.com/v1/webhooks/proj_1/trigger.cccccccccccc"}')}' ;;
   'triggers add ${TEXT} --on=event --connector=gmail --event=GMAIL_NEW_GMAIL_MESSAGE --config={"labelIds":"INBOX"} --json') echo '${trigger('{"type":"event","connector":"gmail","event":"GMAIL_NEW_GMAIL_MESSAGE"}')}' ;;
-  'triggers add ${TEXT}'*' --on=app --app=shop --json') echo '${trigger('{"type":"app","app":"shop"}')}' ;;`)
+  'triggers add ${TEXT} --on=app --app=shop --event=order.paid --json') echo '${trigger('{"type":"log","events":["app.shop.order.paid"],"source":null,"subject":null}')}' ;;`)
     const merged = await run('kortix_schedules', { action: 'wake_on', text: TEXT, on: 'cr_merged', cr: '42' })
     expect(merged.card.title).toBe('Will wake when change request 42 merges')
     expect(merged.data).toMatchObject({ id: 'trigger.cccccccccccc', on: 'cr_merged', condition: 'change request 42 merges', next_fire: null })
@@ -474,11 +654,38 @@ describe('kortix_schedules follow-through', () => {
     expect(hook.data).toMatchObject({ webhook_url: 'https://api.example.com/v1/webhooks/proj_1/trigger.cccccccccccc' })
     const mail = await run('kortix_schedules', { action: 'wake_on', text: TEXT, on: 'connector_event', connector: 'gmail', event: 'GMAIL_NEW_GMAIL_MESSAGE', config: { labelIds: 'INBOX' } })
     expect(mail.card.title).toBe('Will wake when gmail sends GMAIL_NEW_GMAIL_MESSAGE')
-    // `--on app` has no event filter: the text tells the woken turn which event matters.
+    // `--on app --event` is an Event source on that one App event (app.shop.order.paid).
     const app = await run('kortix_schedules', { action: 'wake_on', text: TEXT, on: 'app_event', app: 'shop', event: 'order.paid' })
     expect(app.card.title).toBe('Will wake when App shop sends order.paid')
-    expect(argvs()[3]).toBe(`triggers add ${TEXT} (This wakes on every event from App shop; act only on "order.paid" and end the turn on any other.) --on=app --app=shop --json`)
+    expect(argvs()[3]).toBe(`triggers add ${TEXT} --on=app --app=shop --event=order.paid --json`)
     expect(argvs()).toHaveLength(4)
+  })
+
+  test('wake_on event: any workspace event type or glob wakes this session (`--on=log`), narrowed by subject; a bad glob runs nothing', async () => {
+    const trigger = `{"id":"trigger.eeeeeeeeeeee","origin":"runtime","name":null,"prompt":"x","agent":"meta","state":"active","source":{"type":"log","events":["invoice.*"],"source":null,"subject":"inv-7"},"target":{"kind":"session","session_id":"ses_1","session_name":null},"next_fire_at":null,"last_fired_at":null,"last_status":null,"last_error":null}`
+    fakeKortix(`'triggers add ${TEXT} --on=log --event=invoice.* --subject=inv-7 --json') echo '${trigger}' ;;`)
+    const paid = await run('kortix_schedules', { action: 'wake_on', text: TEXT, on: 'event', event: 'invoice.*', subject: 'inv-7' })
+    expect(paid.ok).toBe(true)
+    expect(paid.card.title).toBe('Will wake when an invoice.* event about inv-7 is recorded')
+    expect(paid.data).toMatchObject({ id: 'trigger.eeeeeeeeeeee', on: 'event', condition: 'an invoice.* event about inv-7 is recorded' })
+    for (const event of ['--all', 'Invoice Paid', 'a;b']) {
+      expect((await run('kortix_schedules', { action: 'wake_on', text: TEXT, on: 'event', event })).ok).toBe(false)
+    }
+    expect(argvs()).toHaveLength(1)
+  })
+
+  test('automate event: an agent or App code on any workspace event, one paused kortix.yaml trigger of type log', async () => {
+    fakeKortix(`'triggers add '*' --apply') printf 'Added (live)\\n' ;;`)
+    const agent = await run('kortix_schedules', { action: 'automate', name: 'qualify-leads', on: 'event', event: 'lead.created,lead.updated', agent: 'sales', prompt: 'Qualify {{ event.data.name }}.', session_key: '{{ event.subject }}' })
+    expect(agent.ok).toBe(true)
+    expect(agent.card.subtitle).toBe('sales runs on lead.created,lead.updated events, one session per key')
+    const code = await run('kortix_schedules', { action: 'automate', name: 'orders-to-erp', on: 'event', event: 'order.*', subject: 'order-*', target_app: 'erp-sync', target_path: '/orders' })
+    expect(code.ok).toBe(true)
+    expect(code.card.subtitle).toBe('Calls the App erp-sync (/orders) on order.* events')
+    expect(argvs()).toEqual([
+      'triggers add qualify-leads --type=log --prompt=Qualify {{ event.data.name }}. --agent=sales --event=lead.created,lead.updated --session-key={{ event.subject }} --disabled --apply',
+      'triggers add orders-to-erp --type=log --event=order.* --subject=order-* --target-app=erp-sync --target-path=/orders --disabled --apply',
+    ])
   })
 
   test('events: the event types a connector can wake a session with, one row each, with their config fields in data', async () => {
@@ -495,11 +702,39 @@ describe('kortix_schedules follow-through', () => {
     const result = await run('kortix_schedules', { action: 'list' })
     expect(result.card.title).toBe('1 follow-up, 1 wake-on, 1 schedule')
     expect(result.data).toEqual({
-      follow_ups: [{ id: 'reminder.aaaaaaaaaaaa', text: TEXT, schedule: 'every 3h', next_fire: '2026-10-31T15:00:00.000Z', state: 'active' }],
-      wake_ons: [{ id: 'trigger.cccccccccccc', text: 'Verify prod', condition: 'change request 42 merges', next_fire: null, state: 'active' }],
+      follow_ups: [{ id: 'reminder.aaaaaaaaaaaa', text: TEXT, schedule: 'every 3h', next_fire: '2026-10-31T15:00:00.000Z', state: 'active', session_id: 'ses_1' }],
+      wake_ons: [{ id: 'trigger.cccccccccccc', text: 'Verify prod', condition: 'change request 42 merges', next_fire: null, state: 'active', session_id: 'ses_1' }],
       schedules: [{ id: 'weekly-digest', text: 'Weekly digest', schedule: '0 9 * * 1', agent: null, next_fire: '2026-11-02T09:00:00.000Z', state: 'active' }],
     })
     expect(result.card.rows?.map((row) => row.detail)).toEqual(['Follow-up · every 3h · next 2026-10-31 15:00 UTC', 'Wakes when change request 42 merges', '0 9 * * 1 · next 2026-11-02 09:00 UTC'])
+  })
+
+  test('list while triggers are paused: `scheduling` for the model, held rows badged held (not on), exempt and paused rows keep theirs', async () => {
+    fakeKortix(`'triggers ls --json') echo '{"triggers_paused":false,"account_automations_paused":true,"triggers":[],"runtime":[{"id":"trigger.eeeeeeeeeeee","origin":"runtime","prompt":"Every minute","state":"active","agent":"worker","source":{"type":"schedule","cron":"0 */1 * * * *"},"target":{"kind":"agent"},"next_fire_at":null},{"id":"trigger.ffffffffffff","origin":"runtime","prompt":"Nightly","state":"active","pause_exempt":true,"agent":"worker","source":{"type":"schedule","cron":"0 3 * * *"},"target":{"kind":"agent"},"next_fire_at":null}]}' ;;
+  'loops ls --json') echo '{"reminders":[${LOOP('reminder.aaaaaaaaaaaa', '"every":null,"every_seconds":null,"cron":null,"at":"2026-12-02T00:29:07.000Z"')},{"id":"reminder.bbbbbbbbbbbb","session_id":"ses_1","source_type":"schedule","prompt":"Old","state":"paused","at":null,"next_fire_at":null}]}' ;;`)
+    const result = await run('kortix_schedules', { action: 'list' })
+    const data = result.data as { scheduling?: unknown; scheduling_note?: string; follow_ups: Record<string, unknown>[]; schedules: Record<string, unknown>[] }
+    expect(data.scheduling).toEqual({ paused: true, account_paused: true, project_paused: false })
+    expect(data.scheduling_note).toContain('Triggers are paused for this workspace')
+    expect(data.follow_ups[0]).toMatchObject({ id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1', state: 'active', held: true })
+    expect(data.follow_ups[1]).not.toHaveProperty('held')
+    expect(data.schedules.map((row) => [row.id, row.held ?? false, row.pause_exempt ?? false])).toEqual([
+      ['trigger.eeeeeeeeeeee', true, false],
+      ['trigger.ffffffffffff', false, true],
+    ])
+    expect(result.card.rows?.map((row) => row.badge)).toEqual(['held', 'paused', 'held', 'on'])
+    expect(result.card.subtitle).toBe('Triggers are paused for this workspace')
+    expect(result.card.status).toBe('needs_you')
+  })
+
+  test('list while triggers run: `scheduling.paused` false, rows badged on, no note', async () => {
+    fakeKortix(`'triggers ls --json') echo '{"triggers_paused":false,"account_automations_paused":false,"triggers":[],"runtime":[]}' ;;
+  'loops ls --json') echo '{"reminders":[${LOOP('reminder.aaaaaaaaaaaa', '"every":"3h","every_seconds":10800,"cron":null,"at":null')}]}' ;;`)
+    const result = await run('kortix_schedules', { action: 'list' })
+    expect(result.data).toMatchObject({ scheduling: { paused: false, account_paused: false, project_paused: false } })
+    expect(result.data).not.toHaveProperty('scheduling_note')
+    expect(result.card.rows?.map((row) => row.badge)).toEqual(['on'])
+    expect(result.card.status).toBe('done')
   })
 
   test('list with one unreadable source: the card says which in plain words, the reason goes to the model in data.errors', async () => {
@@ -521,7 +756,7 @@ describe('kortix_schedules follow-through', () => {
   'triggers rm trigger.cccccccccccc') echo 'Removed' ;;
   'triggers rm weekly-digest --apply') echo 'Removed' ;;
   'loops pause reminder.aaaaaaaaaaaa') echo 'Paused' ;;
-  'loops resume reminder.aaaaaaaaaaaa') echo 'Resumed' ;;
+  'loops resume reminder.aaaaaaaaaaaa --json') echo 'Resumed' ;;
   'loops run reminder.aaaaaaaaaaaa') echo 'Sent' ;;
   'triggers pause weekly-digest --apply') echo 'Disabled' ;;
   'triggers resume weekly-digest --apply') echo 'Enabled' ;;`)
@@ -540,7 +775,7 @@ describe('kortix_schedules follow-through', () => {
       'triggers rm trigger.cccccccccccc',
       'triggers rm weekly-digest --apply',
       'loops pause reminder.aaaaaaaaaaaa',
-      'loops resume reminder.aaaaaaaaaaaa',
+      'loops resume reminder.aaaaaaaaaaaa --json',
       'loops run reminder.aaaaaaaaaaaa',
       'triggers pause weekly-digest --apply',
       'triggers resume weekly-digest --apply',
@@ -555,6 +790,20 @@ describe('kortix_schedules follow-through', () => {
   })
 })
 
+describe('a call a workspace rule holds for a person', () => {
+  test('exit 3 with a pending_approval line → a needs-you card with the approval link; the model is told not to call again', async () => {
+    fakeKortix(`${ROSTER}
+  'access grant u_ada --role member') echo '{"kortix_error":{"kind":"pending_approval","status":202,"message":"Held","execution_id":"ex_1","approval_url":"https://kortix.example.test/approve/ksl_1"}}' >&2; exit 3 ;;`)
+    const result = await run('kortix_people', { action: 'set_role', who: 'ada@example.com', role: 'member' })
+    expect(result.ok).toBe(false)
+    expect(result.card.status).toBe('needs_you')
+    expect(result.card.title.startsWith('Waiting for approval')).toBe(true)
+    expect(result.card.links).toEqual([{ label: 'Review and approve', href: 'https://kortix.example.test/approve/ksl_1' }])
+    expect(result.data).toEqual({ status: 'pending_approval', execution_id: 'ex_1', approval_url: 'https://kortix.example.test/approve/ksl_1' })
+    expect(result.error?.message).toContain('do not call it again')
+  })
+})
+
 describe('kortix_people and kortix_access', () => {
   test('set_role resolves a person by email and shows the role change', async () => {
     fakeKortix(`${ROSTER}
@@ -562,6 +811,21 @@ describe('kortix_people and kortix_access', () => {
     const result = await run('kortix_people', { action: 'set_role', who: 'ADA@example.com', role: 'member' })
     expect(result.card.title).toBe('ada@example.com is now member')
     expect(result.card.changes).toEqual([{ field: 'role', before: 'owner', after: 'member' }])
+  })
+
+  // Agent Evals on dev: set_role said "not a member" and invite said "already invited", so an invited
+  // person's role could not change through the tool.
+  test('set_role on someone only invited replaces the invitation; remove cancels it', async () => {
+    fakeKortix(`${ROSTER}
+  'access pending --json') echo '{"pending":[{"invite_id":"inv_9","email":"sam.reyes@example.test","project_role":"member","invite_expired":false}]}' ;;
+  'access cancel inv_9') echo 'Cancelled' ;;
+  'access invite sam.reyes@example.test --role manager --json') echo '{"email_sent":true}' ;;`)
+    const changed = await run('kortix_people', { action: 'set_role', who: 'sam.reyes@example.test', role: 'manager' })
+    expect(changed.card.title).toBe("sam.reyes@example.test's invitation is now as manager")
+    expect(changed.card.changes).toEqual([{ field: 'role', before: 'member', after: 'manager' }])
+    expect(argvs().filter((a) => a.startsWith('access cancel') || a.startsWith('access invite'))).toEqual(['access cancel inv_9', 'access invite sam.reyes@example.test --role manager --json'])
+    const removed = await run('kortix_people', { action: 'remove', who: 'sam.reyes@example.test' })
+    expect(removed.card.title).toBe("Cancelled sam.reyes@example.test's invitation")
   })
 
   test('who_can_grant lists the managers', async () => {
@@ -633,6 +897,22 @@ describe('kortix_change_requests', () => {
       truncated: false,
       next_cursor: null,
     })
+  })
+
+  test('get and list carry merge_mode and auto_merge as the CLI prints them', async () => {
+    const autoMerge = '{"status":"held","code":"MANIFEST_INVALID","reason":"kortix.yaml is invalid.","agent":"worker","head_commit_sha":"abc","checked_at":"2026-10-30T09:01:00.000Z"}'
+    const held = CR.replace('"status":"open"', `"status":"open","auto_merge":${autoMerge}`)
+    const merged = CR.replace('"status":"open"', '"status":"merged","merge_mode":"auto"')
+    fakeKortix(`'cr ls --status=all --limit=50 --json') echo '{"change_requests":[${held},${merged}],"next_cursor":null}' ;;
+  'cr show 3 --json') echo '{"change_request":${held},"merge_preview":null}' ;;
+  'cr diff 3 --json') echo '{"patch":""}' ;;
+  ${ROSTER}`)
+    const listed = await run('kortix_change_requests', { action: 'list', status: 'all' })
+    const rows = (listed.data as { change_requests: Array<Record<string, unknown>> }).change_requests
+    expect(rows[0]!.auto_merge).toEqual(JSON.parse(autoMerge))
+    expect(rows[1]!.merge_mode).toBe('auto')
+    const got = await run('kortix_change_requests', { action: 'get', id: '3' })
+    expect((got.data as Record<string, unknown>).auto_merge).toEqual(JSON.parse(autoMerge))
   })
 
   /** A fake `kortix cr ls` over `total` merged change requests, newest first, as the real CLI pages them. */
@@ -743,7 +1023,27 @@ console.log(JSON.stringify({ change_requests: rowsOut, next_cursor: rest.length 
     expect(merged.data).toMatchObject({ number: 3, status: 'merged', also_merged: ['#4', '#5'] })
     const refused = await run('kortix_change_requests', { action: 'merge', id: '4' })
     expect(refused.error).toEqual({ kind: 'invalid', message: 'Change request #4 is closed: only an open one merges.' })
-    expect(argvs()).toEqual(['cr show 3 --json', 'cr merge 3 --message=- tidy up', 'cr show 4 --json'])
+    expect(argvs()).toEqual(['cr show 3 --json', 'cr merge 3 --message=- tidy up', 'cr show 3 --json', 'cr show 4 --json'])
+  })
+
+  test('merge and close return what the API answers for the merged or closed request, never an older auto_merge', async () => {
+    const heldBlock = '"auto_merge":{"status":"held","code":"MANIFEST_INVALID","reason":"kortix.yaml is invalid.","agent":"worker","head_commit_sha":"abc","checked_at":"2026-10-30T09:01:00.000Z"}'
+    const open = CR.replace('"status":"open"', `"status":"open",${heldBlock}`)
+    const mergedByApi = CR.replace('"status":"open"', '"status":"merged","merge_mode":"manual"')
+    const closedByApi = CR.replace('"status":"open"', '"status":"closed"')
+    // `cr show` answers the open request first (the read before the action), the settled one after it.
+    const flip = join(bin, 'flip')
+    fakeKortix(`'cr show 3 --json') if [ -f ${JSON.stringify(flip)} ]; then echo '{"change_request":${mergedByApi},"merge_preview":null}'; else echo '{"change_request":${open},"merge_preview":{"can_merge":true,"conflicts":[]}}'; fi ;;
+  'cr merge 3') touch ${JSON.stringify(flip)}; echo 'Merged CR #3 (fast-forward) abc1234' ;;
+  'cr show 5 --json') if [ -f ${JSON.stringify(flip)} ]; then echo '{"change_request":${closedByApi.replace('"number":3', '"number":5')},"merge_preview":null}'; else echo '{"change_request":${open.replace('"number":3', '"number":5')},"merge_preview":null}'; fi ;;
+  'cr close 5') touch ${JSON.stringify(flip)}; echo 'Closed CR #5' ;;`)
+    const merged = await run('kortix_change_requests', { action: 'merge', id: '3' })
+    expect(merged.data).toMatchObject({ status: 'merged', merge_mode: 'manual' })
+    expect((merged.data as Record<string, unknown>).auto_merge).toBeUndefined()
+    rmSync(flip, { force: true })
+    const closed = await run('kortix_change_requests', { action: 'close', id: '5' })
+    expect(closed.data).toMatchObject({ status: 'closed', closed: true })
+    expect((closed.data as Record<string, unknown>).auto_merge).toBeUndefined()
   })
 
   test('close: closes an open one; a refusal names who can grant it', async () => {
@@ -1022,13 +1322,13 @@ describe('kortix_schedules automate: an App as the event source', () => {
 })
 
 describe('kortix_schedules run_now on an automation', () => {
-  test('run_now on a kortix.yaml automation returns once the fire is accepted (--wait=0), and a failure reads "Could not run it now"', async () => {
+  test('run_now on a kortix.yaml automation fires with --wait=0, then reads its runs; a failed fire reads "Could not run it now"', async () => {
     fakeKortix(`'triggers run hn-watch-tick --wait=0') echo 'fired' ;;
   'triggers run broken --wait=0') echo '{"kortix_error":{"kind":"failed","message":"boom"}}' >&2; exit 1 ;;`)
     expect((await run('kortix_schedules', { action: 'run_now', id: 'hn-watch-tick' })).ok).toBe(true)
     const failed = await run('kortix_schedules', { action: 'run_now', id: 'broken' })
     expect(failed.card.title).toBe('Could not run it now')
-    expect(argvs()).toEqual(['triggers run hn-watch-tick --wait=0', 'triggers run broken --wait=0'])
+    expect(argvs()).toEqual(['triggers run hn-watch-tick --wait=0', 'triggers runs hn-watch-tick --limit=5 --json', 'triggers run broken --wait=0'])
   })
 })
 
@@ -1168,6 +1468,18 @@ test('kortix_schedules runs: an agent schedule is read by its runtime id, as cre
   expect(result.card.title).toBe('trigger.d2ef47e4b15e: 1 recent runs')
 })
 
+// Agent Evals on dev: a nightly sync with no key read "fired" after its test run; its session said it failed.
+test('kortix_schedules runs: a run shows what its session answered, so a fired run that failed reads as failed', async () => {
+  fakeKortix(`'triggers runs trigger.d2ef47e4b15e --limit=20 --json') echo '{"runs":[{"status":"fired","run_status":"completed","session_id":"s_1","started_at":"2026-11-27T01:53:00.000Z"},{"status":"skipped","run_status":null,"error":"throttled","session_id":null,"started_at":"2026-11-26T01:53:00.000Z"}]}' ;;
+  'sessions log s_1 --limit 20 --json') echo '{"threads":[{"messages":[{"role":"user","blocks":[{"type":"text","text":"Nightly invoice sync"}]},{"role":"assistant","blocks":[{"type":"text","text":"The sync failed: BILLING_API_KEY is not set."}]}]}]}' ;;`)
+  const result = await run('kortix_schedules', { action: 'runs', id: 'trigger.d2ef47e4b15e' })
+  expect(result.card.rows?.[0]?.detail).toBe('It said: The sync failed: BILLING_API_KEY is not set.')
+  expect(result.card.rows?.[1]?.detail).toBe('throttled')
+  const runs = (result.data as { runs: Array<{ answer?: string }> }).runs
+  expect(runs[0]?.answer).toBe('The sync failed: BILLING_API_KEY is not set.')
+  expect(runs[1]?.answer).toBeUndefined()
+})
+
 // QualiLoop e2e on dev: automations went live after one matching sample, or after a change with no new test.
 test('kortix_schedules resume: a filtered automation goes live only after a sample that runs and one that is skipped', async () => {
   fakeKortix(`'triggers show mail-triage --json') echo '{"type":"event","filter":{"event.data.subject":{"prefix":"Invoice"}}}' ;;
@@ -1183,20 +1495,87 @@ test('kortix_schedules resume: a filtered automation goes live only after a samp
   expect(argvs().filter((a) => a.startsWith('triggers resume'))).toEqual(['triggers resume mail-triage --apply'])
 })
 
+// Agent Evals on dev: a weekday automation with no filter went live after a dry run, which always matches.
+test('kortix_schedules resume: an automation with no filter goes live only after a run_now run succeeded, not after a dry run', async () => {
+  setSystemTime(new Date('2026-11-27T13:00:00.000Z'))
+  fakeKortix(`'triggers show cr-daily --json') echo '{"type":"cron","filter":null}' ;;
+  'triggers fire cr-daily --dry-run --payload={} --json') echo '{"filter_matches":true,"rendered_prompt":"Go"}' ;;
+  'triggers run cr-daily --wait=0') echo 'Fired' ;;
+  'triggers runs cr-daily --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"succeeded","started_at":"2026-11-27T13:00:03.000Z"}]}' ;;
+  'triggers resume cr-daily --apply') echo 'Enabled' ;;`)
+  await run('kortix_schedules', { action: 'test', name: 'cr-daily', payload: {} })
+  const refused = await run('kortix_schedules', { action: 'resume', id: 'cr-daily' })
+  expect(refused.error?.message).toContain('A dry run shows nothing')
+  await run('kortix_schedules', { action: 'run_now', id: 'cr-daily' })
+  expect((await run('kortix_schedules', { action: 'resume', id: 'cr-daily' })).ok).toBe(true)
+  setSystemTime()
+})
+
 describe('kortix_schedules resume after run_now', () => {
   beforeEach(() => setSystemTime(new Date('2026-11-27T13:00:00.000Z')))
   afterEach(() => setSystemTime())
   const schedule = (runs: string) =>
     fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
   'triggers runs trigger.dddddddddddd --limit=5 --json') echo '${runs}' ;;
-  'triggers resume trigger.dddddddddddd') echo 'Resumed' ;;`)
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
 
   test('an agent schedule from create goes live after its run_now run succeeded', async () => {
     schedule('{"runs":[{"status":"fired","run_status":"succeeded","started_at":"2026-11-27T13:00:04.000Z"}]}')
     expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).error?.message).toContain('run_now')
     const started = await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
-    expect(started.card.subtitle).toContain('Read runs for its outcome')
+    expect(started.card.title).toBe('The test run finished')
     expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(true)
+  })
+
+  // Agent Evals on dev: replies ended with "the test is running, I'll check in 5 minutes" and no outcome.
+  test('run_now waits for its test run and returns the outcome with what its session said', async () => {
+    const log = '{"threads":[{"messages":[{"role":"assistant","blocks":[{"type":"text","text":"The sync failed: BILLING_API_KEY is not set."}]}]}]}'
+    for (const [runs, title, says] of [
+      ['{"runs":[{"status":"fired","run_status":"completed","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run finished', 'It said: The sync failed: BILLING_API_KEY is not set.'],
+      ['{"runs":[{"status":"fired","run_status":"failed","run_error":"model refused","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run failed', 'model refused'],
+      ['{"runs":[{"status":"fired","run_status":"running","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run is still running', 'read runs for its outcome'],
+    ] as const) {
+      fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
+  'triggers runs trigger.dddddddddddd --limit=5 --json') echo '${runs}' ;;
+  'sessions log s_7 --limit 20 --json') echo '${log}' ;;`)
+      const result = await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
+      expect(result.ok).toBe(true)
+      expect(result.card.title).toBe(title)
+      expect(result.card.subtitle).toContain(says)
+    }
+    // A settled run is read once; the run that never settles once per poll, RUN_NOW_WAIT.polls times.
+    expect(argvs().filter((a) => a.startsWith('triggers runs')).length).toBe(2 + RUN_NOW_WAIT.polls)
+  })
+
+  // QualiLoop on dev: moving four schedules to a renamed agent tested them one by one, each run_now
+  // waiting up to 2.5 min, and the turn ran 48 min (QualiLoop marks a run failed after 30 min).
+  test('run_now with ids starts every test run first, then waits for all of them in one window', async () => {
+    const log = '{"threads":[{"messages":[{"role":"assistant","blocks":[{"type":"text","text":"The report is filed."}]}]}]}'
+    fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
+  'triggers run trigger.eeeeeeeeeeee') echo 'Fired' ;;
+  'triggers runs trigger.dddddddddddd --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"completed","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
+  'triggers runs trigger.eeeeeeeeeeee --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"failed","run_error":"no key","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
+  'sessions log s_7 --limit 20 --json') echo '${log}' ;;
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
+    const result = await run('kortix_schedules', { action: 'run_now', ids: ['trigger.dddddddddddd', 'trigger.eeeeeeeeeeee'] })
+    expect(result.ok).toBe(true)
+    expect(result.card.title).toBe('2 test runs: 1 finished, 1 failed')
+    expect(result.card.rows).toEqual([
+      { title: 'trigger.dddddddddddd: finished', detail: 'It said: The report is filed.' },
+      { title: 'trigger.eeeeeeeeeeee: failed', detail: 'no key' },
+    ])
+    // Both fire before either is read: the waits overlap instead of adding up.
+    expect(argvs().slice(0, 2).sort()).toEqual(['triggers run trigger.dddddddddddd', 'triggers run trigger.eeeeeeeeeeee'])
+    // The one that succeeded counts as tested; the failed one stays paused.
+    expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(true)
+    expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.eeeeeeeeeeee' })).ok).toBe(false)
+  })
+
+  test('run_now with ids refuses a list that is empty, too long, or holds an id list does not print', async () => {
+    for (const ids of [[], Array.from({ length: 9 }, (_, i) => `trigger.${String(i).repeat(12)}`), ['trigger.dddddddddddd', '../etc']]) {
+      const result = await run('kortix_schedules', { action: 'run_now', ids })
+      expect(result.ok).toBe(false)
+    }
   })
 
   // QualiLoop journeys on dev: schedules were resumed while the test ran, and after it failed.
@@ -1214,4 +1593,61 @@ describe('kortix_schedules resume after run_now', () => {
     }
     expect(argvs().filter((a) => a.startsWith('triggers resume'))).toEqual([])
   })
+
+  // The run settles minutes after its session ends: a finished session counts, a running one does not.
+  test('a run still marked running counts once its session completed', async () => {
+    for (const [state, ok] of [['completed', true], ['working', false], ['failed', false]] as const) {
+      fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
+  'triggers runs trigger.dddddddddddd --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"running","session_id":"s_9","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
+  'sessions show s_9 --json') echo '{"session_id":"s_9","board_state":"${state}"}' ;;
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
+      await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
+      expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(ok)
+    }
+  })
+})
+
+
+describe('schedule run testing parity at the CLI boundary', () => {
+  beforeEach(() => setSystemTime(new Date('2026-11-27T13:00:00.000Z')))
+  afterEach(() => setSystemTime())
+  const cases = [
+    { label: 'queued', status: 'queued', outcome: 'still running', admission: 'still running' },
+    { label: 'running', status: 'running', outcome: 'still running', admission: 'still running' },
+    { label: 'succeeded', status: 'fired', run_status: 'succeeded', outcome: 'finished', admission: '' },
+    { label: 'failed', status: 'failed', error: 'synthetic failure', outcome: 'failed', admission: 'synthetic failure' },
+    { label: 'skipped', status: 'skipped', error: 'synthetic skip', outcome: 'skipped', admission: 'synthetic skip' },
+    { label: 'missing', status: 'missing', outcome: 'still running', admission: 'has not shown up yet' },
+    { label: 'unreadable', status: 'unreadable', outcome: 'still running', admission: 'Could not read the test run' },
+    ...['completed', 'idle', 'failed', 'stopped', 'working', 'unreadable'].map((board) => ({
+      label: `board ${board}`, status: 'fired', run_status: 'running', board,
+      outcome: ['completed', 'idle'].includes(board) ? 'finished' : ['failed', 'stopped'].includes(board) ? 'failed' : 'still running',
+      admission: ['completed', 'idle'].includes(board) ? '' : ['failed', 'stopped'].includes(board) ? `test run ${board}` : 'still running',
+    })),
+    // A persisted stopped status is displayed as failure, but admission historically allows it.
+    { label: 'persisted stopped', status: 'fired', run_status: 'stopped', outcome: 'failed', admission: '' },
+  ]
+  for (const sample of cases) {
+    for (const many of [false, true]) {
+      test(`${sample.label}: ${many ? 'many' : 'single'} run_now and resume`, async () => {
+        const id = 'trigger.abcabcabcabc'
+        const row = { ...sample, session_id: 'synthetic-session', started_at: '2026-11-27T12:58:00.000Z' }
+        const rows = sample.status === 'missing' ? [] : [row, { status: 'failed', started_at: '2026-11-27T12:57:59.999Z' }]
+        const read = sample.status === 'unreadable' ? 'exit 1' : `echo '${JSON.stringify({ runs: rows })}'`
+        const board = 'board' in sample ? sample.board : null
+        fakeKortix(`'triggers run ${id}') echo Fired ;;
+  'triggers runs ${id} --limit=5 --json') ${read} ;;
+  'sessions show synthetic-session --json') ${board === 'unreadable' ? 'exit 1' : `echo '${JSON.stringify({ board_state: board })}'`} ;;
+  'sessions log synthetic-session --limit 20 --json') echo '{"threads":[]}' ;;
+  'triggers resume ${id} --json') echo Resumed ;;`)
+        const result = await run('kortix_schedules', { action: 'run_now', ...(many ? { ids: [id] } : { id }) })
+        expect(result.ok).toBe(true)
+        expect(result.card.title).toBe(many ? `1 test runs: 1 ${sample.outcome}` : `The test run ${sample.outcome === 'finished' ? 'finished' : sample.outcome === 'failed' ? 'failed' : sample.outcome === 'skipped' ? 'was skipped' : 'is still running'}`)
+        const resumed = await run('kortix_schedules', { action: 'resume', id })
+        expect(resumed.ok).toBe(!sample.admission)
+        if (sample.admission) expect(resumed.error?.message).toContain(sample.admission)
+        expect(argvs().filter((a) => a.startsWith('triggers resume')).length).toBe(sample.admission ? 0 : 1)
+      })
+    }
+  }
 })

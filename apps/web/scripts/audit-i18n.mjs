@@ -147,6 +147,9 @@ const ignoredPathParts = [
   '/packages/ui/src/i18n/',
   '/packages/ui/src/test-utils/',
   '/src/app/[locale]/(system)/debug/',
+  // The session audit lab is development-only: the session page loads it only
+  // when NODE_ENV is not production, so a production build drops it (#13719).
+  '/src/features/session/audit-lab/',
   // Tool-call fixtures (#9815): sample harness output rendered only by the tool
   // tests and /debug/session-fixture, never product copy.
   '/packages/ui/src/session/tool/foreign-tool-calls.ts',
@@ -157,6 +160,9 @@ const ignoredPathParts = [
   // keys when /launch is announced (the #8023 rollout step).
   '/src/app/[locale]/presentations/film/',
   '/src/features/marketing/launch/',
+  // Stories remain English while campaign copy changes. Translate this folder
+  // when the copy locks; every other marketing path remains audited.
+  '/src/features/marketing/stories/',
   '/src/app/[locale]/(public)/(marketing)/launch/',
   // Unannounced Loopmaxxing landing behind KORTIX_PUBLIC_LOOPMAXXING_ENABLED
   // (#12644): the copy is still being cut for the launch. Remove these entries
@@ -192,6 +198,8 @@ const ignoredPathParts = [
   '/src/features/marketing/how-it-work/step/step-models.tsx',
   '/src/features/marketing/kit/copy-row.tsx',
   '/src/features/marketing/landing-hero/sand-band-hero.tsx',
+  // The hero's "Set up with your coding agent" dialog (KRTX-5433), English like the hero.
+  '/src/features/marketing/agent-setup/agent-setup-cta.tsx',
   '/src/features/marketing/landing-hero/session-window.tsx',
   '/src/features/marketing/landing-sections/content.ts',
   '/src/features/marketing/landing-sections/faq-section.tsx',
@@ -218,6 +226,10 @@ const ignoredPathParts = [
   // the English card text the landing scrolls to, like the command palette
   // registry (see the file's header, #12077).
   '/packages/ui/src/workspace/admin/settings-search.ts',
+  // Bot role templates (#13082) are English data by design: a template's
+  // instructions are a prompt the person edits before creating the Bot (see the
+  // file's header). The picker chrome around them goes through `botPage`.
+  '/packages/ui/src/workspace/bots/bot-templates.ts',
   // English-only copy of the design-system guidance rebuild (#12031): demo
   // fixtures and section titles of the /design-system catalog. Exact files, so
   // the rest of the tree stays audited. Move the copy into design-system keys
@@ -973,6 +985,9 @@ function scanFile(file) {
       const coveredSnapshotsFallbackCopy =
         file === path.join(uiSrcDir, 'customize/settings/tabs/snapshots-tab.tsx') &&
         catalogRoot === 'DEFAULT_SNAPSHOTS_COPY';
+      const coveredExperimentalFallbackCopy =
+        file === path.join(uiSrcDir, 'customize/settings/tabs/experimental-tab.tsx') &&
+        catalogRoot === 'DEFAULT_EXPERIMENTAL_COPY';
       const coveredPublicMetadata =
         file === path.join(srcDir, 'lib/seo/public-content.ts') &&
         localizedPublicMetadataText.has(node.text);
@@ -1097,6 +1112,8 @@ function scanFile(file) {
         (file === path.join(srcDir, 'features/marketing/how-it-work/step/step-computer.tsx') &&
           catalogRoot === 'TOOL_CALLS' &&
           node.text === 'bun test apps/api/src/billing') ||
+        (file === path.join(uiSrcDir, 'artifacts/artifact-downloads.ts') &&
+          catalogRoot === 'FORMAT_OF') ||
         (file === path.join(uiSrcDir, 'internal/lib/attachment-mime.ts') &&
           catalogRoot === 'MIME_BY_EXTENSION') ||
         (file === path.join(uiSrcDir, 'internal/lib/web-notifications.ts') &&
@@ -1190,6 +1207,7 @@ function scanFile(file) {
         !coveredForeignToolFixture &&
         !coveredRoleCapabilityCopy &&
         !coveredSnapshotsFallbackCopy &&
+        !coveredExperimentalFallbackCopy &&
         !coveredPublicMetadata &&
         !coveredWallpaperDownload &&
         !coveredDesignToken &&

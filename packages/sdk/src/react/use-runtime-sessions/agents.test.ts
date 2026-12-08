@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
-import React from 'react';
+import React, { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
+import type { Agent } from '../../core/runtime/runtime-types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as unknown as { window?: object }).window ??= {};
 
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { configureKortix } = await import('../../core/http/config');
+const { qk } = await import('../query-keys');
+const { useAllVisibleAgents, useVisibleAgents } = await import('../use-visible-agents');
 const { projectConfigAgentsToRuntimeAgents, useRuntimeAgents } = await import('./agents');
+const { runtimeKeys } = await import('./keys');
 
 const config = (defaultAgent: string | null) =>
   ({
@@ -104,4 +108,45 @@ describe('useRuntimeAgents transient outage self-heal', () => {
       globalThis.fetch = originalFetch;
     }
   });
+});
+
+// Both published agent-picker hooks, mounted over a seeded query cache: the same
+// filtered list for every option shape, each stable across a re-render.
+describe('useVisibleAgents and useAllVisibleAgents (mounted)', () => {
+  const agents = [
+    { name: 'kortix', mode: 'primary' },
+    { name: 'native-one', mode: 'primary', native: true },
+    { name: 'switched-off', mode: 'primary', enabled: false },
+    { name: 'reviewer', mode: 'subagent' },
+  ] as Agent[];
+
+  for (const [label, options, key] of [
+    ['projectId', { projectId: 'p-agents' }, [...qk.project.detail('p-agents'), 'agents']],
+    ['directory', { directory: '/work' }, [...runtimeKeys.agents(), 'dir', '/work']],
+    ['no options', undefined, runtimeKeys.agents()],
+  ] as const) {
+    test(`${label}: both hooks list the selectable agents and keep one reference per hook`, () => {
+      const client = new QueryClient();
+      client.setQueryData(key, agents);
+      const seen: Array<{ visible: Agent[]; all: Agent[] }> = [];
+      function Pickers() {
+        seen.push({ visible: useVisibleAgents(options), all: useAllVisibleAgents(options) });
+        return null;
+      }
+      const tree = () => createElement(QueryClientProvider, { client }, createElement(Pickers));
+      let renderer: ReturnType<typeof create> | undefined;
+      act(() => {
+        renderer = create(tree());
+      });
+      act(() => renderer?.update(tree()));
+      const first = seen[0];
+      const last = seen.at(-1);
+      expect(first?.visible.map((agent) => agent.name)).toEqual(['kortix', 'reviewer']);
+      expect(first?.all).toEqual(first?.visible ?? []);
+      expect(last?.visible).toBe(first?.visible ?? []);
+      expect(last?.all).toBe(first?.all ?? []);
+      act(() => renderer?.unmount());
+      client.clear();
+    });
+  }
 });

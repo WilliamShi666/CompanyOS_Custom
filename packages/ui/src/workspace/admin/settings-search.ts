@@ -39,12 +39,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'general-icon', section: 'general', label: 'Icon', keywords: 'emoji avatar workspace icon picture' },
   { id: 'general-name', section: 'general', label: 'Workspace name', keywords: 'rename title' },
   {
-    id: 'general-effort',
-    section: 'general',
-    label: 'Default reasoning effort',
-    keywords: 'thinking reasoning effort automatic high low',
-  },
-  {
     id: 'general-pause-triggers',
     section: 'general',
     label: 'Pause all triggers',
@@ -56,37 +50,55 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'danger-leave', section: 'danger-zone', label: 'Leave workspace', keywords: 'exit quit remove myself' },
   { id: 'danger-delete', section: 'danger-zone', label: 'Delete workspace', keywords: 'remove destroy erase' },
 
-  // Security
+  // General's account half (the Security page until 2026-12-04)
   {
     id: 'security-mfa',
-    section: 'security',
+    section: 'general',
     label: 'Require two-factor authentication',
     keywords: '2fa mfa totp authenticator two factor',
   },
   {
     id: 'security-session-length',
-    section: 'security',
+    section: 'general',
     label: 'Maximum session length',
     keywords: 'login expiry sign out session lifetime',
   },
-  { id: 'security-idle', section: 'security', label: 'Idle timeout', keywords: 'inactive sign out session' },
+  { id: 'security-idle', section: 'general', label: 'Idle timeout', keywords: 'inactive sign out session' },
   {
     id: 'security-oversight',
-    section: 'security',
-    label: 'Admins can open every session',
-    keywords: 'oversight admin view sessions audit',
+    section: 'general',
+    label: 'Admins can open private sessions, channels and folders',
+    keywords: 'oversight admin view sessions channels files folders drive logins chatgpt claude privacy audit',
   },
   {
     id: 'security-active-sessions',
-    section: 'security',
+    section: 'general',
     label: 'Active sessions',
     keywords: 'devices signed in logins revoke',
   },
   {
     id: 'security-key-rules',
-    section: 'security',
+    section: 'general',
     label: 'Key rules',
     keywords: 'api key policy expiry end date unused keys longest',
+  },
+  {
+    id: 'general-data-boundary',
+    section: 'general',
+    label: 'EU data boundary',
+    keywords: 'gdpr europe residency region data location compliance',
+  },
+  {
+    id: 'general-dpa',
+    section: 'general',
+    label: 'Data processing addendum (DPA)',
+    keywords: 'dpa gdpr contract sign documenso legal compliance',
+  },
+  {
+    id: 'general-legal-documents',
+    section: 'general',
+    label: 'Legal documents',
+    keywords: 'terms of service privacy policy subprocessors imprint security soc 2 legal',
   },
 
   // Branding
@@ -103,6 +115,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'api-keys-new', section: 'api-keys', label: 'New key', keywords: 'create api key token pat personal access' },
 
   // Models: each tab is a `?tab=` value the pane reads (`LLM_TABS`).
+  // The header control beside the default model: it carries no visible
+  // label to scroll to, so the entry opens the page.
+  {
+    id: 'models-default-effort',
+    section: 'models',
+    label: 'Default reasoning effort',
+    keywords: 'thinking reasoning effort automatic high low',
+    find: null,
+  },
   {
     id: 'models-providers',
     section: 'models',
@@ -210,7 +231,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'connectors-channels',
     section: 'connectors',
     label: 'Channels',
-    keywords: 'slack teams discord telegram email channel',
+    keywords: 'slack teams discord telegram email phone sms text call channel',
     query: { scope: 'channels' },
     find: null,
   },
@@ -281,6 +302,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     label: 'GitHub connections',
     keywords: 'github app installation connect account',
   },
+  { id: 'git-export', section: 'git', label: 'Git export', keywords: 'export commit pause resume config volume' },
+
+  // Versions (shown with the config_volume flag on)
+  {
+    id: 'versions-history',
+    section: 'versions',
+    label: 'All versions',
+    keywords: 'history versions restore revert undo config change',
+  },
+  { id: 'versions-held', section: 'versions', label: 'Waiting for a person', keywords: 'held change approve agent review' },
 
   // Members: `?invite=1` opens the invite form.
   {
@@ -342,11 +373,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: 'cost per session spend explorer',
     find: null,
   },
-
-  // Help
-  { id: 'help-roles', section: 'help', label: 'Workspace roles', keywords: 'owner admin member permissions' },
-  { id: 'help-custom-roles', section: 'help', label: 'Custom roles', keywords: 'permissions roles' },
-  { id: 'help-override', section: 'help', label: 'Override rule', keywords: 'deny allow precedence permissions' },
 ];
 
 /** A section the caller may open: its key, label and where its row links. */

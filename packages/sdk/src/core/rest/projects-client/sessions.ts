@@ -13,6 +13,7 @@ import type { AuditEvent } from './audit';
 import type { HarnessId } from '../../harness-registry';
 import type { AgentLivenessState } from '../../multi-agent/projection';
 import type { SessionAttention, SessionBoardState, SessionInbound, SessionWorkState } from './multi-agent';
+import type { SandboxProviderName } from '../platform-client/types';
 import { type ConnectorSharing, unwrap } from './shared';
 
 // ---------------------------------------------------------------------------
@@ -112,7 +113,8 @@ export interface ProjectSession {
   project_id: string;
   branch_name: string;
   base_ref: string;
-  sandbox_provider: 'platinum' | 'daytona' | null;
+  /** `'daytona'` appears only on a session created before Daytona was removed (2026-12-06). */
+  sandbox_provider: SandboxProviderName | null;
   /** Null until the session has a sandbox. */
   sandbox_id: string | null;
   sandbox_url: string | null;
@@ -385,7 +387,8 @@ export interface CreateProjectSessionInput {
   labels?: string[];
   /** Client-generated RFC 4122 v4 UUID for optimistic navigation. */
   session_id?: string;
-  provider?: 'platinum' | 'daytona';
+  /** The sandbox provider. Only `'platinum'` is accepted: the API refuses the deprecated `'daytona'`. */
+  provider?: SandboxProviderName;
   harness?: HarnessId;
   harness_options?: Record<string, unknown>;
   /** @deprecated Withdrawn — persistent machines left the product. The API ignores it. Removed in the next major. */
@@ -1357,6 +1360,7 @@ export interface SessionOpenBundle {
    *  can paint without a sandbox. Absent from servers older than this leg. */
   runtime?: SessionOpenBundleRuntime;
   audit: SessionOpenBundleAudit;
+  log?: { known: true; page: SessionLogPage | null } | SessionOpenBundleUnknown;
 }
 
 /**
@@ -2318,6 +2322,11 @@ export interface SessionScope {
    * this rather than reporting a plain success.
    */
   retroactive: boolean;
+  /** Whether the secrets scope change reached the running sandbox. Absent on reads. */
+  applied_live?: boolean;
+  /** A required live push failed. The running sandbox still has the previous scope. */
+  push_failed?: true;
+  push_reason?: string;
   detail: string;
 }
 
@@ -2402,6 +2411,35 @@ export async function switchWorkspaceSessionModel(
 
 /** @deprecated Use `switchWorkspaceSessionModel`. Kept permanently. */
 export const switchProjectSessionModel = switchWorkspaceSessionModel;
+
+/** `PUT …/sessions/:id/agent`: what the switch did. */
+export interface SessionAgentSwitchResult {
+  agent_name: string;
+  previous_agent: string | null;
+  /** True when the running box loaded the agent now; false when it applies at the next start. */
+  applied_live: boolean;
+  detail?: string;
+}
+
+/**
+ * Switch a session's agent and keep the conversation. The next turns run the
+ * new agent with its own prompt, tools, connectors and secrets. Refused with
+ * `409 SESSION_BUSY` while a turn runs, `403` when the caller or the session's
+ * owner may not run the agent, `400` when the workspace has no such agent.
+ */
+export async function switchWorkspaceSessionAgent(
+  projectId: string,
+  sessionId: string,
+  agentName: string,
+): Promise<SessionAgentSwitchResult> {
+  return unwrap(
+    await backendApi.put<SessionAgentSwitchResult>(
+      `/workspaces/${projectId}/sessions/${encodeURIComponent(sessionId)}/agent`,
+      { agent_name: agentName },
+      { showErrors: false },
+    ),
+  );
+}
 
 /** Read the durable model pin. Null means this session follows its configured default. */
 export async function getWorkspaceSessionModel(
