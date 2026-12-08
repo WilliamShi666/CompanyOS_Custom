@@ -41,7 +41,7 @@ Run six agent harnesses side by side inside the same cloud-native CompanyOS work
 
 | Harness | Role & Strengths | Key Parity Capabilities |
 | --- | --- | --- |
-| **`PI` (Roys Alpha)** | Full built-in Kortix cloud harness and default My Kortix orchestrator | Native tool loop, skills, loops, outcomes, and multi-agent swarms |
+| **`PI`** | Full built-in Kortix cloud harness and default My Kortix orchestrator | Native tool loop, skills, loops, outcomes, and multi-agent swarms |
 | **`PI Minimal`** | Lightweight in-process PI runtime for streamlined tasks | Full session, file output, and tool parity with lower overhead |
 | **`Claude Code`** | Anthropic's coding harness inside isolated cloud sandboxes | Managed skills projection, external commands, and turn guards |
 | **`Codex`** | OpenAI's coding harness inside isolated cloud sandboxes | Unified external prompt, workspace file outputs, and turn streams |
