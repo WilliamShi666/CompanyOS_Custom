@@ -1320,7 +1320,8 @@
       "message": "消息",
       "mention": "提及",
       "unknown": "通知"
-    }
+    },
+    "unread": "未读"
   },
   "account": {
     "title": "账户",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "由 {{name}} 停止",
     "stopNotAllowed": "只有发起此次运行的成员、会话所有者或工作区管理者可以停止它。",
     "turnSources_one": "{{count}} 个来源",
-    "turnSources_other": "{{count}} 个来源"
+    "turnSources_other": "{{count}} 个来源",
+    "untitled": "未命名会话"
   },
   "genui": {
     "call": "致电",
@@ -1785,7 +1787,8 @@
       "notDeployed": "未部署",
       "running": "运行中",
       "suspended": "已暂停"
-    }
+    },
+    "openDenied": "你没有权限打开此应用"
   },
   "browser": {
     "addressPlaceholder": "搜索或输入网址或端口",

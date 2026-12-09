@@ -1320,7 +1320,8 @@
       "message": "Mensagem",
       "mention": "Menções",
       "unknown": "Notificação"
-    }
+    },
+    "unread": "não lida"
   },
   "account": {
     "title": "Conta",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "Interrompido por {{name}}",
     "stopNotAllowed": "Somente o membro que iniciou esta execução, o proprietário da sessão ou um gerente do espaço de trabalho pode interrompê-la.",
     "turnSources_one": "{{count}} fonte",
-    "turnSources_other": "{{count}} fontes"
+    "turnSources_other": "{{count}} fontes",
+    "untitled": "Sessão sem título"
   },
   "genui": {
     "call": "Ligar",
@@ -1785,7 +1787,8 @@
       "notDeployed": "Não implantado",
       "running": "Em execução",
       "suspended": "Suspenso"
-    }
+    },
+    "openDenied": "Você não tem permissão para abrir este aplicativo"
   },
   "browser": {
     "addressPlaceholder": "Buscar ou inserir URL ou porta",

@@ -441,6 +441,7 @@ const SwipeCard = React.forwardRef<
   { projectId, item, yesLabel, noLabel, sendsBack, onSendBack, canAnswer, progress, onAccepted, onSwiped, onAnswer, onOpen },
   ref,
 ) {
+  const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';

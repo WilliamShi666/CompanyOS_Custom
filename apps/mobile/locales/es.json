@@ -1320,7 +1320,8 @@
       "message": "Mensaje",
       "mention": "Menciones",
       "unknown": "Notificación"
-    }
+    },
+    "unread": "no leída"
   },
   "account": {
     "title": "Cuenta",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "Detenido por {{name}}",
     "stopNotAllowed": "Solo el miembro que inició esta ejecución, el propietario de la sesión o un gestor del espacio de trabajo puede detenerla.",
     "turnSources_one": "{{count}} fuente",
-    "turnSources_other": "{{count}} fuentes"
+    "turnSources_other": "{{count}} fuentes",
+    "untitled": "Sesión sin título"
   },
   "genui": {
     "call": "Llamar",
@@ -1785,7 +1787,8 @@
       "notDeployed": "No desplegada",
       "running": "En ejecución",
       "suspended": "Suspendida"
-    }
+    },
+    "openDenied": "No tienes permiso para abrir esta aplicación"
   },
   "browser": {
     "addressPlaceholder": "Buscar o introducir URL o puerto",

@@ -22,6 +22,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/utils/index': { cn: (...parts: string[]) => parts.join(' ') },
   '@/lib/utils/theme': { THEME: { dark: { mutedForeground: 'black' }, light: { mutedForeground: 'black' } } },
   '@/stores/push-store': { usePushStore: { getState: () => ({ requestOpen: (...target: unknown[]) => native.push(target) }) } },
+  'react-i18next': { useTranslation: () => ({ t: (k: string, d?: string | { defaultValue?: string }) => (typeof d === 'string' ? d : d?.defaultValue ?? k) }) },
 };
 const real = new Set(['react', '@kortix/sdk', '@/lib/notifications/inbox', '@/lib/session/session-list']);
 const source = readFileSync(`${import.meta.dir}/InboxPage.tsx`, 'utf8');

@@ -191,6 +191,7 @@ const coveringRouteOptions = ({ route }: { route: { params?: object } }) => ({
 const EMPTY_SUB_AGENTS: ProjectSession[] = [];
 
 export function ProjectScreen() {
+  const { t } = useTranslation();
   const { id: projectId } = useLocalSearchParams<{ id: string }>();
 
   // Tabs are remembered PER PROJECT: switch the tab store onto this project's

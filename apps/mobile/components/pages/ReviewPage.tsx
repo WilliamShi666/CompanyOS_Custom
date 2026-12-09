@@ -105,6 +105,13 @@ const EMPTY_TITLE: Record<ReviewSegment, { key: string; fallback: string }> = {
   done: { key: 'review.page.emptyDoneShort', fallback: 'Nothing reviewed yet' },
 };
 
+interface ReviewPageProps {
+  page: PageTab;
+  projectId: string;
+  onOpenSession: (sessionId: string) => void;
+  onOpenDrawer?: () => void;
+}
+
 export function ReviewPage({
   page,
   projectId,

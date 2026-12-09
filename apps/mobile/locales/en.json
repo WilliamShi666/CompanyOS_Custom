@@ -990,7 +990,8 @@
       "message": "Message",
       "mention": "Mentions",
       "unknown": "Notification"
-    }
+    },
+    "unread": "unread"
   },
   "threadHeader": {
     "goBack": "Go back",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "Stopped by {{name}}",
     "stopNotAllowed": "Only the member who started this run, the session owner or a workspace manager can stop it.",
     "turnSources_one": "{{count}} source",
-    "turnSources_other": "{{count}} sources"
+    "turnSources_other": "{{count}} sources",
+    "untitled": "Untitled session"
   },
   "genui": {
     "call": "Call",
@@ -1785,7 +1787,8 @@
       "notDeployed": "Not deployed",
       "running": "Running",
       "suspended": "Suspended"
-    }
+    },
+    "openDenied": "You do not have access to open this app"
   },
   "browser": {
     "addressPlaceholder": "Search or enter URL or port",

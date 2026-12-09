@@ -118,10 +118,10 @@ describe('mobile zh i18n resolution and language screen render', () => {
       );
     });
 
-    const group = tree!.root.findByType('settings-group');
+    const group = tree!.root.findByType('settings-group' as unknown as React.ElementType);
     expect(group.props.title).toBe('选择语言');
 
-    const rows = tree!.root.findAllByType('settings-row');
+    const rows = tree!.root.findAllByType('settings-row' as unknown as React.ElementType);
     expect(rows.length).toBeGreaterThanOrEqual(8);
 
     const zhRow = rows.find((r) => r.props.label === '中文');

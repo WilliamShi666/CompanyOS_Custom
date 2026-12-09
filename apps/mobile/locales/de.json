@@ -1320,7 +1320,8 @@
       "message": "Nachricht",
       "mention": "Erwähnungen",
       "unknown": "Benachrichtigung"
-    }
+    },
+    "unread": "ungelesen"
   },
   "account": {
     "title": "Konto",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "Gestoppt von {{name}}",
     "stopNotAllowed": "Nur das Mitglied, das diesen Lauf gestartet hat, der Inhaber der Sitzung oder ein Manager des Workspace kann ihn stoppen.",
     "turnSources_one": "{{count}} Quelle",
-    "turnSources_other": "{{count}} Quellen"
+    "turnSources_other": "{{count}} Quellen",
+    "untitled": "Unbenannte Sitzung"
   },
   "genui": {
     "call": "Anrufen",
@@ -1785,7 +1787,8 @@
       "notDeployed": "Nicht bereitgestellt",
       "running": "Läuft",
       "suspended": "Angehalten"
-    }
+    },
+    "openDenied": "Du hast keine Berechtigung, diese App zu öffnen"
   },
   "browser": {
     "addressPlaceholder": "Suchen oder URL bzw. Port eingeben",

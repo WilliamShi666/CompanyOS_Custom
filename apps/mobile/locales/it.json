@@ -1320,7 +1320,8 @@
       "message": "Messaggio",
       "mention": "Menzioni",
       "unknown": "Notifica"
-    }
+    },
+    "unread": "non letta"
   },
   "account": {
     "title": "Account",
@@ -1426,7 +1427,8 @@
     "stoppedBy": "Interrotto da {{name}}",
     "stopNotAllowed": "Solo il membro che ha avviato questa esecuzione, il proprietario della sessione o un gestore del workspace può interromperla.",
     "turnSources_one": "{{count}} fonte",
-    "turnSources_other": "{{count}} fonti"
+    "turnSources_other": "{{count}} fonti",
+    "untitled": "Sessione senza titolo"
   },
   "genui": {
     "call": "Chiama",
@@ -1785,7 +1787,8 @@
       "notDeployed": "Non distribuita",
       "running": "In esecuzione",
       "suspended": "Sospesa"
-    }
+    },
+    "openDenied": "Non hai l’autorizzazione per aprire questa app"
   },
   "browser": {
     "addressPlaceholder": "Cerca o inserisci URL o porta",
