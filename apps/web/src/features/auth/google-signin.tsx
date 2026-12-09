@@ -30,7 +30,8 @@ export default function GoogleSignIn({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [isLoading, setIsLoading] = useState(false);
   const t = useTranslations('auth');
-  const activeLocale = normalizeLocale(locale ?? useLocale()) ?? getDefaultLocale();
+  const routeLocale = useLocale();
+  const activeLocale = normalizeLocale(locale ?? routeLocale) ?? getDefaultLocale();
 
   const handleGoogleSignIn = async () => {
     try {
