@@ -31,8 +31,8 @@
 
 ## Execution Status
 
-| Phase | Status | Acceptance Verdict |
-|---|---|---|
-| Phase 1 | Accepted (PASS) | PASS (`7faec6cdd7`) |
-| Phase 2 | Accepted (PASS) | PASS (`f7cb524a31`) |
-| Phase 3 | Planned | Pending |
+| Phase | Status | Delivery & Fix SHAs | Acceptance Verdict |
+|---|---|---|---|
+| Phase 1 | Accepted (PASS) | `06c5a5f71a`, `7faec6cdd7` (sign-off `8bcdd1e67b`) | PASS (`7faec6cdd7`) |
+| Phase 2 | Accepted (PASS) | `f7cb524a31` (sign-off `3540d4b45a`) | PASS (`f7cb524a31`) |
+| Phase 3 | Accepted (PASS) | `3836065bf0`, `d40f5fdbdd` | PASS (`d40f5fdbdd`) |
