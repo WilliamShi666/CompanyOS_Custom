@@ -13,6 +13,7 @@
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Text } from '@/components/ui/text';
@@ -135,6 +136,7 @@ function TodoBox({ status }: { status: string }) {
 }
 
 export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -153,7 +155,11 @@ export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolPro
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={BookOpenIcon}
-      trigger={{ title: parsed?.title ?? 'Session Get', subtitle: parsed?.id || sid, args: headerArgs }}
+      trigger={{
+        title: parsed?.title ?? t('session.tool.sessionGet', { defaultValue: 'Session Get' }),
+        subtitle: parsed?.id || sid,
+        args: headerArgs,
+      }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       locked={locked}
@@ -178,7 +184,7 @@ export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolPro
               <MetaItem icon={ArrowClockwiseIcon}>{parsed.updated}</MetaItem>
             ) : null}
             {parsed.changes ? <MetaItem icon={FileTextIcon}>{parsed.changes}</MetaItem> : null}
-            {parsed.parent ? <MetaItem mono>{`Parent: ${parsed.parent}`}</MetaItem> : null}
+            {parsed.parent ? <MetaItem mono>{t('session.tool.parentLabel', { id: parsed.parent, defaultValue: `Parent: ${parsed.parent}` })}</MetaItem> : null}
           </View>
 
           {parsed.todos.length > 0 ? (
@@ -187,7 +193,7 @@ export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 open={showTodos}
                 onToggle={() => setShowTodos((v) => !v)}
                 icon={ListChecksIcon}
-                label="Todos"
+                label={t('session.tool.todos', { defaultValue: 'Todos' })}
                 count={String(parsed.todos.length)}
               >
                 <View style={{ rowGap: webSpace(1), paddingHorizontal: TURN_SPACE.cardPad, paddingBottom: webSpace(2) }}>
@@ -218,8 +224,12 @@ export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 open={showConv}
                 onToggle={() => setShowConv((v) => !v)}
                 icon={ChatCircleIcon}
-                label="Conversation"
-                count={`${parsed.msgCount} msgs · ${parsed.toolCount} tools`}
+                label={t('session.tool.conversation', { defaultValue: 'Conversation' })}
+                count={t('session.tool.msgsToolsCount', {
+                  msgs: parsed.msgCount,
+                  tools: parsed.toolCount,
+                  defaultValue: `${parsed.msgCount} msgs · ${parsed.toolCount} tools`,
+                })}
               >
                 <View style={{ paddingHorizontal: TURN_SPACE.cardPad, paddingVertical: webSpace(2) }}>
                   <OutputBlock text={parsed.conversation} markdown />
@@ -254,7 +264,7 @@ export function SessionGetTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 variant="muted"
                 style={[TURN_TYPE.xs, { textAlign: 'center', fontStyle: 'italic', color: palette.muted40 }]}
               >
-                No messages in this session
+                {t('session.tool.noMessages', { defaultValue: 'No messages in this session' })}
               </Text>
             </View>
           ) : null}

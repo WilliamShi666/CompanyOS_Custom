@@ -16,7 +16,7 @@ import type { ReviewItem } from '@kortix/sdk';
 
 import { KORTIX_WEB_URL, sessionWebUrl } from '@/lib/kortix-web';
 
-import { formatReviewAge } from './review-meta';
+import { formatReviewAge, type ReviewTranslateFn } from './review-meta';
 
 export interface ReviewDetailRow {
   label: string;
@@ -31,6 +31,8 @@ export interface ReviewDetailExtras {
   diff?: { additions: number; deletions: number; files_changed: number };
   /** The change request's merge preview, once loaded. */
   preview?: { can_merge: boolean; conflicts: string[]; is_up_to_date: boolean };
+  /** Optional translator from react-i18next; pure unit tests omit it and receive English. */
+  t?: ReviewTranslateFn;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,44 +41,102 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const shortRef = (ref: string) => (UUID_RE.test(ref) ? ref.slice(0, 8) : ref);
 
 const RISK_VALUE: Record<string, string | undefined> = { high: 'High', medium: 'Medium', low: 'Low' };
+const RISK_KEY: Record<string, string | undefined> = {
+  high: 'review.detail.riskHigh',
+  medium: 'review.detail.riskMedium',
+  low: 'review.detail.riskLow',
+};
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
+function tr(t: ReviewTranslateFn | undefined, key: string, defaultValue: string, vars?: Record<string, unknown>): string {
+  if (!t) {
+    if (!vars) return defaultValue;
+    return defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  }
+  return vars ? t(key, { defaultValue, ...vars }) : t(key, defaultValue);
+}
+
+function pluralFiles(count: number, t?: ReviewTranslateFn): string {
+  return tr(
+    t,
+    'review.detail.fileCount',
+    count === 1 ? '{{count}} file' : '{{count}} files',
+    { count },
+  );
 }
 
 export function reviewDetailRows(item: ReviewItem, extras: ReviewDetailExtras = {}): ReviewDetailRow[] {
+  const { t } = extras;
   const rows: ReviewDetailRow[] = [];
   if (item.kind === 'change') {
     const { number, advanced } = item.detail;
-    if (number != null) rows.push({ label: 'Change request', value: `#${number}` });
+    if (number != null) rows.push({ label: tr(t, 'review.detail.changeRequest', 'Change request'), value: `#${number}` });
     if (advanced?.headRef && advanced.baseRef) {
-      rows.push({ label: 'Branch', value: `${shortRef(advanced.headRef)} → ${shortRef(advanced.baseRef)}` });
+      rows.push({
+        label: tr(t, 'review.detail.branch', 'Branch'),
+        value: `${shortRef(advanced.headRef)} → ${shortRef(advanced.baseRef)}`,
+      });
     }
     if (extras.diff) {
       const { additions, deletions, files_changed } = extras.diff;
-      rows.push({ label: 'Changes', value: `+${additions} −${deletions} · ${plural(files_changed, 'file')}` });
+      rows.push({
+        label: tr(t, 'review.detail.changes', 'Changes'),
+        value: `+${additions} −${deletions} · ${pluralFiles(files_changed, t)}`,
+      });
     }
+    const mergeLabel = tr(t, 'review.detail.merge', 'Merge');
     if (item.status === 'approved' || item.status === 'done') {
-      rows.push({ label: 'Merge', value: 'Merged' });
+      rows.push({ label: mergeLabel, value: tr(t, 'review.detail.merged', 'Merged') });
     } else if (item.status === 'rejected' || item.status === 'dismissed') {
-      rows.push({ label: 'Merge', value: 'Closed' });
+      rows.push({ label: mergeLabel, value: tr(t, 'review.detail.closed', 'Closed') });
     } else if (extras.preview) {
       const { conflicts, is_up_to_date, can_merge } = extras.preview;
       if (conflicts.length > 0) {
-        rows.push({ label: 'Merge', value: `Conflicts in ${plural(conflicts.length, 'file')}`, warn: true });
+        rows.push({
+          label: mergeLabel,
+          value: tr(
+            t,
+            'review.detail.conflictsInFiles',
+            conflicts.length === 1 ? 'Conflicts in {{count}} file' : 'Conflicts in {{count}} files',
+            { count: conflicts.length },
+          ),
+          warn: true,
+        });
       } else if (is_up_to_date) {
-        rows.push({ label: 'Merge', value: `Already in ${shortRef(advanced?.baseRef || 'base')}` });
+        rows.push({
+          label: mergeLabel,
+          value: tr(t, 'review.detail.alreadyIn', 'Already in {{ref}}', {
+            ref: shortRef(advanced?.baseRef || 'base'),
+          }),
+        });
       } else {
-        rows.push({ label: 'Merge', value: can_merge ? 'Ready to merge' : 'Cannot merge', warn: !can_merge });
+        rows.push({
+          label: mergeLabel,
+          value: can_merge
+            ? tr(t, 'review.detail.readyToMerge', 'Ready to merge')
+            : tr(t, 'review.detail.cannotMerge', 'Cannot merge'),
+          warn: !can_merge,
+        });
       }
     }
   } else {
-    if (item.agent) rows.push({ label: 'Agent', value: item.agent });
-    const risk = RISK_VALUE[item.risk];
-    if (risk) rows.push({ label: 'Risk', value: risk, warn: item.risk === 'high' });
+    if (item.agent) rows.push({ label: tr(t, 'common.agent', 'Agent'), value: item.agent });
+    const riskFallback = RISK_VALUE[item.risk];
+    const riskKey = RISK_KEY[item.risk];
+    if (riskFallback && riskKey) {
+      rows.push({
+        label: tr(t, 'review.detail.risk', 'Risk'),
+        value: tr(t, riskKey, riskFallback),
+        warn: item.risk === 'high',
+      });
+    }
   }
-  const age = formatReviewAge(item.createdAt, extras.now);
-  if (age) rows.push({ label: 'Opened', value: `${age} ago` });
+  const age = formatReviewAge(item.createdAt, extras.now, t);
+  if (age) {
+    rows.push({
+      label: tr(t, 'review.detail.opened', 'Opened'),
+      value: tr(t, 'common.time.ago', '{{time}} ago', { time: age }),
+    });
+  }
   return rows;
 }
 

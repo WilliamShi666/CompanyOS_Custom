@@ -95,8 +95,13 @@ export function GlobalUpgradeSheet() {
         </View>
 
         <SettingsGroup title={t('upgrade.includes', 'Includes')}>
-          {included.map((item) => (
-            <SettingsRow key={item} icon={Check} label={item} multiline />
+          {included.map((item, index) => (
+            <SettingsRow
+              key={item}
+              icon={Check}
+              label={t(`upgrade.includedItems.${index}`, item)}
+              multiline
+            />
           ))}
         </SettingsGroup>
 
@@ -111,7 +116,12 @@ export function GlobalUpgradeSheet() {
             </SettingsGroup>
           ) : canPurchase ? (
             <Button size="lg" className="justify-between rounded-full" onPress={handleViewPlans}>
-              <Text>{t('plans.upgradeTo', { defaultValue: 'Upgrade to {{plan}}', plan: 'Credits' })}</Text>
+              <Text>
+                {t('plans.upgradeTo', {
+                  defaultValue: 'Upgrade to {{plan}}',
+                  plan: t('plans.planDetails.credits.name', 'Credits'),
+                })}
+              </Text>
               <Icon as={ChevronRight} size={18} />
             </Button>
           ) : null}

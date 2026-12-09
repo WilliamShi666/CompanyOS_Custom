@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text as RNText, View, useWindowDimensions } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetView, SheetTouchableOpacity as BottomSheetTouchable } from '@/components/kortix/sheet-parts';
 import * as Haptics from 'expo-haptics';
@@ -42,6 +43,7 @@ interface TextSelectionModalProps {
 }
 
 function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelectionModalProps) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['70%', '95%'], []);
   const [copied, setCopied] = useState(false);
@@ -97,7 +99,7 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
         {/* Header - fixed at top */}
         <View style={[drawerStyles.header, { paddingHorizontal: 24 }]}>
           <RNText style={[drawerStyles.title, { color: colors.text }]}>
-            Select Text
+            {t('common.selectText', 'Select Text')}
           </RNText>
           <BottomSheetTouchable 
             onPress={handleCopyAll} 
@@ -108,14 +110,14 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
           >
             <Copy size={16} color={colors.text} />
             <RNText style={[drawerStyles.copyButtonText, { color: colors.text }]}>
-              {copied ? 'Copied!' : 'Copy All'}
+              {copied ? t('common.copiedExclamation', 'Copied!') : t('common.copyAll', 'Copy All')}
             </RNText>
           </BottomSheetTouchable>
         </View>
 
         {/* Hint */}
         <RNText style={[drawerStyles.hint, { color: colors.muted, paddingHorizontal: 24 }]}>
-          Tap and hold text to select
+          {t('common.tapHoldToSelect', 'Tap and hold text to select')}
         </RNText>
 
         {/* Scrollable + selectable using Expensify MarkdownTextInput */}

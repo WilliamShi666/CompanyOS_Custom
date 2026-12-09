@@ -17,6 +17,7 @@
 
 import * as React from 'react';
 import { ScrollView } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { PastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
 import { isPreviewableImage } from '@/lib/session/attachment-tile';
@@ -146,13 +147,19 @@ const PastedTextTile = React.memo(function PastedTextTile({
   onOpen?: (paste: PastedContent) => void;
   onRemove: (id: string) => void;
 }) {
+  const { t } = useTranslation();
+  const pastedTitle = t('session.attachments.pastedText', 'Pasted text');
   return (
-    <RemovableAttachmentTile filename="pasted text" disabled={disabled} onRemove={() => onRemove(paste.id)}>
+    <RemovableAttachmentTile
+      filename={t('session.attachments.pastedTextLower', 'pasted text')}
+      disabled={disabled}
+      onRemove={() => onRemove(paste.id)}
+    >
       <AttachmentTile
-        filename="Pasted text"
+        filename={pastedTitle}
         preview={paste.text}
         onPress={onOpen ? () => onOpen(paste) : undefined}
-        accessibilityLabel="Pasted text"
+        accessibilityLabel={pastedTitle}
       />
     </RemovableAttachmentTile>
   );

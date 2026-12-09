@@ -93,24 +93,16 @@ const SEGMENT_ICONS: Record<ReviewSegment, typeof BellIcon> = {
   done: CheckCircleIcon,
 };
 
-/** The pinned tab bar: the root tab bar's capsule, one tab per segment, no counts. */
-const SEGMENT_TABS: FloatingTabItem[] = REVIEW_SEGMENTS.map(({ key, label }) => ({
-  key,
-  label,
-  icon: <Icon as={SEGMENT_ICONS[key]} size={20} className="text-foreground" />,
-}));
+const SEGMENT_LABEL_KEY: Record<ReviewSegment, string> = {
+  needs_you: 'review.segments.needsYou',
+  waiting: 'review.segments.waiting',
+  done: 'review.segments.done',
+};
 
-interface ReviewPageProps {
-  page: PageTab;
-  projectId: string;
-  onOpenSession: (sessionId: string) => void;
-  onOpenDrawer?: () => void;
-}
-
-const EMPTY_TITLE: Record<ReviewSegment, string> = {
-  needs_you: 'Nothing needs you',
-  waiting: 'Nothing is waiting',
-  done: 'Nothing reviewed yet',
+const EMPTY_TITLE: Record<ReviewSegment, { key: string; fallback: string }> = {
+  needs_you: { key: 'review.page.emptyNeedsYouShort', fallback: 'Nothing needs you' },
+  waiting: { key: 'review.page.emptyWaitingShort', fallback: 'Nothing is waiting' },
+  done: { key: 'review.page.emptyDoneShort', fallback: 'Nothing reviewed yet' },
 };
 
 export function ReviewPage({
@@ -121,6 +113,15 @@ export function ReviewPage({
 }: ReviewPageProps) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  const segmentTabs = React.useMemo<FloatingTabItem[]>(
+    () =>
+      REVIEW_SEGMENTS.map(({ key, label }) => ({
+        key,
+        label: t(SEGMENT_LABEL_KEY[key], label),
+        icon: <Icon as={SEGMENT_ICONS[key]} size={20} className="text-foreground" />,
+      })),
+    [t],
+  );
   const sheetRef = React.useRef<ReviewDetailSheetRef>(null);
   const createSheetRef = React.useRef<BottomSheetModal>(null);
   const queryClient = useQueryClient();
@@ -148,11 +149,11 @@ export function ReviewPage({
   const verdictMutation = useReviewVerdict(projectId, {
     onSuccess: (input) => {
       haptics.success();
-      toast.success(reviewVerdictToast(input.kind, input.verdict, input.number));
+      toast.success(reviewVerdictToast(input.kind, input.verdict, input.number, t));
     },
     onError: (failure) => {
       haptics.warning();
-      toast.error((failure as Error)?.message ?? 'The review action failed');
+      toast.error((failure as Error)?.message ?? t('review.page.actionFailed', 'The review action failed'));
     },
   });
   const sendVerdict = React.useCallback(
@@ -242,7 +243,7 @@ export function ReviewPage({
   return (
     <View className="flex-1 bg-background">
       <PageHeader
-        title={page.label}
+        title={t('pages.review', page.label)}
         onOpenDrawer={onOpenDrawer}
         onAdd={
           canOpenChange
@@ -252,7 +253,7 @@ export function ReviewPage({
               }
             : undefined
         }
-        addLabel="Open a change request"
+        addLabel={t('review.page.openChangeRequest', 'Open a change request')}
         rightActions={
           <>
           {deckEnabled && segment === 'needs_you' ? (
@@ -264,7 +265,7 @@ export function ReviewPage({
                 haptics.selection();
                 setView(cards ? 'list' : 'cards');
               }}
-              accessibilityLabel={cards ? 'Show as list' : 'Show as cards'}>
+              accessibilityLabel={cards ? t('review.page.showAsList', 'Show as list') : t('review.page.showAsCards', 'Show as cards')}>
               <Icon as={cards ? ListIcon : CardsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
             </Button>
           ) : null}
@@ -277,8 +278,8 @@ export function ReviewPage({
               setVersionsOpened(true);
               versionsSheetRef.current?.present();
             }}
-            accessibilityLabel="Versions"
-            accessibilityHint="Opens the workspace's versions">
+            accessibilityLabel={t('pages.versions', 'Versions')}
+            accessibilityHint={t('review.page.versionsHint', "Opens the workspace's versions")}>
             <Icon as={ClockCounterClockwiseIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
           </Button>
           </>
@@ -325,15 +326,15 @@ export function ReviewPage({
             ) : isError && !data ? (
               <View className="items-center gap-4 px-6 pt-16">
                 <Text variant="muted" className="text-center">
-                  {(error as Error)?.message ?? 'The review items did not load'}
+                  {(error as Error)?.message ?? t('review.page.itemsDidNotLoad', 'The review items did not load')}
                 </Text>
                 <Button variant="secondary" size="lg" className="rounded-full" onPress={() => void refetch()}>
-                  <Text>Try again</Text>
+                  <Text>{t('review.fileDiff.tryAgain', 'Try again')}</Text>
                 </Button>
               </View>
             ) : visible.length === 0 && !hasNextPage ? (
               <View className="items-center px-6 pt-16">
-                <Text variant="muted">{EMPTY_TITLE[segment]}</Text>
+                <Text variant="muted">{t(EMPTY_TITLE[segment].key, EMPTY_TITLE[segment].fallback)}</Text>
               </View>
             ) : (
               // Settings rows in a group (Jay, 2026-09-23): the app's list, as on
@@ -342,7 +343,7 @@ export function ReviewPage({
                 {visible.length > 0 ? (
                   <SettingsGroup>
                     {visible.map((item) => {
-                      const meta = [item.agent, formatReviewAge(item.createdAt)].filter(Boolean).join(' · ');
+                      const meta = [item.agent, formatReviewAge(item.createdAt, Date.now(), t)].filter(Boolean).join(' · ');
                       return (
                         <SettingsRow
                           key={item.id}
@@ -382,7 +383,7 @@ export function ReviewPage({
           <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
             <FloatingTabCapsule
               glass
-              items={SEGMENT_TABS}
+              items={segmentTabs}
               activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
               onSelect={(index) => {
                 const next = REVIEW_SEGMENTS[index].key;
@@ -412,7 +413,12 @@ export function ReviewPage({
             createSheetRef.current?.dismiss();
             setSegment('needs_you');
             void queryClient.invalidateQueries({ queryKey: reviewKeys.list(projectId) });
-            toast.success(`Opened change request #${number}`);
+            toast.success(
+              t('review.page.openedCrToast', {
+                number,
+                defaultValue: 'Opened change request #{{number}}',
+              }),
+            );
           }}
         />
       </KortixBottomSheetModal>
@@ -422,7 +428,7 @@ export function ReviewPage({
           there's no leading git-branch icon — the ref name carries it. */}
       <KortixBottomSheetModal
         ref={versionsSheetRef}
-        title="Versions"
+        title={t('pages.versions', 'Versions')}
         enableDynamicSizing
         maxDynamicContentSize={Math.floor(height * 0.8)}
         enablePanDownToClose
@@ -437,11 +443,11 @@ export function ReviewPage({
             </View>
           ) : branchesQuery.isError ? (
             <Text variant="muted" className="px-6 py-6">
-              The versions did not load.
+              {t('review.page.versionsDidNotLoad', 'The versions did not load.')}
             </Text>
           ) : (branchesQuery.data?.branches ?? []).length === 0 ? (
             <Text variant="muted" className="px-6 py-6">
-              No versions yet
+              {t('review.page.noVersionsYet', 'No versions yet')}
             </Text>
           ) : (
             <View className="px-4">
@@ -458,8 +464,8 @@ export function ReviewPage({
                       label={shortRef(branch.name)}
                       labelClassName="font-semibold"
                       description={
-                        (branch.subject || 'No commits') +
-                        (branch.committed_at ? ` · ${relativeTime(branch.committed_at)}` : '')
+                        (branch.subject || t('review.page.noCommits', 'No commits')) +
+                        (branch.committed_at ? ` · ${relativeTime(branch.committed_at, t)}` : '')
                       }
                       value={delta || undefined}
                       checked={branch.is_default}

@@ -166,6 +166,7 @@ const EditFieldSheet = React.forwardRef<EditFieldSheetRef, unknown>(function Edi
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  const { t } = useLanguage();
 
   React.useImperativeHandle(ref, () => ({
     open: (next) => {
@@ -188,7 +189,13 @@ const EditFieldSheet = React.forwardRef<EditFieldSheetRef, unknown>(function Edi
       modalRef.current?.dismiss();
     } catch (e: any) {
       haptics.warning();
-      toast.error(`Unable to update the ${config.title.toLowerCase()}`, { description: e?.message || 'Try again.' });
+      toast.error(
+        t('settingsNav.unableToUpdateField', {
+          field: config.title.toLowerCase(),
+          defaultValue: 'Unable to update {{field}}',
+        }),
+        { description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.') },
+      );
     } finally {
       setSaving(false);
     }
@@ -213,7 +220,7 @@ const EditFieldSheet = React.forwardRef<EditFieldSheetRef, unknown>(function Edi
             accessibilityLabel={config?.title}
           />
           <Button size="lg" className="rounded-full" disabled={!canSave} onPress={save}>
-            <Text>{saving ? 'Saving…' : 'Save'}</Text>
+            <Text>{saving ? t('common.savingEllipsis', 'Saving…') : t('common.save', 'Save')}</Text>
           </Button>
         </View>
       </SheetView>
@@ -232,6 +239,7 @@ function AddCollaboratorSheet({ projectId, modalRef }: { projectId: string; moda
   const [username, setUsername] = useState('');
   const [permission, setPermission] = useState<'read' | 'write'>('write');
   const toast = useToast();
+  const { t } = useLanguage();
 
   const invite = useMutation({
     mutationFn: () => inviteRepoCollaborator(projectId, username.trim(), permission),
@@ -239,28 +247,44 @@ function AddCollaboratorSheet({ projectId, modalRef }: { projectId: string; moda
       haptics.success();
       setUsername('');
       modalRef.current?.dismiss();
-      toast.success(res.alreadyCollaborator ? 'Already has access' : 'Invite sent', {
-        description: res.alreadyCollaborator
-          ? `@${res.username} already has access to this repo.`
-          : `@${res.username} accepts it on GitHub to get access.`,
-      });
+      toast.success(
+        res.alreadyCollaborator
+          ? t('settingsNav.alreadyHasAccess', 'Already has access')
+          : t('settingsNav.inviteSentTitle', 'Invite sent'),
+        {
+          description: res.alreadyCollaborator
+            ? t('settingsNav.alreadyCollaboratorDesc', {
+                username: res.username,
+                defaultValue: '@{{username}} already has access to this repo.',
+              })
+            : t('settingsNav.acceptsOnGithubDesc', {
+                username: res.username,
+                defaultValue: '@{{username}} accepts it on GitHub to get access.',
+              }),
+        },
+      );
     },
-    onError: (e: any) => toast.error('Unable to add the collaborator', { description: e?.message || 'Try again.' }),
+    onError: (e: any) =>
+      toast.error(t('settingsNav.unableToAddCollaborator', 'Unable to add the collaborator'), {
+        description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+      }),
   });
   const canSubmit = username.trim().length > 0 && !invite.isPending;
 
   return (
-    <KortixBottomSheetModal ref={modalRef} title="Add collaborator" keyboardBehavior="interactive" keyboardBlurBehavior="restore">
+    <KortixBottomSheetModal ref={modalRef} title={t('settingsNav.addCollaborator', 'Add collaborator')} keyboardBehavior="interactive" keyboardBlurBehavior="restore">
       <SheetView>
         <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8, gap: 16 }}>
           <Text variant="muted">
-            Kortix owns this repo. Add a GitHub user as a collaborator so they can clone, browse, and work on it
-            directly on github.com.
+            {t(
+              'settingsNav.kortixOwnsRepoHint',
+              'Kortix owns this repo. Add a GitHub user as a collaborator so they can clone, browse, and work on it directly on github.com.',
+            )}
           </Text>
           <SheetTextInput
             value={username}
             onChangeText={setUsername}
-            placeholder="GitHub username"
+            placeholder={t('settingsNav.githubUsernamePlaceholder', 'GitHub username')}
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
@@ -285,7 +309,7 @@ function AddCollaboratorSheet({ projectId, modalRef }: { projectId: string; moda
                     variant="small"
                     style={{ color: active ? theme.primary : undefined }}
                     className={active ? undefined : 'text-muted-foreground'}>
-                    {p === 'write' ? 'Can edit' : 'Can view'}
+                    {p === 'write' ? t('settingsNav.canEdit', 'Can edit') : t('settingsNav.canView', 'Can view')}
                   </Text>
                 </PressableSurface>
               );
@@ -293,7 +317,7 @@ function AddCollaboratorSheet({ projectId, modalRef }: { projectId: string; moda
           </View>
           <Button size="lg" className="rounded-full" disabled={!canSubmit} onPress={() => invite.mutate()}>
             {invite.isPending ? null : <UserPlus size={14} color={theme.primaryForeground} />}
-            <Text>{invite.isPending ? 'Sending…' : 'Add'}</Text>
+            <Text>{invite.isPending ? t('common.sendingEllipsis', 'Sending…') : t('common.add', 'Add')}</Text>
           </Button>
         </View>
       </SheetView>
@@ -417,7 +441,7 @@ export function SettingsNavPage({
 
   const openBranchEditor = (current: KortixProject) =>
     editFieldRef.current?.open({
-      title: 'Default branch',
+      title: t('settingsNav.defaultBranch', 'Default branch'),
       value: current.default_branch,
       mono: true,
       onSave: async (default_branch) => {
@@ -427,7 +451,7 @@ export function SettingsNavPage({
 
   const openManifestEditor = (current: KortixProject) =>
     editFieldRef.current?.open({
-      title: 'Manifest path',
+      title: t('settingsNav.manifestPath', 'Manifest path'),
       value: current.manifest_path,
       mono: true,
       onSave: async (manifest_path) => {
@@ -486,10 +510,17 @@ export function SettingsNavPage({
     void queryClient.invalidateQueries({ queryKey: projectKeys.connectors(projectId) });
   };
 
+  const CUSTOMIZE_LABEL_KEY: Record<string, string> = {
+    Trigger: 'pages.trigger',
+    Secrets: 'pages.secrets',
+    Members: 'pages.members',
+    Connectors: 'settingsNav.connectors',
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
       <PageHeader
-        title={project?.name || page.label}
+        title={project?.name || t('pages.settings', page.label)}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
       />
@@ -510,12 +541,12 @@ export function SettingsNavPage({
                 ) : null}
               </AccountManagement>
               {customizeItems.length > 0 ? (
-              <SettingsGroup title="Customize">
+              <SettingsGroup title={t('settingsNav.customizeGroup', 'Customize')}>
                 {customizeItems.map((item) => (
                   <SettingsRow
                     key={item.label}
                     icon={DOCK_ICONS[item.icon]}
-                    label={item.label}
+                    label={t(CUSTOMIZE_LABEL_KEY[item.label] ?? item.label, item.label)}
                     onPress={() => {
                       haptics.tap();
                       if (item.kind === 'item') onOpenPage(item.pageId);
@@ -523,19 +554,19 @@ export function SettingsNavPage({
                     }}
                   />
                 ))}
-                <SettingsRow icon={Globe} label="More on kortix.com" external onPress={openCustomizeOnWeb} />
+                <SettingsRow icon={Globe} label={t('settingsNav.moreOnWeb', 'More on kortix.com')} external onPress={openCustomizeOnWeb} />
               </SettingsGroup>
               ) : null}
 
-              <SettingsGroup title="Details">
+              <SettingsGroup title={t('settingsNav.detailsGroup', 'Details')}>
                 <SettingsRow
-                  label="Name"
+                  label={t('settingsNav.name', 'Name')}
                   value={project.name}
                   onPress={canEdit ? () => openNameEditor(project) : undefined}
                 />
                 <SettingsRow
                   icon={githubUrl ? Github : GitBranch}
-                  label="Repository"
+                  label={t('settingsNav.repository', 'Repository')}
                   value={repoLabel ?? '—'}
                   external={!!githubUrl}
                   onPress={githubUrl ? () => { haptics.tap(); void openLink(githubUrl).catch(() => {}); } : undefined}
@@ -551,19 +582,19 @@ export function SettingsNavPage({
                   />
                 ) : null}
                 <SettingsRow
-                  label="Default branch"
+                  label={t('settingsNav.defaultBranch', 'Default branch')}
                   value={project.default_branch}
                   onPress={canEdit ? () => openBranchEditor(project) : undefined}
                 />
                 <SettingsRow
-                  label="Manifest path"
+                  label={t('settingsNav.manifestPath', 'Manifest path')}
                   value={project.manifest_path || '—'}
                   onPress={canEdit ? () => openManifestEditor(project) : undefined}
                 />
                 {managed && canAddCollaborator ? (
                   <SettingsRow
                     icon={UserPlus}
-                    label="Add collaborator"
+                    label={t('settingsNav.addCollaborator', 'Add collaborator')}
                     onPress={() => { haptics.tap(); collaboratorModalRef.current?.present(); }}
                   />
                 ) : null}
@@ -588,8 +619,8 @@ export function SettingsNavPage({
       <AddCollaboratorSheet projectId={projectId} modalRef={collaboratorModalRef} />
       <WebHandoffSheet
         ref={connectorsHandoffRef}
-        title="Customize in the web app"
-        line="Connectors are set up on kortix.com."
+        title={t('settingsNav.connectorsHandoffTitle', 'Customize in the web app')}
+        line={t('settingsNav.connectorsHandoffLine', 'Connectors are set up on kortix.com.')}
         run={runConnectorsHandoff}
       />
       {project ? (

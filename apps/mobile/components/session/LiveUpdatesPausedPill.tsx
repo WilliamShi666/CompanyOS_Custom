@@ -12,6 +12,7 @@
  */
 
 
+import { useTranslation } from 'react-i18next';
 import { ArrowClockwiseIcon } from '@/lib/icons';
 import { haptics } from '@/lib/haptics';
 import { useOnlineStatus } from '@/lib/network/use-online-status';
@@ -24,6 +25,7 @@ interface LiveUpdatesPausedPillProps {
 }
 
 export function LiveUpdatesPausedPill({ onReconnect }: LiveUpdatesPausedPillProps) {
+  const { t } = useTranslation();
   const online = useOnlineStatus();
   const orange = THEME.accent[useTone()].orange;
   if (!online) return null;
@@ -37,12 +39,12 @@ export function LiveUpdatesPausedPill({ onReconnect }: LiveUpdatesPausedPillProp
     <ComposerStatusPill
       accessibilityLiveRegion="polite"
       dotColor={orange}
-      label="Live updates paused"
+      label={t('session.liveUpdates.paused', 'Live updates paused')}
       actions={
         <ComposerStatusAction
           icon={ArrowClockwiseIcon}
-          label="Reconnect"
-          accessibilityLabel="Reconnect live updates"
+          label={t('session.liveUpdates.reconnect', 'Reconnect')}
+          accessibilityLabel={t('session.liveUpdates.reconnectA11y', 'Reconnect live updates')}
           onPress={handleReconnect}
         />
       }

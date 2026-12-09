@@ -16,6 +16,7 @@
  * come back from a detail. `SheetBackButton` is the pushed view's leading
  * control: `SheetTitleRow leading={<SheetBackButton onPress={back} />}`.
  */
+import { useTranslation } from 'react-i18next';
 import { Easing, ReduceMotion, SlideInLeft, SlideInRight } from 'react-native-reanimated';
 
 import { Button } from '@/components/ui/button';
@@ -29,12 +30,13 @@ export const PUSH_IN = SlideInRight.duration(PUSH_MS).easing(PUSH_EASING).reduce
 export const POP_IN = SlideInLeft.duration(PUSH_MS).easing(PUSH_EASING).reduceMotion(ReduceMotion.System);
 
 export function SheetBackButton({ onPress }: { onPress: () => void }) {
+  const { t } = useTranslation();
   return (
     <Button
       variant="ghost"
       size="icon"
       className="rounded-full"
-      accessibilityLabel="Back"
+      accessibilityLabel={t('common.back', 'Back')}
       onPress={onPress}
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
       <Icon as={CaretLeftIcon} size={20} className="text-foreground" />

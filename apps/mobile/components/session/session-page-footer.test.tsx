@@ -108,7 +108,18 @@ const fakes: Record<string, Record<string, unknown>> = {
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   '@/lib/utils/theme': { THEME: { light: {}, dark: {} }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
   'expo-router': { useRouter: () => ({}) },
-  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+        const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+        const raw =
+          typeof defOrOpts === 'string'
+            ? defOrOpts
+            : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+        return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+      },
+    }),
+  },
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },

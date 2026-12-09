@@ -47,26 +47,30 @@ function kindLabel(kind: InboxNotificationKind): string {
 }
 
 /** The row's title: the session or automation name, else the session's untitled label or the trigger. */
-export function inboxRowTitle(row: InboxNotification): string {
+export function inboxRowTitle(row: InboxNotification, t?: (k: string, d?: string) => string): string {
   const title = row.title.trim();
   if (title) return title;
-  return row.session_id || !row.trigger_slug ? UNTITLED_SESSION_LABEL : row.trigger_slug;
+  const untitled = t ? t('sessions.untitled', UNTITLED_SESSION_LABEL) : UNTITLED_SESSION_LABEL;
+  return row.session_id || !row.trigger_slug ? untitled : row.trigger_slug;
 }
 
 /** The muted line under the title: the kind, then the project ("Question · Website"). */
-export function inboxRowDetail(row: InboxNotification): string {
-  const kind = kindLabel(row.kind);
+export function inboxRowDetail(row: InboxNotification, t?: (k: string, d?: string) => string): string {
+  const raw = kindLabel(row.kind);
+  const kind = t ? t(row.kind in KIND_LABEL ? `notifications.kind.${row.kind}` : 'notifications.kind.unknown', raw) : raw;
   return row.project_name ? `${kind} · ${row.project_name}` : kind;
 }
 
 /** The row's spoken label: "Question, Fix the login page, Website, 5 minutes ago, unread". */
-export function inboxRowLabel(row: InboxNotification, now: number): string {
+export function inboxRowLabel(row: InboxNotification, now: number, t?: (k: string, d?: string) => string): string {
+  const raw = kindLabel(row.kind);
+  const kind = t ? t(row.kind in KIND_LABEL ? `notifications.kind.${row.kind}` : 'notifications.kind.unknown', raw) : raw;
   return [
-    kindLabel(row.kind),
-    inboxRowTitle(row),
+    kind,
+    inboxRowTitle(row, t),
     row.project_name,
     spokenRelative(Date.parse(row.created_at), now),
-    row.read ? null : 'unread',
+    row.read ? null : (t ? t('notifications.unread', 'unread') : 'unread'),
   ]
     .filter(Boolean)
     .join(', ');

@@ -9,6 +9,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
 import { PlugIcon } from '@/lib/icons';
@@ -30,6 +31,7 @@ import { FONT_MEDIUM, TURN_SPACE, TURN_TYPE, useTurnPalette } from '../shared/st
 import type { ToolProps } from '../shared/types';
 
 export function ConnectorListTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -84,11 +86,11 @@ export function ConnectorListTool({ call, defaultOpen, forceOpen }: ToolProps) {
         <ToolOutputFallback output={output} toolName="connector_list" />
       ) : output ? (
         <ToolResultCard>
-          <ToolEmptyState message="No connectors found." />
+          <ToolEmptyState message={t('session.tool.noConnectorsFound', 'No connectors found.')} />
         </ToolResultCard>
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message="Loading connectors…" />
+          <ToolEmptyState message={t('session.tool.loadingConnectors', 'Loading connectors…')} />
         </ToolResultCard>
       )}
     </BasicTool>

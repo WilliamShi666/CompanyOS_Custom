@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, View, type LayoutRectangle, type ScrollViewInstance } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -49,6 +50,7 @@ export function ShowCarousel({
   toolbarActions,
   refreshKey = 0,
 }: ShowCarouselProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const [currentIndex, setCurrentIndex] = useState(0);
   const count = items.length;
@@ -116,7 +118,7 @@ export function ShowCarousel({
               size="icon"
               disabled={currentIndex === 0}
               onPress={() => goTo(currentIndex - 1)}
-              accessibilityLabel="Previous item"
+              accessibilityLabel={t('session.tool.previousItem', { defaultValue: 'Previous item' })}
             >
               <Icon as={CaretLeftIcon} size={TURN_SPACE.icon} color={palette.foreground} />
             </Button>
@@ -125,7 +127,7 @@ export function ShowCarousel({
               size="icon"
               disabled={currentIndex >= count - 1}
               onPress={() => goTo(currentIndex + 1)}
-              accessibilityLabel="Next item"
+              accessibilityLabel={t('session.tool.nextItem', { defaultValue: 'Next item' })}
             >
               <Icon as={CaretRightIcon} size={TURN_SPACE.icon} color={palette.foreground} />
             </Button>

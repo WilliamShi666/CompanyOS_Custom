@@ -18,6 +18,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { DisclosureContent } from '@/components/session/chain-of-thought';
 import { webSpace } from '@/lib/session/user-message';
@@ -179,6 +180,7 @@ export function OutputSection({
   isDark: boolean;
   isError?: boolean;
 }) {
+  const { t } = useTranslation();
   const displayOutput = output.length > 3000 ? output.slice(0, 3000) + '\n...' : output;
   return (
     <View
@@ -204,7 +206,7 @@ export function OutputSection({
           }}
         />
         <Text style={{ fontSize: 10, fontFamily: 'Roobert', color: muted(isDark), textTransform: 'uppercase', letterSpacing: 0.5 }}>
-          {isError ? 'Error' : 'Output'}
+          {isError ? t('session.tool.error', 'Error') : t('session.tool.output', 'Output')}
         </Text>
       </View>
       {/* Content */}

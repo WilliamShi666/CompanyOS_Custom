@@ -10,6 +10,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { MagnifyingGlassIcon } from '@/lib/icons';
@@ -33,6 +34,7 @@ import { ToolScroll } from '../shared/surface';
 const NO_ARGS: string[] = [];
 
 export function SessionSearchTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -43,15 +45,20 @@ export function SessionSearchTool({ call, defaultOpen, forceOpen, locked }: Tool
   const outputIsError = useMemo(() => isErrorOutput(output), [output]);
   const noResults = status === 'completed' && hits.length === 0 && !outputIsError;
   const args = useMemo(
-    () => (hits.length > 0 ? [`${hits.length} results`] : noResults ? ['no matches'] : NO_ARGS),
-    [hits.length, noResults],
+    () =>
+      hits.length > 0
+        ? [t('session.tool.searchResults', { count: hits.length, defaultValue: `${hits.length} results` })]
+        : noResults
+          ? [t('session.tool.noMatches', { defaultValue: 'no matches' })]
+          : NO_ARGS,
+    [hits.length, noResults, t],
   );
 
   return (
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={MagnifyingGlassIcon}
-      trigger={{ title: 'Searched sessions', subtitle: query ? `"${query}"` : '', args }}
+      trigger={{ title: t('session.tool.searchedSessions', { defaultValue: 'Searched sessions' }), subtitle: query ? `"${query}"` : '', args }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       locked={locked}
@@ -74,7 +81,7 @@ export function SessionSearchTool({ call, defaultOpen, forceOpen, locked }: Tool
                   numberOfLines={1}
                   style={[TURN_TYPE.xs, { flex: 1, fontFamily: FONT_MEDIUM, color: palette.foreground }]}
                 >
-                  {h.title || '(untitled)'}
+                  {h.title || t('session.tool.untitledParen', { defaultValue: '(untitled)' })}
                 </Text>
                 <View
                   style={{
@@ -106,7 +113,7 @@ export function SessionSearchTool({ call, defaultOpen, forceOpen, locked }: Tool
           ))}
         </ToolScroll>
       ) : noResults ? (
-        <ToolEmptyState message={`No sessions matched "${query}"`} />
+        <ToolEmptyState message={t('session.tool.noSessionsMatched', { query, defaultValue: `No sessions matched "${query}"` })} />
       ) : output ? (
         <ToolOutputFallback output={output} toolName="session_search" />
       ) : null}

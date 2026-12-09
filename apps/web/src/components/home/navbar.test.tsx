@@ -43,7 +43,10 @@ let pathname = '/';
 let stars: number | null = 4321;
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
-mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
+mock.module('@/i18n/use-translations', () => ({
+  useLocale: () => 'en',
+  useTranslations: () => translate,
+}));
 mock.module('next/navigation', () => ({
   useRouter: () => ({ push: () => undefined, replace: () => undefined }),
   usePathname: () => pathname,

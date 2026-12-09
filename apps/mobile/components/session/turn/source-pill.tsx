@@ -11,6 +11,7 @@
  */
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,7 @@ export function SourcePill({
   /** One primary pill under the rows (Open session). */
   action?: { label: string; onPress: () => void };
 }) {
+  const { t } = useTranslation();
   const tone = useTone();
   const colors = THEME[tone];
   const insets = useSafeAreaInsets();
@@ -72,7 +74,7 @@ export function SourcePill({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${source}, ${sender}`}
-        accessibilityHint="Shows where this message came from"
+        accessibilityHint={t('session.turn.sourceHint', 'Shows where this message came from')}
         hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
         onPress={() => {
           haptics.selection();

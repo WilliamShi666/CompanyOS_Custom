@@ -115,7 +115,18 @@ for (const [name, keys] of named) {
   mock.module(name, () => values);
 }
 // The drawer's Pinned title and SessionSubsessionTree (real): the key, or the plural default.
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.defaultValue_other ?? key }) }));
+mock.module('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+      const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+      const raw =
+        typeof defOrOpts === 'string'
+          ? defOrOpts
+          : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+      return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+    },
+  }),
+}));
 
 let Drawer: typeof import('./ProjectLeftDrawer');
 beforeAll(async () => {

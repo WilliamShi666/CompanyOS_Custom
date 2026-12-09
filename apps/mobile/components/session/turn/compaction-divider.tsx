@@ -24,6 +24,7 @@
 
 import { memo, useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 
@@ -68,6 +69,7 @@ interface CompactionMarkerProps {
 }
 
 function CompactionMarkerImpl({ running, summary }: CompactionMarkerProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { colorScheme } = useColorScheme();
   const [open, setOpen] = useState(false);
@@ -78,7 +80,7 @@ function CompactionMarkerImpl({ running, summary }: CompactionMarkerProps) {
   const glyph = <StackIcon size={webSpace(3.5)} color={palette.mutedForeground} />;
   const label = (
     <Text variant="muted" style={PILL_LABEL_TYPE}>
-      {COMPACTION_LABEL_DONE}
+      {t('session.turn.contextCompacted', COMPACTION_LABEL_DONE)}
     </Text>
   );
 
@@ -98,7 +100,7 @@ function CompactionMarkerImpl({ running, summary }: CompactionMarkerProps) {
           <View style={[PILL_BOX, { backgroundColor: pillBackground }]}>
             <KortixLoader customSize={webSpace(3.5)} />
             <TextShimmer variant="muted" style={PILL_LABEL_TYPE}>
-              {COMPACTION_LABEL_LOADING}
+              {t('session.turn.compactingContext', COMPACTION_LABEL_LOADING)}
             </TextShimmer>
           </View>
         ) : hasSummary ? (
@@ -142,6 +144,7 @@ function SummaryPill({
   onPress: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.96);
   const caretTurn = useSharedValue(open ? 1 : 0);
@@ -158,7 +161,11 @@ function SummaryPill({
     <Animated.View style={animatedStyle}>
       <PressableSurface
         accessibilityRole="button"
-        accessibilityLabel={open ? 'Hide compaction summary' : 'Show compaction summary'}
+        accessibilityLabel={
+          open
+            ? t('session.turn.hideCompaction', 'Hide compaction summary')
+            : t('session.turn.showCompaction', 'Show compaction summary')
+        }
         accessibilityState={{ expanded: open }}
         onPress={onPress}
         onPressIn={onPressIn}
@@ -204,8 +211,14 @@ interface CompactionFailedRowProps {
  * a rule filling the rest of the line.
  */
 function CompactionFailedRowImpl({ error, isAbort }: CompactionFailedRowProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
-  const label = compactionFailedLabel({ error, isAbort });
+  const fallback = compactionFailedLabel({ error, isAbort });
+  const label = isAbort
+    ? t('session.turn.compactionStopped', fallback)
+    : error
+      ? t('session.turn.compactionFailed', fallback)
+      : t('session.turn.compactionIncomplete', fallback);
   const detail = !isAbort && error ? error : null;
   return (
     <View

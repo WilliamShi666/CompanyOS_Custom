@@ -9,6 +9,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, ScrollView } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { FilePlusIcon as FilePlus, FileMinusIcon as FileMinus, NotePencilIcon as FilePen, type AppIcon } from '@/lib/icons';
 import type { ProjectCommitFile } from '@/lib/projects/projects-client';
@@ -97,6 +98,7 @@ function DiffFileView({
   parsed: { binary: boolean; rows: DiffRow[] } | undefined;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   const border = isDark ? THEME.dark.border : THEME.light.border;
@@ -118,7 +120,9 @@ function DiffFileView({
       </View>
 
       {parsed?.binary ? (
-        <Text style={{ fontSize: 12, color: muted, padding: 12 }}>Binary file — not shown.</Text>
+        <Text style={{ fontSize: 12, color: muted, padding: 12 }}>
+          {t('diff.binaryNotShown', 'Binary file — not shown.')}
+        </Text>
       ) : parsed && parsed.rows.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: codeBg }}>
           <View>
@@ -150,6 +154,7 @@ export function PatchDiffView({
   /** Row cap across the patch (`parsePatch`). Default `MAX_DIFF_ROWS`. */
   maxRows?: number;
 }) {
+  const { t } = useTranslation();
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   const { files, total, truncated } = useMemo(() => {
     const parsed = parsePatch(patch, maxRows);
@@ -180,7 +185,11 @@ export function PatchDiffView({
   const visible = useMemo(() => (shown >= total ? files : sliceRowsAcrossFiles(files, shown)), [files, shown, total]);
 
   if (files.length === 0) {
-    return <Text style={{ fontSize: 13, color: muted }}>No changes in this checkpoint.</Text>;
+    return (
+      <Text style={{ fontSize: 13, color: muted }}>
+        {t('diff.noChangesCheckpoint', 'No changes in this checkpoint.')}
+      </Text>
+    );
   }
   return (
     <View>
@@ -188,7 +197,9 @@ export function PatchDiffView({
         <DiffFile key={file.entry.path} file={file.entry} parsed={file} isDark={isDark} />
       ))}
       {truncated && shown >= total && (
-        <Text style={{ fontSize: 12, color: muted, textAlign: 'center', marginTop: 4 }}>Diff truncated — open on desktop to see the rest.</Text>
+        <Text style={{ fontSize: 12, color: muted, textAlign: 'center', marginTop: 4 }}>
+          {t('diff.truncatedDesktop', 'Diff truncated — open on desktop to see the rest.')}
+        </Text>
       )}
     </View>
   );

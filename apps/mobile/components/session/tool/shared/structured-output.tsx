@@ -21,6 +21,7 @@
 
 import { useState } from 'react';
 import { Text as RNText, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Text } from '@/components/ui/text';
 import { CheckCircleIcon, ProhibitIcon, WarningIcon } from '@/lib/icons';
@@ -96,6 +97,7 @@ function ErrorSection({ section }: { section: Extract<OutputSection, { type: 'er
 }
 
 function TracebackSection({ section, showTrace, setShowTrace }: { section: Extract<OutputSection, { type: 'traceback' }>; showTrace: boolean; setShowTrace: React.Dispatch<React.SetStateAction<boolean>>}) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const mono = [TURN_TYPE.xsRelaxed, { fontFamily: monoFont }];
   return (
@@ -116,10 +118,10 @@ function TracebackSection({ section, showTrace, setShowTrace }: { section: Extra
       >
         <ToolCaret open={showTrace} color={palette.muted60} size={TURN_SPACE.statusIcon} />
         <Text variant="small" style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.muted60 }]}>
-          Stack trace
+          {t('session.tool.stackTrace', 'Stack trace')}
         </Text>
         <Text variant="muted" style={[TURN_TYPE.xs, { marginLeft: webSpace(1), fontFamily: monoFont, color: palette.muted40 }]}>
-          {section.lines.length} lines
+          {t('session.tool.lineCount', { defaultValue: '{{count}} lines', count: section.lines.length })}
         </Text>
       </PressableSurface>
       {showTrace ? (

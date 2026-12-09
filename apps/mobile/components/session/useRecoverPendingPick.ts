@@ -12,6 +12,7 @@
  */
 import * as React from 'react';
 import { Platform } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import * as ImagePicker from 'expo-image-picker';
 
 import { useToast } from '@/components/kortix/toast-provider';
@@ -22,6 +23,7 @@ import type { AttachedFile } from '@/lib/session/attachments';
 const pendingPickRecovery = createPendingPickRecovery(ImagePicker.getPendingResultAsync);
 
 export function useRecoverPendingPick(onPick: (files: AttachedFile[]) => void): void {
+  const { t } = useTranslation();
   const toast = useToast();
   const onPickRef = React.useRef(onPick);
   onPickRef.current = onPick;
@@ -34,7 +36,7 @@ export function useRecoverPendingPick(onPick: (files: AttachedFile[]) => void): 
       .then((files) => {
         if (files.length === 0) return;
         onPickRef.current(files);
-        toast.success('Photo attached.');
+        toast.success(t('session.attachPicker.photoAttached', 'Photo attached.'));
       })
       .catch((err: unknown) => log.warn('useRecoverPendingPick: consume failed', err));
     // Runs once per mount to check for a pending pick left by activity death.

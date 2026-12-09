@@ -6,6 +6,7 @@
  * the sheet itself (`ReviewFileDiff`).
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import type { ReviewItem, ReviewVerdict } from '@kortix/sdk';
 
@@ -47,23 +48,26 @@ function Lines({ lines }: { lines: string[] }) {
  *  warning accent leads it (an accent paints a glyph, never text). The reason
  *  once it expired. Nothing for a call with no expiry. */
 function ApprovalExpiry({ item }: { item: ReviewItem }) {
+  const { t } = useTranslation();
   if (item.status === 'expired') {
     return (
       <Section>
-        <Text variant="muted">This approval expired. Ask the agent to request it again.</Text>
+        <Text variant="muted">{t('review.body.expired', 'This approval expired. Ask the agent to request it again.')}</Text>
       </Section>
     );
   }
   const left =
     item.status === 'needs_you' || item.status === 'waiting'
-      ? formatApprovalExpiresIn(item.expiresAt)
+      ? formatApprovalExpiresIn(item.expiresAt, Date.now(), t)
       : null;
   if (!left) return null;
   return (
     <Section>
       <View className="flex-row items-center gap-1.5">
         {left.soon ? <Icon as={ClockIcon} size={14} className="text-kortix-orange" /> : null}
-        <Text variant="muted">Expires in {left.time}</Text>
+        <Text variant="muted">
+          {t('review.body.expiresIn', { time: left.time, defaultValue: 'Expires in {{time}}' })}
+        </Text>
       </View>
     </Section>
   );
@@ -90,6 +94,7 @@ export function ReviewBody({
   onAnswer: (item: ReviewItem, verdict: ReviewVerdict, text?: string) => void;
   actionable: boolean;
 } & ChangeFilesProps) {
+  const { t } = useTranslation();
   switch (item.kind) {
     case 'change':
       return <ChangeBody projectId={projectId} item={item} {...files} />;
@@ -109,16 +114,16 @@ export function ReviewBody({
               ) : null}
               {action.previewAuthorized !== false && action.resolvedError ? (
                 <Text variant="muted">
-                  Couldn't load the draft. Review the agent's description carefully.
+                  {t('review.body.loadDraftFailed', "Couldn't load the draft. Review the agent's description carefully.")}
                 </Text>
               ) : null}
               {action.previewAuthorized === false ? (
-                <Text variant="muted">You do not have access to this call's arguments.</Text>
+                <Text variant="muted">{t('review.body.noArgsAccess', "You do not have access to this call's arguments.")}</Text>
               ) : action.argsPreview.length === 0 ? (
                 <Text variant="muted">
                   {action.reviewComplete === false && !action.resolvedPreview
-                    ? 'No reviewable preview was recorded. You can deny this request.'
-                    : 'No arguments.'}
+                    ? t('review.body.noReviewablePreview', 'No reviewable preview was recorded. You can deny this request.')
+                    : t('review.body.noArguments', 'No arguments.')}
                 </Text>
               ) : (
                 <View className="gap-2">
@@ -150,7 +155,14 @@ export function ReviewBody({
             {item.detail.options.map((option) => (
               <SettingsRow
                 key={option.id}
-                label={option.recommended ? `${option.label} (recommended)` : option.label}
+                label={
+                  option.recommended
+                    ? t('review.body.optionRecommended', {
+                        label: option.label,
+                        defaultValue: '{{label}} (recommended)',
+                      })
+                    : option.label
+                }
                 multiline
                 right={null}
                 onPress={
@@ -176,7 +188,7 @@ export function ReviewBody({
           {isSafeExternalLink(item.detail.previewUrl) ? (
             <SettingsGroup>
               <SettingsRow
-                label="Open preview"
+                label={t('review.body.openPreview', 'Open preview')}
                 external
                 onPress={() => openExternalLink(item.detail.previewUrl)}
               />
@@ -187,7 +199,7 @@ export function ReviewBody({
     case 'batch':
       return (
         <>
-          <Section title="Summary">
+          <Section title={t('review.body.summary', 'Summary')}>
             <Text>{item.detail.note}</Text>
           </Section>
           <SettingsGroup>
@@ -196,7 +208,11 @@ export function ReviewBody({
                 key={child.id}
                 label={child.title}
                 multiline
-                value={child.status === 'done' ? 'Done' : 'Needs review'}
+                value={
+                  child.status === 'done'
+                    ? t('review.body.doneStatus', 'Done')
+                    : t('review.body.needsReviewStatus', 'Needs review')
+                }
               />
             ))}
           </SettingsGroup>
@@ -218,33 +234,34 @@ function ChangeBody({
   projectId: string;
   item: Extract<ReviewItem, { kind: 'change' }>;
 } & ChangeFilesProps) {
+  const { t } = useTranslation();
   const { detail } = item;
   const files = diff?.files ?? [];
   const shown = files.slice(0, MAX_FILE_ROWS);
   return (
     <>
       {detail.whatChanged.length > 0 ? (
-        <Section title="What changed">
+        <Section title={t('review.body.whatChanged', 'What changed')}>
           <Lines lines={detail.whatChanged} />
         </Section>
       ) : null}
       {detail.impact ? (
-        <Section title="Impact">
+        <Section title={t('review.body.impact', 'Impact')}>
           <Text>{detail.impact}</Text>
         </Section>
       ) : null}
       {detail.conflicts && detail.conflicts.length > 0 ? (
-        <Section title="Conflicts">
+        <Section title={t('review.body.conflicts', 'Conflicts')}>
           <Lines lines={detail.conflicts} />
         </Section>
       ) : null}
       {detail.verification.length > 0 ? (
-        <Section title="Checks">
+        <Section title={t('review.body.checks', 'Checks')}>
           <Lines lines={detail.verification.map((check) => check.label)} />
         </Section>
       ) : null}
       {detail.requestedChanges && detail.requestedChanges.length > 0 ? (
-        <Section title="Requested changes">
+        <Section title={t('review.body.requestedChanges', 'Requested changes')}>
           <Lines lines={detail.requestedChanges.map((change) => change.text)} />
         </Section>
       ) : null}
@@ -256,11 +273,11 @@ function ChangeBody({
             <Skeleton className="h-12 w-full rounded-xl" />
           </View>
         ) : diffFailed ? (
-          <SettingsGroup title="Files">
-            <SettingsRow label="The changes did not load" value="Retry" right={null} onPress={onRetryDiff} />
+          <SettingsGroup title={t('review.body.files', 'Files')}>
+            <SettingsRow label={t('review.body.changesDidNotLoad', 'The changes did not load')} value={t('common.retry', 'Retry')} right={null} onPress={onRetryDiff} />
           </SettingsGroup>
         ) : files.length > 0 ? (
-          <SettingsGroup title="Files">
+          <SettingsGroup title={t('review.body.files', 'Files')}>
             {shown.map((file) => {
               const { name, dir } = splitFilePath(file.path);
               const meta = fileStatusMeta(file.status, isDark);
@@ -272,14 +289,22 @@ function ChangeBody({
                   description={dir || undefined}
                   value={`+${file.additions} −${file.deletions}`}
                   dense
-                  accessibilityLabel={`${file.path}, ${file.additions} added, ${file.deletions} removed`}
+                  accessibilityLabel={t('review.body.fileA11y', {
+                    path: file.path,
+                    additions: file.additions,
+                    deletions: file.deletions,
+                    defaultValue: '{{path}}, {{additions}} added, {{deletions}} removed',
+                  })}
                   onPress={() => onOpenFile(file.path)}
                 />
               );
             })}
             {files.length > shown.length ? (
               <SettingsRow
-                label={`${files.length - shown.length} more files on the web`}
+                label={t('review.body.moreFilesOnWeb', {
+                  count: files.length - shown.length,
+                  defaultValue: '{{count}} more files on the web',
+                })}
                 external
                 dense
                 onPress={() => void openLink(changeRequestWebUrl(projectId, item)).catch(() => {})}

@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   View,
   Modal,
@@ -72,6 +73,7 @@ function useInlineTextEditor({
   canEdit: boolean;
   close: () => void;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const writeMutation = useWriteSandboxFile();
@@ -96,15 +98,15 @@ function useInlineTextEditor({
     (onDiscard: () => void) => {
       if (!dirty) return onDiscard();
       confirm({
-        title: 'Discard changes?',
-        description: 'Your edits will be lost.',
-        cancelLabel: 'Keep editing',
-        confirmLabel: 'Discard',
+        title: t('files.discardChangesTitle', 'Discard changes?'),
+        description: t('files.discardChangesDescription', 'Your edits will be lost.'),
+        cancelLabel: t('files.keepEditing', 'Keep editing'),
+        confirmLabel: t('common.discard', 'Discard'),
         destructive: true,
         onConfirm: onDiscard,
       });
     },
-    [dirty, confirm],
+    [dirty, confirm, t],
   );
 
   const handleCancelEdit = useCallback(() => {
@@ -120,10 +122,13 @@ function useInlineTextEditor({
     } catch (e) {
       // One-button acknowledgement, not a toast: the root toaster draws under
       // this native Modal on Android.
-      const message = e instanceof Error ? e.message : 'Could not save the file. Your edits are kept — try again.';
-      Alert.alert('Save failed', message);
+      const message =
+        e instanceof Error
+          ? e.message
+          : t('files.saveFailedKeepEdits', 'Could not save the file. Your edits are kept — try again.');
+      Alert.alert(t('files.saveFailed', 'Save failed'), message);
     }
-  }, [file, sandboxUrl, draft, writeMutation]);
+  }, [file, sandboxUrl, draft, writeMutation, t]);
 
   const handleCloseGuarded = useCallback(() => {
     confirmDiscard(() => {
@@ -188,6 +193,7 @@ function EditorHeaderActions({
   closeScale: ReturnType<typeof useSharedValue<number>>;
   closeAnimatedStyle: object;
 }) {
+  const { t } = useTranslation();
   const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
   if (editing) {
     return (
@@ -196,7 +202,7 @@ function EditorHeaderActions({
           <Text
             style={{ color: withAlpha(isDark ? THEME.dark.foreground : THEME.light.foreground, isDark ? 0.6 : 0.5) }}
             className="font-roobert-medium text-sm">
-            Cancel
+            {t('common.cancel', 'Cancel')}
           </Text>
         </Pressable>
         <Pressable
@@ -217,7 +223,7 @@ function EditorHeaderActions({
           <Text
             style={{ color: isDark ? THEME.dark.background : THEME.light.background }}
             className="font-roobert-medium text-sm">
-            {isPending ? 'Saving…' : 'Save'}
+            {isPending ? t('files.savingEllipsis', 'Saving…') : t('common.save', 'Save')}
           </Text>
         </Pressable>
       </View>
@@ -233,7 +239,7 @@ function EditorHeaderActions({
             className="p-2"
             style={{ opacity: canPrevious ? 1 : 0.3 }}
             accessibilityRole="button"
-            accessibilityLabel="Previous file">
+            accessibilityLabel={t('files.previousFile', 'Previous file')}>
             <Icon as={ChevronLeft} size={24} color={fg} />
           </AnimatedPressable>
           <AnimatedPressable
@@ -242,13 +248,13 @@ function EditorHeaderActions({
             className="p-2"
             style={{ opacity: canNext ? 1 : 0.3 }}
             accessibilityRole="button"
-            accessibilityLabel="Next file">
+            accessibilityLabel={t('files.nextFile', 'Next file')}>
             <Icon as={ChevronRight} size={24} color={fg} />
           </AnimatedPressable>
         </>
       )}
       {canEdit && (
-        <AnimatedPressable onPress={onStartEdit} className="p-2" hitSlop={6} accessibilityRole="button" accessibilityLabel="Edit file">
+        <AnimatedPressable onPress={onStartEdit} className="p-2" hitSlop={6} accessibilityRole="button" accessibilityLabel={t('files.editFile', 'Edit file')}>
           <Icon as={Pencil} size={20} color={fg} />
         </AnimatedPressable>
       )}
@@ -258,7 +264,7 @@ function EditorHeaderActions({
         className="p-2"
         style={{ opacity: isDownloading ? 0.6 : 1 }}
         accessibilityRole="button"
-        accessibilityLabel="Download">
+        accessibilityLabel={t('common.download', 'Download')}>
         {isDownloading ? (
           <KortixLoader size="small" />
         ) : (
@@ -276,7 +282,7 @@ function EditorHeaderActions({
         style={closeAnimatedStyle}
         className="p-2"
         accessibilityRole="button"
-        accessibilityLabel="Close">
+        accessibilityLabel={t('common.close', 'Close')}>
         <Icon as={X} size={24} color={fg} />
       </AnimatedPressable>
     </View>
@@ -354,6 +360,7 @@ export function FileViewer({
   onNavigate,
   initialEditing,
 }: FileViewerProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const closeScale = useSharedValue(1);
@@ -412,10 +419,12 @@ export function FileViewer({
       }
       if (!source) return;
       const result = await saveFileToDevice(source, file.name);
-      if (result.status === 'saved') toast.success(`Saved to ${result.folder}`);
+      if (result.status === 'saved') {
+        toast.success(t('files.savedToFolder', { defaultValue: 'Saved to {{folder}}', folder: result.folder }));
+      }
     } catch (error) {
       log.error('Download failed:', error);
-      toast.error('Unable to save the file. Try again.');
+      toast.error(t('files.saveFileFailed', 'Unable to save the file. Try again.'));
     } finally {
       setIsDownloading(false);
     }
@@ -503,7 +512,11 @@ export function FileViewer({
                 <Text
                   style={{ color: withAlpha(isDark ? THEME.dark.foreground : THEME.light.foreground, 0.5) }}
                   className="mt-0.5 font-roobert text-xs">
-                  {currentIndex + 1} of {fileList?.length}
+                  {t('files.indexOfTotal', {
+                    defaultValue: '{{index}} of {{total}}',
+                    index: currentIndex + 1,
+                    total: fileList?.length,
+                  })}
                 </Text>
               )}
             </View>
@@ -539,11 +552,11 @@ export function FileViewer({
           ) : isLoading ? (
             <View className="flex-1 items-center justify-center">
               <KortixLoader size="small" />
-              <Text className="mt-4 text-sm text-muted-foreground">Loading file...</Text>
+              <Text className="mt-4 text-sm text-muted-foreground">{t('files.loadingFile', 'Loading file...')}</Text>
             </View>
           ) : hasError ? (
             <View className="flex-1 items-center justify-center p-8">
-              <Text className="mb-2 text-center text-sm text-destructive">Failed to load file</Text>
+              <Text className="mb-2 text-center text-sm text-destructive">{t('files.failedToLoadFile', 'Failed to load file')}</Text>
               <Text className="text-center text-xs text-muted-foreground">
                 {String(textError || imageError)}
               </Text>

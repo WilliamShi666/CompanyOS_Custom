@@ -80,6 +80,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { ToolCallBlock, ToolOutcome } from '@kortix/sdk';
 import { RunningLoader, TextShimmer, ToolMotionContext } from '@/components/kortix/text-shimmer';
 import { DisclosureContent } from '@/components/session/chain-of-thought';
@@ -192,6 +193,7 @@ export const BoundActivateContext = createContext<(() => void) | null>(null);
 
 /** The call is in flight AND its turn is live: the only time a loading state may animate. */
 export function useToolLive(): boolean {
+  const { t } = useTranslation();
   const running = useContext(ToolRunningContext);
   const motion = useContext(ToolMotionContext);
   return running && motion;
@@ -317,6 +319,7 @@ function ToolHeaderRow({
   action?: ReactNode;
   onSubtitleClick?: () => void;
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { hideIcon } = useToolRowVariant();
 
@@ -325,7 +328,11 @@ function ToolHeaderRow({
       {outcome !== 'ok' ? (
         <View
           accessible
-          accessibilityLabel={outcome === 'failed' ? 'This step failed' : 'This step partly failed'}
+          accessibilityLabel={
+            outcome === 'failed'
+              ? t('session.tool.stepFailed', 'This step failed')
+              : t('session.tool.stepPartlyFailed', 'This step partly failed')
+          }
         >
           <WarningIcon weight="fill" size={TURN_SPACE.icon} color={palette.mutedForeground} />
         </View>
@@ -400,6 +407,7 @@ export function BasicTool({
   onSubtitleClick,
   triggerAction,
 }: BasicToolProps) {
+  const { t } = useTranslation();
   const running = useContext(ToolRunningContext);
   const outcome = useContext(ToolOutcomeContext);
   const activate = useContext(BoundActivateContext);
@@ -428,7 +436,7 @@ export function BasicTool({
     return (
       <ToolDetailContext.Provider value="nested">
         <ToolOpenContext.Provider value>
-          {hasBody ? children : <ToolEmptyState message="No details" />}
+          {hasBody ? children : <ToolEmptyState message={t('session.tool.noDetails', 'No details')} />}
         </ToolOpenContext.Provider>
       </ToolDetailContext.Provider>
     );
@@ -614,6 +622,7 @@ const RAW_OUTPUT_MAX_CHARS = 2000;
  * everything else mono `text-xs leading-relaxed text-muted-foreground`.
  */
 export function RawOutputBlock({ output, maxChars = RAW_OUTPUT_MAX_CHARS }: { output: string; maxChars?: number }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { text, truncatedChars } = useMemo(() => formatRawOutput(output, maxChars), [output, maxChars]);
   const isMarkdown = useMemo(() => looksLikeMarkdown(text), [text]);
@@ -633,7 +642,10 @@ export function RawOutputBlock({ output, maxChars = RAW_OUTPUT_MAX_CHARS }: { ou
       )}
       {truncatedChars > 0 ? (
         <Text variant="muted" style={[TURN_TYPE.xs, { marginTop: TURN_SPACE.gap2, color: palette.muted40 }]}>
-          +{truncatedChars.toLocaleString()} more characters — copy for the full output
+          {t('session.tool.moreChars', {
+            defaultValue: '+{{count}} more characters — copy for the full output',
+            count: truncatedChars.toLocaleString(),
+          })}
         </Text>
       ) : null}
     </ToolOutputCard>

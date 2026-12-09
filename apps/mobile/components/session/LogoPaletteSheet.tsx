@@ -14,6 +14,7 @@
  * default: the symbol must stay visible above it.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View, useWindowDimensions } from 'react-native';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,6 +36,7 @@ type BackdropProps = React.ComponentProps<typeof SheetBackdrop>;
 const PreviewBackdrop = (props: BackdropProps) => <SheetBackdrop {...props} opacity={0.2} />;
 
 export const LogoPaletteSheet = React.forwardRef<SheetRef>((_props, ref) => {
+  const { t } = useTranslation();
   const modalRef = useSheetHandle(ref);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -61,11 +63,11 @@ export const LogoPaletteSheet = React.forwardRef<SheetRef>((_props, ref) => {
           paddingBottom: Math.max(insets.bottom, 16) + 8,
           gap: 16,
         }}>
-        <SettingsGroup title="Style">
+        <SettingsGroup title={t('session.logoPalette.style', 'Style')}>
           {LOGO_STYLES.map((style) => (
             <SettingsRow
               key={style.id}
-              label={style.label}
+              label={t(`session.logoPalette.styles.${style.id}`, style.label)}
               checked={style.id === styleId}
               right={null}
               onPress={() => {
@@ -75,7 +77,7 @@ export const LogoPaletteSheet = React.forwardRef<SheetRef>((_props, ref) => {
             />
           ))}
         </SettingsGroup>
-        <SettingsGroup title="Colour">
+        <SettingsGroup title={t('session.logoPalette.colour', 'Colour')}>
           {LOGO_PALETTES.map((palette) => (
             <SettingsRow
               key={palette.id}
@@ -90,7 +92,7 @@ export const LogoPaletteSheet = React.forwardRef<SheetRef>((_props, ref) => {
                   }
                 />
               }
-              label={palette.label}
+              label={t(`session.logoPalette.palettes.${palette.id}`, palette.label)}
               checked={palette.id === paletteId}
               right={null}
               onPress={() => {

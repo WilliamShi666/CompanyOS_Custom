@@ -15,6 +15,7 @@
  * rules: `lib/session/session-actions.ts`.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 
@@ -54,6 +55,7 @@ export function SessionChangesList({
   onRetry: () => void;
   onOpenFile: (file: ChangedFile) => void;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -68,10 +70,10 @@ export function SessionChangesList({
     return (
       <View className="items-center gap-4 px-4 py-6">
         <Text variant="muted" className="text-center">
-          Unable to load this session's changes.
+          {t('session.changes.loadFailed', "Unable to load this session's changes.")}
         </Text>
         <Button variant="secondary" size="sm" className="rounded-full" onPress={onRetry}>
-          <Text>Try again</Text>
+          <Text>{t('session.queue.tryAgain', 'Try again')}</Text>
         </Button>
       </View>
     );
@@ -79,7 +81,7 @@ export function SessionChangesList({
   if (!summary || summary.count === 0) {
     return (
       <Text variant="muted" className="px-4 py-6 text-center">
-        No changes in this session yet.
+        {t('session.changes.empty', 'No changes in this session yet.')}
       </Text>
     );
   }
@@ -87,7 +89,10 @@ export function SessionChangesList({
   return (
     <View className="px-4" style={{ gap: 8 }}>
       <Text variant="muted" className="px-4">
-        {changedFilesLabel(summary.count)} changed
+        {t('session.changes.changedLine', {
+          count: summary.count,
+          defaultValue: `${changedFilesLabel(summary.count)} changed`,
+        })}
         {summary.additions > 0 ? ` · +${summary.additions}` : ''}
         {summary.deletions > 0 ? ` −${summary.deletions}` : ''}
       </Text>
@@ -101,7 +106,12 @@ export function SessionChangesList({
               leading={<Glyph size={18} color={meta.color} />}
               label={file.name}
               description={file.dir || undefined}
-              accessibilityLabel={`${file.path}, ${file.additions} added, ${file.deletions} removed`}
+              accessibilityLabel={t('review.body.fileA11y', {
+                path: file.path,
+                additions: file.additions,
+                deletions: file.deletions,
+                defaultValue: '{{path}}, {{additions}} added, {{deletions}} removed',
+              })}
               right={
                 <View className="flex-row items-center gap-2">
                   <Counts additions={file.additions} deletions={file.deletions} />
@@ -118,6 +128,7 @@ export function SessionChangesList({
 }
 
 export function SessionChangeFileView({ file }: { file: ChangedFile }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const patch = React.useMemo(() => patchForFile(file), [file]);
@@ -127,7 +138,9 @@ export function SessionChangeFileView({ file }: { file: ChangedFile }) {
         <PatchDiffView patch={patch} isDark={isDark} />
       ) : (
         <Text variant="muted" className="py-6 text-center">
-          {file.status === 'deleted' ? 'This file was removed.' : 'No line changes to show for this file.'}
+          {file.status === 'deleted'
+            ? t('session.changes.removed', 'This file was removed.')
+            : t('session.changes.noLineChanges', 'No line changes to show for this file.')}
         </Text>
       )}
     </View>

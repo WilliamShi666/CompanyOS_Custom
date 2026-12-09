@@ -6,6 +6,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { FolderIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -26,6 +27,7 @@ import { TURN_TYPE } from '../shared/styles';
 import type { ToolProps } from '../shared/types';
 
 export function ProjectGetTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const input = partInput(call);
   const output = partOutput(call);
   // `isErrorOutput` trims the whole output and runs `JSON.parse` over it.
@@ -47,11 +49,11 @@ export function ProjectGetTool({ call, defaultOpen, forceOpen }: ToolProps) {
           <OutputBlock text={output} />
         ) : live ? (
           <View style={{ padding: webSpace(3) }}>
-            <TextShimmer style={TURN_TYPE.sm}>Loading...</TextShimmer>
+            <TextShimmer style={TURN_TYPE.sm}>{t('session.tool.loadingDots', 'Loading...')}</TextShimmer>
           </View>
         ) : (
           // Not in flight (settled, or its turn ended): nothing more will arrive.
-          <ToolEmptyState message="No output" />
+          <ToolEmptyState message={t('session.tool.noOutput', 'No output')} />
         )}
       </View>
     </BasicTool>

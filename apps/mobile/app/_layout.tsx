@@ -5,7 +5,7 @@ import '@/global.css';
 import { ROOBERT_FONTS } from '@/lib/utils/fonts';
 import { NAV_THEME, THEME } from '@/lib/utils/theme';
 // Initialises i18n synchronously (English, bundled) before the first render.
-import '@/lib/utils/i18n';
+import i18n from '@/lib/utils/i18n';
 import {
   AuthProvider,
   LanguageProvider,
@@ -305,7 +305,7 @@ export default function RootLayout() {
                 if (errorCode === 'otp_expired' || error === 'access_denied') {
                   const errorMessage = errorDescription
                     ? decodeURIComponent(errorDescription.replace(/\+/g, ' '))
-                    : 'This email link has expired. Please request a new one.';
+                    : i18n.t('auth.linkExpired', 'This email link has expired. Please request a new one.');
 
                   // Navigate to auth screen - user can try again there
                   log.log('⚠️ Link expired, redirecting to auth');

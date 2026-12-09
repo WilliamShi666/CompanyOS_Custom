@@ -46,6 +46,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type ListRenderItem } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -133,15 +134,15 @@ type SortOrder = 'asc' | 'desc';
 type ViewMode = 'list' | 'grid';
 
 /** The View options sheet's Sort rows, in the order the old sort button cycled them. */
-const SORT_OPTIONS: ReadonlyArray<{ by: SortBy; order: SortOrder; label: string }> = [
-  { by: 'name', order: 'asc', label: 'Name, A to Z' },
-  { by: 'name', order: 'desc', label: 'Name, Z to A' },
-  { by: 'type', order: 'asc', label: 'Type, A to Z' },
-  { by: 'type', order: 'desc', label: 'Type, Z to A' },
+const SORT_OPTIONS: ReadonlyArray<{ by: SortBy; order: SortOrder; key: string; label: string }> = [
+  { by: 'name', order: 'asc', key: 'filesNav.sortNameAsc', label: 'Name, A to Z' },
+  { by: 'name', order: 'desc', key: 'filesNav.sortNameDesc', label: 'Name, Z to A' },
+  { by: 'type', order: 'asc', key: 'filesNav.sortTypeAsc', label: 'Type, A to Z' },
+  { by: 'type', order: 'desc', key: 'filesNav.sortTypeDesc', label: 'Type, Z to A' },
 ];
-const VIEW_OPTIONS: ReadonlyArray<{ mode: ViewMode; label: string; icon: typeof ListIcon }> = [
-  { mode: 'grid', label: 'Grid', icon: SquaresFourIcon },
-  { mode: 'list', label: 'List', icon: ListIcon },
+const VIEW_OPTIONS: ReadonlyArray<{ mode: ViewMode; key: string; label: string; icon: typeof ListIcon }> = [
+  { mode: 'grid', key: 'filesNav.grid', label: 'Grid', icon: SquaresFourIcon },
+  { mode: 'list', key: 'filesNav.list', label: 'List', icon: ListIcon },
 ];
 /** Space between the View options sheet's groups (the settings screens' gap). */
 const OPTIONS_GROUP_GAP = 18;
@@ -231,6 +232,7 @@ function VersionSheet({
   isLoading: boolean;
   onSelect: (ref: string) => void;
 }) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const sorted = useMemo(() => orderVersions(branches, defaultBranch), [branches, defaultBranch]);
   return (
@@ -244,7 +246,7 @@ function VersionSheet({
         </View>
       ) : sorted.length === 0 ? (
         <Text variant="muted" className="px-2 py-6">
-          No versions yet
+          {t('review.page.noVersionsYet', 'No versions yet')}
         </Text>
       ) : (
         <SettingsGroup>
@@ -253,7 +255,13 @@ function VersionSheet({
               key={b.name}
               icon={GitBranchIcon}
               label={versionLabel(b.name, branches)}
-              value={b.name === defaultBranch ? 'Default' : b.committed_at ? relativeTime(b.committed_at) : undefined}
+              value={
+                b.name === defaultBranch
+                  ? t('filesNav.defaultBranch', 'Default')
+                  : b.committed_at
+                    ? relativeTime(b.committed_at, t)
+                    : undefined
+              }
               checked={b.name === value}
               right={null}
               onPress={() => {
@@ -284,6 +292,7 @@ function FileSheetBody({
   /** The file's text once it has loaded, else ''. */
   onCopyTextChange: (text: string) => void;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
@@ -314,11 +323,16 @@ function FileSheetBody({
       const result = await saveTextToDevice(content.data?.content ?? '', basename(file.name));
       if (result.status === 'saved') {
         haptics.success();
-        toast.success(`Saved to ${result.folder}`);
+        toast.success(
+          t('filesNav.savedToFolder', {
+            folder: result.folder,
+            defaultValue: 'Saved to {{folder}}',
+          }),
+        );
       }
     } catch (e: any) {
       haptics.warning();
-      toast.error(e?.message || 'Unable to download the file. Try again.');
+      toast.error(e?.message || t('filesNav.unableToDownloadFileRetry', 'Unable to download the file. Try again.'));
     } finally {
       setDownloading(false);
     }
@@ -333,9 +347,9 @@ function FileSheetBody({
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset, gap: 12 }}
           showsVerticalScrollIndicator={false}>
           <View className="gap-1 px-2">
-            <Text numberOfLines={3}>{view.commit.subject || '(no message)'}</Text>
+            <Text numberOfLines={3}>{view.commit.subject || t('filesNav.noMessage', '(no message)')}</Text>
             <Text variant="muted" numberOfLines={1}>
-              {view.commit.author_name || 'Unknown'} · {relativeTime(view.commit.committed_at || view.commit.authored_at)}
+              {view.commit.author_name || t('filesNav.unknownAuthor', 'Unknown')} · {relativeTime(view.commit.committed_at || view.commit.authored_at, t)}
             </Text>
           </View>
           <CommitDiff projectId={projectId} sha={view.commit.hash} path={file.path} isDark={isDark} />
@@ -348,7 +362,7 @@ function FileSheetBody({
     const commits = history.data?.commits ?? [];
     return (
       <Animated.View key="history" entering={returning ? POP_IN : PUSH_IN} style={{ flex: 1 }}>
-        <SheetTitleRow title="History" leading={<SheetBackButton onPress={() => goTo({ kind: 'preview' }, true)} />} />
+        <SheetTitleRow title={t('filesNav.historyTitle', 'History')} leading={<SheetBackButton onPress={() => goTo({ kind: 'preview' }, true)} />} />
         <SheetScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset }}
@@ -361,11 +375,11 @@ function FileSheetBody({
             </View>
           ) : history.isError ? (
             <Text variant="muted" className="px-2 py-6 text-center">
-              Unable to load the history
+              {t('filesNav.unableToLoadHistory', 'Unable to load history')}
             </Text>
           ) : commits.length === 0 ? (
             <Text variant="muted" className="px-2 py-6 text-center">
-              No checkpoints for this file yet
+              {t('filesNav.noCheckpointsYet', 'No checkpoints for this file yet')}
             </Text>
           ) : (
             <SettingsGroup>
@@ -373,8 +387,8 @@ function FileSheetBody({
                 <SettingsRow
                   key={c.hash}
                   icon={GitCommitIcon}
-                  label={c.subject || '(no message)'}
-                  value={relativeTime(c.committed_at || c.authored_at)}
+                  label={c.subject || t('filesNav.noMessage', '(no message)')}
+                  value={relativeTime(c.committed_at || c.authored_at, t)}
                   onPress={() => goTo({ kind: 'commit', commit: c }, false)}
                 />
               ))}
@@ -398,7 +412,7 @@ function FileSheetBody({
         ) : content.isError ? (
           <View className="flex-1 items-center justify-center gap-3 px-8" style={{ paddingBottom: contentInset }}>
             <Text variant="muted" className="text-center">
-              This file cannot be shown as text. Download it to view.
+              {t('filesNav.cannotShowAsText', 'This file cannot be shown as text. Download it to view.')}
             </Text>
           </View>
         ) : (
@@ -415,11 +429,11 @@ function FileSheetBody({
           onPress={() => void download()}
           disabled={downloading || content.isLoading}>
           <Icon as={DownloadSimpleIcon} size={18} className="text-foreground" />
-          <Text>{downloading ? 'Downloading…' : 'Download'}</Text>
+          <Text>{downloading ? t('filesNav.downloading', 'Downloading…') : t('filesNav.download', 'Download')}</Text>
         </Button>
         <Button variant="secondary" className="flex-1 rounded-full" onPress={() => goTo({ kind: 'history' }, false)}>
           <Icon as={ClockCounterClockwiseIcon} size={18} className="text-foreground" />
-          <Text>History</Text>
+          <Text>{t('filesNav.history', 'History')}</Text>
         </Button>
       </PinnedBar>
     </Animated.View>
@@ -427,12 +441,13 @@ function FileSheetBody({
 }
 
 function CommitDiff({ projectId, sha, path, isDark }: { projectId: string; sha: string; path: string; isDark: boolean }) {
+  const { t } = useTranslation();
   const diff = useProjectCommitDiff(projectId, sha, path);
   if (diff.isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
   if (diff.isError || !diff.data) {
     return (
       <Text variant="muted" className="px-2">
-        Unable to load this checkpoint's changes
+        {t('filesNav.unableToLoadCheckpointDiff', "Unable to load this checkpoint's changes")}
       </Text>
     );
   }
@@ -489,6 +504,7 @@ export function FilesNavPage({
   onBack,
   onOpenDrawer,
 }: FilesNavPageProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
@@ -633,9 +649,15 @@ export function FilesNavPage({
     ({ item }) => {
       const gap = item.first ? { marginTop: SECTION_GAP } : undefined;
       if (item.kind === 'title') {
+        const titleLabel =
+          item.key === 'title:folders'
+            ? t('filesNav.folders', item.label)
+            : item.key === 'title:files'
+              ? t('filesNav.files', item.label)
+              : item.label;
         return (
           <Text variant="muted" className="mb-2 px-4" style={gap}>
-            {item.label}
+            {titleLabel}
           </Text>
         );
       }
@@ -670,7 +692,7 @@ export function FilesNavPage({
         </View>
       );
     },
-    [onRowPress, searching],
+    [onRowPress, searching, t],
   );
 
   const chooseSort = (by: SortBy, order: SortOrder) => {
@@ -691,11 +713,16 @@ export function FilesNavPage({
       const result = await downloadAndSave(request, `${name}.zip`);
       if (result.status === 'saved') {
         haptics.success();
-        toast.success(`Saved to ${result.folder}`);
+        toast.success(
+          t('filesNav.savedToFolder', {
+            folder: result.folder,
+            defaultValue: 'Saved to {{folder}}',
+          }),
+        );
       }
     } catch (e: any) {
       haptics.warning();
-      toast.error(e?.message || 'Unable to download the folder. Try again.');
+      toast.error(e?.message || t('filesNav.unableToDownloadFolderRetry', 'Unable to download the folder. Try again.'));
     } finally {
       setDownloadingDir(false);
     }
@@ -710,13 +737,13 @@ export function FilesNavPage({
   const emptyLabel = listLoading
     ? null
     : listQuery.isError && !nextPageFailed
-      ? ((listQuery.error as Error)?.message ?? 'Unable to load the files')
+      ? ((listQuery.error as Error)?.message ?? t('filesNav.unableToLoad', 'Unable to load files'))
       : visible.length === 0 && !moreEntries
         ? query
-          ? noResultsLabel(query)
+          ? t('common.noResultsFor', { query: query.trim(), defaultValue: noResultsLabel(query) })
           : path
-            ? 'This folder is empty'
-            : 'No files in this version'
+            ? t('filesNav.thisFolderIsEmpty', 'This folder is empty')
+            : t('filesNav.noFilesInVersion', 'No files in this version')
         : null;
 
   const currentVersion = ref_ ? versionLabel(ref_, branchesQuery.data?.branches) : null;
@@ -731,7 +758,10 @@ export function FilesNavPage({
           haptics.tap();
           versionSheetRef.current?.present();
         }}
-        accessibilityLabel={`Version, ${currentVersion ?? 'none'}`}>
+        accessibilityLabel={t('filesNav.versionA11y', {
+          version: currentVersion ?? t('filesNav.none', 'none'),
+          defaultValue: 'Version, {{version}}',
+        })}>
         <Icon as={GitBranchIcon} size={16} className="text-foreground" />
         <Text numberOfLines={1}>{currentVersion ?? '…'}</Text>
       </Button>
@@ -742,7 +772,7 @@ export function FilesNavPage({
     <View className="flex-1 bg-background">
       {/* Inside a folder the title is the folder's name. */}
       <PageHeader
-        title={path ? basename(path) : page.label}
+        title={path ? basename(path) : t('pages.files', page.label)}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         rightActions={
@@ -751,27 +781,27 @@ export function FilesNavPage({
             // submenus with the active choice checked, then Download.
             <NativeMenuButton
               systemImage="slider.horizontal.3"
-              accessibilityLabel="View options"
+              accessibilityLabel={t('filesNav.viewOptions', 'View options')}
               items={[
                 {
                   type: 'submenu',
-                  title: 'Sort',
+                  title: t('filesNav.sort', 'Sort'),
                   systemImage: 'arrow.up.arrow.down',
                   disabled: sortDisabled,
                   items: SORT_OPTIONS.map((option) => ({
                     type: 'action' as const,
-                    title: option.label,
+                    title: t(option.key, option.label),
                     checked: option.by === sortBy && option.order === sortOrder,
                     onPress: () => chooseSort(option.by, option.order),
                   })),
                 },
                 {
                   type: 'submenu',
-                  title: 'View',
+                  title: t('filesNav.view', 'View'),
                   systemImage: viewMode === 'grid' ? 'square.grid.2x2' : 'list.bullet',
                   items: VIEW_OPTIONS.map((option) => ({
                     type: 'action' as const,
-                    title: option.label,
+                    title: t(option.key, option.label),
                     systemImage: option.mode === 'grid' ? 'square.grid.2x2' : 'list.bullet',
                     checked: viewMode === option.mode,
                     onPress: () => {
@@ -782,7 +812,11 @@ export function FilesNavPage({
                 },
                 {
                   type: 'action',
-                  title: downloadingDir ? 'Downloading…' : path ? 'Download this folder' : 'Download all files',
+                  title: downloadingDir
+                    ? t('filesNav.downloading', 'Downloading…')
+                    : path
+                      ? t('filesNav.downloadThisFolder', 'Download this folder')
+                      : t('filesNav.downloadAllFiles', 'Download all files'),
                   systemImage: 'arrow.down.circle',
                   disabled: downloadingDir || !ref_,
                   onPress: () => void downloadDir(),
@@ -798,8 +832,8 @@ export function FilesNavPage({
               haptics.tap();
               optionsSheetRef.current?.present();
             }}
-            accessibilityLabel="View options"
-            accessibilityHint="Sort, grid or list, and download"
+            accessibilityLabel={t('filesNav.viewOptions', 'View options')}
+            accessibilityHint={t('filesNav.viewOptionsHint', 'Sort, grid or list, and download')}
             hitSlop={{ top: 10, bottom: 10 }}>
             <Icon as={SlidersHorizontalIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
           </Button>
@@ -808,7 +842,7 @@ export function FilesNavPage({
       />
 
       <PageContent>
-        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search files" />}
+        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder={t('filesNav.searchFiles', 'Search files')} />}
 
         {/* Breadcrumb: chips on one 40pt line, never clipped. The current
             folder is the last chip; every earlier chip goes back to it. */}
@@ -824,7 +858,7 @@ export function FilesNavPage({
                 setPath('');
               }}
               className="flex-row items-center gap-1.5 rounded-full px-2 py-1.5 active:bg-accent">
-              <Text variant="muted">Files</Text>
+              <Text variant="muted">{t('pages.files', 'Files')}</Text>
             </Pressable>
             {segments.map((seg, i) => {
               const segPath = segments.slice(0, i + 1).join('/');
@@ -884,7 +918,7 @@ export function FilesNavPage({
                   </Text>
                   {listQuery.isError && !nextPageFailed ? (
                     <Button variant="secondary" size="lg" className="rounded-full" onPress={refresh}>
-                      <Text>Try again</Text>
+                      <Text>{t('review.fileDiff.tryAgain', 'Try again')}</Text>
                     </Button>
                   ) : null}
                 </View>
@@ -895,7 +929,7 @@ export function FilesNavPage({
                 <View className="items-center gap-2 pt-4">
                   {nextPageFailed && !dirQuery.isFetchingNextPage ? (
                     <Text variant="small" className="text-center leading-5" accessibilityRole="alert">
-                      Could not load more items. Try again.
+                      {t('filesNav.couldNotLoadMoreRetry', 'Could not load more items. Try again.')}
                     </Text>
                   ) : null}
                   <Button
@@ -907,16 +941,26 @@ export function FilesNavPage({
                       haptics.tap();
                       void dirQuery.fetchNextPage();
                     }}>
-                    <Text>{dirQuery.isFetchingNextPage ? 'Loading…' : 'Load more items'}</Text>
+                    <Text>
+                      {dirQuery.isFetchingNextPage
+                        ? t('common.loading', 'Loading...')
+                        : t('common.loadMoreItems', 'Load more items')}
+                    </Text>
                   </Button>
                   <Text variant="muted" className="text-center">
-                    {`Showing ${visible.length} items. Sorting applies once every item is loaded.`}
+                    {t('filesNav.showingItemsSortingNote', {
+                      count: visible.length,
+                      defaultValue: 'Showing {{count}} items. Sorting applies once every item is loaded.',
+                    })}
                   </Text>
                 </View>
               ) : !searching && dirCut && !listLoading && !emptyLabel ? (
                 <View className="items-center pt-4">
                   <Text variant="muted" className="text-center">
-                    {`Showing the first ${visible.length} items`}
+                    {t('filesNav.showingFirstItems', {
+                      count: visible.length,
+                      defaultValue: 'Showing the first {{count}} items',
+                    })}
                   </Text>
                 </View>
               ) : undefined
@@ -934,7 +978,7 @@ export function FilesNavPage({
             <BottomSearchBar
               value={search}
               onChangeText={setSearch}
-              placeholder="Search files"
+              placeholder={t('filesNav.searchFiles', 'Search files')}
               trailing={versionSwitcher}
               background={pageBackground}
             />
@@ -949,16 +993,16 @@ export function FilesNavPage({
       {/* View options: Sort · View · Download (the header's sliders button).
           Sort and View apply at once and keep the sheet open; Download
           closes it first, so the result toast is not under the sheet. */}
-      <KortixBottomSheetModal ref={optionsSheetRef} title="View options" enableDynamicSizing enablePanDownToClose>
+      <KortixBottomSheetModal ref={optionsSheetRef} title={t('filesNav.viewOptions', 'View options')} enableDynamicSizing enablePanDownToClose>
         {/* A sheet scroll view, not a plain View: gorhom's dynamic sizing
             needs its measured content height, and in landscape or at large
             text the seven rows outgrow the capped sheet, so they must scroll. */}
         <SheetScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(sheetBottomInset, 16) + 8, gap: OPTIONS_GROUP_GAP }}>
-          <SettingsGroup title="Sort">
+          <SettingsGroup title={t('filesNav.sort', 'Sort')}>
             {SORT_OPTIONS.map((option) => (
               <SettingsRow
                 key={`${option.by}-${option.order}`}
-                label={option.label}
+                label={t(option.key, option.label)}
                 checked={option.by === sortBy && option.order === sortOrder}
                 right={null}
                 disabled={sortDisabled}
@@ -968,15 +1012,15 @@ export function FilesNavPage({
           </SettingsGroup>
           {sortDisabled ? (
             <Text variant="muted" className="-mt-2 px-2">
-              Sorting applies once every item is loaded.
+              {t('filesNav.sortingAppliesNote', 'Sorting applies once every item is loaded.')}
             </Text>
           ) : null}
-          <SettingsGroup title="View">
+          <SettingsGroup title={t('filesNav.view', 'View')}>
             {VIEW_OPTIONS.map((option) => (
               <SettingsRow
                 key={option.mode}
                 icon={option.icon}
-                label={option.label}
+                label={t(option.key, option.label)}
                 checked={viewMode === option.mode}
                 right={null}
                 onPress={() => {
@@ -989,8 +1033,12 @@ export function FilesNavPage({
           <SettingsGroup>
             <SettingsRow
               icon={DownloadSimpleIcon}
-              label={path ? 'Download this folder' : 'Download all files'}
-              value={downloadingDir ? 'Downloading…' : undefined}
+              label={
+                path
+                  ? t('filesNav.downloadThisFolder', 'Download this folder')
+                  : t('filesNav.downloadAllFiles', 'Download all files')
+              }
+              value={downloadingDir ? t('filesNav.downloading', 'Downloading…') : undefined}
               disabled={downloadingDir || !ref_}
               right={null}
               onPress={() => {
@@ -1003,7 +1051,7 @@ export function FilesNavPage({
       </KortixBottomSheetModal>
 
       {/* Version picker */}
-      <KortixBottomSheetModal ref={versionSheetRef} title="Version" enableDynamicSizing maxDynamicContentSize={Math.floor(insets.top + 600)} enablePanDownToClose>
+      <KortixBottomSheetModal ref={versionSheetRef} title={t('filesNav.versionTitle', 'Version')} enableDynamicSizing maxDynamicContentSize={Math.floor(insets.top + 600)} enablePanDownToClose>
         <VersionSheet
           branches={branchesQuery.data?.branches ?? []}
           defaultBranch={defaultBranch}

@@ -11,6 +11,7 @@
  */
 import * as React from 'react';
 import type { LayoutChangeEvent } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -70,6 +71,7 @@ export function DictationWaveform({
   /** False while the recogniser is still starting: dots at 40%. */
   listening: boolean;
 }) {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
   // Before the first layout, a phone-width guess; onLayout sets the real fit.
   const [visible, setVisible] = React.useState(40);
@@ -87,7 +89,7 @@ export function DictationWaveform({
       style={[{ gap: BAR_GAP, height: MAX_HEIGHT }, restStyle]}
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={listening ? 'Listening' : 'Not listening'}
+      accessibilityLabel={listening ? t('composer.listening', 'Listening') : t('composer.notListening', 'Not listening')}
       accessibilityLiveRegion="polite"
       onLayout={onLayout}>
       {/* Only the bars that fit are drawn: the newest `visible` samples. */}

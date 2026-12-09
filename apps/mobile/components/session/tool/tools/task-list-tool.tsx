@@ -5,6 +5,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ListChecksIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
 import { webSpace } from '@/lib/session/user-message';
@@ -23,13 +24,14 @@ import { ToolScroll } from '../shared/surface';
 const NO_ARGS: string[] = [];
 
 export function TaskListTool({ call, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const output = partOutput(call);
   const isError = useMemo(() => isErrorOutput(output), [output]);
   return (
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={ListChecksIcon}
-      trigger={{ title: 'Tasks', subtitle: '', args: NO_ARGS }}
+      trigger={{ title: t('session.tool.tasks', { defaultValue: 'Tasks' }), subtitle: '', args: NO_ARGS }}
       defaultOpen={false}
       forceOpen={forceOpen}
     >

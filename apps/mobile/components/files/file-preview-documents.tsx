@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 import { View, Image, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -38,6 +39,7 @@ export function ImagePreview({
   onSourceError?: () => void;
   fileName: string;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [isLoading, setIsLoading] = useState(!(source && initialRatio));
@@ -51,7 +53,7 @@ export function ImagePreview({
   const imageSource = source ?? (blobUrl ? { uri: blobUrl } : undefined);
   if (!imageSource) {
     return (
-      <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading image..." />
+      <PreviewStatus className="flex-1 items-center justify-center p-8" title={t('files.loadingImage', 'Loading image...')} />
     );
   }
 
@@ -66,7 +68,7 @@ export function ImagePreview({
         <PreviewStatus
           className="items-center justify-center p-8"
           icon={<Icon as={AlertCircle} size={48} className="text-destructive mb-4" />}
-          title="Failed to load image"
+          title={t('files.failedToLoadImage', 'Failed to load image')}
         />
       ) : (
         <View className="items-center">
@@ -105,6 +107,7 @@ export function ImagePreview({
  * - Android: Uses pdf.js for rendering since Android WebView lacks native PDF support
  */
 export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: string }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [isLoading, setIsLoading] = useState(true);
@@ -154,7 +157,10 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
 
         if (isAndroid) {
           // Android: Generate HTML with pdf.js
-          const html = generatePdfJsHtml(base64Data, htmlIsDark);
+          const html = generatePdfJsHtml(base64Data, htmlIsDark, {
+            loading: t('files.loadingPdf', 'Loading PDF...'),
+            error: t('files.failedToLoadPdf', 'Failed to load PDF'),
+          });
           setPdfHtml(html);
           setIsLoading(false);
         } else {
@@ -189,11 +195,11 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
         FileSystem.deleteAsync(tempFile, { idempotent: true }).catch(() => {});
       }
     };
-  }, [blobUrl, fileName, isAndroid, htmlIsDark]);
+  }, [blobUrl, fileName, isAndroid, htmlIsDark, t]);
 
   if (!blobUrl) {
     return (
-      <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading PDF..." />
+      <PreviewStatus className="flex-1 items-center justify-center p-8" title={t('files.loadingPdf', 'Loading PDF...')} />
     );
   }
 
@@ -202,7 +208,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
       <PreviewStatus
         className="flex-1 items-center justify-center"
         style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
-        title="Preparing PDF..."
+        title={t('files.preparingPdf', 'Preparing PDF...')}
       />
     );
   }
@@ -212,8 +218,8 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
       <PreviewStatus
         className="flex-1 items-center justify-center p-8"
         icon={<Icon as={AlertCircle} size={48} className="text-destructive mb-4" />}
-        title="Failed to load PDF"
-        detail="Try downloading the file instead"
+        title={t('files.failedToLoadPdf', 'Failed to load PDF')}
+        detail={t('files.tryDownloadInstead', 'Try downloading the file instead')}
       />
     );
   }
@@ -232,7 +238,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
             <PreviewStatus
               className="absolute inset-0 items-center justify-center"
               style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
-              title="Rendering PDF..."
+              title={t('files.renderingPdf', 'Rendering PDF...')}
             />}
           onError={(e) => {
             log.error('WebView PDF error (Android):', e.nativeEvent);
@@ -255,7 +261,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
             <PreviewStatus
               className="absolute inset-0 items-center justify-center"
               style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
-              title="Rendering PDF..."
+              title={t('files.renderingPdf', 'Rendering PDF...')}
             />}
         onError={(e) => {
           log.error('WebView PDF error (iOS):', e.nativeEvent);
@@ -275,6 +281,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
  * Converts DOCX to HTML for rendering
  */
 export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: string }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [isLoading, setIsLoading] = useState(true);
@@ -300,7 +307,10 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
         }
 
         const base64Data = base64Match[1];
-        const html = generateDocxHtml(base64Data, isDark);
+        const html = generateDocxHtml(base64Data, isDark, {
+          loading: t('files.loadingDocument', 'Loading document...'),
+          error: t('files.failedToLoadDocument', 'Failed to load document'),
+        });
         setDocxHtml(html);
         setIsLoading(false);
       } catch (error) {
@@ -311,11 +321,11 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
     };
 
     processDocx();
-  }, [blobUrl, isDark]);
+  }, [blobUrl, isDark, t]);
 
   if (!blobUrl) {
     return (
-      <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading document..." />
+      <PreviewStatus className="flex-1 items-center justify-center p-8" title={t('files.loadingDocument', 'Loading document...')} />
     );
   }
 
@@ -324,7 +334,7 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
       <PreviewStatus
         className="flex-1 items-center justify-center"
         style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
-        title="Preparing document..."
+        title={t('files.preparingDocument', 'Preparing document...')}
       />
     );
   }
@@ -334,8 +344,8 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
       <PreviewStatus
         className="flex-1 items-center justify-center p-8"
         icon={<Icon as={AlertCircle} size={48} className="text-destructive mb-4" />}
-        title="Failed to load document"
-        detail="Try downloading the file instead"
+        title={t('files.failedToLoadDocument', 'Failed to load document')}
+        detail={t('files.tryDownloadInstead', 'Try downloading the file instead')}
       />
     );
   }
@@ -351,7 +361,7 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
           <PreviewStatus
             className="absolute inset-0 items-center justify-center"
             style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
-            title="Rendering document..."
+            title={t('files.renderingDocument', 'Rendering document...')}
           />}
         onError={(e) => {
           log.error('[DocxPreview] WebView error:', e.nativeEvent);

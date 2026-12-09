@@ -215,7 +215,7 @@ import {
 import { SandboxHealthPill } from './SandboxHealthPill';
 import { LiveUpdatesPausedPill } from './LiveUpdatesPausedPill';
 import { useLiveUpdates } from '@/hooks/useLiveUpdates';
-import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
+import { OLDER_HOLD_POSITION_MS, OLDER_PAGE_SIZE, olderHistoryControl } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
 import { SessionTurn } from './SessionTurn';
 import { useAgentRunLayout } from '@/lib/session/agent-runs';
@@ -703,7 +703,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     delivery: SessionPromptDelivery = 'steer',
   ) => {
     if (!projectId || !projectSessionId) {
-      toast.error('No session to queue a prompt');
+      toast.error(t('session.page.noSessionToQueue', 'No session to queue a prompt'));
       throw new Error('No project session to queue a prompt');
     }
     const nowMs = Date.now();
@@ -726,10 +726,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       void refreshQueue();
     } catch (error) {
       log.error('[SessionPage] Could not queue prompt:', error);
-      toast.error('Could not queue the message. Try again.');
+      toast.error(t('session.page.queueFailed', 'Could not queue the message. Try again.'));
       throw error;
     }
-  }, [projectId, projectSessionId, sessionId, refreshQueue, toast]);
+  }, [projectId, projectSessionId, sessionId, refreshQueue, toast, t]);
 
   // The draft a question set aside, with the thread it belongs to: an in-place
   // thread swap must not hand it to another thread's composer.
@@ -879,7 +879,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             setLocalSessionStatus(sessionId, { type: 'idle' });
             removeOptimisticMessage(sessionId, messageId);
             setSubThreadReadOnly(true);
-            toast.error(extractSendErrorMessage(err) || 'This sub-agent takes no messages.');
+            toast.error(
+              extractSendErrorMessage(err) ||
+                t('session.page.subAgentNoMessages', 'This sub-agent takes no messages.'),
+            );
             return;
           }
           markFailed();
@@ -997,9 +1000,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       await retryQueued(promptId);
     } catch (error) {
       log.error('[SessionPage] Could not prioritize prompt:', error);
-      toast.error('Could not send this message now. Try again.');
+      toast.error(t('session.page.sendNowFailed', 'Could not send this message now. Try again.'));
     }
-  }, [projectId, projectSessionId, retryQueued, toast]);
+  }, [projectId, projectSessionId, retryQueued, toast, t]);
 
   // Agent/model/variant config — web's inputs, `@kortix/sdk`'s rules.
   // Agents: the project's own, from the Kortix project config (`threadAgents`,
@@ -1189,7 +1192,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         // The editor stays open with the draft, so Send can be tried again.
         log.error('[SessionPage] Rewind failed:', err?.message || err);
         // A runtime without rewind answers in its own words.
-        toast.error(unsupportedFeatureMessage(err) ?? "Couldn't edit the message. Try again.");
+        toast.error(unsupportedFeatureMessage(err) ?? t('session.page.editFailed', "Couldn't edit the message. Try again."));
         editPendingRef.current = false;
         setEditPending(false);
         return;
@@ -2001,10 +2004,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         await answerPermission(requestId, reply);
       } catch (err: any) {
         log.error('[SessionPage] Permission reply failed:', err?.message || err);
-        toast.error("Couldn't send the permission reply. Try again.");
+        toast.error(t('session.page.permissionReplyFailed', "Couldn't send the permission reply. Try again."));
       }
     },
-    [runtimeReady, toast],
+    [runtimeReady, toast, t],
   );
 
   // Inline-code file paths in the transcript open the file viewer.
@@ -2191,9 +2194,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const removed = await removeQueued(promptId);
       // Its bubble waited with it: nothing will echo it now.
       for (const id of removed.removed_message_ids ?? [removed.message_id]) removeOptimisticMessage(sessionId, id);
-      toast.info('Removed from queue', {
+      toast.info(t('session.page.removedFromQueue', 'Removed from queue'), {
         action: {
-          label: 'Undo',
+          label: t('session.page.undo', 'Undo'),
           kind: 'undo',
           onPress: () => void createSessionPrompt(projectId, projectSessionId, {
             clientMessageId: removed.client_message_id,
@@ -2202,14 +2205,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             ...(removed.placement ? { placement: removed.placement } : {}),
             ...(removed.overrides ? { overrides: removed.overrides } : {}),
             remintOnDelivery: true,
-          }).then(refreshQueue).catch(() => toast.error('Could not restore message. Try again.')),
+          })
+            .then(refreshQueue)
+            .catch(() => toast.error(t('session.page.restoreQueueFailed', 'Could not restore message. Try again.'))),
         },
       });
     } catch (error) {
       log.error('[SessionPage] Could not remove prompt:', error);
-      toast.error('Could not remove message. Try again.');
+      toast.error(t('session.page.removeQueueFailed', 'Could not remove message. Try again.'));
     }
-  }, [projectId, projectSessionId, sessionId, removeQueued, refreshQueue, toast]);
+  }, [projectId, projectSessionId, sessionId, removeQueued, refreshQueue, toast, t]);
   // The oldest pending permission, pinned above the composer (COR-137 Task 7)
   // — above the queue panel in the same top slot, so it is never missed
   // off-screen while a tool call waits on it.
@@ -2266,7 +2271,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     void loadOlderRef.current()
       .catch((error: unknown) => {
         log.warn('[SessionPage] Loading older messages failed:', error instanceof Error ? error.message : error);
-        toast.error('Could not load earlier messages');
+        toast.error(t('session.page.loadEarlierFailed', 'Could not load earlier messages'));
       })
       .finally(() => {
         // The native position fix scrolls the list: not the reader's scroll.
@@ -2276,7 +2281,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           setHoldPosition(false);
         }, OLDER_HOLD_POSITION_MS);
       });
-  }, [markOwnScroll, toast]);
+  }, [markOwnScroll, toast, t]);
   const olderControl = olderHistoryControl({ hasOlder, isLoadingOlder, turnCount: turns.length });
   const olderHistoryHeader = useMemo(
     () =>
@@ -2288,14 +2293,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             className="rounded-full"
             disabled={olderControl.disabled}
             onPress={handleLoadOlder}>
-            <Text>{olderControl.label}</Text>
+            <Text>
+              {isLoadingOlder
+                ? t('session.page.loadingEarlier', 'Loading earlier messages…')
+                : t('session.page.showEarlier', {
+                    count: OLDER_PAGE_SIZE,
+                    defaultValue: 'Show {{count}} earlier messages',
+                  })}
+            </Text>
           </Button>
         </View>
       ) : null,
-    [olderControl?.label, olderControl?.disabled, handleLoadOlder],
+    [olderControl?.disabled, isLoadingOlder, handleLoadOlder, t],
   );
 
-  const title = sessionTitle ?? (session?.title || 'New Session');
+  const title = sessionTitle ?? (session?.title || t('session.page.newSessionTitle', 'New Session'));
 
   // ── Sub-agent relationship (COR-162) ────────────────────────────────────
   // The same relation as the session list (`metadata.spawned_by_session`,
@@ -2550,9 +2562,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             disabled={subThreadReadOnly}
             placeholder={
               subThreadReadOnly
-                ? 'This sub-agent takes no messages'
+                ? t('session.page.subAgentPlaceholder', 'This sub-agent takes no messages')
                 : hasQuestion
-                  ? 'Have a question? Ask for clarification'
+                  ? t('session.page.questionPlaceholder', 'Have a question? Ask for clarification')
                   : undefined
             }
             onEnqueue={hasQuestion ? undefined : handleEnqueue}
@@ -2649,6 +2661,7 @@ const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
  * scrolling under it.
  */
 function ScrollToBottomButton({ visible, onPress }: { visible: boolean; onPress: () => void }) {
+  const { t } = useTranslation();
   const progress = useSharedValue(visible ? 1 : 0);
 
   useEffect(() => {
@@ -2678,7 +2691,7 @@ function ScrollToBottomButton({ visible, onPress }: { visible: boolean; onPress:
           variant={LIQUID_GLASS_AVAILABLE ? 'ghost' : 'secondary'}
           size="icon"
           className={LIQUID_GLASS_AVAILABLE ? 'rounded-full' : 'rounded-full border border-border'}
-          accessibilityLabel="Scroll to bottom"
+          accessibilityLabel={t('session.page.scrollToBottomA11y', 'Scroll to bottom')}
           onPress={onPress}
         >
           <Icon as={CaretDownIcon} size={20} className="text-foreground" />
@@ -2694,17 +2707,22 @@ function ScrollToBottomButton({ visible, onPress }: { visible: boolean; onPress:
  * or never answered.
  */
 function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'slow' | 'error'; onRetry: () => void }) {
+  const { t } = useTranslation();
   return (
     <View pointerEvents="box-none" style={TRANSCRIPT_PLACEHOLDER}>
       {state === 'loading' ? (
-        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading messages">
+        <View accessible accessibilityRole="progressbar" accessibilityLabel={t('session.page.loadingMessages', 'Loading messages')}>
           <KortixLoader />
         </View>
       ) : (
         <View className="items-center gap-3">
-          <Text variant="muted">{state === 'error' ? "Couldn't load messages" : 'Still loading messages'}</Text>
+          <Text variant="muted">
+            {state === 'error'
+              ? t('session.page.couldNotLoadMessages', "Couldn't load messages")
+              : t('session.page.stillLoadingMessages', 'Still loading messages')}
+          </Text>
           <Button variant="secondary" size="sm" onPress={onRetry}>
-            <Text>Try again</Text>
+            <Text>{t('session.drawer.tryAgain', 'Try again')}</Text>
           </Button>
         </View>
       )}

@@ -8,6 +8,7 @@
 
 import type { KortixToolCard } from '@kortix/sdk';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { openExternalLink } from '@/lib/utils/open-link';
@@ -18,6 +19,7 @@ export function hasPlatformCardBody(card: KortixToolCard): boolean {
 }
 
 export function PlatformCardBody({ card }: { card: KortixToolCard }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const external = card.links.filter((link) => link.external);
   const line = (key: string, main: string, rest: string) => (
@@ -30,12 +32,26 @@ export function PlatformCardBody({ card }: { card: KortixToolCard }) {
     <View style={{ rowGap: TURN_SPACE.gap1_5, marginTop: TURN_SPACE.gap1_5 }}>
       {card.rows.map((row, index) => line(`row-${index}`, row.title, [row.detail, row.badge].filter(Boolean).join(' · ')))}
       {card.changes.map((change, index) =>
-        line(`change-${index}`, change.field, change.before === null ? `${change.after} (new)` : change.after === null ? `${change.before} (removed)` : `${change.before} → ${change.after}`),
+        line(
+          `change-${index}`,
+          change.field,
+          change.before === null
+            ? t('session.tool.changeNew', { defaultValue: '{{value}} (new)', value: change.after })
+            : change.after === null
+              ? t('session.tool.changeRemoved', { defaultValue: '{{value}} (removed)', value: change.before })
+              : `${change.before} → ${change.after}`,
+        ),
       )}
       {external.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: TURN_SPACE.gap1_5 }}>
           {external.map((link) => (
-            <Button key={link.href} variant="secondary" size="sm" onPress={() => openExternalLink(link.href)} accessibilityHint="Opens in the browser">
+            <Button
+              key={link.href}
+              variant="secondary"
+              size="sm"
+              onPress={() => openExternalLink(link.href)}
+              accessibilityHint={t('session.tool.opensInBrowser', 'Opens in the browser')}
+            >
               <Text>{link.label}</Text>
             </Button>
           ))}

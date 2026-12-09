@@ -22,6 +22,7 @@
  * per-run autonomy setting, so it lives beside Thinking, not in the `+` sheet.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
@@ -57,10 +58,6 @@ import {
 const DEFAULT_LEVEL = '__default__';
 
 /** Agent left, Model right — the switcher's order (Account, Projects). */
-const TABS: FloatingTabItem[] = [
-  { key: 'agent', label: 'Agent', icon: <Icon as={RobotIcon} size={20} className="text-foreground" /> },
-  { key: 'model', label: 'Model', icon: <Icon as={CubeIcon} size={20} className="text-foreground" /> },
-];
 const AGENT_TAB = 0;
 const MODEL_TAB = 1;
 
@@ -105,6 +102,7 @@ interface ModelPickerSheetProps {
 /** Memoized: the composer around it re-renders on every keystroke and passes stable props. */
 export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPickerSheetProps>(
   ({ options, activeKey, onSelect, thinking, onConnect, agent, autoContinue }, ref) => {
+    const { t } = useTranslation();
     const pickerRef = React.useRef<SheetRef>(null);
     const [tab, setTab] = React.useState(MODEL_TAB);
 
@@ -124,31 +122,43 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
       close: () => pickerRef.current?.close(),
     }));
 
+    const tabItems = React.useMemo<FloatingTabItem[]>(
+      () => [
+        { key: 'agent', label: t('common.agent', 'Agent'), icon: <Icon as={RobotIcon} size={20} className="text-foreground" /> },
+        { key: 'model', label: t('common.model', 'Model'), icon: <Icon as={CubeIcon} size={20} className="text-foreground" /> },
+      ],
+      [t],
+    );
+
     const tabs = React.useMemo(
-      () => (hasAgentTab ? { items: TABS, activeIndex: tab, onSelect: setTab } : undefined),
-      [hasAgentTab, tab],
+      () => (hasAgentTab ? { items: tabItems, activeIndex: tab, onSelect: setTab } : undefined),
+      [hasAgentTab, tabItems, tab],
     );
 
     const onAgent = onAgentTab && !!agent;
     const pickerProps = onAgent
       ? {
-          title: 'Agent',
+          title: t('common.agent', 'Agent'),
           options: agentOptions,
           activeKey: agent?.activeName,
-          searchLabel: 'Search agents',
-          emptyLabel: 'No matching agents',
+          searchLabel: t('session.modelPicker.searchAgents', 'Search agents'),
+          emptyLabel: t('session.modelPicker.noMatchingAgents', 'No matching agents'),
           // Web's copy (model-selector.tsx, the truly-empty state) is the
           // Model tab's alone.
           empty: undefined as { title: string; actionLabel: string; onAction: () => void } | undefined,
         }
       : {
-          title: 'Model',
+          title: t('common.model', 'Model'),
           options,
           activeKey,
-          searchLabel: 'Search models',
-          emptyLabel: 'No matching models',
+          searchLabel: t('session.modelPicker.searchModels', 'Search models'),
+          emptyLabel: t('session.modelPicker.noMatchingModels', 'No matching models'),
           empty: onConnect
-            ? { title: 'No models available', actionLabel: 'Connect provider', onAction: onConnect }
+            ? {
+                title: t('session.modelPicker.noModelsAvailable', 'No models available'),
+                actionLabel: t('session.modelPicker.connectProvider', 'Connect provider'),
+                onAction: onConnect,
+              }
             : undefined,
         };
 
@@ -181,7 +191,7 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
                 pickerRef.current?.close();
                 agent.onCreate?.();
               }}
-              accessibilityLabel="New agent"
+              accessibilityLabel={t('session.modelPicker.newAgent', 'New agent')}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Icon as={PlusIcon} size={20} className="text-foreground" />
             </Button>
@@ -194,7 +204,7 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
               <SettingsGroup>
                 <SettingsRow
                   icon={InfinityIcon}
-                  label="AutoContinue"
+                  label={t('session.modelPicker.autoContinue', 'AutoContinue')}
                   value={autoContinue.value}
                   onPress={autoContinue.onPress}
                 />
@@ -288,6 +298,7 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
   }, [travel, count, reducedMotion, offset, dragStart, hoverIndex, hover, commit]);
 
   // `bg-secondary`, or the glass fill on the iOS 26 sheet (no grey patch on the glass).
+  const { t } = useTranslation();
   const trackFill = useControlFill();
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
   // Full-width fill, slid left so its right edge ends at the thumb's right edge.
@@ -306,7 +317,7 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
   return (
     <View>
       <View className="mb-2 flex-row items-baseline justify-between px-2">
-        <Text variant="muted">Thinking</Text>
+        <Text variant="muted">{t('session.modelPicker.thinking', 'Thinking')}</Text>
         <Text variant="small">{variantDisplayName(stops[liveIndex] ?? null)}</Text>
       </View>
       <GestureDetector gesture={gesture}>
@@ -316,7 +327,7 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
           style={{ height: TRACK_HEIGHT }}
           accessible
           accessibilityRole="adjustable"
-          accessibilityLabel="Thinking"
+          accessibilityLabel={t('session.modelPicker.thinking', 'Thinking')}
           accessibilityValue={{ text: variantDisplayName(selected) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}>

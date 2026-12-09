@@ -12,6 +12,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -33,6 +34,7 @@ import { FONT_MEDIUM, TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from '..
 import type { ToolProps } from '../shared/types';
 
 function VideoPosterCard({ path, url }: { path: string | null; url: string | null }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openFile, openExternal } = useToolNavigation();
   const target = path || url || '';
@@ -70,14 +72,15 @@ function VideoPosterCard({ path, url }: { path: string | null; url: string | nul
           {target}
         </Text>
       </View>
-      <Button variant="secondary" size="sm" disabled={!enabled} onPress={open} accessibilityLabel={`Open ${name}`}>
-        <Text>Open</Text>
+      <Button variant="secondary" size="sm" disabled={!enabled} onPress={open} accessibilityLabel={t('session.tool.openNamed', { name, defaultValue: `Open ${name}` })}>
+        <Text>{t('session.tool.open', { defaultValue: 'Open' })}</Text>
       </Button>
     </View>
   );
 }
 
 export function VideoGenTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const input = partInput(call);
   const output = partOutput(call);
   const prompt = typeof input.prompt === 'string' ? input.prompt : undefined;
@@ -89,7 +92,7 @@ export function VideoGenTool({ call, defaultOpen, forceOpen, locked }: ToolProps
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={CpuIcon}
-      trigger={{ title: 'Video', subtitle: prompt?.slice(0, 60) }}
+      trigger={{ title: t('session.tool.video', { defaultValue: 'Video' }), subtitle: prompt?.slice(0, 60) }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       locked={locked}

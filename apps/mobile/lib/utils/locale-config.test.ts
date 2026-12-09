@@ -11,8 +11,7 @@ describe('mobile locale config', () => {
     expect(SUPPORTED_LOCALES).toEqual(['en', 'de', 'it', 'zh', 'ja', 'pt', 'fr', 'es']);
   });
 
-  test('language picker stays hidden until the core screens are translated', () => {
-    // Flip only after projects, session, composer and drawer use locales/*.json.
-    expect(LANGUAGE_PICKER_ENABLED).toBe(false);
+  test('language picker is enabled once core screens use locales/*.json', () => {
+    expect(LANGUAGE_PICKER_ENABLED).toBe(true);
   });
 });

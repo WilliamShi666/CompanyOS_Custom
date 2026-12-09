@@ -7,6 +7,7 @@
  * Web's file also declares two unused sub-agent helpers; they are not ported.
  */
 
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { PlugIcon } from '@/lib/icons';
@@ -30,6 +31,7 @@ const REMOVED_CONNECTOR_TOOL_NAMES = [
 ] as const;
 
 export function RemovedConnectorTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const output = partOutput(call);
 
@@ -40,14 +42,14 @@ export function RemovedConnectorTool({ call, defaultOpen, forceOpen, locked }: T
       trigger={
         <>
           <Text numberOfLines={1} style={[TURN_TYPE.xs, { flexShrink: 0, fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
-            Legacy Connector Tool
+            {t('session.tool.legacyConnector', { defaultValue: 'Legacy Connector Tool' })}
           </Text>
           <Text
             variant="muted"
             numberOfLines={1}
             style={[TURN_TYPE.xs, { marginLeft: 'auto', flexShrink: 0, fontFamily: FONT_MEDIUM, color: palette.muted60 }]}
           >
-            removed
+            {t('session.tool.removed', { defaultValue: 'removed' })}
           </Text>
         </>
       }
@@ -58,7 +60,9 @@ export function RemovedConnectorTool({ call, defaultOpen, forceOpen, locked }: T
       <View>
         <ToolResultCard bodyStyle={{ paddingHorizontal: webSpace(2), paddingVertical: webSpace(1.5) }}>
           <Text variant="muted" style={[TURN_TYPE.xsRelaxed, { color: palette.mutedForeground }]}>
-            This legacy connector tool surface has been removed while connectors are rebuilt.
+            {t('session.tool.legacyConnectorNotice', {
+              defaultValue: 'This legacy connector tool surface has been removed while connectors are rebuilt.',
+            })}
           </Text>
         </ToolResultCard>
         {output ? (

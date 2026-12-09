@@ -45,14 +45,50 @@ export function slugify(name: string): string {
   return s || 'trigger';
 }
 
-export function describeCron(cron: string | null): string {
-  if (!cron) return 'Custom schedule';
+export type ScheduleTranslateFn = (key: string, options?: any) => string;
+
+function tr(t: ScheduleTranslateFn | undefined, key: string, defaultValue: string, vars?: Record<string, unknown>): string {
+  if (!t) {
+    if (!vars) return defaultValue;
+    return defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  }
+  return vars ? t(key, { defaultValue, ...vars }) : t(key, defaultValue);
+}
+
+const CRON_PRESET_KEY: Record<string, string> = {
+  '0 */5 * * * *': 'schedules.presets.every5m',
+  '0 */15 * * * *': 'schedules.presets.every15m',
+  '0 0 * * * *': 'schedules.presets.hourly',
+  '0 0 9 * * *': 'schedules.presets.daily9',
+  '0 0 9 * * 1-5': 'schedules.presets.weekdays9',
+  '0 0 9 * * 1': 'schedules.presets.mondays9',
+};
+
+const CRON_AT_KEY: Record<string, string> = {
+  '0 0 9 * * *': 'schedules.presets.dailyAt',
+  '0 0 9 * * 1-5': 'schedules.presets.weekdaysAt',
+  '0 0 9 * * 1': 'schedules.presets.mondaysAt',
+};
+
+export function cronPresetLabel(cron: string, fallback: string, t?: ScheduleTranslateFn): string {
+  const key = CRON_PRESET_KEY[cron];
+  return key ? tr(t, key, fallback) : fallback;
+}
+
+export function describeCron(cron: string | null, t?: ScheduleTranslateFn): string {
+  if (!cron) return tr(t, 'schedules.customSchedule', 'Custom schedule');
   const preset = CRON_PRESETS.find((p) => p.cron === cron);
-  if (preset) return preset.label;
+  if (preset) return cronPresetLabel(preset.cron, preset.label, t);
   // A daily or weekly preset at another time of day: "Daily at 14:30".
   const time = cronTimeOfDay(cron);
   const sameDays = time ? CRON_PRESETS.find((p) => cronTimeOfDay(p.cron) && sameCronDays(p.cron, cron)) : undefined;
-  return sameDays && time ? `${sameDays.label.replace(/ at \d{1,2}:\d{2}$/, '')} at ${formatTimeOfDay(time)}` : cron;
+  if (sameDays && time) {
+    const formatted = formatTimeOfDay(time);
+    const key = CRON_AT_KEY[sameDays.cron];
+    const fallback = `${sameDays.label.replace(/ at \d{1,2}:\d{2}$/, '')} at ${formatted}`;
+    return key ? tr(t, key, fallback, { time: formatted }) : fallback;
+  }
+  return cron;
 }
 
 export interface TimeOfDay {
@@ -88,33 +124,34 @@ export function formatTimeOfDay({ hour, minute }: TimeOfDay): string {
   return `${hour}:${String(minute).padStart(2, '0')}`;
 }
 
-export function describeRunAt(runAt: string | null): string {
-  if (!runAt) return 'One-off';
+export function describeRunAt(runAt: string | null, t?: ScheduleTranslateFn): string {
+  if (!runAt) return tr(t, 'schedules.oneOff', 'One-off');
   const d = new Date(runAt);
-  if (Number.isNaN(d.getTime())) return 'One-off';
-  return `Once · ${d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+  if (Number.isNaN(d.getTime())) return tr(t, 'schedules.oneOff', 'One-off');
+  const date = d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return tr(t, 'schedules.onceAt', 'Once · {{date}}', { date });
 }
 
-function humanize(ms: number): string {
+function humanize(ms: number, t?: ScheduleTranslateFn): string {
   const s = Math.round(ms / 1000);
-  if (s < 60) return `${Math.max(1, s)}s`;
+  if (s < 60) return tr(t, 'common.units.seconds', '{{count}}s', { count: Math.max(1, s) });
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return tr(t, 'common.units.minutes', '{{count}}m', { count: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h}h`;
+  if (h < 24) return tr(t, 'common.units.hours', '{{count}}h', { count: h });
   const d = Math.round(h / 24);
-  return `${d}d`;
+  return tr(t, 'common.units.days', '{{count}}d', { count: d });
 }
 
 /** "2h ago" / "in 3h" / "Never". */
-export function relativeTime(iso: string | null): string {
-  if (!iso) return 'Never';
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return 'Never';
-  const diff = Date.now() - t;
-  if (diff < 0) return `in ${humanize(-diff)}`;
-  if (diff < 60_000) return 'just now';
-  return `${humanize(diff)} ago`;
+export function relativeTime(iso: string | null, t?: ScheduleTranslateFn): string {
+  if (!iso) return tr(t, 'common.never', 'Never');
+  const tMs = new Date(iso).getTime();
+  if (Number.isNaN(tMs)) return tr(t, 'common.never', 'Never');
+  const diff = Date.now() - tMs;
+  if (diff < 0) return tr(t, 'common.time.in', 'in {{time}}', { time: humanize(-diff, t) });
+  if (diff < 60_000) return tr(t, 'common.justNow', 'just now');
+  return tr(t, 'common.time.ago', '{{time}} ago', { time: humanize(diff, t) });
 }
 
 export interface RunAtPreset {
@@ -129,6 +166,18 @@ export const RUN_AT_PRESETS: RunAtPreset[] = [
   { label: 'In 12 hours', offset: 12 * 60 * 60 * 1000 },
   { label: 'In 24 hours', offset: 24 * 60 * 60 * 1000 },
 ];
+
+const RUN_AT_PRESET_KEY: Record<number, string> = {
+  [60 * 60 * 1000]: 'schedules.presets.in1h',
+  [3 * 60 * 60 * 1000]: 'schedules.presets.in3h',
+  [12 * 60 * 60 * 1000]: 'schedules.presets.in12h',
+  [24 * 60 * 60 * 1000]: 'schedules.presets.in24h',
+};
+
+export function runAtPresetLabel(offset: number, fallback: string, t?: ScheduleTranslateFn): string {
+  const key = RUN_AT_PRESET_KEY[offset];
+  return key ? tr(t, key, fallback) : fallback;
+}
 
 /** The one-off picker's first value: an hour from now, rounded up to 5 minutes. */
 export function defaultRunAt(now: number): Date {

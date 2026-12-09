@@ -30235,5 +30235,457 @@
       "noLongerAvailable": "Este compartilhamento não está mais disponível",
       "unavailable": "Share link unavailable"
     }
+  },
+  "publicNav": {
+    "aria": {
+      "home": "Página inicial da Kortix",
+      "footer": "Rodapé"
+    },
+    "menu": {
+      "product": "Produto",
+      "theCompanyOs": "O CompanyOS",
+      "multiplayerAi": "IA multijogador",
+      "companyAsCode": "Empresa como código",
+      "sovereignAndOpen": "Soberano e aberto",
+      "outcomes247": "Resultados 24/7",
+      "buildingBlocks": "Blocos de construção",
+      "agents": "Agentes",
+      "skills": "Skills",
+      "apps": "Aplicativos",
+      "drive": "Drive",
+      "connectors": "Conectores",
+      "automations": "Automações",
+      "computers": "Computadores",
+      "models": "Modelos",
+      "useItFrom": "Use a partir de",
+      "desktop": "Desktop",
+      "mobile": "Celular",
+      "slack": "Slack",
+      "microsoftTeams": "Microsoft Teams",
+      "runIt": "Execute",
+      "security": "Segurança",
+      "selfHosted": "Auto-hospedado",
+      "enterprise": "Corporativo",
+      "compliance": "Conformidade",
+      "resources": "Recursos",
+      "learn": "Aprender",
+      "guide": "Guia",
+      "useCases": "Casos de uso",
+      "caseStudies": "Estudos de caso",
+      "blog": "Blog",
+      "changelog": "Registro de alterações",
+      "getKortix": "Obter o Kortix",
+      "download": "Baixar",
+      "company": "Empresa",
+      "about": "Sobre",
+      "careers": "Carreiras",
+      "contact": "Contato",
+      "legal": "Legal"
+    },
+    "footer": {
+      "developers": "Desenvolvedores",
+      "cli": "CLI",
+      "services": "Serviços",
+      "pricing": "Preços",
+      "useCasesTitle": "Casos de uso",
+      "brand": "Marca",
+      "connect": "Conectar",
+      "x": "X",
+      "linkedIn": "LinkedIn",
+      "discord": "Discord",
+      "status": "Status",
+      "terms": "Termos",
+      "privacy": "Privacidade"
+    },
+    "openSourceCard": {
+      "title": "Kortix é código aberto",
+      "cta": "Ver no GitHub"
+    }
+  },
+  "homeLanding": {
+    "cta": {
+      "title": "Tenha a IA da sua empresa.",
+      "subtitle": "Comece hoje, na nossa nuvem ou na sua.",
+      "trust": "Código aberto · SOC 2 Type I · SAML SSO e SCIM · Qualquer modelo, suas chaves"
+    },
+    "hero": {
+      "title": "O CompanyOS",
+      "subtitle": "O sistema operacional para a empresa nativa em IA. Conecte todas as fontes de dados, orquestre agentes e mantenha suas skills, memória e conectores em um repositório Git seu. Código aberto, qualquer modelo, na nossa nuvem ou na sua.",
+      "talkToSales": "Falar com vendas",
+      "startForFree": "Começar grátis",
+      "bandCaption": "Um espaço de trabalho e centro de comando para pessoas. Por baixo, um framework backend para agentes.",
+      "bandCaptionMuted": "O mesmo espaço de trabalho, como arquivos em um repositório Git seu."
+    },
+    "agentSetup": {
+      "cta": "Configurar com seu agente de código",
+      "modalTitle": "Configurar com seu agente de código",
+      "modalDescription": "Seu agente de código configura um espaço de trabalho Kortix para seu projeto, com você.",
+      "step1": "Abra <claude></claude> ou <codex></codex> na pasta do seu projeto, no seu computador.",
+      "step2": "Cole o prompt. Seu agente lê o guia, analisa o projeto e faz suas perguntas em uma única mensagem.",
+      "step3": "Aprove cada login no navegador quando solicitado. Ele aguarda por você e nunca faz login no seu lugar.",
+      "guideLabel": "O guia que seu agente segue:",
+      "copyPrompt": "Copiar prompt",
+      "promptCopied": "Prompt copiado"
+    },
+    "walkthrough": {
+      "stepsAriaLabel": "Etapas de {mode}",
+      "play": "Reproduzir",
+      "pause": "Pausar"
+    },
+    "sessionChat": {
+      "draft0": "Encontre os negócios do HubSpot que ficaram parados esta semana e redija um acompanhamento para cada responsável.",
+      "draft2": "Faça isso todos os dias úteis às 08:00.",
+      "loadedSkill": "Skill carregada",
+      "read": "Lido",
+      "searched": "Pesquisado",
+      "searching": "Pesquisando",
+      "followUpTemplates": "modelos de acompanhamento",
+      "results3": "3 resultados",
+      "searchedDeals": "Negócios pesquisados",
+      "deals7": "7 negócios",
+      "createdTasks": "Tarefas criadas",
+      "tasks7": "7 tarefas",
+      "createdTrigger": "Gatilho criado",
+      "creatingTrigger": "Criando gatilho",
+      "deals4": "4 negócios",
+      "tasks4": "4 tarefas",
+      "updatedDeals": "Negócios atualizados",
+      "deals2": "2 negócios",
+      "stepSingular": "etapa",
+      "stepPlural": "etapas",
+      "lookingUpDeals": "Buscando negócios",
+      "foundDeals": "Negócios encontrados"
+    },
+    "sessionWindow": {
+      "newSession": "Nova sessão",
+      "customize": "Personalizar",
+      "drive": "Drive",
+      "apps": "Apps",
+      "sessions": "Sessões",
+      "today": "Hoje",
+      "thisWeek": "Esta semana",
+      "composerPlaceholder": "Digite / para skills, comandos e arquivos",
+      "effortAuto": "Auto",
+      "sendMessage": "Enviar mensagem",
+      "attachFiles": "Anexar arquivos",
+      "share": "Compartilhar",
+      "toolTerminal": "Terminal",
+      "toolBrowser": "Navegador",
+      "toolFiles": "Arquivos",
+      "sessionAria": "Sessão",
+      "showMore": "Mostrar mais",
+      "workedFor": "Executado por {time}",
+      "workingFor": "Executando por {time}",
+      "todayMondayRevenue": "Relatório de receita de segunda",
+      "todayTriageTickets": "Triar chamados de suporte",
+      "todayReviewCr": "Revisar solicitação de alteração",
+      "todayQ4Deck": "Apresentação Q4 do conselho",
+      "weekRenewalEmails": "E-mails de renovação",
+      "weekOnboardHire": "Integrar nova contratação",
+      "weekPipelineSummary": "Resumo semanal do pipeline",
+      "weekCleanVendorList": "Limpar lista de fornecedores",
+      "weekFixOnboardingDocs": "Corrigir docs de integração",
+      "promptMain": "Crie um painel de receita para a Arcadia com os dados do warehouse dos últimos cinco meses.",
+      "promptMore": "Acompanhe receita, novas contas, cancelamentos e renovações por mês com gráficos e tabela principal.",
+      "step1": "Esquema financeiro lido",
+      "step2": "Seis períodos mensais consultados",
+      "step3": "Painel construído e totais verificados",
+      "statRevenue": "Receita",
+      "statNewAccounts": "Novas contas",
+      "statChurned": "Canceladas",
+      "statRenewalRate": "Taxa de renovação",
+      "dashboardTitle": "Painel de receita da Arcadia",
+      "dashboardDesc": "Dados verificados de 1 de maio a 16 de outubro de 2026 em seis períodos mensais. Alterne as abas abaixo para receita, contas, cancelamentos e renovações.",
+      "dashboardCoverage": "Cobertura: a receita vem do esquema financeiro, incluindo reembolsos. Este é um snapshot obtido, não um painel em tempo real.",
+      "section1": "1. Visão geral da receita",
+      "section1Body": "A receita líquida subiu 4,1% na semana. Maio e outubro são meses parciais e não devem ser comparados diretamente com meses cheios.",
+      "section2": "2. Desempenho mensal"
+    },
+    "worksWith": {
+      "heading": "Modelos e aplicativos compatíveis com o Kortix"
+    },
+    "caseStudies": {
+      "titleMuted": "O que roda no CompanyOS.",
+      "research": "Pesquisa",
+      "telecommunications": "Telecomunicações",
+      "professionalServices": "Serviços profissionais",
+      "cloudCost": "Custos em nuvem",
+      "retail": "Varejo",
+      "facts": {
+        "hk1": "Pesquisa bibliográfica com citações",
+        "hk2": "Um agente de design de proteínas",
+        "hk3": "Um agente de ciência dos materiais",
+        "hk4": "Da previsão de propriedades ao design experimental",
+        "tel1": "Rotas de fibra projetadas por GIS e imagens",
+        "tel2": "Listas de materiais a partir de camadas GIS",
+        "tel3": "Auto-hospedado na própria nuvem",
+        "plat1": "Agentes de engenharia entregam a partir de issues do Linear",
+        "plat2": "Agentes de QA testam cada fluxo em vídeo",
+        "plat3": "Agentes trabalham em paralelo",
+        "plat4": "Pessoas aprovam o que vai para produção",
+        "es1": "Agentes de pesquisa de candidatos",
+        "es2": "Um perfil para cada candidato",
+        "es3": "Pesquisa para cada seleção",
+        "es4": "Consultores escolhem a lista final",
+        "wr1": "Programas de crédito encontrados por cliente",
+        "wr2": "Solicitações preparadas por agentes",
+        "wr3": "Uma pessoa aprova cada envio",
+        "wr4": "Funciona como um espaço de trabalho Kortix",
+        "ret1": "Faturas conciliadas com pedidos e recibos",
+        "ret2": "Divergências cobradas junto aos fornecedores",
+        "ret3": "Cada conciliação com seus documentos",
+        "ret4": "Aprovação acima de um limite definido",
+        "am1": "Cada operação avaliada conforme o mandato",
+        "am2": "Arquivos regulatórios e dados de mercado lidos",
+        "am3": "Tese e risco de queda testados sob estresse",
+        "am4": "Um memorando de investimento por operação"
+      }
+    },
+    "pillars": {
+      "titleMuted": "O CompanyOS que é seu.",
+      "multiplayer": {
+        "name": "IA multijogador",
+        "line": "Uma IA para toda a equipe.",
+        "fact0": "Agentes, skills e memória compartilhados",
+        "fact1": "Slack e Microsoft Teams",
+        "fact2": "Papéis, grupos e permissões por recurso",
+        "fact3": "Uma pessoa aprova o que chega à main"
+      },
+      "code": {
+        "line": "Extensível até o núcleo.",
+        "fact0": "Cada agente e skill é um arquivo no Git",
+        "fact1": "Agentes pi e extensões pi sob medida",
+        "fact2": "Mais de 3.000 apps, além de MCP, OpenAPI e HTTP",
+        "fact3": "Uma CLI e um SDK TypeScript"
+      },
+      "sovereign": {
+        "name": "Soberano e aberto",
+        "line": "Controle seus dados e sua infraestrutura.",
+        "fact0": "Código aberto: leia, faça fork e audite",
+        "fact1": "Auto-hospede em sua VPC ou on-prem",
+        "fact2": "Qualquer provedor de modelos, suas chaves",
+        "fact3": "Segredos criptografados por espaço de trabalho"
+      }
+    },
+    "howItWorks": {
+      "title": "Como o Kortix funciona.",
+      "titleMuted": "Um repositório, todas as ferramentas, qualquer modelo, um computador por agente.",
+      "tablistAriaLabel": "Como o Kortix funciona",
+      "tabs": {
+        "sourceTitle": "Mantenha uma única fonte de verdade",
+        "sourceDesc": "Agentes, skills, memória e gatilhos ficam em um repositório seu.",
+        "contextTitle": "Conecte-se a tudo",
+        "contextDesc": "Mais de 3.000 apps, servidores MCP e qualquer API por agente.",
+        "modelsTitle": "Execute qualquer modelo",
+        "modelsDesc": "Escolha o modelo por agente ou sessão, com sua chave ou a nossa.",
+        "computerTitle": "Cada agente tem seu próprio computador",
+        "computerDesc": "Cada sessão roda em seu próprio computador, com navegador incluído.",
+        "appsTitle": "Peça um aplicativo e receba um",
+        "appsDesc": "Peça um painel ou rastreador e um agente entrega como aplicativo."
+      }
+    },
+    "stepSourceOfTruth": {
+      "caption": "Cada alteração vai para",
+      "ages": {
+        "now": "agora",
+        "m2": "2 min",
+        "h1": "1 h",
+        "h3": "3 h"
+      },
+      "changes": {
+        "skillTitle": "Nova skill: relatório semanal",
+        "skillLabel": "Skills",
+        "ruleTitle": "Financeiro pode ler faturamento",
+        "ruleLabel": "Regras",
+        "triggerTitle": "Executa toda segunda às 9h00",
+        "triggerLabel": "Gatilhos",
+        "agentTitle": "Agente de suporte adicionado",
+        "agentLabel": "Agentes",
+        "memoryTitle": "Três notas de um tópico de reembolso",
+        "memoryLabel": "Memória",
+        "connectorTitle": "Linear conectado",
+        "connectorLabel": "Conectores",
+        "machineTitle": "Imagem da máquina atualizada",
+        "machineLabel": "Máquina"
+      }
+    },
+    "stepConnectors": {
+      "lead": "Seus agentes trabalham em",
+      "and": "e",
+      "keysTitle": "Chaves de conectores ficam no servidor",
+      "keysBody": "A máquina da sessão nunca as vê.",
+      "rulesTitle": "Permitir, perguntar ou bloquear",
+      "rulesBody": "Definido por chamada e argumentos."
+    },
+    "stepModels": {
+      "provider": "Provedor",
+      "models": "Modelos",
+      "mode": "Modo",
+      "auto": "auto",
+      "everyModel": "Todos os modelos",
+      "openModels": "Modelos abertos",
+      "yourEndpoint": "Seu endpoint",
+      "openaiCompatible": "qualquer compatível com OpenAI"
+    },
+    "stepComputer": {
+      "editedOneFile": "1 arquivo editado",
+      "results8": "8 resultados",
+      "noMatches": "Sem correspondências",
+      "webhookPrompt": "Corrija a repetição do webhook de cobrança e prove com um teste",
+      "webhookDesc1": "Reproduzir a falha",
+      "webhookDesc2": "Executar suíte de cobrança",
+      "webhookMd1": "Encontrado. `deliver()` tenta novamente toda resposta não-2xx, então um `404` consome todas as cinco tentativas. Apenas 5xx ou timeouts devem repetir.",
+      "webhookMd2": "Corrigido e provado na máquina desta sessão — nada rodou no seu notebook.\n\n- Um `4xx` retorna na hora sem repetir.\n- Um `5xx` continua repetindo com backoff exponencial até 5 vezes.\n- A suíte passa: **3 aprovados, 0 falhas**.\n\nA alteração em `webhook-retry.ts`:",
+      "releasePrompt": "Escreva as notas de lançamento para tudo o que foi mesclado esta semana",
+      "releaseDesc": "Listar merges desta semana",
+      "releaseMd": "14 merges esta semana sem quebras. Rascunho para o changelog:\n\n**Novidades**\n\n- **Início mais rápido.** Máquina pronta em menos de 2 segundos.\n- **Conectores com escopo.** Escolha quais agentes podem usar cada conector.\n\n**Correções**\n\n- Webhooks não repetem mais respostas `4xx`.\n- O editor mantém seu rascunho ao trocar de aba.\n- 10 ajustes menores na web e CLI.\n\nQuer que eu abra um pull request para `CHANGELOG.md`?",
+      "ratePrompt": "Adicione um limite de taxa à API pública, 100 requisições por minuto por chave",
+      "rateMd1": "Todas as rotas públicas montam em um roteador, então o limite vai ali. Vou usar a chave de API em vez do IP para que um cliente não prejudique outros atrás do mesmo proxy.",
+      "rateDesc": "Executar testes do roteador",
+      "rateMd2": "Pronto. Cada chave API agora tem **100 requisições por minuto**. A 101ª responde `429 Too Many Requests` com cabeçalho `Retry-After`. Adicionei dois testes no limite e além dele.",
+      "vectorPrompt": "Compare os três bancos vetoriais pré-selecionados e escolha um",
+      "vectorDesc": "Avaliar as três nos nossos dados",
+      "vectorMd": "Testei os três em uma cópia de nossos 2 milhões de documentos.\n\n- **Qdrant** é o mais rápido (21 ms p95), mas adiciona outro serviço para operar.\n- **Weaviate** fica no meio e custa mais caro.\n- **pgvector** tem 2 pontos a menos no recall, mas roda no nosso Postgres.\n\n**Escolha: pgvector.** 38 ms cabem com folga no orçamento de 100 ms sem novo sistema.",
+      "flakyPrompt": "O teste de checkout falha cerca de uma em cada dez execuções. Descubra o motivo",
+      "flakyDesc1": "Executar o teste 50 vezes",
+      "flakyMd1": "Três falhas em 50 execuções no cupom que expira hoje. A fixture expira no fim do segundo atual; ao cruzar o segundo, já aparece expirado.",
+      "flakyDesc2": "Executar 200 vezes",
+      "flakyMd2": "Corrigido: o teste agora congela o relógio e dá um dia inteiro ao cupom. **200 execuções, 0 falhas.** O código de produção estava certo."
+    },
+    "stepApps": {
+      "owner1": "Responsável 1",
+      "owner2": "Responsável 2",
+      "owner3": "Responsável 3",
+      "owner4": "Responsável 4",
+      "stageSigned": "Assinado",
+      "stageWaitingLegal": "Aguardando jurídico",
+      "stageDraft": "Rascunho",
+      "stageSent": "Enviado",
+      "p1": "Renovação Acme",
+      "p2": "Expansão Globex",
+      "p3": "Piloto Initech",
+      "p4": "Integração Umbrella",
+      "p5": "Migração Hooli"
+    },
+    "framework": {
+      "titleMuted": "Por baixo, um framework.",
+      "body0": "As pessoas trabalham no espaço de trabalho Kortix. Por baixo, Kortix é um **framework backend para agentes**: um espaço é um repositório Git e **kortix.yaml** declara agentes, skills, ferramentas e gatilhos.",
+      "body1": "Cada agente é um **agente pi personalizado**: o **agente de código pi open source** com seu prompt, skills e **extensões pi** na nuvem. Cada sessão roda em computador próprio. Gatilhos rodam **24/7**. **@kortix/sdk** e **@kortix/ui** permitem criar sua própria experiência.",
+      "cellYaml": "Agentes, acessos, ferramentas e gatilhos em um arquivo versionado.",
+      "cellPi": "O harness de código aberto de cada agente. Estenda com extensões pi.",
+      "cellSdk": "Um cliente tipado para espaços de trabalho, sessões e eventos ao vivo.",
+      "cellUi": "Os componentes React com os quais o espaço de trabalho Kortix é construído."
+    },
+    "useCasesSection": {
+      "eyebrow": "Resultados",
+      "title": "Defina um resultado. Os agentes executam 24/7.",
+      "titleMuted": "De ponta a ponta, para cada equipe.",
+      "teams": {
+        "sales": {
+          "label": "Vendas",
+          "headline": "Pipeline outbound construído e operado de ponta a ponta.",
+          "prompt": "Puxe os leads desta semana do Apollo, enriqueça-os e escreva uma sequência para cada um.",
+          "result": "Abordagens redigidas, envios aguardando aprovação"
+        },
+        "marketing": {
+          "label": "Marketing",
+          "headline": "Um programa de SEO e GEO que roda sozinho.",
+          "body": "Monitora consultas relevantes em busca e respostas de IA, encontra páginas em queda, reescreve conforme o briefing e repete o ciclo toda semana.",
+          "prompt": "Execute nosso ciclo de SEO e GEO: acompanhe consultas na busca e em respostas de IA e reescreva páginas em queda.",
+          "result": "Ciclo concluído, próxima execução na segunda",
+          "detail": "5 páginas reescritas · 2 já citadas em respostas de IA"
+        },
+        "finance": {
+          "label": "Financeiro",
+          "headline": "Livros conciliados, não apenas resumidos.",
+          "prompt": "Concilie junho com o banco e cobre os recibos ausentes.",
+          "result": "Mês fechado, variação explicada",
+          "detail": "9 recibos cobrados e anexados · 1 centro acima do plano"
+        },
+        "engineering": {
+          "label": "Engenharia",
+          "headline": "Erros de produção corrigidos e em revisão pela manhã.",
+          "prompt": "Varra os erros de hoje, corrija o pior deles e abra uma solicitação de alteração.",
+          "result": "Solicitação de alteração aberta contra main"
+        },
+        "support": {
+          "label": "Suporte",
+          "headline": "Todo chamado respondido; os sensíveis ficam para você.",
+          "body": "Ele faz a triagem de cada atendimento, resolve o que sua documentação e código explicam, encaminha escalonamentos e cria artigos de ajuda.",
+          "prompt": "Faça a triagem da fila de suporte e encaminhe o que estiver perto de violar o SLA.",
+          "result": "Fila triada, escalonamentos direcionados",
+          "detail": "38 atendimentos · 31 resolvidos · 3 escalonados com contexto"
+        },
+        "cs": {
+          "label": "Sucesso do Cliente",
+          "headline": "Risco de cancelamento sinalizado antes da renovação.",
+          "body": "Avalia cada conta por sinais de uso, suporte e cobrança, sinaliza riscos com motivo e prepara o material de QBR e renovação.",
+          "prompt": "Avalie nossas contas quanto ao risco de cancelamento e redija contato para as cinco mais críticas.",
+          "result": "Lista de risco publicada em #cs",
+          "detail": "41 contas avaliadas · 5 sinalizadas com próximo passo"
+        },
+        "people": {
+          "label": "Pessoas",
+          "headline": "Um pipeline de candidatos qualificados toda semana.",
+          "prompt": "Encontre engenheiros de infraestrutura sênior dentro do nosso padrão e redija uma primeira mensagem.",
+          "result": "Lista final avaliada e abordada"
+        },
+        "operations": {
+          "label": "Operações",
+          "headline": "A rotina feita no prazo, sem precisar lembrar.",
+          "body": "Integra novas contratações e fornecedores, publica o resumo diário e executa tarefas pedidas no Slack entre todas as ferramentas conectadas.",
+          "prompt": "Faça a integração do nosso novo designer: contas, grupos e checklist da primeira semana.",
+          "result": "Contas prontas, aguardando aprovação",
+          "detail": "6 contas · 4 grupos · checklist arquivado"
+        },
+        "legal": {
+          "label": "Jurídico",
+          "headline": "NDAs revisados em minutos, não dias.",
+          "body": "Revisa contratos recebidos conforme seu manual, aponta cláusulas fora do padrão e acompanha prazos de solicitações de dados. O jurídico assina; o agente nunca.",
+          "prompt": "Revise este NDA com base no nosso manual e marque qualquer cláusula fora do padrão.",
+          "result": "Revisões prontas para o jurídico",
+          "detail": "3 cláusulas sinalizadas · resumo publicado em #legal"
+        },
+        "data": {
+          "label": "Dados",
+          "headline": "Os números de segunda prontos antes da segunda.",
+          "prompt": "Puxe a taxa de ganho de segunda, compare em gráfico com a semana passada e publique em #revenue.",
+          "result": "Relatório publicado em #revenue"
+        },
+        "product": {
+          "label": "Produto",
+          "headline": "Feedback de clientes transformado em melhorias entregues.",
+          "prompt": "Agrupe o feedback desta semana por temas e corrija o principal.",
+          "result": "Temas agrupados, correção principal em revisão"
+        }
+      }
+    },
+    "trust": {
+      "title": "Tudo o que a TI precisa para aprovar.",
+      "titleMuted": "Agentes para toda a equipe, sem abrir mão do controle.",
+      "cells": {
+        "accessK": "Controle de acesso",
+        "accessV": "Permissões por recurso para pessoas e agentes, com papéis e grupos.",
+        "guardrailsK": "Salvaguardas",
+        "guardrailsV": "Permitir, perguntar ou bloquear por ferramenta. Agentes aguardam aprovação onde você definir.",
+        "auditK": "Trilha de auditoria completa",
+        "auditV": "Toda ação realizada por um agente ou pessoa é registrada.",
+        "isolatedK": "Máquinas isoladas",
+        "isolatedV": "Cada sessão em máquina própria. Segredos criptografados por espaço de trabalho; credenciais ficam no servidor.",
+        "ssoK": "Single sign-on",
+        "ssoV": "Single sign-on SAML 2.0 e sincronização de diretório SCIM 2.0.",
+        "lockInK": "Sem aprisionamento",
+        "lockInV": "Qualquer modelo com suas chaves, no Kortix Cloud, sua VPC ou on-prem."
+      },
+      "sealNote": "Verificado",
+      "soc2Title": "Verificado SOC 2 Type I",
+      "soc2Subtitle": "Operado conforme a GDPR. Código aberto para sua equipe ler cada linha.",
+      "cta": "Segurança no Kortix"
+    },
+    "faq": {
+      "title": "As perguntas que todos fazem.",
+      "titleMuted": "Respondidas com clareza.",
+      "anythingElse": "Qualquer outra dúvida, <link>escreva para a equipe</link>."
+    }
   }
 }

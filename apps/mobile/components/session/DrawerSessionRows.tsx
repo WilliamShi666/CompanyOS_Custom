@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { SessionStatusMark } from '@/components/session/SessionStatusMark';
 import { CONNECTOR_RUN, CONNECTOR_STROKE, SubsessionCountBadge, SubsessionTree, subsessionCountLabel } from '@/components/session/SessionSubsessionTree';
@@ -76,13 +77,14 @@ function ProjectSessionListItem({
   /** Opens the session actions sheet (Rename, Share, Restart, Stop, Delete). */
   onLongPress: (s: ProjectSession) => void;
 }) {
+  const { t } = useTranslation();
   const title = sessionDisplayTitle(item);
   const status = sessionDisplayStatus(item, needsYou?.count ?? 0);
   const statusLabel = [
-    sessionStatusLabel(status),
+    sessionStatusLabel(status, t),
     needsYou?.reason,
-    subsessionCount > 0 ? subsessionCountLabel(subsessionCount) : null,
-    starter ? `started by ${starter.label}` : null,
+    subsessionCount > 0 ? subsessionCountLabel(subsessionCount, t) : null,
+    starter ? t('session.drawerRow.startedBy', { defaultValue: 'started by {{name}}', name: starter.label }) : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -93,9 +95,19 @@ function ProjectSessionListItem({
       onLongPress={() => onLongPress(item)}
       accessibilityRole="button"
       accessibilityLabel={
-        nested ? `${title}, sub-agent session, ${statusLabel}` : `${title}, ${statusLabel}`
+        nested
+          ? t('session.drawerRow.nestedA11y', {
+              defaultValue: '{{title}}, sub-agent session, {{status}}',
+              title,
+              status: statusLabel,
+            })
+          : t('session.drawerRow.rowA11y', {
+              defaultValue: '{{title}}, {{status}}',
+              title,
+              status: statusLabel,
+            })
       }
-      accessibilityHint="Long press for session actions"
+      accessibilityHint={t('session.drawerRow.longPressHint', 'Long press for session actions')}
       accessibilityState={{ selected: active }}
       style={nested ? { marginLeft: NESTED_SESSION_INDENT } : undefined}
       className={cn(

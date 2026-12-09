@@ -16,6 +16,7 @@
  */
 
 import { useContext, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { parseWorkflowResult, parseWorkflowRun, type WorkflowRun } from '@kortix/sdk';
@@ -44,6 +45,7 @@ import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '../shared/styles';
 import type { ToolProps } from '../shared/types';
 
 export function WorkflowTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const status = partStatus(call);
   const settled = status === 'completed' || status === 'error';
   const run = useMemo(() => parseWorkflowRun(partMetadata(call)), [call]);
@@ -56,7 +58,13 @@ export function WorkflowTool({ call, defaultOpen, forceOpen, locked }: ToolProps
     return (
       <BasicTool
         icon={TreeStructureIcon}
-        trigger={{ title: settled ? 'Workflow' : 'Starting the workflow…', subtitle: '', args: [] }}
+        trigger={{
+          title: settled
+            ? t('session.tool.workflow', { defaultValue: 'Workflow' })
+            : t('session.tool.startingWorkflow', { defaultValue: 'Starting the workflow…' }),
+          subtitle: '',
+          args: [],
+        }}
         defaultOpen={defaultOpen}
         forceOpen={forceOpen}
         locked={locked}
@@ -71,7 +79,11 @@ export function WorkflowTool({ call, defaultOpen, forceOpen, locked }: ToolProps
   const failure =
     runError && (run.status !== 'running' || status === 'error') ? (
       <View style={{ marginTop: webSpace(2), paddingHorizontal: webSpace(4) }}>
-        <AgentFailure sentence="The workflow stopped before it finished." raw={runError} toolName={call.name} />
+        <AgentFailure
+          sentence={t('session.tool.workflowStopped', { defaultValue: 'The workflow stopped before it finished.' })}
+          raw={runError}
+          toolName={call.name}
+        />
       </View>
     ) : null;
   if (run.background && run.agents.length === 0) {
@@ -93,17 +105,18 @@ export function WorkflowTool({ call, defaultOpen, forceOpen, locked }: ToolProps
 
 /** A background run whose rows live in its runner session: one line, how it ended, Open run. */
 function WorkflowRunLink({ run }: { run: WorkflowRun }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openSession } = useToolNavigation();
   const handoff = useContext(ConnectorHandoffContext);
   const runner = run.background?.sessionId ?? null;
   const row = useProjectSession(handoff?.projectId ?? null, runner).data;
   const ended = runnerOutcome(row ? agentSessionDisplay(row) : null);
-  const title = run.title || run.name || 'Workflow';
+  const title = run.title || run.name || t('session.tool.workflow', { defaultValue: 'Workflow' });
   return (
     <AgentCard
       testID="workflow-run-link"
-      label="Open the run's session"
+      label={t('session.tool.openRunSession', { defaultValue: "Open the run's session" })}
       onPress={enabled && runner ? () => openSession(runner) : undefined}
       style={{ marginTop: webSpace(1.5) }}
     >
@@ -126,7 +139,7 @@ function WorkflowRunLink({ run }: { run: WorkflowRun }) {
         </Text>
       ) : null}
       <View style={{ flex: 1 }} />
-      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>Open run</Text>
+      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>{t('session.tool.openRun', { defaultValue: 'Open run' })}</Text>
     </AgentCard>
   );
 }
@@ -144,6 +157,7 @@ function WorkflowRunCard({
   settled: boolean;
   result: ReturnType<typeof parseWorkflowResult>;
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openSession } = useToolNavigation();
   const [showResult, setShowResult] = useState(false);
@@ -184,12 +198,17 @@ function WorkflowRunCard({
             onPress={() => setShowResult((value) => !value)}
             hitSlop={webSpace(3)}
           >
-            <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>Result</Text>
+            <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>{t('session.tool.result', { defaultValue: 'Result' })}</Text>
           </Pressable>
         ) : null}
         {runner && model.headerOnly ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Open the run's session" onPress={open(runner)} hitSlop={webSpace(3)}>
-            <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>Open run</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('session.tool.openRunSession', { defaultValue: "Open the run's session" })}
+            onPress={open(runner)}
+            hitSlop={webSpace(3)}
+          >
+            <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>{t('session.tool.openRun', { defaultValue: 'Open run' })}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -213,9 +232,17 @@ const PHASE_PAD = webSpace(2.5);
 const RING = 16;
 
 function GroupView({ group, open }: { group: WorkflowGroupModel; open: (sessionId: string | null) => (() => void) | undefined }) {
+  const { t } = useTranslation();
   if (group.kind === 'pending') {
     // One phrase for why it has not started: the agents it waits on, else the phase before it.
-    return <PhaseHeader title={group.title} ring={{ done: 0, failed: 0, total: 0, ended: null }} meta={group.waits || (group.after ? `Starts after ${group.after}` : null)} muted />;
+    return (
+      <PhaseHeader
+        title={group.title}
+        ring={{ done: 0, failed: 0, total: 0, ended: null }}
+        meta={group.waits || (group.after ? t('session.tool.startsAfter', { after: group.after, defaultValue: `Starts after ${group.after}` }) : null)}
+        muted
+      />
+    );
   }
   if (!group.title) {
     return (
@@ -322,6 +349,7 @@ function PhaseHeader({
 }
 
 function AgentRowView({ row, onPress }: { row: WorkflowAgentRowModel; onPress?: () => void }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const body = (
     <>
@@ -352,7 +380,15 @@ function AgentRowView({ row, onPress }: { row: WorkflowAgentRowModel; onPress?: 
   return (
     <PressableSurface
       accessibilityRole="button"
-      accessibilityLabel={`Open ${row.label}${row.state ? `, ${row.state}` : ''}`}
+      accessibilityLabel={
+        row.state
+          ? t('session.tool.openWithState', {
+              name: row.label,
+              state: row.state,
+              defaultValue: `Open ${row.label}, ${row.state}`,
+            })
+          : t('session.tool.openNamed', { name: row.label, defaultValue: `Open ${row.label}` })
+      }
       onPress={onPress}
       style={({ pressed }) => [rowStyle, pressed && { backgroundColor: palette.pressed }]}
     >

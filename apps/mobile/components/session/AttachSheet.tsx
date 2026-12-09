@@ -11,6 +11,7 @@
  * blocks, bottom `max(insets.bottom, 16) + 8`.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, View } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -64,6 +65,7 @@ export interface AttachSheetProps {
 /** Memoized: the composer around it re-renders on every keystroke and passes stable props. */
 export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachSheetProps>(
   ({ onPick, onPreparingChange, children }, ref) => {
+    const { t } = useTranslation();
     const sheetRef = React.useRef<SheetRef>(null);
     const { deferAfterClose, takeAfterClose, clearAfterClose } = useCloseThen();
     const insets = useSafeAreaInsets();
@@ -117,15 +119,15 @@ export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachShe
         <AlertDialog open={cameraDenied} onOpenChange={setCameraDenied}>
           <AlertDialogContent className="rounded-3xl">
             <AlertDialogHeader>
-              <AlertDialogTitle>Camera access is off</AlertDialogTitle>
+              <AlertDialogTitle>{t('session.attach.cameraAccessOff', 'Camera access is off')}</AlertDialogTitle>
               <AlertDialogDescription>
-                Turn on Camera for Kortix in Settings to take a photo.
+                {t('session.attach.cameraAccessDesc', 'Turn on Camera for Kortix in Settings to take a photo.')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel asChild>
                 <Button variant="secondary" size="lg" className="rounded-full">
-                  <Text>Cancel</Text>
+                  <Text>{t('common.cancel', 'Cancel')}</Text>
                 </Button>
               </AlertDialogCancel>
               <Button
@@ -135,7 +137,7 @@ export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachShe
                   setCameraDenied(false);
                   void Linking.openSettings();
                 }}>
-                <Text>Open Settings</Text>
+                <Text>{t('session.attach.openSettings', 'Open Settings')}</Text>
               </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -148,6 +150,9 @@ AttachSheet.displayName = 'AttachSheet';
 
 /** One source: 24pt icon over its label on a `bg-secondary` tile (the glass fill on the iOS 26 sheet), an equal share of the row. */
 function SourceTile({ source, onPress }: { source: AttachSource; onPress: () => void }) {
+  const { t } = useTranslation();
+  const label = t(`session.attach.sources.${source.id}.label`, source.label);
+  const hint = t(`session.attach.sources.${source.id}.hint`, source.hint);
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.96);
   const fill = useControlFill();
 
@@ -161,12 +166,12 @@ function SourceTile({ source, onPress }: { source: AttachSource; onPress: () => 
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         accessibilityRole="button"
-        accessibilityLabel={source.label}
-        accessibilityHint={source.hint}
+        accessibilityLabel={label}
+        accessibilityHint={hint}
         className={cn('min-h-24 items-center justify-center gap-2 rounded-2xl px-2 py-4', fill)}>
         <Icon as={SOURCE_ICONS[source.id]} size={24} className="text-foreground" />
         <Text variant="small" className="leading-5" numberOfLines={1}>
-          {source.label}
+          {label}
         </Text>
       </Pressable>
     </Reanimated.View>

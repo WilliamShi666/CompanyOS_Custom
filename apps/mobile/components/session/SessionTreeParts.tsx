@@ -16,6 +16,7 @@
 
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -50,8 +51,15 @@ const STARTER_ICONS: Record<Exclude<NonNullable<StarterIcon>, 'slack'>, AppIcon>
 
 /** One muted line: [glyph] label. */
 export function StarterLabel({ starter }: { starter: SessionStarter }) {
+  const { t } = useTranslation();
   return (
-    <View className="flex-row items-center gap-1" accessible accessibilityLabel={`Started by ${starter.label}`}>
+    <View
+      className="flex-row items-center gap-1"
+      accessible
+      accessibilityLabel={t('session.tree.startedByLabel', {
+        defaultValue: 'Started by {{label}}',
+        label: starter.label,
+      })}>
       {starter.icon === 'slack' ? (
         <SlackIcon size={12} />
       ) : starter.icon ? (
@@ -77,6 +85,8 @@ export function ExpandControl({
   /** The parent's title, for the screen reader. */
   title: string;
 }) {
+  const { t } = useTranslation();
+  const action = expanded ? t('session.tree.collapseCap', 'Collapse') : t('session.tree.expandCap', 'Expand');
   return (
     <Pressable
       onPress={() => {
@@ -85,7 +95,13 @@ export function ExpandControl({
       }}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${count} sub-agent ${count === 1 ? 'session' : 'sessions'} of ${title}`}
+      accessibilityLabel={t('session.tree.toggleSubAgentsA11y', {
+        count,
+        action,
+        title,
+        defaultValue_one: '{{action}} {{count}} sub-agent session of {{title}}',
+        defaultValue_other: '{{action}} {{count}} sub-agent sessions of {{title}}',
+      })}
       accessibilityState={{ expanded }}
       className="flex-row items-center gap-1 rounded-sm px-1 py-0.5 active:bg-foreground/5">
       <CountBadge
@@ -111,12 +127,13 @@ export interface SessionChildrenProps {
 }
 
 export function SessionChildren({ projectId, parent, q, renderChild, moreInset = 0, showLoader = true }: SessionChildrenProps) {
+  const { t } = useTranslation();
   const query = useSessionChildren(projectId, parent.session_id, { q });
   const { sessions, hasNextPage, isFetchingNextPage, isPending, isError, fetchNextPage, refetch } = query;
 
   if (isPending && !isError) {
     return (
-      <View className="items-center py-2" accessibilityLabel="Loading sub-agent sessions">
+      <View className="items-center py-2" accessibilityLabel={t('session.tree.loadingSubAgents', 'Loading sub-agent sessions')}>
         {showLoader ? <KortixLoader size="small" /> : null}
       </View>
     );
@@ -125,7 +142,7 @@ export function SessionChildren({ projectId, parent, q, renderChild, moreInset =
     return isError ? (
       <View className="items-start px-4 py-1" style={{ marginLeft: moreInset }}>
         <Button variant="ghost" size="sm" onPress={() => void refetch()}>
-          <Text>Couldn&apos;t load. Try again</Text>
+          <Text>{t('session.tree.couldNotLoadRetry', "Couldn't load. Try again")}</Text>
         </Button>
       </View>
     ) : null;
@@ -145,8 +162,11 @@ export function SessionChildren({ projectId, parent, q, renderChild, moreInset =
               haptics.tap();
               void fetchNextPage();
             }}
-            accessibilityLabel={`Show more sub-agent sessions of ${sessionDisplayTitle(parent)}`}>
-            <Text>{isFetchingNextPage ? 'Loading…' : 'Show more'}</Text>
+            accessibilityLabel={t('session.tree.showMoreSubAgentsA11y', {
+              defaultValue: 'Show more sub-agent sessions of {{title}}',
+              title: sessionDisplayTitle(parent),
+            })}>
+            <Text>{isFetchingNextPage ? t('session.tree.loading', 'Loading…') : t('session.drawer.showMore', 'Show more')}</Text>
           </Button>
         </View>
       ) : null}

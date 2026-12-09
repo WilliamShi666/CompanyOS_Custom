@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View, Pressable, ScrollView } from 'react-native';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,12 +40,13 @@ function BranchPills({
   onSelect: (name: string) => void;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   const border = isDark ? withAlpha(THEME.dark.foreground, 0.12) : withAlpha(THEME.light.foreground, 0.12);
   if (options.length === 0) {
-    return <Text style={{ fontSize: 13, color: muted }}>No other versions.</Text>;
+    return <Text style={{ fontSize: 13, color: muted }}>{t('review.openCr.noOtherVersions', 'No other versions.')}</Text>;
   }
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
@@ -58,7 +60,7 @@ function BranchPills({
           >
             <GitBranch size={13} color={on ? theme.primary : muted} />
             <Text style={{ fontSize: 13, fontFamily: MONO_FONT_FAMILY, color: on ? theme.primary : fg }}>{shortRef(b.name)}</Text>
-            {b.is_default && <Text style={{ fontSize: 10, fontFamily: 'Roobert-Medium', color: muted }}>default</Text>}
+            {b.is_default && <Text style={{ fontSize: 10, fontFamily: 'Roobert-Medium', color: muted }}>{t('review.openCr.defaultTag', 'default')}</Text>}
           </Pressable>
         );
       })}
@@ -77,6 +79,7 @@ export function OpenCRSheet({
   onCreated: (crId: string, number: number) => void;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const insets = useSafeAreaInsets();
   const branchesQuery = useProjectBranches(projectId, true);
@@ -115,14 +118,14 @@ export function OpenCRSheet({
       { title: title.trim(), description: description.trim() || undefined, head_ref: headRef, base_ref: baseRef },
       {
         onSuccess: (cr) => { haptics.success(); onCreated(cr.cr_id, cr.number); },
-        onError: (e: unknown) => toast.error(e instanceof Error && e.message ? e.message : 'Could not open change request.'),
+        onError: (e: unknown) => toast.error(e instanceof Error && e.message ? e.message : t('review.openCr.couldNotOpen', 'Could not open change request.')),
       },
     );
   };
 
   return (
     <View style={{ flex: 1 }}>
-      <SheetTitleRow title="Open a change request" onClose={() => { haptics.tap(); onClose(); }} />
+      <SheetTitleRow title={t('review.page.openChangeRequest', 'Open a change request')} onClose={() => { haptics.tap(); onClose(); }} />
 
       <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {branchesQuery.isLoading ? (
@@ -130,29 +133,36 @@ export function OpenCRSheet({
         ) : headOptions.length === 0 ? (
           <View style={{ paddingVertical: 30, alignItems: 'center', gap: 8 }}>
             <GitCompare size={24} color={muted} />
-            <Text style={{ fontSize: 13.5, color: muted, textAlign: 'center' }}>No other versions to propose. Start a session to make changes first.</Text>
+            <Text style={{ fontSize: 13.5, color: muted, textAlign: 'center' }}>
+              {t('review.openCr.noVersionsToPropose', 'No other versions to propose. Start a session to make changes first.')}
+            </Text>
           </View>
         ) : (
           <>
-            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginBottom: 8 }}>From version</Text>
+            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginBottom: 8 }}>{t('review.openCr.fromVersion', 'From version')}</Text>
             <BranchPills options={headOptions} value={headRef} onSelect={setHeadRef} isDark={isDark} />
 
-            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 16, marginBottom: 8 }}>Into</Text>
+            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 16, marginBottom: 8 }}>{t('review.openCr.into', 'Into')}</Text>
             <BranchPills options={allBranches} value={baseRef} onSelect={setBaseRef} isDark={isDark} />
 
             {/* Diff preview */}
             {headRef && baseRef && headRef !== baseRef && (
               <View style={{ marginTop: 14, padding: 12, borderRadius: 12, backgroundColor: inputBg }}>
                 {vdiff.isLoading ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><KortixLoader customSize={16} /><Text style={{ fontSize: 12.5, color: muted }}>Comparing…</Text></View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><KortixLoader customSize={16} /><Text style={{ fontSize: 12.5, color: muted }}>{t('review.openCr.comparing', 'Comparing…')}</Text></View>
                 ) : !hasChanges ? (
                   <Text style={{ fontSize: 12.5, color: muted }}>
-                    {preview?.is_same_ref ? 'Same version — pick a different one.' : 'Nothing to merge — these versions are already in sync.'}
+                    {preview?.is_same_ref
+                      ? t('review.openCr.sameVersion', 'Same version — pick a different one.')
+                      : t('review.openCr.alreadyInSync', 'Nothing to merge — these versions are already in sync.')}
                   </Text>
                 ) : (
                   preview && (
                     <Text style={{ fontSize: 12.5, color: fg }}>
-                      {preview.files_changed} {preview.files_changed === 1 ? 'file' : 'files'} changed{'  '}
+                      {t('review.openCr.filesChanged', {
+                        count: preview.files_changed,
+                        defaultValue: preview.files_changed === 1 ? '{{count}} file changed' : '{{count}} files changed',
+                      })}{'  '}
                       <Text style={{ color: THEME.accent[isDark ? 'dark' : 'light'].green, fontFamily: 'Roobert-Medium' }}>+{preview.additions}</Text>{' '}
                       <Text style={{ color: isDark ? THEME.dark.destructive : THEME.light.destructive, fontFamily: 'Roobert-Medium' }}>−{preview.deletions}</Text>
                     </Text>
@@ -161,20 +171,24 @@ export function OpenCRSheet({
               </View>
             )}
 
-            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 18, marginBottom: 6 }}>Title</Text>
+            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 18, marginBottom: 6 }}>{t('review.openCr.titleLabel', 'Title')}</Text>
             <SheetRawTextInput
               value={title}
               onChangeText={setTitle}
-              placeholder={headRef ? `Changes from ${shortRef(headRef)}` : 'What does this change?'}
+              placeholder={
+                headRef
+                  ? t('review.openCr.changesFrom', { ref: shortRef(headRef), defaultValue: 'Changes from {{ref}}' })
+                  : t('review.openCr.whatDoesThisChange', 'What does this change?')
+              }
               placeholderTextColor={muted}
               style={{ height: 44, borderRadius: 11, borderWidth: 1, borderColor: border, backgroundColor: inputBg, paddingHorizontal: 12, fontSize: 14, color: fg, fontFamily: 'Roobert' }}
             />
 
-            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 14, marginBottom: 6 }}>Description  ·  optional</Text>
+            <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: muted, marginTop: 14, marginBottom: 6 }}>{t('review.openCr.descriptionOptionalDot', 'Description  ·  optional')}</Text>
             <SheetRawTextInput
               value={description}
               onChangeText={setDescription}
-              placeholder="Add context for reviewers…"
+              placeholder={t('review.openCr.addContext', 'Add context for reviewers…')}
               placeholderTextColor={muted}
               multiline
               style={{ minHeight: 88, borderRadius: 11, borderWidth: 1, borderColor: border, backgroundColor: inputBg, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 14, color: fg, fontFamily: 'Roobert', textAlignVertical: 'top' }}
@@ -190,7 +204,7 @@ export function OpenCRSheet({
           style={{ height: 46, borderRadius: 9999, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, backgroundColor: theme.primary, opacity: canSubmit ? 1 : 0.5 }}
         >
           {createMut.isPending && <KortixLoader size="small" forceTheme={isDark ? 'light' : 'dark'} />}
-          <Text style={{ fontSize: 15, fontFamily: 'Roobert-Medium', color: theme.primaryForeground }}>Open change request</Text>
+          <Text style={{ fontSize: 15, fontFamily: 'Roobert-Medium', color: theme.primaryForeground }}>{t('review.openCr.submit', 'Open change request')}</Text>
         </Pressable>
       </View>
     </View>

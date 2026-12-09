@@ -11,6 +11,7 @@
 import { getToolPrimaryArg } from '@kortix/sdk';
 import { useContext } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { Text } from '@/components/ui/text';
 import { CheckIcon, FileCodeIcon, MinusIcon, ProhibitIcon, WarningIcon } from '@/lib/icons';
@@ -183,6 +184,7 @@ function ScriptTrigger({ title, live, summary }: { title: string; live: boolean;
 }
 
 export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const running = useContext(ToolRunningContext);
   const frame = useToolCardFrame();
@@ -198,13 +200,30 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
   const live = running && !failed && status !== 'completed';
   const result = scriptResult(failed ? (partError(call) ?? '') : partOutput(call));
   const names = [...new Set(calls.map((c) => c.name))].join(' · ');
-  const summary = calls.length ? `${TEXT.calls(calls.length)}${names ? ` · ${names}` : ''}` : '';
+  const callsSummary = t('session.tool.toolCallCount', {
+    count: calls.length,
+    defaultValue_one: '{{count}} tool call',
+    defaultValue_other: '{{count}} tool calls',
+  });
+  const summary = calls.length ? `${callsSummary}${names ? ` · ${names}` : ''}` : '';
 
   return (
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={FileCodeIcon}
-      trigger={<ScriptTrigger title={live ? TEXT.running : failed ? TEXT.failed : TEXT.ran} live={live} summary={summary} />}
+      trigger={
+        <ScriptTrigger
+          title={
+            live
+              ? t('session.tool.runningScript', TEXT.running)
+              : failed
+                ? t('session.tool.scriptFailed', TEXT.failed)
+                : t('session.tool.ranScript', TEXT.ran)
+          }
+          live={live}
+          summary={summary}
+        />
+      }
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       locked={locked}
@@ -241,7 +260,7 @@ export function CodemodeTool({ call, defaultOpen, forceOpen, locked }: ToolProps
                       { fontFamily: monoFont, color: failed ? palette.foreground : palette.mutedForeground },
                     ]}
                   >
-                    {result || TEXT.noOutput}
+                    {result || t('session.tool.noOutput', TEXT.noOutput)}
                   </Text>
                 </View>
               </ToolScroll>

@@ -21,6 +21,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { toToolView, type ParsedQuestion } from '@kortix/sdk';
 import { useColorScheme } from 'nativewind';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
@@ -91,6 +92,7 @@ function QuestionAnswerBlock({ question, index, answers }: { question: ParsedQue
 }
 
 export function QuestionTool({ call, sessionId, defaultOpen, forceOpen, locked, hasActiveQuestion }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { colorScheme } = useColorScheme();
   const primary = colorScheme === 'dark' ? THEME.dark.primary : THEME.light.primary;
@@ -119,7 +121,7 @@ export function QuestionTool({ call, sessionId, defaultOpen, forceOpen, locked, 
           </Text>
           {trigger.waiting ? (
             <TextShimmer duration={1} spread={2} numberOfLines={1} style={[type, { fontStyle: 'italic' }]}>
-              Waiting for your answer
+              {t('session.tool.waitingAnswer', 'Waiting for your answer')}
             </TextShimmer>
           ) : null}
           {trigger.subtitle ? (
@@ -170,7 +172,7 @@ export function QuestionTool({ call, sessionId, defaultOpen, forceOpen, locked, 
           ))}
         </ToolScroll>
       ) : (
-        <ToolEmptyState message="No questions" />
+        <ToolEmptyState message={t('session.tool.noQuestions', 'No questions')} />
       )}
     </BasicTool>
   );

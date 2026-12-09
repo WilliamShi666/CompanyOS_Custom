@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { InfinityIcon, InfoIcon, CheckIcon } from '@/lib/icons';
@@ -163,6 +164,7 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
   algorithms,
   isDark,
 }: AutoContinueSheetProps) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [detailAlg, setDetailAlg] = useState<AutoContinueAlgorithm | null>(null);
   const isActive = selected !== null;
@@ -236,8 +238,11 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
                   setDetailAlg(null);
                   onClose();
                 }}
-                accessibilityLabel={`Use ${detailAlg.label}`}>
-                <Text className="text-kortix-purple">Use</Text>
+                accessibilityLabel={t('session.autoContinue.useNamedA11y', {
+                  defaultValue: 'Use {{label}}',
+                  label: detailAlg.label,
+                })}>
+                <Text className="text-kortix-purple">{t('session.autoContinue.use', 'Use')}</Text>
                 <CheckIcon size={18} color={accent.purple} />
               </Button>
             }
@@ -245,54 +250,54 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
 
           <View style={{ paddingHorizontal: 20 }}>
             <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-              Role
+              {t('session.autoContinue.role', 'Role')}
             </Text>
             <Text style={{ fontSize: 14, marginBottom: 16, color: isDark ? THEME.dark.foreground : THEME.light.foreground }}>
-              {detailAlg.role}
+              {t(`session.autoContinue.algs.${detailAlg.id}.role`, detailAlg.role)}
             </Text>
 
             <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-              Description
+              {t('session.autoContinue.description', 'Description')}
             </Text>
             <Text style={{ fontSize: 14, color: isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground, marginBottom: 16 }}>
-              {detailAlg.description}
+              {t(`session.autoContinue.algs.${detailAlg.id}.description`, detailAlg.description)}
             </Text>
 
             <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-              Best for
+              {t('session.autoContinue.bestFor', 'Best for')}
             </Text>
             <Text style={{ fontSize: 14, color: isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground, marginBottom: 16 }}>
-              {detailAlg.bestFor}
+              {t(`session.autoContinue.algs.${detailAlg.id}.bestFor`, detailAlg.bestFor)}
             </Text>
 
             <View style={{ flexDirection: 'row', marginTop: 4 }}>
               <View style={{ flex: 1, marginRight: 12 }}>
                 <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-                  Strengths
+                  {t('session.autoContinue.strengths', 'Strengths')}
                 </Text>
                 {detailAlg.strengths.map((s, idx) => (
                   <Text key={idx} style={{ fontSize: 13, color: accent.green, marginBottom: 6 }}>
-                    • {s}
+                    • {t(`session.autoContinue.algs.${detailAlg.id}.s${idx}`, s)}
                   </Text>
                 ))}
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-                  Weaknesses
+                  {t('session.autoContinue.weaknesses', 'Weaknesses')}
                 </Text>
                 {detailAlg.weaknesses.map((s, idx) => (
                   <Text key={idx} style={{ fontSize: 13, color: accent.orange, marginBottom: 6 }}>
-                    • {s}
+                    • {t(`session.autoContinue.algs.${detailAlg.id}.w${idx}`, s)}
                   </Text>
                 ))}
               </View>
             </View>
 
             <Text style={{ color: muted, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, marginTop: 20, marginBottom: 8 }}>
-              How it works
+              {t('session.autoContinue.howItWorks', 'How it works')}
             </Text>
             <Text style={{ fontSize: 13, lineHeight: 20, color: isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground }}>
-              {detailAlg.howItWorks}
+              {t(`session.autoContinue.algs.${detailAlg.id}.howItWorks`, detailAlg.howItWorks)}
             </Text>
           </View>
         </SheetScrollView>
@@ -306,7 +311,7 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
         {/* Header — drag handle + backdrop tap dismiss, no explicit close. */}
         <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 12 }}>
           <Text style={{ fontSize: 18, fontFamily: 'Roobert-SemiBold', color: isDark ? THEME.dark.foreground : THEME.light.foreground }}>
-            AutoContinue
+            {t('session.modelPicker.autoContinue', 'AutoContinue')}
           </Text>
         </View>
 
@@ -327,10 +332,10 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
               <InfinityOffIcon color={muted} size={18} />
               <View style={{ marginLeft: 12, flex: 1 }}>
                 <Text style={{ fontSize: 15, fontFamily: 'Roobert-Medium', color: isDark ? THEME.dark.foreground : THEME.light.foreground }}>
-                  Off
+                  {t('session.autoContinue.off', 'Off')}
                 </Text>
                 <Text style={{ fontSize: 13, color: muted, marginTop: 2 }}>
-                  Manual — you send each message
+                  {t('session.autoContinue.offHint', 'Manual — you send each message')}
                 </Text>
               </View>
               {!isActive && <CheckIcon size={18} color={accent.purple} />}
@@ -355,12 +360,12 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
               <InfinityIcon color={isActive ? accent.purple : muted} size={18} />
               <View style={{ marginLeft: 12, flex: 1 }}>
                 <Text style={{ fontSize: 15, fontFamily: 'Roobert-Medium', color: isDark ? THEME.dark.foreground : THEME.light.foreground }}>
-                  On
+                  {t('session.autoContinue.on', 'On')}
                 </Text>
                 <Text style={{ fontSize: 13, color: muted, marginTop: 2 }}>
                   {isActive && currentAlg
-                    ? `Running ${currentAlg.label}`
-                    : 'Pick an algorithm and the agent will continue on its own'}
+                    ? t('session.autoContinue.runningAlg', { defaultValue: 'Running {{label}}', label: currentAlg.label })
+                    : t('session.autoContinue.onHint', 'Pick an algorithm and the agent will continue on its own')}
                 </Text>
               </View>
               {isActive && <CheckIcon size={18} color={accent.purple} />}
@@ -369,7 +374,7 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
 
           <View style={{ marginTop: 20, paddingHorizontal: 20 }}>
             <Text style={{ fontSize: 13, color: muted, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
-              Algorithms
+              {t('session.autoContinue.algorithms', 'Algorithms')}
             </Text>
           </View>
 
@@ -398,17 +403,17 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
                       {alg.label}
                     </Text>
                     <Text style={{ fontSize: 13, color: muted, marginTop: 1 }}>
-                      {alg.role}
+                      {t(`session.autoContinue.algs.${alg.id}.role`, alg.role)}
                     </Text>
                     <Text style={{ fontSize: 13, color: isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground, marginTop: 6 }} numberOfLines={1}>
-                      {alg.description}
+                      {t(`session.autoContinue.algs.${alg.id}.description`, alg.description)}
                     </Text>
                   </View>
                   <Button
                     variant="ghost"
                     className="h-auto w-auto gap-0 rounded-md p-0 active:bg-transparent active:opacity-20"
                     hitSlop={10}
-                    accessibilityLabel={`About ${alg.label}`}
+                    accessibilityLabel={t('session.autoContinue.aboutA11y', { defaultValue: 'About {{label}}', label: alg.label })}
                     onPress={() => setDetailAlg(alg)}
                     style={{ padding: 6, marginHorizontal: 4 }}
                   >

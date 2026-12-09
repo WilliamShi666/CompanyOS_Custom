@@ -16,6 +16,7 @@
 
 import { useContext, useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { parsePresentationOutput } from '@kortix/sdk';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -62,6 +63,7 @@ function SuccessLine({ children, trailing }: { children: string; trailing?: stri
 }
 
 export function PresentationGenTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { chain } = useToolRowVariant();
   const input = partInput(call);
@@ -113,7 +115,11 @@ export function PresentationGenTool({ call, defaultOpen, forceOpen, locked }: To
               variant="muted"
               style={[type, { marginLeft: 'auto', flexShrink: 0, fontFamily: monoFont, color: palette.muted60 }]}
             >
-              {parsed.total_slides} {parsed.total_slides === 1 ? 'slide' : 'slides'}
+              {t('session.tool.slidesCount', {
+                count: parsed.total_slides,
+                defaultValue_one: '{{count}} slide',
+                defaultValue_other: '{{count}} slides',
+              })}
             </Text>
           ) : null}
         </View>
@@ -127,7 +133,7 @@ export function PresentationGenTool({ call, defaultOpen, forceOpen, locked }: To
               size="icon"
               disabled={!viewer.navigationEnabled}
               onPress={viewer.openInBrowser}
-              accessibilityLabel="Open presentation viewer"
+              accessibilityLabel={t('session.tool.openPresentation', 'Open presentation viewer')}
             >
               <Icon as={ArrowSquareOutIcon} size={TURN_SPACE.statusIcon} color={palette.muted60} />
             </Button>

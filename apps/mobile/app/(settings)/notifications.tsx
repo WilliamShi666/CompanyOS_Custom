@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Linking, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { hiddenNotificationKinds, INBOX_NOTIFICATION_KINDS, type InboxNotificationKind } from '@kortix/sdk';
 import { useNotificationPreferences } from '@kortix/sdk/react';
 import {
@@ -66,6 +67,7 @@ const KIND_ICON: Record<InboxNotificationKind, AppIcon> = {
  * plumbing, not a setting.
  */
 export default function NotificationsScreen() {
+  const { t } = useTranslation();
   const preferences = useNotificationStore((s) => s.preferences);
   const setPreference = useNotificationStore((s) => s.setPreference);
   const toggleEnabled = useNotificationStore((s) => s.toggleEnabled);
@@ -99,9 +101,11 @@ export default function NotificationsScreen() {
       haptics.selection();
       const deviceKey = DEVICE_KIND_SWITCH[kind];
       if (deviceKey) setPreference(deviceKey, push);
-      update({ kinds: { [kind]: { push } } }).catch(() => toast.error('Unable to save the setting. Try again.'));
+      update({ kinds: { [kind]: { push } } }).catch(() =>
+        toast.error(t('notifications.saveFailed', 'Unable to save the setting. Try again.'))
+      );
     },
-    [setPreference, update, toast]
+    [setPreference, update, toast, t]
   );
 
   const kinds = record.data?.kinds;
@@ -121,20 +125,21 @@ export default function NotificationsScreen() {
 
       {preferences.enabled &&
         (kinds ? (
-          <SettingsGroup title="Push">
+          <SettingsGroup title={t('notifications.push', 'Push')}>
             {INBOX_NOTIFICATION_KINDS.filter((kind) => !hiddenKinds.includes(kind)).map((kind) => {
               const deviceKey = DEVICE_KIND_SWITCH[kind];
               const checked = (kinds[kind]?.push ?? true) && (!deviceKey || preferences[deviceKey]);
+              const kindText = t(`notifications.kind.${kind}`, KIND_LABEL[kind]);
               return (
                 <SettingsRow
                   key={kind}
                   icon={KIND_ICON[kind]}
-                  label={KIND_LABEL[kind]}
+                  label={kindText}
                   right={
                     <Switch
                       checked={checked}
                       onCheckedChange={(push) => handleTogglePush(kind, push)}
-                      accessibilityLabel={KIND_LABEL[kind]}
+                      accessibilityLabel={kindText}
                     />
                   }
                 />
@@ -146,10 +151,10 @@ export default function NotificationsScreen() {
             {record.isError ? (
               <>
                 <Text variant="muted" className="text-center">
-                  Unable to load your push settings.
+                  {t('notifications.loadFailed', 'Unable to load your push settings.')}
                 </Text>
                 <Button variant="secondary" size="sm" className="rounded-full" onPress={() => void record.refetch()}>
-                  <Text>Try again</Text>
+                  <Text>{t('common.retry', 'Try again')}</Text>
                 </Button>
               </>
             ) : (
@@ -158,8 +163,13 @@ export default function NotificationsScreen() {
           </View>
         ))}
 
-      <SettingsGroup title="This device">
-        <SettingsRow icon={SlidersHorizontalIcon} label="Device settings" external onPress={openDeviceSettings} />
+      <SettingsGroup title={t('notifications.thisDevice', 'This device')}>
+        <SettingsRow
+          icon={SlidersHorizontalIcon}
+          label={t('notifications.deviceSettings', 'Device settings')}
+          external
+          onPress={openDeviceSettings}
+        />
       </SettingsGroup>
     </SettingsPage>
   );
@@ -177,17 +187,18 @@ function GeneralRows({
   onToggleEnabled: () => void;
   onTogglePlaySound: (playSound: boolean) => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <SettingsGroup title="General">
+    <SettingsGroup title={t('notifications.general', 'General')}>
       <SettingsRow
         icon={BellIcon}
-        label="Notifications"
+        label={t('notifications.title', 'Notifications')}
         right={<Switch checked={preferences.enabled} onCheckedChange={onToggleEnabled} />}
       />
       {preferences.enabled && (
         <SettingsRow
           icon={SpeakerHighIcon}
-          label="Play sound"
+          label={t('notifications.playSound', 'Play sound')}
           right={<Switch checked={preferences.playSound} onCheckedChange={onTogglePlaySound} />}
         />
       )}

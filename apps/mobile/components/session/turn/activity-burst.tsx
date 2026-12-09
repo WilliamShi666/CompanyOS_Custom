@@ -24,6 +24,7 @@
 
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { Pressable } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { sessionLogBurstWorkLabel, type SessionLogBlock } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
@@ -61,6 +62,7 @@ function ActivityBurstImpl({
   onPermissionReply,
   inFold = false,
 }: ActivityBurstProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { blocks } = segment;
   const view = useMemo(() => burstView(blocks, turnLive, isTrailing), [blocks, turnLive, isTrailing]);
@@ -84,7 +86,7 @@ function ActivityBurstImpl({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityHint="Opens the activity"
+      accessibilityHint={t('session.turn.opensActivityHint', 'Opens the activity')}
       onPress={openSheet}
       style={{ flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2 }}
     >

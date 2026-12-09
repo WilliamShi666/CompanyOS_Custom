@@ -38,9 +38,13 @@ const PERMISSION_PROMPT_TITLES: Record<string, string> = {
  * sandbox?" for `bash`. Falls back to a metadata title the runtime sent, then
  * to the short label (`permissionLabel`) turned into a question.
  */
-export function permissionPromptTitle(permission: string, metadata?: Record<string, unknown>): string {
+export function permissionPromptTitle(
+  permission: string,
+  metadata?: Record<string, unknown>,
+  t?: (key: string, defaultValue: string) => string,
+): string {
   const known = PERMISSION_PROMPT_TITLES[permission];
-  if (known) return known;
+  if (known) return t ? t(`session.permission.titles.${permission}`, known) : known;
   const metaTitle = metadata?.title;
   if (typeof metaTitle === 'string' && metaTitle.trim()) return metaTitle.trim();
   return `${permissionLabel(permission)}?`;

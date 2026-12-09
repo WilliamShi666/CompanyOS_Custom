@@ -64,7 +64,14 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   '@/components/kortix/toast-provider': { useToast: () => ({ error() {}, success() {} }) },
   // The key stands in for the string: the catalogs have their own key test.
-  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, opt?: string | { defaultValue?: string; [k: string]: unknown }) =>
+        typeof opt === 'string'
+          ? opt
+          : (opt?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k) => String(opt?.[k] ?? '')),
+    }),
+  },
   '@/components/ui/button': { Button: host('Button') },
   '@/components/ui/text': { Text: host('Text') },
   '@/components/review/ReviewItemBody': {

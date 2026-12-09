@@ -1,12 +1,11 @@
 'use client';
 
 import { faq } from '@/features/marketing/faq';
+import { useTranslations } from '@/i18n/use-translations';
 import { safeJsonForHtml } from '@/lib/security/safe-json';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { PlusIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
-
-import { faqHeading } from './content';
 
 /** One question and its answer, as the FAQ renders them. */
 export type FaqItem = { id: string; question: string; answer: string };
@@ -14,7 +13,8 @@ export type FaqItem = { id: string; question: string; answer: string };
 /** The home page FAQ: questions from `faq/content.ts` (and its translations). */
 export function LandingFaqSection() {
   const { items } = useLocalizedUiCatalog(faq);
-  return <FaqSection title={faqHeading.title} titleMuted={faqHeading.titleMuted} items={items} />;
+  const t = useTranslations('homeLanding.faq');
+  return <FaqSection title={t('title')} titleMuted={t('titleMuted')} items={items} />;
 }
 
 /**
@@ -33,6 +33,7 @@ export function FaqSection({
   titleMuted: string;
   items: readonly FaqItem[];
 }) {
+  const t = useTranslations('homeLanding.faq');
   return (
     <section id="faq" className="scroll-mt-16 px-8 py-14 lg:px-28 lg:py-20">
       <div className="grid grid-cols-1 gap-y-12 lg:grid-cols-3">
@@ -42,14 +43,16 @@ export function FaqSection({
             <span className="text-muted-foreground block">{titleMuted}</span>
           </h2>
           <p className="text-muted-foreground mt-4 text-base text-balance">
-            Anything else,{' '}
-            <Link
-              href="/contact"
-              className="text-foreground hover:text-muted-foreground outline-ring duration-normal rounded-sm underline-offset-4 transition-colors ease-out hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              write to the team
-            </Link>
-            .
+            {t.rich('anythingElse', {
+              link: (chunks) => (
+                <Link
+                  href="/contact"
+                  className="text-foreground hover:text-muted-foreground outline-ring duration-normal rounded-sm underline-offset-4 transition-colors ease-out hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  {chunks}
+                </Link>
+              ),
+            })}
           </p>
         </div>
 

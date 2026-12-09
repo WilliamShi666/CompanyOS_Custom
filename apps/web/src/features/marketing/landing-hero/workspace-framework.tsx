@@ -83,6 +83,7 @@ const STEP_MS = 7500;
  */
 export function WorkspaceFramework() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tHome = useTranslations('homeLanding.walkthrough');
   const { MODES } = localizeUiCatalog(
     { MODES: sourceMODES },
     tMarketing,
@@ -218,7 +219,10 @@ export function WorkspaceFramework() {
           {/* The step strip, joined to the stage by one hairline. Below 64rem
             the steps not playing show their number only. */}
           <div className="@container flex border-t">
-            <ol aria-label={`${MODES[mode].label} steps`} className="flex min-w-0 flex-1">
+            <ol
+              aria-label={tHome('stepsAriaLabel', { mode: MODES[mode].label })}
+              className="flex min-w-0 flex-1"
+            >
               {MODES[mode].steps.map((s, i) => {
                 const active = i === step;
                 return (
@@ -266,7 +270,7 @@ export function WorkspaceFramework() {
               <button
                 type="button"
                 onClick={() => setPaused(!paused)}
-                aria-label={paused ? 'Play' : 'Pause'}
+                aria-label={paused ? tHome('play') : tHome('pause')}
                 className="text-muted-foreground hover:text-foreground outline-ring flex w-11 shrink-0 items-center justify-center border-l transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
               >
                 {paused ? (

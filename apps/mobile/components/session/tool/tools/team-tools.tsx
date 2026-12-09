@@ -14,6 +14,7 @@
  */
 
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import {
@@ -48,14 +49,14 @@ import { AgentTaskUpdateTool } from './agent-task-update-tool';
 import { TaskListTool } from './task-list-tool';
 
 /** Web `multiAgent.tools.running`: the row while the call runs. */
-const RUNNING: Record<MultiAgentTool, string> = {
-  send_message: 'Sending a message…',
-  list_agents: 'Checking the other agents…',
-  task_create: 'Updating the team tasks…',
-  task_update: 'Updating the team tasks…',
-  task_list: 'Checking the team tasks…',
-  task_get: 'Checking the team tasks…',
-  task_stop: 'Stopping an agent…',
+const RUNNING_KEYS: Record<MultiAgentTool, { key: string; defaultValue: string }> = {
+  send_message: { key: 'session.tool.sendingMessage', defaultValue: 'Sending a message…' },
+  list_agents: { key: 'session.tool.checkingAgents', defaultValue: 'Checking the other agents…' },
+  task_create: { key: 'session.tool.updatingTeamTasks', defaultValue: 'Updating the team tasks…' },
+  task_update: { key: 'session.tool.updatingTeamTasks', defaultValue: 'Updating the team tasks…' },
+  task_list: { key: 'session.tool.checkingTeamTasks', defaultValue: 'Checking the team tasks…' },
+  task_get: { key: 'session.tool.checkingTeamTasks', defaultValue: 'Checking the team tasks…' },
+  task_stop: { key: 'session.tool.stoppingAgent', defaultValue: 'Stopping an agent…' },
 };
 
 const ICON: Record<MultiAgentTool, typeof ChatCircleIcon> = {
@@ -81,6 +82,7 @@ export function isTeamTaskCall(call: ToolProps['call']): boolean {
 }
 
 function MultiAgentToolCard({ call, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const tool = multiAgentTool(call.name);
   const status = partStatus(call);
   const settled = status === 'completed' || status === 'error';
@@ -88,7 +90,9 @@ function MultiAgentToolCard({ call, forceOpen }: ToolProps) {
   const result = settled ? parseKortixToolResult(raw, call.name) : null;
   if (!tool) return null;
   if (!result) {
-    return <BasicTool icon={ICON[tool]} trigger={{ title: settled ? (partError(call) ?? RUNNING[tool]) : RUNNING[tool] }} forceOpen={forceOpen} />;
+    const runningMeta = RUNNING_KEYS[tool];
+    const runningLabel = t(runningMeta.key, { defaultValue: runningMeta.defaultValue });
+    return <BasicTool icon={ICON[tool]} trigger={{ title: settled ? (partError(call) ?? runningLabel) : runningLabel }} forceOpen={forceOpen} />;
   }
   const body = multiAgentBody(tool, result.data);
   if (tool === 'send_message' && body) return body;
@@ -129,12 +133,18 @@ function RowsCard({ children }: { children: ReactNode[] }) {
  * row says why (the API's note) and the state reads red; failures never get a card.
  */
 export function PeerSendRow({ send }: { send: PeerSendSummary }) {
+  const { t } = useTranslation();
   const delivered = send.status === 'delivered';
+  const recipient = send.to ? peerHandleLabel(send.to).replace(/^@/, '') : '';
   return (
     <MessageRow
       testID="peer-send-row"
       handle={send.to}
-      title={send.to ? `To ${peerHandleLabel(send.to).replace(/^@/, '')}` : 'Message sent'}
+      title={
+        recipient
+          ? t('session.tool.toRecipient', { name: recipient, defaultValue: `To ${recipient}` })
+          : t('session.tool.messageSent', { defaultValue: 'Message sent' })
+      }
       subtitle={send.summary || send.message}
       state={PEER_STATUS_LABEL[send.status]}
       glyph={delivered ? 'done' : send.status === 'held' ? 'needs-you' : 'stopped'}
@@ -144,6 +154,7 @@ export function PeerSendRow({ send }: { send: PeerSendSummary }) {
 }
 
 function AgentRow({ agent }: { agent: ReachableAgentRow }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openSession } = useToolNavigation();
   const body = (
@@ -167,7 +178,15 @@ function AgentRow({ agent }: { agent: ReachableAgentRow }) {
   return enabled ? (
     <PressableSurface
       accessibilityRole="button"
-      accessibilityLabel={`Open @${agent.handle}${agent.state ? `, ${AGENT_STATE_LABEL[agent.state]}` : ''}`}
+      accessibilityLabel={
+        agent.state
+          ? t('session.tool.openAgentWithState', {
+              handle: agent.handle,
+              state: AGENT_STATE_LABEL[agent.state],
+              defaultValue: `Open @${agent.handle}, ${AGENT_STATE_LABEL[agent.state]}`,
+            })
+          : t('session.tool.openAgent', { handle: agent.handle, defaultValue: `Open @${agent.handle}` })
+      }
       onPress={() => openSession(agent.sessionId)}
       style={({ pressed }) => [rowStyle, pressed && { backgroundColor: palette.pressed }]}
     >
@@ -179,6 +198,7 @@ function AgentRow({ agent }: { agent: ReachableAgentRow }) {
 }
 
 function TaskRow({ task }: { task: TeamTaskRow }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const done = task.status === 'completed';
   return (
@@ -189,7 +209,12 @@ function TaskRow({ task }: { task: TeamTaskRow }) {
         {task.subject}
       </Text>
       {task.blocked && task.blockedBy.length > 0 ? (
-        <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>Blocked by {task.blockedBy.map((n) => `#${n}`).join(', ')}</Text>
+        <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
+          {t('session.tool.blockedBy', {
+            deps: task.blockedBy.map((n) => `#${n}`).join(', '),
+            defaultValue: `Blocked by ${task.blockedBy.map((n) => `#${n}`).join(', ')}`,
+          })}
+        </Text>
       ) : null}
       {task.owner ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(1.5), maxWidth: '35%' }}>
@@ -204,13 +229,14 @@ function TaskRow({ task }: { task: TeamTaskRow }) {
 }
 
 function StoppedChildCard({ child }: { child: StoppedChild }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openSession } = useToolNavigation();
-  const name = child.handle ? `@${child.handle}` : (child.title ?? 'Agent');
+  const name = child.handle ? `@${child.handle}` : (child.title ?? t('session.turn.agent', { defaultValue: 'Agent' }));
   return (
     <AgentCard
       testID="stopped-child-card"
-      label={`Open ${name}`}
+      label={t('session.tool.openNamed', { name, defaultValue: `Open ${name}` })}
       onPress={enabled ? () => openSession(child.sessionId) : undefined}
       style={[{ marginTop: webSpace(1.5) }, !enabled && rowStyle]}
     >
@@ -225,8 +251,12 @@ function StoppedChildCard({ child }: { child: StoppedChild }) {
       ) : (
         <View style={{ flex: 1 }} />
       )}
-      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>{child.stopped ? 'Stopped' : 'Already ended'}</Text>
-      {enabled ? <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>Open</Text> : null}
+      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
+        {child.stopped
+          ? t('session.tool.stopped', { defaultValue: 'Stopped' })
+          : t('session.tool.alreadyEnded', { defaultValue: 'Already ended' })}
+      </Text>
+      {enabled ? <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>{t('session.tool.open', { defaultValue: 'Open' })}</Text> : null}
     </AgentCard>
   );
 }

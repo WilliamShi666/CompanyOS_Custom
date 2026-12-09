@@ -10,6 +10,7 @@
  */
 import * as React from 'react';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,6 +31,7 @@ function TextPreviewBody({ content }: { content: string }) {
 }
 
 export function PastedTextSheet() {
+  const { t } = useTranslation();
   const text = usePastedTextStore((s) => s.text);
   const close = usePastedTextStore((s) => s.close);
   const modalRef = React.useRef<BottomSheetModal>(null);
@@ -46,8 +48,8 @@ export function PastedTextSheet() {
   return (
     <KortixBottomSheetModal
       ref={modalRef}
-      title="Pasted text"
-      titleTrailing={text ? <CopyContentButton text={text} label="Copy pasted text" /> : undefined}
+      title={t('files.pastedText', 'Pasted text')}
+      titleTrailing={text ? <CopyContentButton text={text} label={t('files.copyPastedText', 'Copy pasted text')} /> : undefined}
       snapPoints={SNAP_POINTS}
       enableDynamicSizing={false}
       topInset={insets.top}

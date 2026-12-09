@@ -10,6 +10,7 @@
 
 import { useContext, useMemo, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { BrainIcon, CalendarDotsIcon, FingerprintIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -48,6 +49,7 @@ function WrapRow({ children }: { children: ReactNode }) {
 }
 
 export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -75,9 +77,9 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
       {report ? (
         <ToolResultCard bodyStyle={{ rowGap: webSpace(2.5), padding: webSpace(2) }}>
           {source || memoryId ? (
-            <FoldedSection label="Request">
+            <FoldedSection label={t('session.tool.request', 'Request')}>
               <WrapRow>
-                {source ? <ToolField label="Source" value={source} /> : null}
+                {source ? <ToolField label={t('session.tool.source', 'Source')} value={source} /> : null}
                 {memoryId ? <ToolField label="ID" value={`#${memoryId}`} mono /> : null}
               </WrapRow>
             </FoldedSection>
@@ -90,7 +92,9 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(1) }}>
               <FingerprintIcon size={TURN_SPACE.statusIcon} color={palette.mutedForeground} />
               <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
-                {report.kind === 'observation' ? 'Observation #' : 'LTM #'}
+                {report.kind === 'observation'
+                  ? t('session.tool.observationHash', 'Observation #')
+                  : t('session.tool.ltmHash', 'LTM #')}
                 {report.id}
               </Text>
             </View>
@@ -116,7 +120,7 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
                 <Text style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.foreground90 }]}>{report.title}</Text>
               ) : null}
               {report.narrative ? (
-                <ToolSection label="Narrative">
+                <ToolSection label={t('session.tool.narrative', 'Narrative')}>
                   <OutputBlock text={report.narrative} markdown />
                 </ToolSection>
               ) : null}
@@ -145,7 +149,7 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
                 </FoldedSection>
               ) : null}
               {report.concepts.length > 0 ? (
-                <FoldedSection label="Concepts">
+                <FoldedSection label={t('session.tool.concepts', 'Concepts')}>
                   <WrapRow>
                     {report.concepts.map((concept) => (
                       <Text key={concept} style={successText}>
@@ -158,14 +162,15 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
               {report.tool || report.prompt || report.session || report.filesRead.length > 0 ? (
                 <View style={{ rowGap: TURN_SPACE.gap1_5 }}>
                   <WrapRow>
-                    {report.tool ? <ToolField label="Tool" value={report.tool} /> : null}
+                    {report.tool ? <ToolField label={t('session.tool.toolLabel', 'Tool')} value={report.tool} /> : null}
                     {/* Not a ToolField: the `#` marker belongs to the number, so they sit adjacent. */}
                     {report.prompt ? (
                       <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.muted60 }]}>
-                        Prompt #<Text style={[TURN_TYPE.xs, { color: palette.foreground80 }]}>{report.prompt}</Text>
+                        {t('session.tool.promptHash', 'Prompt #')}
+                        <Text style={[TURN_TYPE.xs, { color: palette.foreground80 }]}>{report.prompt}</Text>
                       </Text>
                     ) : null}
-                    {report.session ? <ToolField label="Session" value={report.session} mono /> : null}
+                    {report.session ? <ToolField label={t('session.tool.session', 'Session')} value={report.session} mono /> : null}
                   </WrapRow>
                   {report.filesRead.length > 0 ? (
                     <FoldedSection label={getMemFilesReadLabel(report.filesRead.length)}>
@@ -197,12 +202,12 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
           ) : (
             <>
               {report.caption ? (
-                <ToolSection label="Caption">
+                <ToolSection label={t('session.tool.caption', 'Caption')}>
                   <OutputBlock text={report.caption} markdown />
                 </ToolSection>
               ) : null}
               {report.content ? (
-                <ToolSection label="Content">
+                <ToolSection label={t('session.tool.content', 'Content')}>
                   <OutputBlock text={report.content} markdown />
                 </ToolSection>
               ) : null}
@@ -219,8 +224,8 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
               ) : null}
               {report.session || report.updated ? (
                 <WrapRow>
-                  {report.session ? <ToolField label="Session" value={report.session} mono /> : null}
-                  {report.updated ? <ToolField label="Updated" value={report.updated} /> : null}
+                  {report.session ? <ToolField label={t('session.tool.session', 'Session')} value={report.session} mono /> : null}
+                  {report.updated ? <ToolField label={t('session.tool.updated', 'Updated')} value={report.updated} /> : null}
                 </WrapRow>
               ) : null}
             </>
@@ -230,7 +235,13 @@ export function GetMemTool({ call, defaultOpen, forceOpen, locked }: ToolProps) 
         <ToolOutputFallback output={output} isStreaming={isStreaming} toolName="get_mem" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message={isStreaming ? 'Loading memory...' : 'No memory found.'} />
+          <ToolEmptyState
+            message={
+              isStreaming
+                ? t('session.tool.loadingMemory', 'Loading memory...')
+                : t('session.tool.noMemoryFound', 'No memory found.')
+            }
+          />
         </ToolResultCard>
       )}
     </BasicTool>

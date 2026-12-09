@@ -23,6 +23,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AppState, Pressable, View, type ListViewToken } from 'react-native';
 import { WebView } from 'react-native-webview';
 
@@ -66,6 +67,7 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 10 };
 
 
 export function AppsPage({ page, projectId, onOpenDrawer }: AppsPageProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const bgColor = colorScheme === 'dark' ? THEME.dark.background : THEME.light.background;
   const toast = useToast();
@@ -125,34 +127,40 @@ export function AppsPage({ page, projectId, onOpenDrawer }: AppsPageProps) {
         .catch((openError: unknown) => {
           toast.error(
             openError instanceof AppAccessDeniedError
-              ? openError.message
+              ? t('apps.openDenied', openError.message)
               : openError instanceof Error
                 ? openError.message
-                : 'Could not open this app',
+                : t('apps.openFailed', 'Could not open this app'),
           );
         })
         .finally(() => setBrowsing(false));
     },
-    [projectId, toast],
+    [projectId, t, toast],
   );
 
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
-      <PageHeader title={page.label} onOpenDrawer={onOpenDrawer} />
+      <PageHeader title={t('pages.apps', page.label)} onOpenDrawer={onOpenDrawer} />
 
       <PageContent>
-        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search apps" />}
+        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder={t('apps.searchPlaceholder', 'Search apps')} />}
 
         <PageList<App>
           isLoading={isLoading}
           errorMessage={
             isError && apps.length === 0
-              ? ((error as Error)?.message ?? 'Unable to load apps')
+              ? ((error as Error)?.message ?? t('apps.loadFailed', 'Unable to load apps'))
               : null
           }
           onRetry={() => void refetch()}
           onRefresh={refresh}
-          emptyLabel={apps.length === 0 ? 'No apps yet' : filtered.length === 0 ? noResultsLabel(search) : null}
+          emptyLabel={
+            apps.length === 0
+              ? t('apps.empty', 'No apps yet')
+              : filtered.length === 0
+                ? t('common.noResultsFor', { query: search.trim(), defaultValue: noResultsLabel(search) })
+                : null
+          }
           header={<View className="h-1" />}
           bottomInset={bottomSearch ? bottomInset : undefined}
           data={filtered}
@@ -174,10 +182,16 @@ export function AppsPage({ page, projectId, onOpenDrawer }: AppsPageProps) {
         />
       </PageContent>
 
-      <BottomSearchBar value={search} onChangeText={setSearch} placeholder="Search apps" fieldAtRest background={bgColor} />
+      <BottomSearchBar value={search} onChangeText={setSearch} placeholder={t('apps.searchPlaceholder', 'Search apps')} fieldAtRest background={bgColor} />
     </View>
   );
 }
+
+const APP_STATUS_KEY: Record<ReturnType<typeof appStatus>, string> = {
+  'Not deployed': 'apps.status.notDeployed',
+  Running: 'apps.status.running',
+  Suspended: 'apps.status.suspended',
+};
 
 function AppCard({
   app,
@@ -198,6 +212,7 @@ function AppCard({
   onFail: (key: string) => void;
   onOpen: (app: App) => void;
 }) {
+  const { t } = useTranslation();
   const state = appPreviewState(app);
   const denied = state === 'denied';
   const key = previewKey(app);
@@ -249,7 +264,7 @@ function AppCard({
         <SettingsRow
           icon={SquaresFourIcon}
           label={app.name}
-          value={denied ? 'No access' : appStatus(app)}
+          value={denied ? t('common.noAccess', 'No access') : t(APP_STATUS_KEY[appStatus(app)], appStatus(app))}
           disabled={denied}
           external={!denied}
           onPress={() => onOpen(app)}

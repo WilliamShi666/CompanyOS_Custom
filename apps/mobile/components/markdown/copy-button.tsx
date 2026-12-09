@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Animated, { Easing, Keyframe, LayoutAnimationConfig } from 'react-native-reanimated';
 
 import { Icon } from '@/components/ui/icon';
@@ -37,6 +38,7 @@ const SWAP_OUT = new Keyframe({
  * `hitSlop` restores the 44pt touch target without changing the layout.
  */
 export function CopyButton({ code, color }: { code: string; color: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
   // No enter animation when the block mounts, only when a copy swaps the glyph.
@@ -67,7 +69,7 @@ export function CopyButton({ code, color }: { code: string; color: string }) {
       onPress={onPress}
       hitSlop={HIT_SLOP}
       accessibilityRole="button"
-      accessibilityLabel={copied ? 'Copied' : 'Copy code'}
+      accessibilityLabel={copied ? t('common.copied', 'Copied') : t('markdown.copyCode', 'Copy code')}
       className="items-center justify-center rounded-full active:bg-accent"
       style={{ width: CODE_BLOCK.copyButtonSize, height: CODE_BLOCK.copyButtonSize }}
     >

@@ -50,6 +50,16 @@ export function reviewItemTone(kind: ReviewItemKind, status: ReviewItemStatus): 
   }
 }
 
+export type ReviewTranslateFn = (key: string, options?: any) => string;
+
+function tr(t: ReviewTranslateFn | undefined, key: string, defaultValue: string, vars?: Record<string, unknown>): string {
+  if (!t) {
+    if (!vars) return defaultValue;
+    return defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  }
+  return vars ? t(key, { defaultValue, ...vars }) : t(key, defaultValue);
+}
+
 const KIND_LABEL: Record<ReviewItemKind, string> = {
   change: 'Change',
   approval: 'Approval',
@@ -58,8 +68,8 @@ const KIND_LABEL: Record<ReviewItemKind, string> = {
   batch: 'Batch',
 };
 
-export function reviewKindLabel(kind: ReviewItemKind): string {
-  return KIND_LABEL[kind];
+export function reviewKindLabel(kind: ReviewItemKind, t?: ReviewTranslateFn): string {
+  return tr(t, `review.kind.${kind}`, KIND_LABEL[kind]);
 }
 
 const VERDICT_LABEL: Record<ReviewVerdict, string> = {
@@ -77,8 +87,16 @@ const VERDICT_LABEL_BY_KIND: Partial<Record<ReviewItemKind, Partial<Record<Revie
   batch: { approve: 'Approve all' },
 };
 
-export function reviewVerdictLabel(kind: ReviewItemKind, verdict: ReviewVerdict): string {
-  return VERDICT_LABEL_BY_KIND[kind]?.[verdict] ?? VERDICT_LABEL[verdict];
+const VERDICT_KEY_BY_KIND: Partial<Record<ReviewItemKind, Partial<Record<ReviewVerdict, string>>>> = {
+  change: { approve: 'review.verdict.merge', dismiss: 'review.verdict.close' },
+  approval: { reject: 'review.verdict.deny' },
+  batch: { approve: 'review.verdict.approveAll' },
+};
+
+export function reviewVerdictLabel(kind: ReviewItemKind, verdict: ReviewVerdict, t?: ReviewTranslateFn): string {
+  const key = VERDICT_KEY_BY_KIND[kind]?.[verdict] ?? `review.verdict.${verdict}`;
+  const fallback = VERDICT_LABEL_BY_KIND[kind]?.[verdict] ?? VERDICT_LABEL[verdict];
+  return tr(t, key, fallback);
 }
 
 const VERDICT_TOAST: Record<ReviewVerdict, string> = {
@@ -89,18 +107,42 @@ const VERDICT_TOAST: Record<ReviewVerdict, string> = {
   dismiss: 'Dismissed',
 };
 
+const VERDICT_TOAST_KEY: Record<ReviewVerdict, string> = {
+  approve: 'review.toast.approved',
+  reject: 'review.toast.denied',
+  changes: 'review.toast.changesRequested',
+  answer: 'review.toast.answered',
+  dismiss: 'review.toast.dismissed',
+};
+
 /**
  * The success toast once a verdict lands. A change names its number: a merge
  * is the one verdict the server takes seconds on, so the toast is the proof.
  */
-export function reviewVerdictToast(kind: ReviewItemKind, verdict: ReviewVerdict, number?: number): string {
+export function reviewVerdictToast(
+  kind: ReviewItemKind,
+  verdict: ReviewVerdict,
+  number?: number,
+  t?: ReviewTranslateFn,
+): string {
   if (kind === 'change') {
-    const name = number != null ? `Change request #${number}` : 'Change request';
-    if (verdict === 'approve') return `${name} merged`;
-    if (verdict === 'dismiss' || verdict === 'reject') return `${name} closed`;
-    if (verdict === 'changes') return number != null ? `Changes requested on #${number}` : 'Changes requested';
+    if (verdict === 'approve') {
+      return number != null
+        ? tr(t, 'review.toast.crMerged', 'Change request #{{number}} merged', { number })
+        : tr(t, 'review.toast.crMergedUnnamed', 'Change request merged');
+    }
+    if (verdict === 'dismiss' || verdict === 'reject') {
+      return number != null
+        ? tr(t, 'review.toast.crClosed', 'Change request #{{number}} closed', { number })
+        : tr(t, 'review.toast.crClosedUnnamed', 'Change request closed');
+    }
+    if (verdict === 'changes') {
+      return number != null
+        ? tr(t, 'review.toast.crChangesRequested', 'Changes requested on #{{number}}', { number })
+        : tr(t, 'review.toast.changesRequested', 'Changes requested');
+    }
   }
-  return VERDICT_TOAST[verdict];
+  return tr(t, VERDICT_TOAST_KEY[verdict], VERDICT_TOAST[verdict]);
 }
 
 /** Requesting changes sends text back to the agent, so it needs that text. */
@@ -119,18 +161,18 @@ export function verdictNeedsConfirm(kind: ReviewItemKind, verdict: ReviewVerdict
 }
 
 /** Compact age: `5m`, `3h`, `2d`. Floors at one minute. */
-export function formatReviewAge(iso: string, now = Date.now()): string {
+export function formatReviewAge(iso: string, now = Date.now(), t?: ReviewTranslateFn): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return '';
-  return compactMinutes(Math.floor((now - then) / 60_000));
+  return compactMinutes(Math.floor((now - then) / 60_000), t);
 }
 
-function compactMinutes(value: number): string {
+function compactMinutes(value: number, t?: ReviewTranslateFn): string {
   const minutes = Math.max(1, value);
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return tr(t, 'common.units.minutes', '{{count}}m', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return tr(t, 'common.units.hours', '{{count}}h', { count: hours });
+  return tr(t, 'common.units.days', '{{count}}d', { count: Math.floor(hours / 24) });
 }
 
 /** Time left on a pending approval (`3h`), and whether it is under one hour.
@@ -138,8 +180,9 @@ function compactMinutes(value: number): string {
 export function formatApprovalExpiresIn(
   iso: string | undefined,
   now = Date.now(),
+  t?: ReviewTranslateFn,
 ): { time: string; soon: boolean } | null {
   const left = iso ? Date.parse(iso) - now : Number.NaN;
   if (!(left > 0)) return null;
-  return { time: compactMinutes(Math.floor(left / 60_000)), soon: left < 3_600_000 };
+  return { time: compactMinutes(Math.floor(left / 60_000), t), soon: left < 3_600_000 };
 }

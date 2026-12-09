@@ -46,6 +46,7 @@
  */
 import * as React from 'react';
 import { Keyboard, Platform, View, type ViewProps } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -126,8 +127,8 @@ interface BottomSearchBarProps {
 export function BottomSearchBar({
   value,
   onChangeText,
-  placeholder = 'Search',
-  searchLabel = 'Search',
+  placeholder,
+  searchLabel,
   action,
   trailing,
   fieldAtRest = false,
@@ -135,6 +136,9 @@ export function BottomSearchBar({
   searchEnabled = true,
   background,
 }: BottomSearchBarProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('common.search', 'Search');
+  const resolvedSearchLabel = searchLabel ?? t('common.search', 'Search');
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
@@ -172,7 +176,7 @@ export function BottomSearchBar({
     </GlassButtons>
   );
 
-  const searchCircle = searchEnabled ? circle(MagnifyingGlassIcon, searchLabel, expand) : null;
+  const searchCircle = searchEnabled ? circle(MagnifyingGlassIcon, resolvedSearchLabel, expand) : null;
 
   const actionPill = action ? (
     <GlassButtons tintColor={primaryFill}>
@@ -197,7 +201,7 @@ export function BottomSearchBar({
     <SearchPill
       value={value}
       onChangeText={onChangeText}
-      placeholder={placeholder}
+      placeholder={resolvedPlaceholder}
       size="lg"
       filled={!glassy}
       clearable={false}
@@ -205,7 +209,7 @@ export function BottomSearchBar({
         // `open` at mount: a tap or `autoFocusOnMount`. A row that mounts
         // expanded only because it has text keeps the keyboard down.
         autoFocus: open,
-        accessibilityLabel: searchLabel,
+        accessibilityLabel: resolvedSearchLabel,
         onFocus: () => setOpen(true),
         onBlur: () => setOpen(false),
       }}
@@ -221,7 +225,7 @@ export function BottomSearchBar({
       ) : (
         field
       )}
-      {withClose ? circle(XIcon, 'Close search', close) : null}
+      {withClose ? circle(XIcon, t('common.closeSearch', 'Close search'), close) : null}
     </>
   );
 
@@ -275,21 +279,24 @@ export function BottomSearchBar({
 export function GlassSearchField({
   value,
   onChangeText,
-  placeholder = 'Search',
-  searchLabel = 'Search',
+  placeholder,
+  searchLabel,
 }: {
   value: string;
   onChangeText: (next: string) => void;
   placeholder?: string;
   searchLabel?: string;
 }) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('common.search', 'Search');
+  const resolvedSearchLabel = searchLabel ?? t('common.search', 'Search');
   const [focused, setFocused] = React.useState(false);
   if (!usesBottomSearch()) {
     // `SearchPill` is `flex-1` for a row: in the caller's column it would
     // shrink to a sliver under the list (the Android workspace switcher).
     return (
       <View className="flex-row items-center">
-        <SearchPill value={value} onChangeText={onChangeText} placeholder={placeholder} inputProps={{ accessibilityLabel: searchLabel }} />
+        <SearchPill value={value} onChangeText={onChangeText} placeholder={resolvedPlaceholder} inputProps={{ accessibilityLabel: resolvedSearchLabel }} />
       </View>
     );
   }
@@ -298,12 +305,12 @@ export function GlassSearchField({
     <SearchPill
       value={value}
       onChangeText={onChangeText}
-      placeholder={placeholder}
+      placeholder={resolvedPlaceholder}
       size="lg"
       filled={!glassy}
       clearable={false}
       inputProps={{
-        accessibilityLabel: searchLabel,
+        accessibilityLabel: resolvedSearchLabel,
         returnKeyType: 'search',
         onFocus: () => setFocused(true),
         onBlur: () => setFocused(false),
@@ -330,7 +337,7 @@ export function GlassSearchField({
               onChangeText('');
               Keyboard.dismiss();
             }}
-            accessibilityLabel="Close search">
+            accessibilityLabel={t('common.closeSearch', 'Close search')}>
             <Icon as={XIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
           </Button>
         </GlassButtons>

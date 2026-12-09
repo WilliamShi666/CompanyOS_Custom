@@ -420,6 +420,7 @@ function ConnectErrorState({
   /** Picks the restart glyph: the same dot matrix this session shows while it works. */
   sessionId?: string;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   // The glyph draws on the `default` pill: its foreground, not the muted dots.
   const onPrimary = THEME[colorScheme === 'dark' ? 'dark' : 'light'].primaryForeground;
@@ -436,7 +437,7 @@ function ConnectErrorState({
       ) : null}
       <View className="flex-row gap-2">
         <Button variant="secondary" onPress={onCancel} className="flex-1 rounded-full">
-          <Text>Back to workspace</Text>
+          <Text>{t('session.connecting.backToWorkspace', 'Back to workspace')}</Text>
         </Button>
         {onRestart ? (
           <Button variant="default" onPress={onRestart} disabled={restarting} className="flex-1 rounded-full">
@@ -449,8 +450,12 @@ function ConnectErrorState({
             )}
             <Text>
               {error.lost
-                ? restarting ? 'Continuing…' : 'Continue session'
-                : restarting ? 'Restarting…' : 'Restart session'}
+                ? restarting
+                  ? t('session.connecting.continuing', 'Continuing…')
+                  : t('session.connecting.continueSession', 'Continue session')
+                : restarting
+                  ? t('session.connecting.restarting', 'Restarting…')
+                  : t('session.connecting.restartSession', 'Restart session')}
             </Text>
           </Button>
         ) : null}

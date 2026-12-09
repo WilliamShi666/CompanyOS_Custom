@@ -9,6 +9,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   View,
   Pressable,
@@ -122,18 +123,21 @@ function buildRows(
   return rows;
 }
 
-function sharingScopeLabel(sharing: ConnectorSharing | null | undefined): string | null {
+function sharingScopeLabel(
+  sharing: ConnectorSharing | null | undefined,
+  t: (key: string, defaultValue: string) => string,
+): string | null {
   if (!sharing || sharing.mode === 'project') return null;
-  if (sharing.mode === 'private') return 'Owner only';
-  return 'Select members';
+  if (sharing.mode === 'private') return t('secrets.sharing.ownerOnly', 'Owner only');
+  return t('secrets.sharing.selectMembers', 'Select members');
 }
 
 // ─── Sharing field (project / private / members) ──────────────────────────────
 
-const SHARE_OPTIONS: { mode: 'project' | 'private' | 'members'; label: string; icon: AppIcon }[] = [
-  { mode: 'project', label: 'Everyone', icon: Globe },
-  { mode: 'private', label: 'Only me', icon: Lock },
-  { mode: 'members', label: 'Members', icon: Users },
+const SHARE_OPTIONS: { mode: 'project' | 'private' | 'members'; key: string; label: string; icon: AppIcon }[] = [
+  { mode: 'project', key: 'secrets.sharing.everyone', label: 'Everyone', icon: Globe },
+  { mode: 'private', key: 'secrets.sharing.onlyMe', label: 'Only me', icon: Lock },
+  { mode: 'members', key: 'secrets.sharing.members', label: 'Members', icon: Users },
 ];
 
 function SharingField({
@@ -147,6 +151,7 @@ function SharingField({
   onChange: (v: ConnectorSharing) => void;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const access = useProjectAccess(value.mode === 'members' ? projectId : null);
   const fg = isDark ? THEME.dark.foreground : THEME.light.foreground;
@@ -184,7 +189,7 @@ function SharingField({
               }}
             >
               <Icon size={17} color={on ? theme.primary : muted} />
-              <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: on ? theme.primary : muted }}>{opt.label}</Text>
+              <Text style={{ fontSize: 12, fontFamily: 'Roobert-Medium', color: on ? theme.primary : muted }}>{t(opt.key, opt.label)}</Text>
             </Pressable>
           );
         })}
@@ -195,7 +200,7 @@ function SharingField({
           {access.isLoading ? (
             <View style={{ padding: 18, alignItems: 'center' }}><KortixLoader size="small" /></View>
           ) : members.length === 0 ? (
-            <View style={{ padding: 18, alignItems: 'center' }}><Text style={{ fontSize: 13, color: muted }}>No members.</Text></View>
+            <View style={{ padding: 18, alignItems: 'center' }}><Text style={{ fontSize: 13, color: muted }}>{t('secrets.sharing.noMembersShort', 'No members.')}</Text></View>
           ) : (
             members.map((m, i) => {
               const on = selectedSet.has(m.user_id);
@@ -247,6 +252,7 @@ function SharedSecretForm({
   pushed?: boolean;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const insets = useSafeAreaInsets();
   const upsert = useUpsertProjectSecret(projectId);
@@ -273,20 +279,33 @@ function SharedSecretForm({
       { name, ...(value.trim() ? { value } : {}), sharing },
       {
         onSuccess: onClose,
-        onError: (err: any) => toast.error('Unable to save the secret', { description: err?.message || 'Try again.' }),
+        onError: (err: any) =>
+          toast.error(t('secrets.form.unableToSaveSecret', 'Unable to save the secret'), {
+            description: err?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+          }),
       },
     );
   };
 
   return (
     <View style={{ flex: 1 }}>
-      <SheetTitleRow title={nameEditable ? 'Add a secret' : configured ? 'Edit shared value' : 'Set shared value'} onClose={() => { haptics.tap(); onClose(); }} leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined} />
+      <SheetTitleRow
+        title={
+          nameEditable
+            ? t('secrets.form.addASecret', 'Add a secret')
+            : configured
+              ? t('secrets.form.editSharedValue', 'Edit shared value')
+              : t('secrets.form.setSharedValue', 'Set shared value')
+        }
+        onClose={() => { haptics.tap(); onClose(); }}
+        leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined}
+      />
 
       <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Label>Name</Label>
+        <Label>{t('secrets.form.nameLabel', 'Name')}</Label>
         <SheetTextInput mono
           value={name}
-          onChangeText={(t) => setName(sanitizeName(t))}
+          onChangeText={(txt) => setName(sanitizeName(txt))}
           editable={nameEditable}
           placeholder="STRIPE_API_KEY"
           autoCapitalize="characters"
@@ -295,32 +314,36 @@ function SharedSecretForm({
         />
         {nameEditable && name.length > 0 && !nameValid && (
           <Text style={{ fontSize: 12, color: (isDark ? THEME.dark.destructive : THEME.light.destructive), marginBottom: 8 }}>
-            Use A–Z, 0–9 and _, starting with a letter. KORTIX_ is reserved.
+            {t('secrets.form.invalidNameDetail', 'Use A–Z, 0–9 and _, starting with a letter. KORTIX_ is reserved.')}
           </Text>
         )}
 
         <Label>
-          {configured ? 'New value' : 'Value'}
+          {configured ? t('secrets.form.newValue', 'New value') : t('secrets.form.valueLabel', 'Value')}
         </Label>
         <SheetTextInput
           value={value}
           onChangeText={setValue}
-          placeholder={configured ? 'Leave blank to keep current' : 'Paste the secret value…'}
+          placeholder={
+            configured
+              ? t('secrets.form.leaveBlankKeepCurrent', 'Leave blank to keep current')
+              : t('secrets.form.pasteSecretEllipsis', 'Paste the secret value…')
+          }
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
           style={FIELD_STYLE}
         />
-        <Text variant="muted">Encrypted at rest and never shown again.</Text>
+        <Text variant="muted">{t('secrets.form.encryptedHint', 'Encrypted at rest and never shown again.')}</Text>
 
-        <Label>Who can use it</Label>
+        <Label>{t('secrets.form.whoCanUse', 'Who can use it')}</Label>
         <SharingField projectId={projectId} value={sharing} onChange={setSharing} isDark={isDark} />
       </SheetScrollView>
 
       {/* Pinned under the form: always reachable above the keyboard. */}
       <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
         <Button size="lg" className="rounded-full" onPress={handleSave} disabled={!canSave}>
-          <Text>{upsert.isPending ? 'Saving…' : 'Save shared value'}</Text>
+          <Text>{upsert.isPending ? t('common.savingEllipsis', 'Saving…') : t('secrets.form.saveSharedValue', 'Save shared value')}</Text>
         </Button>
       </View>
     </View>
@@ -345,6 +368,7 @@ function PersonalSecretForm({
   pushed?: boolean;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const insets = useSafeAreaInsets();
   const setPersonal = useSetPersonalProjectSecret(projectId);
@@ -368,20 +392,27 @@ function PersonalSecretForm({
       { name, value, active: true },
       {
         onSuccess: onClose,
-        onError: (err: any) => toast.error('Unable to save your value', { description: err?.message || 'Try again.' }),
+        onError: (err: any) =>
+          toast.error(t('secrets.form.unableToSavePersonal', 'Unable to save your value'), {
+            description: err?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+          }),
       },
     );
   };
 
   return (
     <View style={{ flex: 1 }}>
-      <SheetTitleRow title={nameEditable ? 'Add your value' : 'Your value'} onClose={() => { haptics.tap(); onClose(); }} leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined} />
+      <SheetTitleRow
+        title={nameEditable ? t('secrets.form.addYourValue', 'Add your value') : t('secrets.form.yourValue', 'Your value')}
+        onClose={() => { haptics.tap(); onClose(); }}
+        leading={pushed ? <SheetBackButton onPress={() => { haptics.tap(); onClose(); }} /> : undefined}
+      />
 
       <SheetScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 8 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Label>Name</Label>
+        <Label>{t('secrets.form.nameLabel', 'Name')}</Label>
         <SheetTextInput mono
           value={name}
-          onChangeText={(t) => setName(sanitizeName(t))}
+          onChangeText={(txt) => setName(sanitizeName(txt))}
           editable={nameEditable}
           placeholder="STRIPE_API_KEY"
           autoCapitalize="characters"
@@ -389,25 +420,25 @@ function PersonalSecretForm({
           style={FIELD_STYLE}
         />
 
-        <Label>Your value</Label>
+        <Label>{t('secrets.form.yourValue', 'Your value')}</Label>
         <SheetTextInput
           value={value}
           onChangeText={setValue}
-          placeholder="Paste your value…"
+          placeholder={t('secrets.form.pasteYourValue', 'Paste your value…')}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
           style={FIELD_STYLE}
         />
         <Text variant="muted">
-          Only used in your own sessions. Other members never see it.
+          {t('secrets.form.onlyUsedInYourSessions', 'Only used in your own sessions. Other members never see it.')}
         </Text>
       </SheetScrollView>
 
       {/* Pinned under the form: always reachable above the keyboard. */}
       <View className="px-4 pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
         <Button size="lg" className="rounded-full" onPress={handleSave} disabled={!canSave}>
-          <Text>{setPersonal.isPending ? 'Saving…' : 'Use my own value'}</Text>
+          <Text>{setPersonal.isPending ? t('common.savingEllipsis', 'Saving…') : t('secrets.form.useMyOwnValue', 'Use my own value')}</Text>
         </Button>
       </View>
     </View>
@@ -429,6 +460,7 @@ function SecretDetailSheet({
   onClose: () => void;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const theme = useThemeColors();
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<'detail' | 'shared' | 'personal'>('detail');
@@ -454,7 +486,7 @@ function SecretDetailSheet({
   const canManageShared = canManage || !!s?.can_manage_shared;
   const sharedSelectable = !!s?.configured && !!s?.usable_by_me;
   const mineActive = s?.effective_source === 'mine';
-  const scope = sharingScopeLabel(s?.sharing);
+  const scope = sharingScopeLabel(s?.sharing, t);
 
   const chooseShared = () => {
     if (!sharedSelectable) return;
@@ -474,28 +506,40 @@ function SecretDetailSheet({
 
   const confirmRemovePersonal = () => {
     confirm({
-      title: 'Remove your value',
-      description: `Remove your personal value for ${row.name}?`,
-      confirmLabel: 'Remove',
+      title: t('secrets.detail.removePersonalTitle', 'Remove your value'),
+      description: t('secrets.detail.removePersonalMessage', {
+        name: row.name,
+        defaultValue: 'Remove your personal value for {{name}}?',
+      }),
+      confirmLabel: t('secrets.detail.removeConfirm', 'Remove'),
       destructive: true,
       onConfirm: () => {
         haptics.medium();
         deletePersonal.mutate(row.name, {
-          onError: (e: any) => toast.error('Unable to remove your value', { description: e?.message || 'Try again.' }),
+          onError: (e: any) =>
+            toast.error(t('secrets.detail.unableToRemovePersonal', 'Unable to remove your value'), {
+              description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+            }),
         });
       },
     });
   };
   const confirmDeleteShared = () => {
     confirm({
-      title: 'Delete shared value',
-      description: `Delete the shared value for ${row.name}? Members' own values stay.`,
-      confirmLabel: 'Delete',
+      title: t('secrets.detail.deleteSharedButton', 'Delete shared value'),
+      description: t('secrets.detail.deleteSharedDescKeepOwn', {
+        name: row.name,
+        defaultValue: "Delete the shared value for {{name}}? Members' own values stay.",
+      }),
+      confirmLabel: t('common.delete', 'Delete'),
       destructive: true,
       onConfirm: () => {
         haptics.medium();
         deleteShared.mutate(row.name, {
-          onError: (e: any) => toast.error('Unable to delete the shared value', { description: e?.message || 'Try again.' }),
+          onError: (e: any) =>
+            toast.error(t('secrets.detail.unableToDeleteShared', 'Unable to delete the shared value'), {
+              description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+            }),
         });
       },
     });
@@ -541,26 +585,26 @@ function SecretDetailSheet({
         showsVerticalScrollIndicator={false}>
         {/* Which value my sessions use: only when there is a choice to make. */}
         {s?.mine || sharedSelectable ? (
-          <SettingsGroup title="Use in my sessions">
+          <SettingsGroup title={t('secrets.detail.useInMySessions', 'Use in my sessions')}>
             <SettingsRow
               icon={Users}
-              label="Shared value"
+              label={t('secrets.detail.sharedValueRow', 'Shared value')}
               checked={s?.effective_source === 'shared'}
               right={null}
               onPress={sharedSelectable ? chooseShared : undefined}
             />
-            <SettingsRow icon={User} label="My value" checked={mineActive} right={null} onPress={chooseMine} />
+            <SettingsRow icon={User} label={t('secrets.detail.myValue', 'My value')} checked={mineActive} right={null} onPress={chooseMine} />
           </SettingsGroup>
         ) : null}
 
-        <SettingsGroup title="My value">
+        <SettingsGroup title={t('secrets.detail.myValue', 'My value')}>
           <SettingsRow
-            label={s?.mine ? 'Edit my value' : 'Set my value'}
+            label={s?.mine ? t('secrets.detail.editMyValue', 'Edit my value') : t('secrets.detail.setMyValue', 'Set my value')}
             onPress={() => { haptics.tap(); setView('personal'); }}
           />
           {s?.mine ? (
             <SettingsRow
-              label={deletePersonal.isPending ? 'Removing…' : 'Remove my value'}
+              label={deletePersonal.isPending ? t('common.removingEllipsis', 'Removing…') : t('secrets.detail.removeMyValue', 'Remove my value')}
               destructive
               right={null}
               onPress={deletePersonal.isPending ? undefined : confirmRemovePersonal}
@@ -569,14 +613,19 @@ function SecretDetailSheet({
         </SettingsGroup>
 
         {canManageShared ? (
-          <SettingsGroup title={scope ? `Shared value · ${scope}` : 'Shared value'}>
+          <SettingsGroup
+            title={
+              scope
+                ? t('secrets.detail.sharedValueScoped', { scope, defaultValue: 'Shared value · {{scope}}' })
+                : t('secrets.detail.sharedValueRow', 'Shared value')
+            }>
             <SettingsRow
-              label={s?.configured ? 'Edit shared value' : 'Set shared value'}
+              label={s?.configured ? t('secrets.form.editSharedValue', 'Edit shared value') : t('secrets.form.setSharedValue', 'Set shared value')}
               onPress={() => { haptics.tap(); setView('shared'); }}
             />
             {s?.configured ? (
               <SettingsRow
-                label={deleteShared.isPending ? 'Deleting…' : 'Delete shared value'}
+                label={deleteShared.isPending ? t('common.deletingEllipsis', 'Deleting…') : t('secrets.detail.deleteSharedButton', 'Delete shared value')}
                 destructive
                 right={null}
                 onPress={deleteShared.isPending ? undefined : confirmDeleteShared}
@@ -593,6 +642,7 @@ function SecretDetailSheet({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 function ManifestBanner({ status, path, error, isDark }: { status?: string; path?: string; error?: string; isDark: boolean }) {
+  const { t } = useTranslation();
   const muted = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
   if (!status || status === 'loaded') return null;
   const warn = status === 'error';
@@ -601,8 +651,8 @@ function ManifestBanner({ status, path, error, isDark }: { status?: string; path
   const bg = warn ? withAlpha(orange, 0.08) : (isDark ? withAlpha(THEME.dark.foreground, 0.04) : withAlpha(THEME.light.foreground, 0.03));
   const text =
     status === 'missing'
-      ? 'No kortix.yaml manifest — declare required env keys to track them here.'
-      : error || 'Manifest could not be read.';
+      ? t('secrets.page.missingManifest', 'No kortix.yaml manifest — declare required env keys to track them here.')
+      : error || t('secrets.page.manifestReadError', 'Manifest could not be read.');
   return (
     <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: bg, flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
       <ShieldAlert size={16} color={color} style={{ marginTop: 1 }} />
@@ -617,6 +667,7 @@ export function SecretsNavPage({
   onBack,
   onOpenDrawer,
 }: SecretsNavPageProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const accent = THEME.accent[isDark ? 'dark' : 'light'];
@@ -664,11 +715,11 @@ export function SecretsNavPage({
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
       <PageHeader
-        title={page.label}
+        title={t('pages.secrets', page.label)}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         onAdd={bottomSearch ? undefined : () => { haptics.tap(); addSheetRef.current?.present(); }}
-        addLabel="New secret"
+        addLabel={t('secrets.page.newSecret', 'New secret')}
       />
 
       <PageContent>
@@ -678,7 +729,13 @@ export function SecretsNavPage({
           <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(accent.orange, 0.08), flexDirection: 'row', gap: 10, alignItems: 'center' }}>
             <ShieldAlert size={16} color={accent.orange} />
             <Text style={{ flex: 1, fontSize: 12.5, color: accent.orange }}>
-              {missingRequired} required {missingRequired === 1 ? 'secret is' : 'secrets are'} not set.
+              {t('secrets.page.missingRequired', {
+                count: missingRequired,
+                defaultValue:
+                  missingRequired === 1
+                    ? '{{count}} required secret is not set.'
+                    : '{{count}} required secrets are not set.',
+              })}
             </Text>
           </View>
         )}
@@ -687,16 +744,22 @@ export function SecretsNavPage({
           <SearchListHeader
             value={search}
             onChangeText={setSearch}
-            placeholder="Search secrets"
+            placeholder={t('secrets.page.searchPlaceholder', 'Search secrets')}
           />
         )}
 
         <PageList<Row>
           isLoading={isLoading}
-          errorMessage={isError && rows.length === 0 ? ((error as Error)?.message ?? 'Unable to load secrets') : null}
+          errorMessage={isError && rows.length === 0 ? ((error as Error)?.message ?? t('secrets.page.loadFailed', 'Unable to load secrets')) : null}
           onRetry={() => void refetch()}
           onRefresh={() => refetch()}
-          emptyLabel={filtered.length === 0 ? (rows.length === 0 ? 'No secrets yet' : noResultsLabel(search)) : null}
+          emptyLabel={
+            filtered.length === 0
+              ? rows.length === 0
+                ? t('secrets.page.empty', 'No secrets yet')
+                : t('common.noResultsFor', { query: search.trim(), defaultValue: noResultsLabel(search) })
+              : null
+          }
           // Settings rows in a group (Jay, 2026-09-22), the Agents list's
           // layout; virtualised, one `SettingsGroupItem` per row (COR-155).
           header={<View className="h-1" />}
@@ -705,23 +768,27 @@ export function SecretsNavPage({
           keyExtractor={(row) => row.name}
           renderItem={(row, index) => {
             const s = row.secret;
-            const scope = sharingScopeLabel(s?.sharing);
-            const need = row.required ? 'Required' : row.optional ? 'Optional' : null;
+            const scope = sharingScopeLabel(s?.sharing, t);
+            const need = row.required
+              ? t('secrets.page.requiredBadge', 'Required')
+              : row.optional
+                ? t('secrets.page.optionalBadge', 'Optional')
+                : null;
             return (
               <View className="px-4">
                 <SettingsGroupItem index={index} count={filtered.length}>
                   <SettingsRow
                     label={row.name}
-                    description={[need, secretStatusText(s), scope].filter(Boolean).join(' · ')}
+                    description={[need, secretStatusText(s, t), scope].filter(Boolean).join(' · ')}
                     onPress={() => openRow(row.name)}
                     right={
                       <View className="flex-row items-center gap-3">
                         {/* A required secret with no value: the one state that blocks a run. */}
                         {row.required && (s?.effective_source ?? 'none') === 'none' ? (
-                          <View accessibilityLabel="Not set" className="size-1.5 rounded-full bg-kortix-orange" />
+                          <View accessibilityLabel={t('secrets.status.notSet', 'Not set')} className="size-1.5 rounded-full bg-kortix-orange" />
                         ) : secretUndecryptable(s) ? (
                           // A value the server cannot decrypt blocks a run the same way (KRTX-1719).
-                          <View accessibilityLabel="Cannot be decrypted" className="size-1.5 rounded-full bg-kortix-orange" />
+                          <View accessibilityLabel={t('secrets.detail.cannotBeDecrypted', 'Cannot be decrypted')} className="size-1.5 rounded-full bg-kortix-orange" />
                         ) : null}
                         <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
                       </View>
@@ -737,8 +804,8 @@ export function SecretsNavPage({
       <BottomSearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search secrets"
-        action={{ label: 'New secret', icon: PlusIcon, onPress: () => addSheetRef.current?.present() }}
+        placeholder={t('secrets.page.searchPlaceholder', 'Search secrets')}
+        action={{ label: t('secrets.page.newSecret', 'New secret'), icon: PlusIcon, onPress: () => addSheetRef.current?.present() }}
         background={bgColor}
       />
 

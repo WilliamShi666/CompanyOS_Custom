@@ -7,6 +7,15 @@
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { escapeForInlineScript, HTML_SANITIZER_SCRIPT } from '@/lib/utils/html-embed';
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+export interface PreviewDocumentLabels {
+  loading?: string;
+  error?: string;
+}
+
 
 /**
  * Generates HTML with highlight.js for syntax-highlighted code rendering.
@@ -125,7 +134,13 @@ export function generateHighlightedCodeHtml(
  * Generates HTML with embedded pdf.js for rendering PDFs on Android
  * Android WebView doesn't support native PDF rendering, so we use pdf.js
  */
-export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
+export function generatePdfJsHtml(
+  base64Data: string,
+  isDark: boolean,
+  labels?: PreviewDocumentLabels,
+): string {
+  const loadingText = escapeHtml(labels?.loading ?? 'Loading PDF...');
+  const errorText = escapeHtml(labels?.error ?? 'Failed to load PDF');
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
   const textColor = isDark ? THEME.dark.foreground : THEME.light.foreground;
   const destructiveColor = isDark ? THEME.dark.destructive : THEME.light.destructive;
@@ -180,8 +195,8 @@ export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
   </style>
 </head>
 <body>
-  <div id="loading">Loading PDF...</div>
-  <div id="error">Failed to load PDF</div>
+  <div id="loading">${loadingText}</div>
+  <div id="error">${errorText}</div>
   <div id="container"></div>
   <script>
     async function renderPDF() {
@@ -247,7 +262,13 @@ export function generatePdfJsHtml(base64Data: string, isDark: boolean): string {
  * Generates HTML with embedded mammoth.js for rendering DOCX files
  * mammoth.js works reliably in WebView and converts DOCX to clean HTML
  */
-export function generateDocxHtml(base64Data: string, isDark: boolean): string {
+export function generateDocxHtml(
+  base64Data: string,
+  isDark: boolean,
+  labels?: PreviewDocumentLabels,
+): string {
+  const loadingText = escapeHtml(labels?.loading ?? 'Loading document...');
+  const errorText = escapeHtml(labels?.error ?? 'Failed to load document');
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
   const textColor = isDark ? THEME.dark.foreground : THEME.light.foreground;
   const destructiveColor = isDark ? THEME.dark.destructive : THEME.light.destructive;
@@ -399,8 +420,8 @@ export function generateDocxHtml(base64Data: string, isDark: boolean): string {
   </style>
 </head>
 <body>
-  <div id="loading">Loading document...</div>
-  <div id="error">Failed to load document</div>
+  <div id="loading">${loadingText}</div>
+  <div id="error">${errorText}</div>
   <div id="container"></div>
   <script>
     ${HTML_SANITIZER_SCRIPT}

@@ -63,9 +63,23 @@ export function sessionDisplayStatus(
   return sessionListStatus(session, reviewCount);
 }
 
+const STATUS_KEY_MAP: Record<SessionDisplayStatus, string> = {
+  'needs-you': 'session.status.needsYou',
+  starting: 'session.status.starting',
+  running: 'session.status.running',
+  done: 'session.status.done',
+  stopped: 'session.status.stopped',
+  failed: 'session.status.failed',
+  legacy: 'session.status.legacy',
+};
+
 /** Sentence-case name of a display status, for accessibility labels and the filter sheet. */
-export function sessionStatusLabel(status: SessionDisplayStatus): string {
-  return SESSION_LIST_STATUS[status].label;
+export function sessionStatusLabel(
+  status: SessionDisplayStatus,
+  t?: (key: string, defaultValue: string) => string,
+): string {
+  const fallback = SESSION_LIST_STATUS[status].label;
+  return t ? t(STATUS_KEY_MAP[status], fallback) : fallback;
 }
 
 // ── Last activity ────────────────────────────────────────────────────────
@@ -305,9 +319,12 @@ export function filterSessionsByStatus(
 }
 
 /** The picked statuses as the filter chip reads them, in sheet order: "Needs you, Failed". */
-export function sessionStatusFilterSummary(statuses: ReadonlySet<SessionStatusFilter>): string {
+export function sessionStatusFilterSummary(
+  statuses: ReadonlySet<SessionStatusFilter>,
+  t?: (key: string, defaultValue: string) => string,
+): string {
   return SESSION_STATUS_FILTERS.filter((status) => statuses.has(status))
-    .map(sessionStatusLabel)
+    .map((status) => sessionStatusLabel(status, t))
     .join(', ');
 }
 

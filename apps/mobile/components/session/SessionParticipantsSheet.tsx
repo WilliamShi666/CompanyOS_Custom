@@ -10,6 +10,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SessionParticipants } from '@kortix/sdk';
@@ -32,6 +33,7 @@ interface SessionParticipantsSheetProps {
 
 export const SessionParticipantsSheet = React.forwardRef<SheetRef, SessionParticipantsSheetProps>(
   function SessionParticipantsSheet({ participants, link, onAddPeople }, ref) {
+    const { t } = useTranslation();
     const insets = useSafeAreaInsets();
     const { deferAfterClose, takeAfterClose, clearAfterClose } = useCloseThen();
     const modalRef = useSheetHandle(ref, clearAfterClose);
@@ -41,7 +43,7 @@ export const SessionParticipantsSheet = React.forwardRef<SheetRef, SessionPartic
       <KortixBottomSheetModal
         ref={modalRef}
         enableDynamicSizing
-        title="People"
+        title={t('session.participants.people', 'People')}
         // A count, not a button: no Liquid Glass behind it.
         titleTrailingGlass={false}
         titleTrailing={
@@ -62,7 +64,7 @@ export const SessionParticipantsSheet = React.forwardRef<SheetRef, SessionPartic
               <SettingsGroup>
                 <SettingsRow
                   icon={UserPlusIcon}
-                  label="Add people"
+                  label={t('session.participants.addPeople', 'Add people')}
                   onPress={() => {
                     deferAfterClose(onAddPeople);
                     modalRef.current?.dismiss();
@@ -86,7 +88,11 @@ export const SessionParticipantsSheet = React.forwardRef<SheetRef, SessionPartic
               </SettingsGroup>
               {more > 0 ? (
                 <Text variant="muted" className="px-1 pt-3">
-                  {more === 1 ? '1 more person can open this session' : `${more} more people can open this session`}
+                  {t('session.participants.moreCanOpen', {
+                    count: more,
+                    defaultValue_one: '{{count}} more person can open this session',
+                    defaultValue_other: '{{count}} more people can open this session',
+                  })}
                 </Text>
               ) : null}
             </View>

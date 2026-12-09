@@ -9,6 +9,7 @@
  * Save sits pinned under it, and Back returns to the detail.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,11 +29,13 @@ import { CaretRightIcon } from '@/lib/icons';
  * no press, no chevron.
  */
 export function PromptPreview({ value, onEdit }: { value: string; onEdit?: () => void }) {
+  const { t } = useTranslation();
   const tile = 'overflow-hidden rounded-2xl bg-secondary px-4 py-3';
+  const emptyPrompt = t('schedules.prompt.none', 'No prompt');
   return (
     <View className="gap-2">
       <Text variant="muted" className="px-4">
-        Prompt
+        {t('schedules.prompt.label', 'Prompt')}
       </Text>
       {onEdit ? (
         <Pressable
@@ -41,17 +44,17 @@ export function PromptPreview({ value, onEdit }: { value: string; onEdit?: () =>
             onEdit();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Edit prompt"
-          accessibilityHint="Opens the prompt editor"
+          accessibilityLabel={t('schedules.prompt.edit', 'Edit prompt')}
+          accessibilityHint={t('schedules.prompt.editHint', 'Opens the prompt editor')}
           className={`flex-row items-center gap-3 ${tile} active:bg-accent`}>
           <Text className="flex-1" numberOfLines={4}>
-            {value.trim() || 'No prompt'}
+            {value.trim() || emptyPrompt}
           </Text>
           <Icon as={CaretRightIcon} size={16} className="text-muted-foreground/70" />
         </Pressable>
       ) : (
         <View className={tile}>
-          <Text numberOfLines={4}>{value.trim() || 'No prompt'}</Text>
+          <Text numberOfLines={4}>{value.trim() || emptyPrompt}</Text>
         </View>
       )}
     </View>
@@ -73,14 +76,16 @@ export function PromptEditView({
   onSave: (next: string) => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = React.useState(value);
   const changed = draft !== value && draft.trim().length > 0;
+  const promptTitle = t('schedules.prompt.label', 'Prompt');
 
   return (
     <View className="flex-1">
       <SheetTitleRow
-        title="Prompt"
+        title={promptTitle}
         leading={
           <SheetBackButton
             onPress={() => {
@@ -100,8 +105,8 @@ export function PromptEditView({
           onChangeText={setDraft}
           multiline
           autoFocus
-          placeholder="What should the agent do?"
-          accessibilityLabel="Prompt"
+          placeholder={t('schedules.prompt.placeholder', 'What should the agent do?')}
+          accessibilityLabel={promptTitle}
           style={{
             height: undefined,
             minHeight: 160,
@@ -112,12 +117,15 @@ export function PromptEditView({
           }}
         />
         <Text variant="muted" className="px-1">
-          Placeholders: {placeholders}
+          {t('schedules.prompt.placeholdersHint', {
+            placeholders,
+            defaultValue: 'Placeholders: {{placeholders}}',
+          })}
         </Text>
       </SheetScrollView>
       <View className="px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
         <Button size="lg" className="rounded-full" disabled={!changed || saving} onPress={() => onSave(draft)}>
-          <Text>{saving ? 'Saving…' : 'Save prompt'}</Text>
+          <Text>{saving ? t('common.savingEllipsis', 'Saving…') : t('schedules.prompt.save', 'Save prompt')}</Text>
         </Button>
       </View>
     </View>

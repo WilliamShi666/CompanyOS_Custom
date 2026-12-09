@@ -10,6 +10,7 @@
  */
 
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { NOTICE_GLYPH, noticeExcerpt, noticeName, noticeReport, type AgentNoticePrompt } from '@/lib/session/agent-notice';
 import { webSpace } from '@/lib/session/user-message';
@@ -19,10 +20,10 @@ import { TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styl
 import type { SubagentNotice } from '@kortix/sdk';
 import { PeerMessage } from './peer-message';
 
-const STATE_WORD: Record<SubagentNotice['status'], string> = {
-  completed: 'Finished',
-  failed: 'Didn’t finish',
-  stopped: 'Stopped',
+const STATE_KEY: Record<SubagentNotice['status'], { key: string; fallback: string }> = {
+  completed: { key: 'session.turn.noticeFinished', fallback: 'Finished' },
+  failed: { key: 'session.turn.noticeDidntFinish', fallback: 'Didn’t finish' },
+  stopped: { key: 'session.turn.noticeStopped', fallback: 'Stopped' },
 };
 
 export function AgentNotice({ prompt, onOpenSession }: { prompt: AgentNoticePrompt; onOpenSession?: (sessionId: string) => void }) {
@@ -49,27 +50,42 @@ export function AgentNotice({ prompt, onOpenSession }: { prompt: AgentNoticeProm
 }
 
 function NoticeRow({ notice, onOpenSession }: { notice: SubagentNotice; onOpenSession?: (sessionId: string) => void }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const report = noticeReport(notice.result);
   const failed = notice.status === 'failed';
   const name = noticeName(notice);
   const excerpt = noticeExcerpt(report);
+  const stateCopy = STATE_KEY[notice.status];
   return (
     <AgentRow
       testID="agent-notice-row"
       handle={notice.handle ?? notice.agent ?? 'general'}
       title={name}
-      subtitle={notice.ownedTasks ? `Still owns ${notice.ownedTasks}` : failed ? notice.title : (excerpt ?? notice.title)}
-      state={STATE_WORD[notice.status]}
+      subtitle={
+        notice.ownedTasks
+          ? t('session.turn.stillOwns', { defaultValue: 'Still owns {{tasks}}', tasks: notice.ownedTasks })
+          : failed
+            ? notice.title
+            : (excerpt ?? notice.title)
+      }
+      state={t(stateCopy.key, stateCopy.fallback)}
       glyph={NOTICE_GLYPH[notice.status]}
       body={
         <AgentRowBody>
           {failed ? (
-            <Text style={[TURN_TYPE.sm, { color: palette.foreground }]}>The agent stopped before it finished.</Text>
+            <Text style={[TURN_TYPE.sm, { color: palette.foreground }]}>
+              {t('session.turn.agentStoppedBefore', 'The agent stopped before it finished.')}
+            </Text>
           ) : report ? (
             <OutputBlock text={report} markdown />
           ) : null}
-          {onOpenSession ? <OpenAgentAction label={`Open ${name}`} onPress={() => onOpenSession(notice.sessionId)} /> : null}
+          {onOpenSession ? (
+            <OpenAgentAction
+              label={t('session.turn.openAgent', { defaultValue: 'Open {{name}}', name })}
+              onPress={() => onOpenSession(notice.sessionId)}
+            />
+          ) : null}
         </AgentRowBody>
       }
     />

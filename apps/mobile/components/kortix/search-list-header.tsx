@@ -6,6 +6,7 @@
 
 import * as React from 'react';
 import { View, type TextInputProps } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { PlusIcon as Plus } from '@/lib/icons';
 import { Icon } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
@@ -29,24 +30,26 @@ interface SearchListHeaderProps {
 export function SearchListHeader({
   value,
   onChangeText,
-  placeholder = 'Search…',
+  placeholder,
   onAdd,
   rightAction,
   inputProps,
   gutter = 'project',
 }: SearchListHeaderProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('placeholders.search', 'Search...');
   // No top padding on the row below — PageHeader (12) + PageContent (4)
   // already provide the uniform 16pt gap below the title row.
   return (
     <View className={`flex-row items-center gap-2.5 pb-2 ${GUTTER_CLASS[gutter]}`}>
-      <SearchPill value={value} onChangeText={onChangeText} placeholder={placeholder} inputProps={inputProps} />
+      <SearchPill value={value} onChangeText={onChangeText} placeholder={resolvedPlaceholder} inputProps={inputProps} />
       {rightAction ?? (onAdd && (
         <Button
           variant="default"
           size="icon"
           onPress={onAdd}
           className="rounded-full"
-          accessibilityLabel="Add"
+          accessibilityLabel={t('common.add', 'Add')}
         >
           <Icon as={Plus} size={20} className="text-primary-foreground" />
         </Button>

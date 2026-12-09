@@ -57,7 +57,7 @@ export default function SettingsLayout() {
       <Stack.Screen
         name="sounds"
         options={{
-          header: () => <SettingsHeader title="Sounds" />,
+          header: () => <SettingsHeader title={t('account.sounds', 'Sounds')} />,
           headerShown: true,
         }}
       />

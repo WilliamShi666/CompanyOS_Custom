@@ -17,6 +17,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { type SheetRef, useCloseThen } from '@/components/kortix/sheet';
 import { Button } from '@/components/ui/button';
@@ -65,7 +66,7 @@ export function HandoffBody({
   title,
   line,
   action,
-  notNowLabel = 'Not now',
+  notNowLabel,
   onContinue,
   onClose,
   leavesApp = false,
@@ -83,6 +84,8 @@ export function HandoffBody({
   /** The primary pill carries the leaves-the-app arrow (a connector hand-off). */
   leavesApp?: boolean;
 }) {
+  const { t } = useTranslation();
+  const effectiveNotNowLabel = notNowLabel ?? t('session.handoff.notNow', 'Not now');
   return (
     <>
       {leading}
@@ -98,7 +101,7 @@ export function HandoffBody({
           {leavesApp ? <Icon as={ArrowUpRightIcon} size={16} /> : null}
         </Button>
         <Button variant="secondary" size="lg" className="rounded-full" onPress={onClose}>
-          <Text>{notNowLabel}</Text>
+          <Text>{effectiveNotNowLabel}</Text>
         </Button>
       </View>
     </>

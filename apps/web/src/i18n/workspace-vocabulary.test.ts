@@ -59,6 +59,12 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'hardcodedUi.i18nComplete.textbff69807309f': 'code: the analytics bootstrap script',
   'hardcodedUi.i18nComplete.text544792b85010':
     'hidden search keywords: "project" finds the workspace switcher for people who learned the old word',
+  'homeLanding.agentSetup.modalDescription':
+    'the user\'s software project folder that the coding agent sets up a Kortix workspace for',
+  'homeLanding.agentSetup.step1':
+    'the user\'s software project folder on their computer',
+  'homeLanding.agentSetup.step2':
+    'the user\'s software project repository inspected by their coding agent',
 };
 
 const PROJECT_WORD = /\bprojects?\b/i;

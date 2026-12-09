@@ -537,6 +537,12 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
  * so (Not deployed, Suspended) instead of its age. It opens in a browser
  * (arrow, not chevron); while it opens, the spinner replaces the arrow.
  */
+const LIBRARY_APP_STATUS_KEY: Record<ReturnType<typeof appStatus>, string> = {
+  'Not deployed': 'apps.status.notDeployed',
+  Running: 'apps.status.running',
+  Suspended: 'apps.status.suspended',
+};
+
 function LibraryAppRow({
   app,
   leading,
@@ -550,13 +556,14 @@ function LibraryAppRow({
   onOpen: (app: App) => void;
   accessibilityLabel: string;
 }) {
+  const { t } = useTranslation();
   const denied = app.viewer_can_access === false;
   const status = appStatus(app);
   const value = denied
-    ? 'No access'
+    ? t('common.noAccess', 'No access')
     : status === 'Running' || app.external_url
       ? formatRelativeTime(app.updated_at)
-      : status;
+      : t(LIBRARY_APP_STATUS_KEY[status], status);
   return (
     <SettingsRow
       leading={leading}

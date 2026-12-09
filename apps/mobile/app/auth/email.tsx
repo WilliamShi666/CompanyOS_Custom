@@ -62,25 +62,31 @@ const FIELD_ROW_STYLE = {
 const OTP_LENGTH = 6;
 const MIN_PASSWORD_LENGTH = 8;
 
-const friendlySignInError = (msg?: string): string => {
-  if (!msg) return 'Could not sign in.';
-  if (msg.includes('Invalid login credentials')) return 'Incorrect email or password.';
-  if (msg.includes('Email not confirmed')) return 'Confirm your email before signing in.';
+type TranslateFn = (key: string, options?: any) => string;
+
+const friendlySignInError = (t: TranslateFn, msg?: string): string => {
+  if (!msg) return t('auth.couldNotSignIn', 'Could not sign in.');
+  if (msg.includes('Invalid login credentials')) return t('auth.incorrectCredentials', 'Incorrect email or password.');
+  if (msg.includes('Email not confirmed')) return t('auth.confirmEmailFirst', 'Confirm your email before signing in.');
   return msg;
 };
 
-const friendlySsoError = (email: string, msg?: string): string | null => {
+const friendlySsoError = (t: TranslateFn, email: string, msg?: string): string | null => {
   if (msg && /cancel/i.test(msg)) return null;
   if (!msg || /not found|no sso provider|sso_provider_not_found|saml/i.test(msg)) {
-    return `Single sign-on is not set up for ${email.split('@')[1] ?? 'this domain'}.`;
+    const domain = email.split('@')[1] ?? t('auth.thisDomain', 'this domain');
+    return t('auth.ssoNotSetUp', {
+      defaultValue: 'Single sign-on is not set up for {{domain}}.',
+      domain,
+    });
   }
   return msg;
 };
 
-const friendlyCodeError = (msg?: string): string => {
-  if (!msg) return 'Could not send a code.';
+const friendlyCodeError = (t: TranslateFn, msg?: string): string => {
+  if (!msg) return t('auth.couldNotSendCode', 'Could not send a code.');
   if (/signups? not allowed|not allowed for otp|user not found|no user/i.test(msg)) {
-    return 'No account uses this email. Create an account first.';
+    return t('auth.noAccountUsesEmail', 'No account uses this email. Create an account first.');
   }
   return msg;
 };
@@ -184,71 +190,77 @@ export default function EmailAuthScreen() {
   // ── Sign in: send a code, or check the password ───────────────────────────
   const handleSignIn = React.useCallback(() => {
     const resending = !!sentEmail;
-    return submitEmail(emailValid ? null : 'Enter a valid email address.', async (trimmedEmail) => {
-      try {
-        if (method === 'magic') {
-          const res = await signInWithMagicLink({ email: trimmedEmail });
-          if (!res?.success) {
-            setErrorMessage(friendlyCodeError(res?.error?.message));
+    return submitEmail(
+      emailValid ? null : t('auth.enterValidEmail', 'Enter a valid email address.'),
+      async (trimmedEmail) => {
+        try {
+          if (method === 'magic') {
+            const res = await signInWithMagicLink({ email: trimmedEmail });
+            if (!res?.success) {
+              setErrorMessage(friendlyCodeError(t, res?.error?.message));
+              return;
+            }
+            setSentEmail(trimmedEmail);
+            setOtpCode('');
+            if (resending) setInfo(t('auth.newCodeSent', 'New code sent.'));
             return;
           }
-          setSentEmail(trimmedEmail);
-          setOtpCode('');
-          if (resending) setInfo('New code sent.');
-          return;
+          const res = await signIn({ email: trimmedEmail, password });
+          if (!res?.success) {
+            setErrorMessage(friendlySignInError(t, res?.error?.message));
+            return;
+          }
+          router.replace('/');
+        } catch (err: any) {
+          log.error('Email sign-in exception:', err);
+          setErrorMessage(err?.message || t('auth.couldNotSignIn', 'Could not sign in.'));
         }
-        const res = await signIn({ email: trimmedEmail, password });
-        if (!res?.success) {
-          setErrorMessage(friendlySignInError(res?.error?.message));
-          return;
-        }
-        router.replace('/');
-      } catch (err: any) {
-        log.error('Email sign-in exception:', err);
-        setErrorMessage(err?.message || 'Could not sign in.');
       }
-    });
-  }, [emailValid, sentEmail, method, password, signIn, signInWithMagicLink, submitEmail, router]);
+    );
+  }, [emailValid, sentEmail, method, password, signIn, signInWithMagicLink, submitEmail, router, t]);
 
   // ── Create account ────────────────────────────────────────────────────────
   const handleSignUp = React.useCallback(() => {
     const invalid = !emailValid
-      ? 'Enter a valid email address.'
+      ? t('auth.enterValidEmail', 'Enter a valid email address.')
       : password.length < MIN_PASSWORD_LENGTH
-        ? `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`
+        ? t('auth.passwordMinLength', {
+            defaultValue: 'Use at least {{count}} characters for your password.',
+            count: MIN_PASSWORD_LENGTH,
+          })
         : null;
     return submitEmail(invalid, async (trimmedEmail) => {
       try {
         const res = await signUp({ email: trimmedEmail, password });
         if (!res?.success) {
-          setErrorMessage(res?.error?.message || 'Could not create your account.');
+          setErrorMessage(res?.error?.message || t('auth.couldNotCreateAccount', 'Could not create your account.'));
           return;
         }
         if (res.requiresEmailConfirmation) {
-          setInfo('Check your email to confirm your account, then sign in.');
+          setInfo(t('auth.confirmAccountPrompt', 'Check your email to confirm your account, then sign in.'));
           return;
         }
         router.replace('/');
       } catch (err: any) {
         log.error('Sign-up exception:', err);
-        setErrorMessage(err?.message || 'Could not create your account.');
+        setErrorMessage(err?.message || t('auth.couldNotCreateAccount', 'Could not create your account.'));
       }
     });
-  }, [emailValid, password, signUp, submitEmail, router]);
+  }, [emailValid, password, signUp, submitEmail, router, t]);
 
   // ── SSO: the email's domain → its identity provider in the browser ───────
   const handleSso = React.useCallback(
     () =>
       submitEmail(
-        emailValid ? null : 'Enter your work email address.',
+        emailValid ? null : t('auth.enterWorkEmail', 'Enter your work email address.'),
         async (trimmedEmail) => {
           const res = await signInWithSSO(trimmedEmail);
           // Success is routed away by the auth layout.
-          if (!res?.success) setErrorMessage(friendlySsoError(trimmedEmail, res?.error?.message));
+          if (!res?.success) setErrorMessage(friendlySsoError(t, trimmedEmail, res?.error?.message));
         },
         false
       ),
-    [emailValid, signInWithSSO, submitEmail]
+    [emailValid, signInWithSSO, submitEmail, t]
   );
 
   const submit = ssoOnly ? handleSso : isSignup ? handleSignUp : handleSignIn;
@@ -260,7 +272,12 @@ export default function EmailAuthScreen() {
     async (codeArg?: string) => {
       const code = (codeArg ?? otpCode).trim();
       if (code.length < OTP_LENGTH) {
-        setErrorMessage(`Enter the ${OTP_LENGTH}-digit code from your email.`);
+        setErrorMessage(
+          t('auth.enterDigitCode', {
+            defaultValue: 'Enter the {{count}}-digit code from your email.',
+            count: OTP_LENGTH,
+          })
+        );
         return;
       }
       setVerifying(true);
@@ -276,19 +293,19 @@ export default function EmailAuthScreen() {
         if (error) {
           setErrorMessage(
             /expired|invalid/i.test(error.message)
-              ? 'This code is expired or incorrect. Request a new one.'
+              ? t('auth.codeExpiredOrIncorrect', 'This code is expired or incorrect. Request a new one.')
               : error.message
           );
           return;
         }
         if (data.session) router.replace('/');
       } catch (err: any) {
-        setErrorMessage(err?.message || 'Could not verify the code.');
+        setErrorMessage(err?.message || t('auth.couldNotVerifyCode', 'Could not verify the code.'));
       } finally {
         setVerifying(false);
       }
     },
-    [otpCode, sentEmail, email, clearMessages, router]
+    [otpCode, sentEmail, email, clearMessages, router, t]
   );
 
   // Digits only; the code submits itself once complete.
@@ -306,15 +323,18 @@ export default function EmailAuthScreen() {
   // A recovery link would sign in the password identity the org closed.
   const handleForgotPassword = React.useCallback(
     () =>
-      submitEmail(emailValid ? null : 'Enter your email address first.', async (trimmedEmail) => {
-        const res = await resetPassword({ email: trimmedEmail });
-        if (!res?.success) {
-          setErrorMessage(res?.error?.message || 'Could not send the reset email.');
-          return;
+      submitEmail(
+        emailValid ? null : t('auth.enterEmailFirst', 'Enter your email address first.'),
+        async (trimmedEmail) => {
+          const res = await resetPassword({ email: trimmedEmail });
+          if (!res?.success) {
+            setErrorMessage(res?.error?.message || t('auth.couldNotSendResetEmail', 'Could not send the reset email.'));
+            return;
+          }
+          setInfo(t('auth.checkEmailResetLink', 'Check your email for a link to reset your password.'));
         }
-        setInfo('Check your email for a link to reset your password.');
-      }),
-    [emailValid, resetPassword, submitEmail]
+      ),
+    [emailValid, resetPassword, submitEmail, t]
   );
 
   const toggleMode = React.useCallback(() => {
@@ -358,28 +378,28 @@ export default function EmailAuthScreen() {
   }, [awaitingCode, resetToForm]);
 
   const title = awaitingCode
-    ? 'Check your email'
+    ? t('auth.checkYourEmail', 'Check your email')
     : ssoOnly
-      ? 'Sign in with SSO'
+      ? t('auth.signInWithSso', 'Sign in with SSO')
       : isSignup
-      ? 'Create your account'
-      : 'Sign in to your account';
+      ? t('auth.createYourAccount', 'Create your account')
+      : t('auth.signInToYourAccount', 'Sign in to your account');
 
   const primaryLabel = ssoOnly
     ? loading
-      ? 'Opening sign-in…'
-      : 'Continue with SSO'
+      ? t('auth.openingSignIn', 'Opening sign-in…')
+      : t('auth.continueWithSso', 'Continue with SSO')
     : isSignup
     ? loading
-      ? 'Creating account…'
-      : 'Create account'
+      ? t('auth.creatingAccount', 'Creating account…')
+      : t('auth.createAccount', 'Create account')
     : method === 'magic'
       ? loading
-        ? 'Sending code…'
-        : 'Continue'
+        ? t('auth.sendingCode', 'Sending code…')
+        : t('common.continue', 'Continue')
       : loading
-        ? 'Signing in…'
-        : 'Sign in';
+        ? t('auth.signingIn', 'Signing in…')
+        : t('auth.signIn', 'Sign in');
 
   const messageText = errorMessage ? (
     <Text variant="muted" className="mt-3 text-destructive">
@@ -405,7 +425,7 @@ export default function EmailAuthScreen() {
             variant="outline"
             size="icon"
             className="rounded-full"
-            accessibilityLabel={awaitingCode ? 'Back to email' : 'Back'}
+            accessibilityLabel={awaitingCode ? t('auth.backToEmail', 'Back to email') : t('common.back', 'Back')}
             onPress={handleBack}>
             <Icon as={ChevronLeft} size={20} />
           </Button>
@@ -428,7 +448,7 @@ export default function EmailAuthScreen() {
           {awaitingCode ? (
             /* ── Code step ── */
             <View>
-              <Text variant="muted">Enter the code we sent to</Text>
+              <Text variant="muted">{t('auth.enterCodeSentTo', 'Enter the code we sent to')}</Text>
               <Text variant="small" className="mt-1.5">
                 {sentEmail}
               </Text>
@@ -438,8 +458,8 @@ export default function EmailAuthScreen() {
                 onPressIn={refocusCode}
                 value={otpCode}
                 onChangeText={handleCodeChange}
-                placeholder="Code"
-                accessibilityLabel="Verification code"
+                placeholder={t('auth.code', 'Code')}
+                accessibilityLabel={t('auth.verificationCode', 'Verification code')}
                 keyboardType="number-pad"
                 textContentType="oneTimeCode"
                 autoComplete="one-time-code"
@@ -457,15 +477,15 @@ export default function EmailAuthScreen() {
                 className="mt-3 rounded-full"
                 disabled={verifying || otpCode.length < OTP_LENGTH}
                 onPress={() => void handleVerifyCode()}>
-                <Text>{verifying ? 'Verifying…' : 'Verify'}</Text>
+                <Text>{verifying ? t('auth.verifying', 'Verifying…') : t('auth.verify', 'Verify')}</Text>
               </Button>
 
               <View className="mt-2 flex-row items-center justify-center">
                 <Button variant="ghost" size="sm" disabled={busy} onPress={() => void handleSignIn()}>
-                  <Text>Resend code</Text>
+                  <Text>{t('auth.resendCode', 'Resend code')}</Text>
                 </Button>
                 <Button variant="ghost" size="sm" disabled={verifying} onPress={resetToForm}>
-                  <Text>Change email</Text>
+                  <Text>{t('auth.changeEmail', 'Change email')}</Text>
                 </Button>
               </View>
             </View>
@@ -488,8 +508,8 @@ export default function EmailAuthScreen() {
                     setEmail(value);
                     clearMessages();
                   }}
-                  placeholder={ssoOnly ? 'Work email' : 'Email address'}
-                  accessibilityLabel="Email address"
+                  placeholder={ssoOnly ? t('auth.workEmail', 'Work email') : t('auth.emailAddress', 'Email address')}
+                  accessibilityLabel={t('auth.emailAddress', 'Email address')}
                   keyboardType="email-address"
                   // `username`, not `emailAddress`/`email`: iOS AutoFill and
                   // Android password managers pair a saved password with the
@@ -517,9 +537,14 @@ export default function EmailAuthScreen() {
                       clearMessages();
                     }}
                     placeholder={
-                      isSignup ? `Password (${MIN_PASSWORD_LENGTH}+ characters)` : 'Password'
+                      isSignup
+                        ? t('auth.passwordWithMin', {
+                            defaultValue: 'Password ({{count}}+ characters)',
+                            count: MIN_PASSWORD_LENGTH,
+                          })
+                        : t('auth.password', 'Password')
                     }
-                    accessibilityLabel="Password"
+                    accessibilityLabel={t('auth.password', 'Password')}
                     secureTextEntry
                     textContentType={isSignup ? 'newPassword' : 'password'}
                     autoComplete={isSignup ? 'new-password' : 'password'}
@@ -548,7 +573,7 @@ export default function EmailAuthScreen() {
                   className="mt-2 self-center"
                   disabled={busy}
                   onPress={handleForgotPassword}>
-                  <Text>Forgot password?</Text>
+                  <Text>{t('auth.forgotPassword', 'Forgot password?')}</Text>
                 </Button>
               )}
 
@@ -561,7 +586,7 @@ export default function EmailAuthScreen() {
           <View className="pt-8">
             {!awaitingCode && !ssoOnly && (
               <Button size="lg" className="rounded-full" disabled={busy} onPress={toggleMode}>
-                <Text>{isSignup ? 'Sign in' : 'Create account'}</Text>
+                <Text>{isSignup ? t('auth.signIn', 'Sign in') : t('auth.createAccount', 'Create account')}</Text>
               </Button>
             )}
             {/* Also shown on the code step: switching to a password leaves the
@@ -574,7 +599,7 @@ export default function EmailAuthScreen() {
                 className={awaitingCode ? 'rounded-full' : 'mt-3 rounded-full'}
                 disabled={busy}
                 onPress={toggleMethod}>
-                <Text>{method === 'magic' ? 'Use password' : 'Use email code'}</Text>
+                <Text>{method === 'magic' ? t('auth.usePassword', 'Use password') : t('auth.useEmailCode', 'Use email code')}</Text>
               </Button>
             )}
           </View>

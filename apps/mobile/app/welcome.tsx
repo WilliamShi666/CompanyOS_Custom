@@ -128,8 +128,13 @@ export default function WelcomeScreen() {
           </View>
 
           <SettingsGroup>
-            {offer.benefits.map((benefit) => (
-              <SettingsRow key={benefit} icon={CheckIcon} label={benefit} multiline />
+            {offer.benefits.map((benefit, index) => (
+              <SettingsRow
+                key={benefit}
+                icon={CheckIcon}
+                label={t(`upgrade.includedItems.${index}`, benefit)}
+                multiline
+              />
             ))}
           </SettingsGroup>
         </View>
@@ -137,7 +142,12 @@ export default function WelcomeScreen() {
         <View className="gap-2.5 pt-3">
           {offer.action === 'upgrade' ? (
             <Button size="lg" className="rounded-full" disabled={opening} onPress={upgrade}>
-              <Text>{t('plans.upgradeTo', { defaultValue: 'Upgrade to {{plan}}', plan: 'Credits' })}</Text>
+              <Text>
+                {t('plans.upgradeTo', {
+                  defaultValue: 'Upgrade to {{plan}}',
+                  plan: t('plans.planDetails.credits.name', 'Credits'),
+                })}
+              </Text>
               <Icon as={ArrowUpRightIcon} size={18} />
             </Button>
           ) : offer.action === 'ask-owner' ? (

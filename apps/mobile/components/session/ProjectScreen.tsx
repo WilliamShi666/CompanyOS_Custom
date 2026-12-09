@@ -25,6 +25,7 @@
  */
 
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useProjectSessionConnect } from '@/lib/session/project-connect';
 import { markComposerFocus } from '@/lib/onboarding/composer-handoff';
 import { useProjectHomeSend } from '@/components/session/use-project-home-send';
@@ -997,7 +998,7 @@ export function ProjectScreen() {
         drawerStyle={drawerStyle}
         style={{ backgroundColor: drawerBackdrop }}
         overlayStyle={{ backgroundColor: 'transparent' }}
-        overlayAccessibilityLabel="Close menu"
+        overlayAccessibilityLabel={t('session.drawer.closeMenu', 'Close menu')}
         // A rightward swipe opens the drawer on every project route except a
         // sub-page, where the left edge is the iOS swipe-back: one edge
         // gesture, one meaning per screen. Off while a root screen (Billing, a

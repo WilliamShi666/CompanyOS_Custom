@@ -24,6 +24,7 @@ import * as React from 'react';
 import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { AppState, Linking } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { router } from 'expo-router';
 import {
   AudioQuality,
@@ -136,6 +137,7 @@ export function useDictation({
   projectId?: string;
   draftKey?: string | null;
 }): Dictation {
+  const { t } = useTranslation();
   const toast = useToast();
   const { user } = useAuthContext();
   const userId = user?.id;
@@ -246,8 +248,8 @@ export function useDictation({
           haptics.error();
           toast.error(failure.message, {
             action: failure.billing
-              ? { label: 'Billing', onPress: () => router.push('/billing') }
-              : { label: 'Retry', onPress: () => retryRef.current(uri) },
+              ? { label: t('dictation.billing', 'Billing'), onPress: () => router.push('/billing') }
+              : { label: t('dictation.retry', 'Retry'), onPress: () => retryRef.current(uri) },
           });
           return;
         }
@@ -273,7 +275,7 @@ export function useDictation({
             log.warn('[dictation] could not save the dictated words', error);
             teardown();
             keep(uri);
-            toast.error('Could not save the dictated words. Your recording is kept.');
+            toast.error(t('dictation.saveFailed', 'Could not save the dictated words. Your recording is kept.'));
             return;
           }
           if (session.current !== s) return;
@@ -281,7 +283,7 @@ export function useDictation({
           onChangeRef.current(next);
           haptics.success();
         } else {
-          toast.info("Didn't catch that.");
+          toast.info(t('dictation.didntCatch', "Didn't catch that."));
         }
         teardown();
         // The words are persisted and in the composer: only now may the clip go.
@@ -291,7 +293,7 @@ export function useDictation({
         uploadingClips.delete(uri);
       }
     },
-    [forget, keep, moved, teardown, toast]
+    [forget, keep, moved, t, teardown, toast]
   );
 
   const retry = React.useCallback(
@@ -331,7 +333,7 @@ export function useDictation({
     if (session.current !== s) return; // unmounted: the clip stays on disk
     if (!uri) {
       teardown();
-      toast.error('Dictation stopped. Try again.');
+      toast.error(t('dictation.stopped', 'Dictation stopped. Try again.'));
       return;
     }
     s.uri = uri;
@@ -340,7 +342,7 @@ export function useDictation({
       return;
     }
     await upload(s, uri);
-  }, [recorder, teardown, toast, upload]);
+  }, [recorder, t, teardown, toast, upload]);
 
   const start = React.useCallback(async () => {
     const pid = projectRef.current;
@@ -362,9 +364,9 @@ export function useDictation({
     if (session.current !== s) return; // cancelled while the prompt was up
     if (!granted) {
       teardown();
-      toast.error('Kortix cannot use the microphone', {
-        description: 'Allow the microphone in Settings to dictate.',
-        action: { label: 'Settings', onPress: () => void Linking.openSettings() },
+      toast.error(t('dictation.micUnavailable', 'Kortix cannot use the microphone'), {
+        description: t('dictation.micPermissionHint', 'Allow the microphone in Settings to dictate.'),
+        action: { label: t('dictation.settings', 'Settings'), onPress: () => void Linking.openSettings() },
       });
       return;
     }
@@ -385,7 +387,7 @@ export function useDictation({
       endRecordingAudioMode();
       teardown();
       void removeClip(s.uri);
-      toast.error('The microphone is in use by another app.');
+      toast.error(t('dictation.micInUse', 'The microphone is in use by another app.'));
       return;
     }
     setState('listening');
@@ -395,7 +397,7 @@ export function useDictation({
       levels.value = pushLevel(levels.value, levelFromMetering(status.metering));
       if (status.durationMillis >= maxSeconds * 1000) void finish();
     }, METER_INTERVAL_MS);
-  }, [finish, levels, maxSeconds, recorder, teardown, toast]);
+  }, [finish, levels, maxSeconds, recorder, t, teardown, toast]);
 
   const cancel = React.useCallback(() => {
     const s = session.current;

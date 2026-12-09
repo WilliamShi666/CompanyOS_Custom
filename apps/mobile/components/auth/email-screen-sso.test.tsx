@@ -62,7 +62,12 @@ mock.module('@/lib/auth/auth-config', () => ({ magicLinkEnabled: true, passwordE
 mock.module('@/lib/logger', () => ({ log: { error: none, warn: none, info: none, log: none } }));
 mock.module('@/lib/analytics', () => ({ analytics: { authStarted: none } }));
 mock.module('@/contexts', () => ({
-  useLanguage: () => ({ t: (_key: string, fallback: string) => fallback }),
+  useLanguage: () => ({
+    t: (key: string, opt?: string | { defaultValue?: string; [k: string]: unknown }) =>
+      typeof opt === 'string'
+        ? opt
+        : (opt?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k) => String(opt?.[k] ?? '')),
+  }),
   useAuthContext: () => ({
     signIn: (input: { email: string }) => ok('signIn', input),
     signUp: (input: { email: string }) => ok('signUp', input),

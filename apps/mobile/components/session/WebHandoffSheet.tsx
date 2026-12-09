@@ -18,6 +18,7 @@
  * GitHub import flow) reuses it with its own copy and `run`.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { Sheet, SheetBody, type SheetRef } from '@/components/kortix/sheet';
 import { HandoffBody, useHandoffDismiss } from './handoff-sheet';
@@ -36,7 +37,10 @@ interface WebHandoffSheetProps {
 }
 
 export const WebHandoffSheet = React.forwardRef<SheetRef, WebHandoffSheetProps>(
-  ({ title, line, continueLabel = 'Continue', notNowLabel = 'Not now', run, onCancel }, ref) => {
+  ({ title, line, continueLabel, notNowLabel, run, onCancel }, ref) => {
+    const { t } = useTranslation();
+    const effectiveContinueLabel = continueLabel ?? t('session.handoff.continue', 'Continue');
+    const effectiveNotNowLabel = notNowLabel ?? t('session.handoff.notNow', 'Not now');
     const sheetRef = React.useRef<SheetRef>(null);
     const { requestContinue, handleDismiss } = useHandoffDismiss(run, onCancel);
 
@@ -55,8 +59,8 @@ export const WebHandoffSheet = React.forwardRef<SheetRef, WebHandoffSheetProps>(
           <HandoffBody
             title={title}
             line={line}
-            action={continueLabel}
-            notNowLabel={notNowLabel}
+            action={effectiveContinueLabel}
+            notNowLabel={effectiveNotNowLabel}
             onContinue={handleContinue}
             onClose={() => sheetRef.current?.close()}
           />

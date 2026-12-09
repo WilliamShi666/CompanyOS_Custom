@@ -16,6 +16,7 @@
 
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import * as Clipboard from 'expo-clipboard';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
@@ -65,6 +66,7 @@ export function TurnActions({ response, turn, costInfo, sources = NO_SOURCES }: 
 }
 
 function CopyResponseButton({ response }: { response: string }) {
+  const { t } = useTranslation();
   const tone = useTone();
   const color = THEME[tone].mutedForeground;
   const [copied, setCopied] = React.useState(false);
@@ -106,7 +108,7 @@ function CopyResponseButton({ response }: { response: string }) {
       size="icon-sm"
       hitSlop={TURN_ACTION_HIT_SLOP}
       onPress={handleCopy}
-      accessibilityLabel={copied ? 'Copied' : 'Copy response'}
+      accessibilityLabel={copied ? t('session.turn.copiedA11y', 'Copied') : t('session.turn.copyResponseA11y', 'Copy response')}
       testID="session-turn-copy">
       <View style={{ width: TURN_ACTION_ICON_SIZE, height: TURN_ACTION_ICON_SIZE }}>
         <Reanimated.View style={[ABSOLUTE_CENTER, copyStyle]}>

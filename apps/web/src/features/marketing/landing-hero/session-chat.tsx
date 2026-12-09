@@ -44,8 +44,6 @@ import { useBeats } from './use-beats';
  * "Member N", never named.
  */
 
-const TITLE = 'Quiet deals follow-up';
-
 /** Each step's beats, ms from the moment it plays, in order. */
 const SCRIPT = [
   { type: 300, send: 1900, reply: 2500, skill: 3100, read: 3700, search: 4300, found: 4900 },
@@ -78,14 +76,6 @@ const SCRIPT = [
 const KEYS = SCRIPT.map((s) => Object.keys(s));
 const TIMES = SCRIPT.map((s) => Object.values(s) as number[]);
 
-/** Text typed into the composer by the steps that send a prompt. */
-const DRAFT: (string | null)[] = [
-  'Find the HubSpot deals that went quiet this week and draft a follow-up for each owner.',
-  null,
-  'Do this every weekday at 08:00.',
-  null,
-];
-
 const CHAR_MS = 16;
 const ENTER =
   'animate-in fade-in slide-in-from-bottom-1 duration-slow ease-out motion-reduce:animate-none';
@@ -93,8 +83,10 @@ const ENTER =
 type At = (key: string) => boolean;
 
 export function SessionChat({ step, play }: { step: number; play: boolean }) {
+  const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const title = tMarketing('text1a9d4ff40228');
   return (
-    <AppBoard framed={false} session={TITLE}>
+    <AppBoard framed={false} session={title}>
       <Chat key={step} step={step} play={play} />
     </AppBoard>
   );
@@ -102,6 +94,8 @@ export function SessionChat({ step, play }: { step: number; play: boolean }) {
 
 function Chat({ step, play }: { step: number; play: boolean }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tChat = useTranslations('homeLanding.sessionChat');
+  const title = tMarketing('text1a9d4ff40228');
 
   const landed = useBeats(play, TIMES[step]);
   const reduced = Boolean(useReducedMotion());
@@ -127,7 +121,7 @@ function Chat({ step, play }: { step: number; play: boolean }) {
     settled.current = true;
   }, [landed, reduced]);
 
-  const draft = DRAFT[step];
+  const draft = step === 0 ? tChat('draft0') : step === 2 ? tChat('draft2') : null;
   const typing = draft && now('type') && !now('send') ? draft : null;
   const sharing = step === 3 && now('press') && !now('shared');
   const shared = at(3)('shared');
@@ -138,7 +132,7 @@ function Chat({ step, play }: { step: number; play: boolean }) {
       className="bg-background relative flex flex-1 flex-col overflow-hidden"
     >
       <header className="flex h-14 shrink-0 items-center justify-between pr-5 pl-6">
-        <span className="text-sm">{TITLE}</span>
+        <span className="text-sm">{title}</span>
         <div className="flex items-center gap-2">
           {shared ? <Participants className={enter(3)} /> : null}
           <HeaderTools sharing={sharing} />
@@ -177,10 +171,11 @@ function Typing({ text }: { text: string }) {
 
 function Goal({ at, enter }: { at: At; enter?: string }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tChat = useTranslations('homeLanding.sessionChat');
 
   return (
     <>
-      {at('send') ? <Prompt className={enter}>{DRAFT[0]}</Prompt> : null}
+      {at('send') ? <Prompt className={enter}>{tChat('draft0')}</Prompt> : null}
       {at('reply') ? (
         <Reply className={cn('pt-3', enter)}>{tMarketing('textb442d509019c')}</Reply>
       ) : null}
@@ -189,14 +184,14 @@ function Goal({ at, enter }: { at: At; enter?: string }) {
           <StepRow
             className={enter}
             icon={FilesIcon}
-            verb="Loaded skill"
+            verb={tChat('loadedSkill')}
             object="sales-follow-up"
           />
           {at('read') ? (
             <StepRow
               className={enter}
               icon={ReadCvLogoIcon}
-              verb="Read"
+              verb={tChat('read')}
               object="memory/sales/tone.md"
             />
           ) : null}
@@ -204,9 +199,9 @@ function Goal({ at, enter }: { at: At; enter?: string }) {
             <StepRow
               className={enter}
               icon={MagnifyingGlassIcon}
-              verb={at('found') ? 'Searched' : 'Searching'}
-              object="follow-up templates"
-              result={at('found') ? '3 results' : undefined}
+              verb={at('found') ? tChat('searched') : tChat('searching')}
+              object={tChat('followUpTemplates')}
+              result={at('found') ? tChat('results3') : undefined}
               running={!at('found')}
             />
           ) : null}
@@ -220,15 +215,16 @@ function Goal({ at, enter }: { at: At; enter?: string }) {
 
 function Connect({ at, enter }: { at: At; enter?: string }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tChat = useTranslations('homeLanding.sessionChat');
 
   return (
     <>
       {at('call') ? (
         <WorkGroup
           className={enter}
-          label={at('deals') ? tMarketing('textb1e19e0edf15') : tMarketing('textd6320415db95')}
+          label={at('deals') ? tChat('foundDeals') : tChat('lookingUpDeals')}
           running={!at('deals')}
-          steps={[{ icon: PlugIcon, verb: 'Searched deals', object: 'hubspot.search_deals', result: '7 deals' }]}
+          steps={[{ icon: PlugIcon, verb: tChat('searchedDeals'), object: 'hubspot.search_deals', result: tChat('deals7') }]}
         />
       ) : null}
       {at('connect') ? (
@@ -247,7 +243,7 @@ function Connect({ at, enter }: { at: At; enter?: string }) {
         <WorkGroup
           className={enter}
           label={tMarketing('text850aad6d0dc3')}
-          steps={[{ icon: PencilSimpleIcon, verb: 'Created tasks', object: 'hubspot.create_task', result: '7 tasks' }]}
+          steps={[{ icon: PencilSimpleIcon, verb: tChat('createdTasks'), object: 'hubspot.create_task', result: tChat('tasks7') }]}
         />
       ) : null}
       {at('summary') ? <Reply className={enter}>{tMarketing('text3677cb6d7d0e')}</Reply> : null}
@@ -355,16 +351,17 @@ function ApprovalCard({
 
 function Automate({ at, enter }: { at: At; enter?: string }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tChat = useTranslations('homeLanding.sessionChat');
 
   return (
     <>
-      {at('send') ? <Prompt className={cn('mt-3', enter)}>{DRAFT[2]}</Prompt> : null}
+      {at('send') ? <Prompt className={cn('mt-3', enter)}>{tChat('draft2')}</Prompt> : null}
       {at('create') ? (
         <Chain>
           <StepRow
             className={cn('mt-3', enter)}
             icon={CalendarDotsIcon}
-            verb={at('card') ? 'Created trigger' : 'Creating trigger'}
+            verb={at('card') ? tChat('createdTrigger') : tChat('creatingTrigger')}
             object="quiet-deals"
             running={!at('card')}
           />
@@ -390,11 +387,11 @@ function Automate({ at, enter }: { at: At; enter?: string }) {
       {at('run') ? (
         <WorkGroup
           className={cn('mt-3', enter)}
-          label={at('ran') ? tMarketing('textc5e0ccf193cb') : tMarketing('text1f60c85be705')}
+          label={at('ran') ? tChat('foundDeals') : tChat('lookingUpDeals')}
           running={!at('ran')}
           steps={[
-            { icon: PlugIcon, verb: 'Searched deals', object: 'hubspot.search_deals', result: '4 deals' },
-            { icon: PencilSimpleIcon, verb: 'Created tasks', object: 'hubspot.create_task', result: '4 tasks' },
+            { icon: PlugIcon, verb: tChat('searchedDeals'), object: 'hubspot.search_deals', result: tChat('deals4') },
+            { icon: PencilSimpleIcon, verb: tChat('createdTasks'), object: 'hubspot.create_task', result: tChat('tasks4') },
           ]}
         />
       ) : null}
@@ -413,7 +410,7 @@ function TriggerCard({ className }: { className?: string }) {
           <ClockIcon className="size-4" aria-hidden />
         </span>
         <span className="flex flex-col">
-          <span className="text-sm font-medium">{TITLE}</span>
+          <span className="text-sm font-medium">{tMarketing('text1a9d4ff40228')}</span>
           <span className="text-muted-foreground text-xs">{tMarketing('text914233b97ca1')}</span>
         </span>
         <span className="text-muted-foreground ml-auto font-mono text-xs">0 8 * * 1-5</span>
@@ -430,6 +427,7 @@ const PEOPLE = ['M1', 'M2', 'M3'];
 
 function Share({ at, enter }: { at: At; enter?: string }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tChat = useTranslations('homeLanding.sessionChat');
 
   return (
     <>
@@ -451,9 +449,9 @@ function Share({ at, enter }: { at: At; enter?: string }) {
       {at('update') ? (
         <WorkGroup
           className={cn('mt-3', enter)}
-          label={at('reply') ? tMarketing('text24c939b23dfe') : tMarketing('text6cfe7973316d')}
+          label={at('reply') ? tChat('foundDeals') : tChat('lookingUpDeals')}
           running={!at('reply')}
-          steps={[{ icon: PlugIcon, verb: 'Updated deals', object: 'hubspot.update_deal', result: '2 deals' }]}
+          steps={[{ icon: PlugIcon, verb: tChat('updatedDeals'), object: 'hubspot.update_deal', result: tChat('deals2') }]}
         />
       ) : null}
       {at('reply') ? <Reply className={enter}>{tMarketing('texted18f67bfab0')}</Reply> : null}
@@ -568,6 +566,7 @@ function WorkGroup({
   running?: boolean;
   className?: string;
 }) {
+  const tChat = useTranslations('homeLanding.sessionChat');
   const [open, setOpen] = useState(false);
   return (
     <div className={cn('flex flex-col', className)}>
@@ -582,7 +581,7 @@ function WorkGroup({
         </span>
         <span>{label}</span>
         <span className="text-muted-foreground text-xs">
-          {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+          {steps.length} {steps.length === 1 ? tChat('stepSingular') : tChat('stepPlural')}
         </span>
         <CaretDownIcon
           aria-hidden

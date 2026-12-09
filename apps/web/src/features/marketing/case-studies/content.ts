@@ -178,7 +178,7 @@ export const caseStudies: { title: string; titleMuted: string; items: readonly C
         'Credit programs found per customer',
         'Applications prepared by agents',
         'A person approves every submission',
-        'Runs as one Kortix project',
+        'Runs as one Kortix workspace',
       ],
     },
     {
@@ -310,6 +310,46 @@ export const caseStudies: { title: string; titleMuted: string; items: readonly C
   ],
 };
 
-export function localizeMarketingContent(tMarketing: import('@/i18n/translator').UiTranslator) {
-  return localizeUiCatalog({ caseStudies }, tMarketing, MARKETING_RELEASE_TRANSLATION_KEYS);
+const HOME_CASE_STUDY_KEYS: Readonly<Record<string, string>> = {
+  'What runs on CompanyOS.': 'caseStudies.titleMuted',
+  Research: 'caseStudies.research',
+  Telecommunications: 'caseStudies.telecommunications',
+  'Professional services': 'caseStudies.professionalServices',
+  'Cloud cost': 'caseStudies.cloudCost',
+  Retail: 'caseStudies.retail',
+  'Literature search with citations': 'caseStudies.facts.hk1',
+  'A protein design agent': 'caseStudies.facts.hk2',
+  'A materials science agent': 'caseStudies.facts.hk3',
+  'Property prediction to experiment design': 'caseStudies.facts.hk4',
+  'Fiber routes designed from GIS and imagery': 'caseStudies.facts.tel1',
+  'Bills of materials from GIS layers': 'caseStudies.facts.tel2',
+  'Self-hosted in its own cloud': 'caseStudies.facts.tel3',
+  'Engineering agents ship from Linear issues': 'caseStudies.facts.plat1',
+  'QA agents test every flow on video': 'caseStudies.facts.plat2',
+  'Agents work in parallel': 'caseStudies.facts.plat3',
+  'People approve what ships': 'caseStudies.facts.plat4',
+  'Candidate research agents': 'caseStudies.facts.es1',
+  'A profile for every candidate': 'caseStudies.facts.es2',
+  'Research for every search': 'caseStudies.facts.es3',
+  'Consultants choose the shortlist': 'caseStudies.facts.es4',
+  'Credit programs found per customer': 'caseStudies.facts.wr1',
+  'Applications prepared by agents': 'caseStudies.facts.wr2',
+  'A person approves every submission': 'caseStudies.facts.wr3',
+  'Runs as one Kortix workspace': 'caseStudies.facts.wr4',
+  'Invoices matched to orders and receipts': 'caseStudies.facts.ret1',
+  'Discrepancies chased with suppliers': 'caseStudies.facts.ret2',
+  'Every match with its documents': 'caseStudies.facts.ret3',
+  'Approval above a set limit': 'caseStudies.facts.ret4',
+  'Every deal screened against the mandate': 'caseStudies.facts.am1',
+  'Filings and market data read': 'caseStudies.facts.am2',
+  'Thesis and downside stress-tested': 'caseStudies.facts.am3',
+  'An investment memo for every deal': 'caseStudies.facts.am4',
+};
+
+export function localizeMarketingContent(
+  tMarketing: import('@/i18n/translator').UiTranslator,
+  tHome?: import('@/i18n/translator').UiTranslator,
+) {
+  const firstPass = localizeUiCatalog({ caseStudies }, tMarketing, MARKETING_RELEASE_TRANSLATION_KEYS);
+  return tHome ? localizeUiCatalog(firstPass, tHome, HOME_CASE_STUDY_KEYS) : firstPass;
 }

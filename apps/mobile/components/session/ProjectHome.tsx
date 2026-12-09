@@ -603,6 +603,7 @@ function HomeComposer({
   onChipPress: () => void;
   header: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const [initial] = React.useState(() => splitPastedContent(initialText));
   const [draft, setDraft] = React.useState(initial.text);
   const pasted = usePastedTiles(onPasteFile, initial.pastes);
@@ -672,7 +673,7 @@ function HomeComposer({
         onRemovePaste={pasted.remove}
         onOpenPaste={openPastedText}
         onSubmit={handleSubmit}
-        placeholder="Ask anything"
+        placeholder={t('session.composer.askAnything', 'Ask anything')}
       />
     </View>
   );

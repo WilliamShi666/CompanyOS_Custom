@@ -25,6 +25,7 @@ import { ArrowRightIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { useCopy, useSetupTarget } from '@/features/marketing/one-prompt/copy-hooks';
+import { useTranslations } from '@/i18n/use-translations';
 import { track } from '@/lib/track';
 
 /** A coding agent named in running text, with its mark (founder call 2026-11-10: Claude and Codex show their logos). */
@@ -53,6 +54,7 @@ function Agent({ name }: { name: 'Claude Code' | 'Codex' }) {
  * typed.
  */
 export function AgentSetupCta({ source }: { source: AgentSetupSource }) {
+  const t = useTranslations('homeLanding.agentSetup');
   const [open, setOpen] = useState(false);
   const target = useSetupTarget();
   const prompt = setupPromptFor(target);
@@ -77,15 +79,15 @@ export function AgentSetupCta({ source }: { source: AgentSetupSource }) {
         onClick={openDialog}
         className="text-muted-foreground hover:text-foreground hit-area-y-4 inline-flex items-center gap-1.5 text-sm font-medium transition-colors"
       >
-        Set up with your coding agent
+        {t('cta')}
         <ArrowRightIcon aria-hidden className="size-3.5" />
       </button>
       <Modal open={open} onOpenChange={setOpen}>
         <ModalContent className="lg:max-w-2xl">
           <ModalHeader>
-            <ModalTitle>Set up with your coding agent</ModalTitle>
+            <ModalTitle>{t('modalTitle')}</ModalTitle>
             <ModalDescription>
-              Your coding agent sets up a Kortix workspace for your project, with you.
+              {t('modalDescription')}
             </ModalDescription>
           </ModalHeader>
           <ModalBody>
@@ -94,20 +96,20 @@ export function AgentSetupCta({ source }: { source: AgentSetupSource }) {
             </pre>
             <ol className="text-muted-foreground list-decimal space-y-1.5 pl-5 text-sm marker:tabular-nums">
               <li>
-                Open <Agent name="Claude Code" /> or <Agent name="Codex" /> in your project&apos;s
-                folder, on your computer.
+                {t.rich('step1', {
+                  claude: () => <Agent name="Claude Code" />,
+                  codex: () => <Agent name="Codex" />,
+                })}
               </li>
               <li>
-                Paste the prompt. Your agent reads the guide, looks at the project and asks its
-                questions in one message.
+                {t('step2')}
               </li>
               <li>
-                Approve each sign-in in your browser when it asks. It waits for you there and never
-                signs in for you.
+                {t('step3')}
               </li>
             </ol>
             <p className="text-muted-foreground text-sm">
-              The guide your agent follows:{' '}
+              {t('guideLabel')}{' '}
               <a
                 href={guide}
                 target="_blank"
@@ -121,10 +123,10 @@ export function AgentSetupCta({ source }: { source: AgentSetupSource }) {
           <ModalFooter>
             <Button type="button" onClick={() => void copyPrompt()}>
               {copied ? <SolidCheckIcon /> : <Copy />}
-              Copy prompt
+              {t('copyPrompt')}
             </Button>
             <span aria-live="polite" className="sr-only">
-              {copied ? 'Prompt copied' : ''}
+              {copied ? t('promptCopied') : ''}
             </span>
           </ModalFooter>
         </ModalContent>

@@ -34,7 +34,18 @@ await mockGraph(
     },
     nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': {
+      useTranslation: () => ({
+        t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+          const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+          const raw =
+            typeof defOrOpts === 'string'
+              ? defOrOpts
+              : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+          return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+        },
+      }),
+    },
     'components/ui/button': { Button: host('button') },
     'components/ui/text': { Text: host('text') },
     'components/kortix/sheet-parts': {

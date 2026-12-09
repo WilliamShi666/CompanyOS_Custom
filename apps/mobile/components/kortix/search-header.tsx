@@ -9,6 +9,7 @@
  */
 
 import { Keyboard, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { MagnifyingGlassIcon as Search, XIcon as X } from '@/lib/icons';
 
 import { Button } from '@/components/ui/button';
@@ -30,8 +31,10 @@ export function SearchHeader({
   value,
   onChangeText,
   onCancel,
-  placeholder = 'Search',
+  placeholder,
 }: SearchHeaderProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('common.search', 'Search');
   const colors = useThemePalette();
 
   const handleCancel = () => {
@@ -51,14 +54,14 @@ export function SearchHeader({
         <TextInput
           value={value}
           onChangeText={onChangeText}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           autoFocus
           autoCorrect={false}
           autoCapitalize="none"
           returnKeyType="search"
           clearButtonMode="never"
-          accessibilityLabel={placeholder}
+          accessibilityLabel={resolvedPlaceholder}
           className="ml-2.5 h-full flex-1 text-foreground"
           style={{ fontSize: INPUT_FONT_SIZE, fontFamily: INPUT_FONT_FAMILY }}
         />
@@ -68,7 +71,7 @@ export function SearchHeader({
             variant="ghost"
             size="icon"
             className="rounded-full"
-            accessibilityLabel="Clear search"
+            accessibilityLabel={t('common.clearSearch', 'Clear search')}
             onPress={() => {
               haptics.selection();
               onChangeText('');
@@ -80,8 +83,8 @@ export function SearchHeader({
         ) : null}
       </View>
 
-      <Button variant="ghost" size="sm" accessibilityLabel="Cancel search" onPress={handleCancel}>
-        <Text>Cancel</Text>
+      <Button variant="ghost" size="sm" accessibilityLabel={t('common.cancelSearch', 'Cancel search')} onPress={handleCancel}>
+        <Text>{t('common.cancel', 'Cancel')}</Text>
       </Button>
     </View>
   );

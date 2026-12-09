@@ -9,6 +9,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
 import { PlugIcon } from '@/lib/icons';
@@ -23,6 +24,7 @@ import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from '../shared/style
 import type { ToolProps } from '../shared/types';
 
 export function ConnectorGetTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -51,7 +53,7 @@ export function ConnectorGetTool({ call, defaultOpen, forceOpen }: ToolProps) {
           {data.env ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: webSpace(1) }}>
               <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.muted60 }]}>
-                Env:
+                {t('session.tool.envLabel', 'Env:')}
               </Text>
               <View
                 style={{
@@ -85,7 +87,7 @@ export function ConnectorGetTool({ call, defaultOpen, forceOpen }: ToolProps) {
         <ToolOutputFallback output={output} toolName="connector_get" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message="Loading connector…" />
+          <ToolEmptyState message={t('session.tool.loadingConnector', 'Loading connector…')} />
         </ToolResultCard>
       )}
     </BasicTool>

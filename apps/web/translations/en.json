@@ -30235,5 +30235,457 @@
       "noLongerAvailable": "This share is no longer available",
       "unavailable": "Share link unavailable"
     }
+  },
+  "publicNav": {
+    "aria": {
+      "home": "Kortix home",
+      "footer": "Footer"
+    },
+    "menu": {
+      "product": "Product",
+      "theCompanyOs": "The CompanyOS",
+      "multiplayerAi": "Multiplayer AI",
+      "companyAsCode": "Company as code",
+      "sovereignAndOpen": "Sovereign and open",
+      "outcomes247": "Outcomes, 24/7",
+      "buildingBlocks": "Building blocks",
+      "agents": "Agents",
+      "skills": "Skills",
+      "apps": "Apps",
+      "drive": "Drive",
+      "connectors": "Connectors",
+      "automations": "Automations",
+      "computers": "Computers",
+      "models": "Models",
+      "useItFrom": "Use it from",
+      "desktop": "Desktop",
+      "mobile": "Mobile",
+      "slack": "Slack",
+      "microsoftTeams": "Microsoft Teams",
+      "runIt": "Run it",
+      "security": "Security",
+      "selfHosted": "Self-hosted",
+      "enterprise": "Enterprise",
+      "compliance": "Compliance",
+      "resources": "Resources",
+      "learn": "Learn",
+      "guide": "Guide",
+      "useCases": "Use cases",
+      "caseStudies": "Case studies",
+      "blog": "Blog",
+      "changelog": "Changelog",
+      "getKortix": "Get Kortix",
+      "download": "Download",
+      "company": "Company",
+      "about": "About",
+      "careers": "Careers",
+      "contact": "Contact",
+      "legal": "Legal"
+    },
+    "footer": {
+      "developers": "Developers",
+      "cli": "CLI",
+      "services": "Services",
+      "pricing": "Pricing",
+      "useCasesTitle": "Use Cases",
+      "brand": "Brand",
+      "connect": "Connect",
+      "x": "X",
+      "linkedIn": "LinkedIn",
+      "discord": "Discord",
+      "status": "Status",
+      "terms": "Terms",
+      "privacy": "Privacy"
+    },
+    "openSourceCard": {
+      "title": "Kortix is open source",
+      "cta": "View on GitHub"
+    }
+  },
+  "homeLanding": {
+    "cta": {
+      "title": "Own your company’s AI.",
+      "subtitle": "Start today, in our cloud or yours.",
+      "trust": "Open source · SOC 2 Type I · SAML SSO and SCIM · Any model, your keys"
+    },
+    "hero": {
+      "title": "The CompanyOS",
+      "subtitle": "The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one git repo you own. Open source, any model, in our cloud or yours.",
+      "talkToSales": "Talk to sales",
+      "startForFree": "Start for free",
+      "bandCaption": "A workspace and command center for people. A backend framework for agents underneath.",
+      "bandCaptionMuted": "The same workspace, as files in a git repo you own."
+    },
+    "agentSetup": {
+      "cta": "Set up with your coding agent",
+      "modalTitle": "Set up with your coding agent",
+      "modalDescription": "Your coding agent sets up a Kortix workspace for your project, with you.",
+      "step1": "Open <claude></claude> or <codex></codex> in your project’s folder, on your computer.",
+      "step2": "Paste the prompt. Your agent reads the guide, looks at the project and asks its questions in one message.",
+      "step3": "Approve each sign-in in your browser when it asks. It waits for you there and never signs in for you.",
+      "guideLabel": "The guide your agent follows:",
+      "copyPrompt": "Copy prompt",
+      "promptCopied": "Prompt copied"
+    },
+    "walkthrough": {
+      "stepsAriaLabel": "{mode} steps",
+      "play": "Play",
+      "pause": "Pause"
+    },
+    "sessionChat": {
+      "draft0": "Find the HubSpot deals that went quiet this week and draft a follow-up for each owner.",
+      "draft2": "Do this every weekday at 08:00.",
+      "loadedSkill": "Loaded skill",
+      "read": "Read",
+      "searched": "Searched",
+      "searching": "Searching",
+      "followUpTemplates": "follow-up templates",
+      "results3": "3 results",
+      "searchedDeals": "Searched deals",
+      "deals7": "7 deals",
+      "createdTasks": "Created tasks",
+      "tasks7": "7 tasks",
+      "createdTrigger": "Created trigger",
+      "creatingTrigger": "Creating trigger",
+      "deals4": "4 deals",
+      "tasks4": "4 tasks",
+      "updatedDeals": "Updated deals",
+      "deals2": "2 deals",
+      "stepSingular": "step",
+      "stepPlural": "steps",
+      "lookingUpDeals": "Looking up deals",
+      "foundDeals": "Found deals"
+    },
+    "sessionWindow": {
+      "newSession": "New session",
+      "customize": "Customize",
+      "drive": "Drive",
+      "apps": "Apps",
+      "sessions": "Sessions",
+      "today": "Today",
+      "thisWeek": "This week",
+      "composerPlaceholder": "Type / for skills, commands, and files",
+      "effortAuto": "Auto",
+      "sendMessage": "Send message",
+      "attachFiles": "Attach files",
+      "share": "Share",
+      "toolTerminal": "Terminal",
+      "toolBrowser": "Browser",
+      "toolFiles": "Files",
+      "sessionAria": "Session",
+      "showMore": "Show more",
+      "workedFor": "Worked for {time}",
+      "workingFor": "Working for {time}",
+      "todayMondayRevenue": "Monday revenue report",
+      "todayTriageTickets": "Triage support tickets",
+      "todayReviewCr": "Review change request",
+      "todayQ4Deck": "Q4 board deck",
+      "weekRenewalEmails": "Renewal emails",
+      "weekOnboardHire": "Onboard a new hire",
+      "weekPipelineSummary": "Weekly pipeline summary",
+      "weekCleanVendorList": "Clean up the vendor list",
+      "weekFixOnboardingDocs": "Fix the onboarding docs",
+      "promptMain": "Build a revenue dashboard for Arcadia from the warehouse data for the last five months.",
+      "promptMore": "Track revenue, new accounts, churn and renewals by month. Include charts, a top-accounts table and what changed this week.",
+      "step1": "Read the finance schema",
+      "step2": "Queried six monthly buckets",
+      "step3": "Built the dashboard and checked the totals",
+      "statRevenue": "Revenue",
+      "statNewAccounts": "New accounts",
+      "statChurned": "Churned",
+      "statRenewalRate": "Renewal rate",
+      "dashboardTitle": "Arcadia revenue dashboard",
+      "dashboardDesc": "Verified warehouse data for May 1 to October 16, 2026, five months across six monthly buckets. Switch tabs below for revenue, accounts, churn and renewals; links open the underlying queries.",
+      "dashboardCoverage": "Coverage: revenue comes from the finance schema, including refunds. This is a fetched snapshot, not a live-connected dashboard.",
+      "section1": "1. Revenue overview",
+      "section1Body": "Net revenue is up 4.1% week over week. May and October are partial months and should not be compared directly with full-month totals.",
+      "section2": "2. Monthly performance"
+    },
+    "worksWith": {
+      "heading": "Models and apps Kortix works with"
+    },
+    "caseStudies": {
+      "titleMuted": "What runs on CompanyOS.",
+      "research": "Research",
+      "telecommunications": "Telecommunications",
+      "professionalServices": "Professional services",
+      "cloudCost": "Cloud cost",
+      "retail": "Retail",
+      "facts": {
+        "hk1": "Literature search with citations",
+        "hk2": "A protein design agent",
+        "hk3": "A materials science agent",
+        "hk4": "Property prediction to experiment design",
+        "tel1": "Fiber routes designed from GIS and imagery",
+        "tel2": "Bills of materials from GIS layers",
+        "tel3": "Self-hosted in its own cloud",
+        "plat1": "Engineering agents ship from Linear issues",
+        "plat2": "QA agents test every flow on video",
+        "plat3": "Agents work in parallel",
+        "plat4": "People approve what ships",
+        "es1": "Candidate research agents",
+        "es2": "A profile for every candidate",
+        "es3": "Research for every search",
+        "es4": "Consultants choose the shortlist",
+        "wr1": "Credit programs found per customer",
+        "wr2": "Applications prepared by agents",
+        "wr3": "A person approves every submission",
+        "wr4": "Runs as one Kortix workspace",
+        "ret1": "Invoices matched to orders and receipts",
+        "ret2": "Discrepancies chased with suppliers",
+        "ret3": "Every match with its documents",
+        "ret4": "Approval above a set limit",
+        "am1": "Every deal screened against the mandate",
+        "am2": "Filings and market data read",
+        "am3": "Thesis and downside stress-tested",
+        "am4": "An investment memo for every deal"
+      }
+    },
+    "pillars": {
+      "titleMuted": "The CompanyOS you own.",
+      "multiplayer": {
+        "name": "Multiplayer AI",
+        "line": "One AI for the whole team.",
+        "fact0": "Shared agents, skills and memory",
+        "fact1": "Slack and Microsoft Teams",
+        "fact2": "Roles, groups and per-resource permissions",
+        "fact3": "A person approves what reaches main"
+      },
+      "code": {
+        "line": "Extensible to the core.",
+        "fact0": "Every agent and skill a file in git",
+        "fact1": "Custom pi agents and pi extensions",
+        "fact2": "3,000+ apps, plus MCP, OpenAPI and raw HTTP",
+        "fact3": "A CLI and a TypeScript SDK"
+      },
+      "sovereign": {
+        "name": "Sovereign and open",
+        "line": "Own your data and your infrastructure.",
+        "fact0": "Open source: read it, fork it, audit it",
+        "fact1": "Self-host in your VPC or on-prem",
+        "fact2": "Any model provider, your own keys",
+        "fact3": "Secrets encrypted per workspace"
+      }
+    },
+    "howItWorks": {
+      "title": "How Kortix works.",
+      "titleMuted": "One repo, every tool, any model, a computer per agent.",
+      "tablistAriaLabel": "How Kortix works",
+      "tabs": {
+        "sourceTitle": "Keep one source of truth",
+        "sourceDesc": "Agents, skills, memory and triggers live in one repo you own.",
+        "contextTitle": "Connect to everything",
+        "contextDesc": "3,000+ apps, MCP servers and any API, scoped per agent.",
+        "modelsTitle": "Run any model",
+        "modelsDesc": "Pick the model per agent or session, with your key or ours.",
+        "computerTitle": "Every agent gets its own computer",
+        "computerDesc": "Each session runs on its own computer, browser included.",
+        "appsTitle": "Ask for an app, get one",
+        "appsDesc": "Ask for a dashboard or tracker, and an agent ships it as an App."
+      }
+    },
+    "stepSourceOfTruth": {
+      "caption": "Every change lands in",
+      "ages": {
+        "now": "now",
+        "m2": "2m",
+        "h1": "1h",
+        "h3": "3h"
+      },
+      "changes": {
+        "skillTitle": "New skill: weekly report",
+        "skillLabel": "Skills",
+        "ruleTitle": "Finance can read billing",
+        "ruleLabel": "Rules",
+        "triggerTitle": "Runs every Monday at 9:00",
+        "triggerLabel": "Triggers",
+        "agentTitle": "Support agent added",
+        "agentLabel": "Agents",
+        "memoryTitle": "Three notes from a refund thread",
+        "memoryLabel": "Memory",
+        "connectorTitle": "Linear connected",
+        "connectorLabel": "Connectors",
+        "machineTitle": "Machine image updated",
+        "machineLabel": "Machine"
+      }
+    },
+    "stepConnectors": {
+      "lead": "Your agents work in",
+      "and": "and",
+      "keysTitle": "Connector keys stay on the server",
+      "keysBody": "The session machine never sees them.",
+      "rulesTitle": "Allow, ask or block",
+      "rulesBody": "Set per call, down to its arguments."
+    },
+    "stepModels": {
+      "provider": "Provider",
+      "models": "Models",
+      "mode": "Mode",
+      "auto": "auto",
+      "everyModel": "Every model",
+      "openModels": "Open models",
+      "yourEndpoint": "Your endpoint",
+      "openaiCompatible": "anything OpenAI-compatible"
+    },
+    "stepComputer": {
+      "editedOneFile": "Edited 1 file",
+      "results8": "8 results",
+      "noMatches": "No matches",
+      "webhookPrompt": "Fix the billing webhook retry and prove it with a test",
+      "webhookDesc1": "Reproduce the failure",
+      "webhookDesc2": "Run the billing suite",
+      "webhookMd1": "Found it. `deliver()` retries every non-2xx response, so a `404` from a deleted endpoint burns all five attempts and the queue backs up behind it. A 4xx is the caller’s problem; only a 5xx or a timeout should retry.",
+      "webhookMd2": "Fixed and proven on this session’s own machine — nothing ran on your laptop.\n\n- A `4xx` now returns at once, without a retry.\n- A `5xx` still retries with exponential backoff, up to 5 attempts.\n- The suite passes: **3 pass, 0 fail**.\n\nThe change, in `webhook-retry.ts`:",
+      "releasePrompt": "Write the release notes for everything we merged this week",
+      "releaseDesc": "List this week’s merges",
+      "releaseMd": "14 merges this week, and none of them breaks an existing setup. Here is a draft you can paste into the changelog:\n\n**What’s new**\n\n- **Faster session start.** A warm machine is ready in under 2 seconds, so a new session opens almost at once.\n- **Scoped connectors.** Choose which agents may use each connector; the rest never see it.\n\n**Fixes**\n\n- Webhook deliveries no longer retry a `4xx` response.\n- The composer keeps your draft when you switch tabs.\n- 10 smaller fixes across the web app and the CLI.\n\nWant me to open a pull request that adds this to `CHANGELOG.md`?",
+      "ratePrompt": "Add a rate limit to the public API, 100 requests a minute per key",
+      "rateMd1": "Every public route mounts on one router, so the limit belongs there: one place, and no route can opt out by accident. I’ll key it on the API key, not the IP, so one noisy client cannot starve the others behind the same proxy.",
+      "rateDesc": "Run the router tests",
+      "rateMd2": "Done. Each API key now gets **100 requests a minute**. Request 101 answers `429 Too Many Requests` with a `Retry-After` header, and the window resets on the minute. I added two tests for it: one at the limit and one past it.",
+      "vectorPrompt": "Compare the three vector databases we shortlisted and pick one",
+      "vectorDesc": "Benchmark all three on our own data",
+      "vectorMd": "I ran all three on a copy of our 2 million documents, on this session’s machine.\n\n- **Qdrant** is the fastest (21 ms at p95) and recalls the most, but it is one more service to run, back up and secure.\n- **Weaviate** sits in the middle on both, and its hosted plan costs the most at our size.\n- **pgvector** is 2 points behind on recall and 17 ms slower, and it runs inside the Postgres we already operate.\n\n**Pick pgvector.** At our traffic 38 ms is well inside the 100 ms budget, and it adds no new system. Revisit Qdrant if we pass 20 million documents.",
+      "flakyPrompt": "The checkout test fails about once in ten runs. Find out why",
+      "flakyDesc1": "Run the test 50 times",
+      "flakyMd1": "Three failures in 50 runs, all in “applies a coupon that expires today”. The fixture builds a coupon that expires at the end of the current second, and `coupon.ts` compares it against the real clock. When a run crosses a second boundary, the coupon is already expired.",
+      "flakyDesc2": "Run it 200 times",
+      "flakyMd2": "Fixed: the test now freezes the clock and gives the coupon a whole day. **200 runs, 0 failures.** The product code was right; only the test raced the clock."
+    },
+    "stepApps": {
+      "owner1": "Owner 1",
+      "owner2": "Owner 2",
+      "owner3": "Owner 3",
+      "owner4": "Owner 4",
+      "stageSigned": "Signed",
+      "stageWaitingLegal": "Waiting on legal",
+      "stageDraft": "Draft",
+      "stageSent": "Sent",
+      "p1": "Acme renewal",
+      "p2": "Globex expansion",
+      "p3": "Initech pilot",
+      "p4": "Umbrella onboarding",
+      "p5": "Hooli migration"
+    },
+    "framework": {
+      "titleMuted": "A framework underneath.",
+      "body0": "People work in the Kortix workspace. Underneath, Kortix is a **backend framework for agents**: a workspace is a git repository, and **kortix.yaml** declares its agents, skills, tools and triggers.",
+      "body1": "Every agent is a **custom pi agent**: the **open-source pi coding agent** plus your prompt, skills and **pi extensions**, deployed to the cloud. Every session runs on its own computer. Triggers run agent loops **24/7**. **@kortix/sdk** and **@kortix/ui** let you build your own experience on the same backend.",
+      "cellYaml": "Agents, access, tools and triggers in one versioned file.",
+      "cellPi": "The open-source harness every agent runs on. Extend it with pi extensions.",
+      "cellSdk": "One typed client for workspaces, sessions and live events.",
+      "cellUi": "The React components the Kortix workspace is built from."
+    },
+    "useCasesSection": {
+      "eyebrow": "Outcomes",
+      "title": "Give it an outcome. Agents run it 24/7.",
+      "titleMuted": "End to end, for every team.",
+      "teams": {
+        "sales": {
+          "label": "Sales",
+          "headline": "Outbound pipeline, built and worked end to end.",
+          "prompt": "Pull this week’s leads from Apollo, enrich them and write a sequence for each.",
+          "result": "Outbound drafted, sends held for you"
+        },
+        "marketing": {
+          "label": "Marketing",
+          "headline": "An SEO and GEO program that runs itself.",
+          "body": "It tracks the queries you care about in search and in AI answers, finds the pages losing ground and rewrites them against the brief. Then it measures what moved, learns from it, and runs the loop again every week.",
+          "prompt": "Run our SEO and GEO loop: track our queries in search and AI answers, and rewrite the pages losing ground.",
+          "result": "Loop ran, next run Monday",
+          "detail": "5 pages rewritten · 2 now cited in AI answers"
+        },
+        "finance": {
+          "label": "Finance",
+          "headline": "The books reconciled, not just summarized.",
+          "prompt": "Reconcile June against the bank and chase the receipts that are missing.",
+          "result": "Month closed, variance explained",
+          "detail": "9 receipts chased and attached · 1 center over plan"
+        },
+        "engineering": {
+          "label": "Engineering",
+          "headline": "Production errors fixed and in review by morning.",
+          "prompt": "Sweep today’s errors, fix the worst one and open a change request.",
+          "result": "Change request opened against main"
+        },
+        "support": {
+          "label": "Support",
+          "headline": "Every ticket answered, the sensitive ones held for you.",
+          "body": "It triages every inbound thread, resolves what your docs and codebase can answer, routes escalations to the right team and turns repeat questions into help articles.",
+          "prompt": "Triage the support queue and route anything about to breach its SLA.",
+          "result": "Queue triaged, escalations routed",
+          "detail": "38 threads · 31 resolved · 3 escalated with context"
+        },
+        "cs": {
+          "label": "Customer Success",
+          "headline": "Churn risk flagged before the renewal call.",
+          "body": "It scores every account on usage, support and billing signals, flags the ones at risk with a reason, and drafts the QBR deck and renewal packet for the owner.",
+          "prompt": "Score our accounts for churn risk and draft outreach for the five most at risk.",
+          "result": "At-risk list posted to #cs",
+          "detail": "41 accounts scored · 5 flagged with a next step"
+        },
+        "people": {
+          "label": "People",
+          "headline": "A sourced candidate pipeline, every week.",
+          "prompt": "Find staff infra engineers who clear our bar and draft a first note to each.",
+          "result": "Shortlist scored and approached"
+        },
+        "operations": {
+          "label": "Operations",
+          "headline": "The routine done on schedule, without reminders.",
+          "body": "It onboards new hires and vendors, posts the standup, and takes any task you ask for in Slack across every tool it is connected to.",
+          "prompt": "Onboard our new designer: accounts, groups and a first-week checklist.",
+          "result": "Accounts ready, held for your approval",
+          "detail": "6 accounts · 4 groups · checklist filed"
+        },
+        "legal": {
+          "label": "Legal",
+          "headline": "NDAs turned around in minutes, not days.",
+          "body": "It reviews every inbound contract against your playbook, redlines the non-standard terms and works data-subject requests to their deadline. Counsel signs; it never does.",
+          "prompt": "Review this NDA against our playbook and redline anything non-standard.",
+          "result": "Redlines ready for counsel",
+          "detail": "3 clauses flagged · summary posted to #legal"
+        },
+        "data": {
+          "label": "Data",
+          "headline": "Has Monday’s numbers before Monday.",
+          "prompt": "Pull Monday’s win rate, chart it against last week and post it to #revenue.",
+          "result": "Report posted to #revenue"
+        },
+        "product": {
+          "label": "Product",
+          "headline": "Customer feedback turned into shipped changes.",
+          "prompt": "Group this week’s feedback into themes and fix the top one.",
+          "result": "Themes grouped, top fix in review"
+        }
+      }
+    },
+    "trust": {
+      "title": "Everything IT needs to say yes.",
+      "titleMuted": "Agents for the whole team, without giving up control.",
+      "cells": {
+        "accessK": "Access control",
+        "accessV": "Per-resource permissions for people and agents, with roles and groups.",
+        "guardrailsK": "Guardrails",
+        "guardrailsV": "Allow, Ask or Block per tool. Agents wait for a person where you say so.",
+        "auditK": "Full audit trail",
+        "auditV": "Every action an agent or a person takes is recorded.",
+        "isolatedK": "Isolated machines",
+        "isolatedV": "Each session on its own machine. Secrets encrypted per workspace; connector credentials stay on the server.",
+        "ssoK": "Single sign-on",
+        "ssoV": "SAML 2.0 single sign-on and SCIM 2.0 directory sync.",
+        "lockInK": "No lock-in",
+        "lockInV": "Any model with your own keys, on Kortix Cloud, your VPC or on-prem."
+      },
+      "sealNote": "Verified",
+      "soc2Title": "SOC 2 Type I verified",
+      "soc2Subtitle": "GDPR operated. Open source, so your team can read every line.",
+      "cta": "Security at Kortix"
+    },
+    "faq": {
+      "title": "The questions people ask.",
+      "titleMuted": "Answered plainly.",
+      "anythingElse": "Anything else, <link>write to the team</link>."
+    }
   }
 }

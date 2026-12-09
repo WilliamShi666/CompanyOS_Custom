@@ -13,6 +13,7 @@
 
 import * as Haptics from 'expo-haptics';
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ResultRow } from '@/components/session/tool/shared/result-row';
 import { useToolNavigation } from '@/components/session/tool/shared/navigation';
@@ -28,6 +29,7 @@ interface SandboxPreviewCardProps {
 }
 
 export function SandboxPreviewCard({ port, path }: SandboxPreviewCardProps) {
+  const { t } = useTranslation();
   const { sandboxId } = useSandboxContext();
   const { openPreview } = useToolNavigation();
 
@@ -42,11 +44,14 @@ export function SandboxPreviewCard({ port, path }: SandboxPreviewCardProps) {
   return (
     <ResultRow
       icon={MonitorIcon}
-      title="App preview"
+      title={t('session.sandbox.appPreview', 'App preview')}
       // The port is what a reader needs to recognise the target.
       subtitle={where}
       onPress={sandboxId ? handleOpen : undefined}
-      accessibilityLabel={`App preview, ${where}`}
+      accessibilityLabel={t('session.sandbox.appPreviewA11y', {
+        where,
+        defaultValue: 'App preview, {{where}}',
+      })}
     />
   );
 }

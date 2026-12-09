@@ -4,7 +4,6 @@ import { useRequestDemo } from '@/features/contact/request-demo-provider';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import { cn } from '@kortix/ui';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
-import { getLocalizedLandingContent } from '@/features/marketing/landing/content';
 import { footerCtaFor } from '@/features/marketing/landing/footer-cta';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
@@ -33,7 +32,7 @@ export type CtaContent = {
 
 export function CtaSection({ content }: { content?: CtaContent } = {}) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { cta } = getLocalizedLandingContent(tI18nComplete);
+  const tHome = useTranslations('homeLanding');
   const { user } = useAuth();
   const openDemo = useRequestDemo();
   const override = footerCtaFor(usePathname() ?? '/', tI18nComplete);
@@ -53,10 +52,10 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
     setLaunchHref((prev) => (prev === href ? prev : href));
   });
 
-  const title = content?.title ?? override?.title ?? cta.title;
-  const subtitle = content?.subtitle ?? override?.subtitle ?? cta.subtitle;
+  const title = content?.title ?? override?.title ?? tHome('cta.title');
+  const subtitle = content?.subtitle ?? override?.subtitle ?? tHome('cta.subtitle');
   const sub = !content && override?.sub;
-  const trust = content ? content.trust : override ? undefined : cta.trust;
+  const trust = content ? content.trust : override ? undefined : tHome('cta.trust');
   const actions = content ? content.actions : override ? (
     <>
             <MarketingButton
@@ -93,7 +92,7 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
               asChild
             >
               <HoverPrefetchLink href={launchHref} prefetch onClick={trackCtaSignup}>
-                {cta.ctaPrimary}
+                {tHome('hero.startForFree')}
                 <ArrowRightIcon />
               </HoverPrefetchLink>
             </MarketingButton>
@@ -103,7 +102,7 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
               className="hit-area-y-1 w-full sm:w-auto sm:min-w-36"
               onClick={() => openDemo({ source: 'footer-cta' })}
             >
-              {cta.ctaSecondary}
+              {tHome('hero.talkToSales')}
             </MarketingButton>
     </>
   );

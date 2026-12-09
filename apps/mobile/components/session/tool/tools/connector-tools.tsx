@@ -11,6 +11,7 @@
 
 import { useContext, useMemo, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import {
@@ -86,6 +87,7 @@ function Section({ section, children }: { section: ConnectorSection; children: R
 // ─── connectors ──────────────────────────────────────────────────────────────
 
 export function ConnectorsTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const output = partOutput(call);
   const status = partStatus(call);
@@ -124,7 +126,7 @@ export function ConnectorsTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 {String(c.provider ?? '')}
               </Text>
               <Text variant="muted" style={[TURN_TYPE.xs, { marginLeft: 'auto', color: palette.muted50 }]}>
-                {String(c.tools ?? 0)} tools
+                {t('session.tool.toolsCount', { defaultValue: '{{count}} tools', count: c.tools ?? 0 })}
               </Text>
               <StatusLabel color={c.status === 'active' ? palette.success : palette.muted60}>
                 {String(c.status ?? '')}
@@ -136,7 +138,13 @@ export function ConnectorsTool({ call, defaultOpen, forceOpen, locked }: ToolPro
         <ToolOutputFallback output={output} isStreaming={isStreaming} toolName="connectors" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message={isStreaming ? 'Loading connectors…' : 'No connectors.'} />
+          <ToolEmptyState
+            message={
+              isStreaming
+                ? t('session.tool.loadingConnectors', 'Loading connectors…')
+                : t('session.tool.noConnectors', 'No connectors.')
+            }
+          />
         </ToolResultCard>
       )}
     </BasicTool>
@@ -214,6 +222,7 @@ ToolRegistry.register('kortix-connectors_discover', ConnectorDiscoverTool);
 // ─── describe ────────────────────────────────────────────────────────────────
 
 export function ConnectorDescribeTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -228,7 +237,11 @@ export function ConnectorDescribeTool({ call, defaultOpen, forceOpen, locked }: 
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={CodeSimpleIcon}
-      trigger={{ title: 'Inspected a connector action', subtitle: view.tool || undefined, args: view.triggerArgs }}
+      trigger={{
+        title: t('session.tool.inspectedConnector', 'Inspected a connector action'),
+        subtitle: view.tool || undefined,
+        args: view.triggerArgs,
+      }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       locked={locked}
@@ -255,7 +268,13 @@ export function ConnectorDescribeTool({ call, defaultOpen, forceOpen, locked }: 
         <ToolOutputFallback output={output} isStreaming={isStreaming} toolName="describe" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message={isStreaming ? 'Loading schema…' : 'No schema yet.'} />
+          <ToolEmptyState
+            message={
+              isStreaming
+                ? t('session.tool.loadingSchema', 'Loading schema…')
+                : t('session.tool.noSchemaYet', 'No schema yet.')
+            }
+          />
         </ToolResultCard>
       )}
     </BasicTool>
@@ -266,6 +285,7 @@ ToolRegistry.register('kortix-connectors_describe', ConnectorDescribeTool);
 // ─── call ────────────────────────────────────────────────────────────────────
 
 export function ConnectorCallTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -281,7 +301,11 @@ export function ConnectorCallTool({ call, defaultOpen, forceOpen, locked }: Tool
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={TerminalWindowIcon}
-      trigger={{ title: 'Used a connector', subtitle: view.ref || undefined, args: view.triggerArgs }}
+      trigger={{
+        title: t('session.tool.usedConnector', 'Used a connector'),
+        subtitle: view.ref || undefined,
+        args: view.triggerArgs,
+      }}
       // Connection setup still belongs to the tool that requested it.
       defaultOpen={defaultOpen || !!connectNeed}
       forceOpen={forceOpen}
@@ -316,7 +340,13 @@ export function ConnectorCallTool({ call, defaultOpen, forceOpen, locked }: Tool
               )}
             </Section>
           ) : output ? null : (
-            <ToolEmptyState message={isStreaming ? 'Running…' : 'No result yet.'} />
+            <ToolEmptyState
+              message={
+                isStreaming
+                  ? t('session.tool.running', 'Running…')
+                  : t('session.tool.noResultYet', 'No result yet.')
+              }
+            />
           )}
         </ToolResultCard>
 
