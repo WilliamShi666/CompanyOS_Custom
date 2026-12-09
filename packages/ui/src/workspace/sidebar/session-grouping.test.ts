@@ -1,7 +1,8 @@
+import { createTranslator } from '../../i18n';
 import { testUiTranslator } from '../../test-utils/intl';
 import type { ProjectSession } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
-import { groupSessions } from './session-grouping';
+import { groupSessions, localizedSessionGroupModes } from './session-grouping';
 
 const NOW = new Date('2026-08-06T12:00:00.000Z').getTime();
 
@@ -459,5 +460,84 @@ describe('groupSessions — owner mode', () => {
       t,
     );
     expect(grouped.sections.map((s) => s.id)).toEqual(['owner:u-me']);
+  });
+});
+
+describe('groupSessions & localizedSessionGroupModes — Chinese localization', () => {
+  const tZh = createTranslator({
+    locale: 'zh',
+    messages: {
+      hardcodedUi: {
+        i18nComplete: {
+          text74b6abdf5969: '需要你处理',
+          textf4ccae29e1bb: '运行中',
+          text690dbe9dc099: '最近',
+          text2b065c7c9ce4: '今天',
+          text566181254b29: '昨天',
+          text8c4eef5ab253: '本周',
+          text03281c889c28: '更早',
+          text460b3a7da007: '聊天',
+          textb129c975c342: '飞书',
+          text02bd6f0992ef: '钉钉',
+          textbdaaeb53f318: '企业微信',
+          textca395c4d19b2: '连接器事件',
+          textb0b9fe24ffa9: '手动',
+          text920e413c7d41: '状态',
+          text38da1505ca83: '活动',
+          text0e570ca6fabe: '来源',
+          text4b1b8aa3608a: '所有者',
+          textdc937b598926: '无',
+          textf31540000001: '飞书',
+          textd1a97a000001: '钉钉',
+          text9ec010000001: '企业微信',
+        },
+      },
+    },
+    namespace: 'hardcodedUi.i18nComplete',
+  });
+
+  test('renders Chinese date bucket headings in activity mode', () => {
+    const localNow = new Date(2026, 7, 6, 12, 0, 0).getTime();
+    const grouped = groupSessions(
+      [
+        makeSession({ session_id: 't', created_at: new Date(2026, 7, 6, 9, 0, 0).toISOString() }),
+        makeSession({ session_id: 'y', created_at: new Date(2026, 7, 5, 9, 0, 0).toISOString() }),
+        makeSession({ session_id: 'w', created_at: new Date(2026, 7, 2, 9, 0, 0).toISOString() }),
+        makeSession({ session_id: 'o', created_at: new Date(2026, 5, 1, 9, 0, 0).toISOString() }),
+      ],
+      { mode: 'activity', order: 'activity', reviewCountBySession: {}, now: localNow },
+      tZh,
+    );
+    expect(grouped.sections.map((s) => s.label)).toEqual(['今天', '昨天', '本周', '更早']);
+  });
+
+  test('renders Chinese status and CN channel source headings', () => {
+    const byStatus = groupSessions(
+      [
+        makeSession({ session_id: 'rev', status: 'completed' }),
+        makeSession({ session_id: 'run', status: 'running' }),
+        makeSession({ session_id: 'done', status: 'completed' }),
+      ],
+      { mode: 'status', order: 'activity', reviewCountBySession: { rev: 1 }, now: NOW },
+      tZh,
+    );
+    expect(byStatus.sections.map((s) => s.label)).toEqual(['需要你处理', '运行中', '最近']);
+
+    const bySource = groupSessions(
+      [
+        makeSession({ session_id: 'c' }),
+        makeSession({ session_id: 'f', metadata: { source: 'feishu' } }),
+        makeSession({ session_id: 'd', metadata: { source: 'dingtalk' } }),
+        makeSession({ session_id: 'w', metadata: { source: 'wecom' } }),
+      ],
+      { mode: 'source', order: 'activity', reviewCountBySession: {}, now: NOW },
+      tZh,
+    );
+    expect(bySource.sections.map((s) => s.label)).toEqual(['聊天', '飞书', '钉钉', '企业微信']);
+  });
+
+  test('localizes all session group mode labels including Owner', () => {
+    const modes = localizedSessionGroupModes(tZh);
+    expect(modes.map((m) => m.label)).toEqual(['状态', '活动', '来源', '所有者', '无']);
   });
 });

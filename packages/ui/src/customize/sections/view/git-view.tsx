@@ -758,7 +758,7 @@ function ConfigExportSection({
     });
 
   return (
-    <section className="space-y-3" data-testid="config-export">
+    <section className="space-y-3" data-testid="config-export" data-settings-search-id="git-export">
       <SettingsSubsectionHeader title={t('title')} description={t('description')} />
       <SettingsRowGroup>
         <SettingsRow label={t('statusLabel')} description={detail}>
@@ -842,7 +842,7 @@ function LocalSetup({ projectId }: { projectId: string }) {
   const installCommand = useDeploymentCliInstallCommand(useUiHostConfig().deploymentVersion);
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="git-local">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('text17635feb9ad5')}
         description={tI18nComplete.raw('text80e155d7b8e5')}
@@ -894,7 +894,7 @@ export function OwnGitClient({ project }: { project: ProjectWithOrigin }) {
   // keyline, then one card. The address is always shown, not folded behind a
   // disclosure: it is one line, and hiding it cost a click to read it.
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="git-client">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('textd29222de0472')}
         description={tGit.rich('ownClientDescription', { code })}
@@ -956,7 +956,7 @@ function RepoAccessSection({
   if (!canManageMembers) return null;
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="git-access">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('text6ecf05a928e8')}
         description={

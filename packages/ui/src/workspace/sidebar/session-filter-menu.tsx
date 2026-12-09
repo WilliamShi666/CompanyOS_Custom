@@ -631,7 +631,7 @@ export function SessionFilterMenu({
               icon={<CpuIcon />}
               trigger={
                 <>
-                  <span className="min-w-0 flex-1 truncate">Harness</span>
+                  <span className="min-w-0 flex-1 truncate">{t('harness' as never)}</span>
                   {harnessFilters.length > 0 && <FacetActiveDot />}
                 </>
               }
@@ -641,7 +641,7 @@ export function SessionFilterMenu({
                 checked={harnessFilters.length === 0}
                 onCheckedChange={() => clearHarnessFilters(projectId, surface)}
               >
-                <span className="min-w-0 flex-1 truncate">All</span>
+                <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('texta52ace420f21')}</span>
                 <CountBadge count={passingOwnerAndAccess.length} className="ml-auto" />
               </FilterCheckboxItem>
               <DropdownMenuSeparator />

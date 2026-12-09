@@ -8,7 +8,9 @@
  */
 
 
-import { useTranslations } from '@/i18n/use-translations';
+import { getDefaultLocale } from '@/i18n/config';
+import { normalizeLocale } from '@/i18n/locale';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import {
   EyeIcon as Eye,
   EyeSlashIcon as EyeOff,
@@ -247,6 +249,7 @@ export function AuthCardForm({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('auth.unified');
+  const activeLocale = normalizeLocale(useLocale()) ?? getDefaultLocale();
   const brandName = useBrandName();
   const enabledMethods = useMemo(() => parseAuthMethods(getEnv().AUTH_METHODS), []);
   const magicLinkEnabled = enabledMethods.includes('magic');
@@ -419,6 +422,7 @@ export function AuthCardForm({
     formData.set('email', target);
     formData.set('returnUrl', returnUrl);
     formData.set('origin', window.location.origin);
+    formData.set('locale', activeLocale);
     if (mobileCallbackState) {
       formData.set('mobileCallback', 'true');
       formData.set('mobileCallbackState', mobileCallbackState);
@@ -519,6 +523,7 @@ export function AuthCardForm({
     try {
       const callbackParams = new URLSearchParams();
       if (returnUrl) callbackParams.set('returnUrl', returnUrl);
+      callbackParams.set('locale', activeLocale);
       if (mobileCallbackState) {
         callbackParams.set('mobile_callback', '1');
         callbackParams.set('state', mobileCallbackState);
@@ -791,6 +796,7 @@ export function AuthCardForm({
     formData.set('email', target);
     formData.set('returnUrl', returnUrl);
     formData.set('origin', window.location.origin);
+    formData.set('locale', activeLocale);
     if (mobileCallbackState) {
       formData.set('mobileCallback', 'true');
       formData.set('mobileCallbackState', mobileCallbackState);
@@ -1184,6 +1190,7 @@ export function AuthCardForm({
             <GoogleSignIn
               returnUrl={returnUrl}
               mobileCallbackState={mobileCallbackState ?? undefined}
+              locale={activeLocale}
               onStart={onStart}
             />
             <OrDivider label={t('or')} />
@@ -1237,6 +1244,7 @@ export function AuthCardForm({
             <GoogleSignIn
               returnUrl={returnUrl}
               mobileCallbackState={mobileCallbackState ?? undefined}
+              locale={activeLocale}
               onStart={onStart}
             />
           </>

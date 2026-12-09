@@ -604,7 +604,7 @@ describe('Phase 0 CN ecosystem safety & seed entries', () => {
     const sections = await catalog.sections({ perCategory: 24 });
     const cnSection = sections.sections.find((s) => s.key === 'china-ecosystem');
     expect(cnSection).toBeDefined();
-    expect(cnSection?.label).toBe('中国生态 (China Ecosystem)');
+    expect(cnSection?.label).toBe('China Ecosystem');
     expect(cnSection?.items.map((item) => item.slug)).toEqual(
       expect.arrayContaining(['amap', 'gitee', 'aliyun_bailian']),
     );

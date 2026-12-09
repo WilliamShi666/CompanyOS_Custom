@@ -113,6 +113,7 @@ export function MfaRequiredCard({ accountId, canManage }: MfaRequiredCardProps) 
   return (
     <>
       <SettingsRow
+        data-settings-search-id="security-mfa"
         label={tI18nComplete.raw('text80b64b2966be')}
         // One line, and only the part an admin decides on. Where a member
         // enrols is the member's problem, and it is answered on the Profile

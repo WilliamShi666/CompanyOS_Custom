@@ -1,4 +1,7 @@
 import { adminPath, customizePath, uiRoutes } from '../../lib/routes';
+import { localizeUiCatalog } from '../../i18n/ui-catalog/localize-ui-catalog';
+import { REMAINING_UI_TRANSLATION_KEYS } from '../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
+import type { UiTranslator } from '../../i18n';
 
 /**
  * The capability pages that graduated out of the Customize overlay. Commands
@@ -102,6 +105,16 @@ export const CAPABILITY_TABS: readonly CapabilityTab[] = [
   { key: 'review', label: 'Review' },
   { key: 'config', label: 'Settings' },
 ];
+
+const CAPABILITY_TAB_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  ...REMAINING_UI_TRANSLATION_KEYS,
+  Settings: 'text74a883a037bc',
+};
+
+/** Localize `CAPABILITY_TABS` labels using the host/bundled `UiTranslator`. */
+export function localizedCapabilityTabs(tI18nComplete: UiTranslator): CapabilityTab[] {
+  return localizeUiCatalog([...CAPABILITY_TABS], tI18nComplete, CAPABILITY_TAB_TRANSLATION_KEYS);
+}
 
 /**
  * The tab the bar is built around. Agents alone (Marko, 2026-09-03): the

@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import type { ProjectAdminSectionKey } from '../../customize/project-settings/project-admin-sections';
+import { useTranslations } from '../../i18n';
 
 /**
  * The deep search over Workspace settings: the search field under Back in the
@@ -485,4 +487,45 @@ export function settingsSearchHref(result: SettingsSearchResult): string {
   const params = new URLSearchParams(existing);
   for (const [key, value] of Object.entries(query)) params.set(key, value);
   return `${path}?${params.toString()}`;
+}
+
+export interface SettingsSearchTranslator {
+  raw?: (key: string) => string;
+  (key: string): string;
+  has?: (key: string) => boolean;
+}
+
+/**
+ * Localizes `SETTINGS_SEARCH_ENTRIES` against the `settingsSearch` namespace.
+ * Preserves original English labels/keywords inside `keywords` so both
+ * Chinese and English search queries match in Chinese mode.
+ */
+export function localizeSettingsSearchEntries(
+  t: SettingsSearchTranslator,
+): readonly SettingsSearchEntry[] {
+  const read = (key: string, fallback: string): string => {
+    if (typeof t.has === 'function' && !t.has(key)) return fallback;
+    try {
+      return typeof t.raw === 'function' ? t.raw(key) : t(key);
+    } catch {
+      return fallback;
+    }
+  };
+  return SETTINGS_SEARCH_ENTRIES.map((entry) => {
+    const label = read(`${entry.id}.label`, entry.label);
+    const localizedKeywords = read(`${entry.id}.keywords`, '');
+    const combinedKeywords = [localizedKeywords, entry.label, entry.keywords]
+      .filter(Boolean)
+      .join(' ');
+    return {
+      ...entry,
+      label,
+      keywords: combinedKeywords || undefined,
+    };
+  });
+}
+
+export function useSettingsSearchEntries(): readonly SettingsSearchEntry[] {
+  const t = useTranslations('settingsSearch' as never) as unknown as SettingsSearchTranslator;
+  return useMemo(() => localizeSettingsSearchEntries(t), [t]);
 }

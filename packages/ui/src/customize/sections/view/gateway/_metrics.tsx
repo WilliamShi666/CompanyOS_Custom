@@ -226,15 +226,20 @@ export function CostSection({
   action,
   children,
   className,
+  searchId,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  searchId?: string;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-1 basis-0 flex-col gap-3', className)}>
+    <section
+      className={cn('flex min-w-0 flex-1 basis-0 flex-col gap-3', className)}
+      data-settings-search-id={searchId}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-foreground text-sm font-medium">{title}</h3>

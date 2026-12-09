@@ -165,6 +165,7 @@ export function SessionControlsCard({ accountId, canManage }: SessionControlsCar
   return (
     <>
       <SettingsRow
+        data-settings-search-id="security-session-length"
         label={tI18nComplete.raw('text3c0cab50c4fa')}
         description={
           maxField.ok ? (
@@ -187,6 +188,7 @@ export function SessionControlsCard({ accountId, canManage }: SessionControlsCar
       </SettingsRow>
 
       <SettingsRow
+        data-settings-search-id="security-idle"
         label={tI18nComplete.raw('text89a0623d0982')}
         description={
           idleField.ok ? (
@@ -307,7 +309,7 @@ export function AccountSessionsPanel({ accountId, canManage }: SessionControlsCa
   if (sessionsQuery.isLoading || live.length === 0) return null;
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="security-active-sessions">
       <SettingsSubsectionHeader
         title={
           <>

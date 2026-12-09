@@ -28,6 +28,7 @@ import {
   maxSidebarWidth,
 } from './sidebar-width';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 import { RESIZE_SEAM_CLASS } from './resize-seam';
 import { SidebarGlyph as PanelLeftIcon } from '../icons/sidebar-toggle';
 
@@ -55,6 +56,7 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile, peek, peekEnter, peekLeave, instantToggle, setRail } =
     useSidebar();
+  const strings = useUiStrings();
   const slides = collapsible === 'offcanvas' && side === 'left';
   const railed = !!rail && slides && !isMobile;
   // Tell the page-level openers a rail (with its own toggle) is on screen.
@@ -126,8 +128,8 @@ function Sidebar({
           side={side}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{strings.sidebarTitle}</SheetTitle>
+            <SheetDescription>{strings.sidebarDescription}</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>
@@ -299,6 +301,7 @@ function Sidebar({
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
   const { toggleSidebar } = useSidebar();
+  const strings = useUiStrings();
 
   return (
     <Button
@@ -316,7 +319,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       {...props}
     >
       <PanelLeftIcon className="cn-rtl-flip" />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{strings.sidebarToggle}</span>
     </Button>
   );
 }
@@ -364,6 +367,7 @@ function SidebarEdgePeek({ className, ...props }: React.ComponentProps<'div'>) {
  */
 function SidebarRail({ className, ...props }: React.ComponentProps<'div'>) {
   const { state, width, setWidth, previewWidth } = useSidebar();
+  const strings = useUiStrings();
   const [resizing, setResizing] = React.useState(false);
   const drag = React.useRef<{ startX: number; startWidth: number; next: number } | null>(null);
   const frame = React.useRef<number | null>(null);
@@ -416,12 +420,12 @@ function SidebarRail({ className, ...props }: React.ComponentProps<'div'>) {
       data-resizing={resizing ? '' : undefined}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={strings.sidebarResize}
       aria-valuenow={width}
       aria-valuemin={SIDEBAR_MIN_WIDTH_PX}
       aria-valuemax={SIDEBAR_MAX_WIDTH_PX}
       tabIndex={0}
-      title="Drag to resize — double-click to reset"
+      title={strings.sidebarResizeHint}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();

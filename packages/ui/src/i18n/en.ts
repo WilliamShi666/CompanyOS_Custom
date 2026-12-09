@@ -1397,7 +1397,8 @@ const catalog = {
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "Labels",
-      "members": "Members"
+      "members": "Members",
+      "harness": "Harness"
     },
     "loadingMore": "Loading…",
     "loadMoreSessions": "Load more sessions",
@@ -2432,7 +2433,8 @@ const catalog = {
         "openNewTab": "Open in new tab",
         "model": "Model",
         "runsAs": "Runs as",
-        "inline": "Ran inside this session, so it has no session of its own to open."
+        "inline": "Ran inside this session, so it has no session of its own to open.",
+        "harness": "Harness"
       },
       "notStarted": "Didn’t start",
       "notStartedSentence": "Kortix couldn’t start this colleague. Nothing ran.",
@@ -3476,6 +3478,7 @@ const catalog = {
       "text1d96669797aa": "sentBody",
       "text1de222b90941": "Add another workspace",
       "text1e19bab29bc6": "providers",
+      "text1e1a1c078af2": "Teams",
       "text1e2baba1cb9b": "Kortix Changelog",
       "text1e47d4f7a1a3": "Next item",
       "text1e5fac867454": "connections",
@@ -3552,6 +3555,7 @@ const catalog = {
       "text23bdf85d2503": "Applying config and validating runtime",
       "text23c446ef2187": "Client Credentials",
       "text23e39291d613": "Saving…",
+      "text24234d557d8d": "Approved — the agent will continue",
       "text2438ee64fbf9": "Write today's status report and save it to /workspace/reports/",
       "text2463759d5e71": "Read windows, UI trees, and screenshots",
       "text2467c93661b7": "Session overrides configured",
@@ -4320,6 +4324,7 @@ const catalog = {
       "text639a40e82b9a": "Connection",
       "text63a86e996212": "No schema yet.",
       "text63cb7c2ea609": "Untitled change",
+      "text63dceb8800b2": "Phone",
       "text63dfd8608fb2": "{value0} already receives {value1}",
       "text6404e0b5d78d": "No agent grant",
       "text640afe0ce78c": "Applied {time}",
@@ -4944,6 +4949,7 @@ const catalog = {
       "text985959785319": "Workspace",
       "text9859804cb618": "Compaction summary",
       "text98aa52b34c8f": "Add a secret",
+      "text98aae8972102": "API keys",
       "text98abff28a940": "Matches",
       "text98d27bdc2fa7": "This channel connection has no Slack workspace yet.",
       "text98d66b217a42": "Workspace · Groups",
@@ -6664,7 +6670,19 @@ const catalog = {
       "text3eca5ea78f9c": "Create one to have an agent run when an event is recorded in this workspace.",
       "textPhoneChannel": "Phone",
       "triggerOnCall": "On call",
-      "triggerDueNow": "Due now"
+      "triggerDueNow": "Due now",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -6914,7 +6932,10 @@ const catalog = {
     "themesHeading": "Themes",
     "wallpapersHeading": "Wallpapers",
     "appearanceSettings": "Appearance settings",
-    "searchWallpapers": "Search wallpapers..."
+    "searchWallpapers": "Search wallpapers...",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "customProvider": {
     "intro": "Endpoints the catalogue does not carry.",
@@ -8028,7 +8049,11 @@ const catalog = {
     "browserAccountsSettingsDescription": "Changes apply the next time the account’s browser opens.",
     "browserAccountsIdentityWarning": "{site} may ask to sign in again: a new country, operating system or network gives this account another address or machine.",
     "browserAccountsSave": "Save",
-    "browserAccountsSettingsSaved": "Settings saved. They apply the next time the browser opens."
+    "browserAccountsSettingsSaved": "Settings saved. They apply the next time the browser opens.",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "Disabled by workspace policy"
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -10870,7 +10895,8 @@ const catalog = {
       },
       "runFallback": "Workflow",
       "openRun": "Open run",
-      "runNoAgents": "No agents yet"
+      "runNoAgents": "No agents yet",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "Agent",
@@ -12725,6 +12751,472 @@ const catalog = {
     "createTriggerFor": "Create a trigger on {event}",
     "appConnector": "App connector",
     "appConnectorWith": "App connector · {app}"
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "emoji avatar workspace icon picture"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "stop disable schedules loops webhooks automations"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api identifier copy"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "exit quit remove myself"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp authenticator two factor"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "login expiry sign out session lifetime"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "inactive sign out session"
+    },
+    "security-oversight": {
+      "label": "Admins can open private sessions, channels and folders",
+      "keywords": "oversight admin view sessions channels files folders drive logins chatgpt claude privacy audit"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "devices signed in logins revoke"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api key policy expiry end date unused keys longest"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "gdpr europe residency region data location compliance"
+    },
+    "general-dpa": {
+      "label": "Data processing addendum (DPA)",
+      "keywords": "dpa gdpr contract sign documenso legal compliance"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "terms of service privacy policy subprocessors imprint security soc 2 legal"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "white label app name rename"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "logo icon favicon white label"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth client id secret redirect integration application"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "create api key token pat personal access"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "thinking reasoning effort automatic high low"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "provider openai anthropic google openrouter api key connect llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "model list enable disable default model"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "custom gateway custom provider endpoint base url openai compatible self hosted"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "gateway keys use models anywhere llm gateway access"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "gateway api key token"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "fallback route failover model routing order"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "cost spend money price overview most spend top sessions"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "spend limit cap monthly budget"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "failures model errors rate limit"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "requests calls log history llm logs"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex subscription usage limits weekly allowance quota code review"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic subscription usage limits weekly allowance quota opus sonnet extra"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "connected apps integrations installed"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram email phone sms text call channel"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "policies approval permissions allow block rules"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron schedule recurring timer"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "event trigger integration event"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http endpoint incoming"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu memory processor storage machine size template"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "snapshot image build logs"
+    },
+    "git-client": {
+      "label": "Use your own Git client",
+      "keywords": "clone git remote push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "Work on this locally",
+      "keywords": "local clone cli checkout"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github app installation connect account"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "export commit pause resume config volume"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "history versions restore revert undo config change"
+    },
+    "versions-held": {
+      "label": "Waiting for a person",
+      "keywords": "held change approve agent review"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "invite add member teammate email join"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml single sign on okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt verify domain"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim directory provisioning sync users groups"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit provisioning groups sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem export stream events webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "top up buy credits balance"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "invoices payment method card receipts"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "transactions credits history ledger"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "cost per session spend explorer"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "Use Workspace Shared Key",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "Use My Own API Key",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "Reuses your existing personal key, or enter a new key to replace it.",
+      "byoFreshHint": "Used only for your calls. Does not affect other workspace members.",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "Leave blank to keep saved key"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "Self-built app credentials from DingTalk Open Platform. Access tokens refresh automatically.",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "Enterprise app credentials from WeCom Admin. Access tokens refresh automatically.",
+      "wecomAllowlistTitle": "Trusted IP allowlist required",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Paste Bailian, ModelScope, DingTalk, or Cursor JSON. Secrets are stored encrypted.",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "Open console to copy instance URL",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "Disabled by workspace policy",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "Give agents access to outside tools and data.",
+      "scopeChannels": "Talk to your agents from the apps your team uses, and let them work on your computer."
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "Choose the providers and models this workspace can use."
+  },
+  "harnessSelector": {
+    "lockedTooltip": "Start a new session to switch harness",
+    "startNewWith": "Start new session with",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "Full-stack cloud agent with tools",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic agentic coding CLI",
+      "codex": "OpenAI reasoning and sandbox CLI",
+      "deepseek-harness": "DeepSeek chat and reasoner loop",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "Displays the mobile sidebar.",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "Drag to resize — double-click to reset",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "Back to preset colours",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "Failed to render diagram",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "Unsupported diagram type (not available in Mermaid 11.x)",
+    "mermaidRenderFailed": "Failed to render Mermaid diagram",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
   }
 };
 

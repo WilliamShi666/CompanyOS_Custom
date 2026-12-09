@@ -374,6 +374,7 @@ export function GatewayOverview({
 
         {errorTypes.length > 0 ? (
           <CostSection
+            searchId="models-errors"
             title={tI18nComplete.raw('text431a387a9976')}
             description={t('errorsHint')}
             action={

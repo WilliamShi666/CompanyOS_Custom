@@ -105,15 +105,33 @@ describe('DingTalk interactive card builders', () => {
       .map((c) => String(c.text))
       .join('\n');
     expect(mdTexts).toContain('github.delete_repo');
-    expect(mdTexts).toContain('RISK: DESTRUCTIVE');
-    expect(mdTexts).toContain('_hidden credential_');
+    expect(mdTexts).toContain('风险等级：破坏性');
+    expect(mdTexts).toContain('_已隐藏凭据_');
 
     const actionBlock = contents.find((c) => c.type === 'action');
     const actions = (actionBlock?.actions as Array<Record<string, unknown>>) ?? [];
     expect(actions).toHaveLength(3);
+    expect((actions[0]?.label as { text: string }).text).toBe('允许');
     expect(actions[0]?.params).toEqual({ k: 'ka', call_id: 'exec_42', decision: 'allow' });
+    expect((actions[1]?.label as { text: string }).text).toBe('拒绝');
     expect(actions[1]?.params).toEqual({ k: 'ka', call_id: 'exec_42', decision: 'deny' });
     expect(actions[2]?.url).toEqual({ all: 'https://app.kortix.com/approvals/exec_42' });
+
+    const enCard = buildDingTalkApprovalCard({
+      executionId: 'exec_42',
+      actionPath: 'github.delete_repo',
+      risk: 'destructive',
+      argsPreview: { repo: 'demo', token: '[redacted]' },
+      approvalContext: 'Delete temporary test repo',
+      approvalUrl: 'https://app.kortix.com/approvals/exec_42',
+      locale: 'en',
+    });
+    const enMdTexts = (enCard.contents as Array<Record<string, unknown>>)
+      .filter((c) => c.type === 'markdown')
+      .map((c) => String(c.text))
+      .join('\n');
+    expect(enMdTexts).toContain('RISK: DESTRUCTIVE');
+    expect(enMdTexts).toContain('_hidden credential_');
 
     // Unsafe URL is omitted; non-approvable omits Allow button
     const restricted = buildDingTalkApprovalCard({
@@ -160,7 +178,16 @@ describe('DingTalk interactive card builders', () => {
       footer: 'Reply anytime',
     });
     const qHeader = qCard.header as { title: { text: string } };
-    expect(qHeader.title.text).toBe('Question 1 of 2 · Deploy Target');
+    expect(qHeader.title.text).toBe('第 1 题（共 2 题） · Deploy Target');
+    const qCardEn = buildDingTalkQuestionCard({
+      title: 'Deploy Target',
+      question: 'Pick environment',
+      step: { at: 1, count: 2 },
+      locale: 'en',
+    });
+    expect((qCardEn.header as { title: { text: string } }).title.text).toBe(
+      'Question 1 of 2 · Deploy Target',
+    );
     const qContents = qCard.contents as Array<Record<string, unknown>>;
     const qActions = qContents.filter((c) => c.type === 'action');
     expect(qActions).toHaveLength(2);

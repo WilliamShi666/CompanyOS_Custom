@@ -2,6 +2,7 @@ import { Button } from "./button";
 import Loading from "./loading";
 import { Close } from "../icons/close";
 import { cn } from "../lib/utils";
+import { defaultUiStrings, getUiStrings, useUiStrings } from "../providers/ui-provider";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -52,7 +53,7 @@ type LoadingToastOptions<T = unknown> = ToastOptions & {
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
-  return "An error occurred";
+  return getUiStrings().toastErrorFallback;
 };
 
 const DEFAULT_DURATION = 3000;
@@ -170,11 +171,13 @@ export function ToastClose({
   onDismiss: () => void;
   className?: string;
 }) {
+  const ctx = useUiStrings();
+  const ariaLabel = ctx === defaultUiStrings ? getUiStrings().toastClose : ctx.toastClose;
   return (
     <button
       type="button"
       onClick={onDismiss}
-      aria-label="Close notification"
+      aria-label={ariaLabel}
       className={cn(
         "text-muted-foreground hover:text-foreground flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors",
         className,
@@ -489,7 +492,7 @@ export const loadingToast = <T,>(
       const successMessage =
         typeof options?.success === "function"
           ? options.success(data)
-          : (options?.success ?? "Completed");
+          : (options?.success ?? getUiStrings().toastCompleted);
       successToast(successMessage, options);
       return data;
     },

@@ -156,6 +156,70 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
   );
 }
 
+const UI_PRIMITIVE_PLAIN_KEYS = [
+  'copied',
+  'dismiss',
+  'searchPlaceholder',
+  'clearSearch',
+  'typeToConfirmConsequencesTitle',
+  'sidebarTitle',
+  'sidebarDescription',
+  'sidebarToggle',
+  'sidebarResize',
+  'sidebarResizeHint',
+  'emojiSearchLabel',
+  'emojiSearchPlaceholder',
+  'emojiListLabel',
+  'emojiPickPrompt',
+  'emojiSkinTone',
+  'glyphYourBrand',
+  'glyphCustomColor',
+  'glyphSearchLabel',
+  'glyphSearchPlaceholder',
+  'glyphHexColor',
+  'glyphBackToPresets',
+  'glyphSaturationBrightness',
+  'glyphHue',
+  'mermaidRenderErrorFallback',
+  'mermaidRendering',
+  'mermaidUnsupported',
+  'mermaidRenderFailed',
+  'mermaidShowSource',
+  'mermaidCopySource',
+  'mermaidCopySourceLabel',
+  'mermaidFullscreen',
+  'mermaidFullscreenLabel',
+  'mermaidZoomIn',
+  'mermaidZoomOut',
+  'mermaidRotate',
+  'mermaidRotateLabel',
+  'mermaidDiagramTitle',
+  'phoneSearchCountry',
+  'phoneNoCountry',
+  'imagePreviewTitle',
+  'imagePreviewClose',
+  'iconPickerRemove',
+  'iconPickerIconsTab',
+  'iconPickerEmojisTab',
+  'breadcrumbLabel',
+  'breadcrumbMore',
+  'commandSuggestions',
+  'dataGridNoData',
+  'dataGridNoMatchingRows',
+  'toastClose',
+  'toastCompleted',
+  'toastErrorFallback',
+] as const;
+
+const UI_PRIMITIVE_RAW_KEYS = [
+  'typeToConfirmPrompt',
+  'typeToConfirmArmed',
+  'typeToConfirmHint',
+  'emojiEmpty',
+  'glyphColorLabel',
+  'glyphEmpty',
+] as const;
+
 /**
  * Feeds @kortix/ui the viewer's language, next/link, next/image, next/navigation, the
  * signed-in user and the organization branding. Mounted once, inside
@@ -165,16 +229,30 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
 export function KortixUiProvider({ children }: { children: ReactNode }) {
   const common = useTranslations('common');
   const palette = useTranslations('commandPalette');
-  const strings = useMemo<UiStringsInput>(
-    () => ({
+  const uiPrimitives = useTranslations('uiPrimitives' as never);
+  const strings = useMemo<UiStringsInput>(() => {
+    const next: UiStringsInput = {
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
+      clear: common('clear'),
+      yes: common('yes'),
+      no: common('no'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
-    }),
-    [common, palette],
-  );
+    };
+    for (const key of UI_PRIMITIVE_PLAIN_KEYS) {
+      if (uiPrimitives.has(key as never)) {
+        next[key] = uiPrimitives(key as never) as string;
+      }
+    }
+    for (const key of UI_PRIMITIVE_RAW_KEYS) {
+      if (uiPrimitives.has(key as never)) {
+        next[key] = uiPrimitives.raw(key as never) as string;
+      }
+    }
+    return next;
+  }, [common, palette, uiPrimitives]);
   // Read on first render, not at module load: the browser reads the runtime config script.
   const config = useMemo<Partial<UiHostConfig>>(
     () => ({

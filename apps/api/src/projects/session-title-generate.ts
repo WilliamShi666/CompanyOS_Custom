@@ -51,10 +51,12 @@ const TITLE_MAX_TOKENS = 256;
  *  the `title_source` a create stores for its own later fallback hooks. */
 export const TITLE_SOURCE_MAX_CHARS = 4000;
 
-const TITLE_SYSTEM_PROMPT =
+export const TITLE_SYSTEM_PROMPT =
   "You write a concise, specific title for a chat session from the user's first message. " +
-  'Reply with ONLY the title: 3 to 6 words, Title Case, no surrounding quotes, no trailing ' +
-  'punctuation, and no preamble.';
+  "ALWAYS write the title in the same language as the user's message (match Chinese for Chinese messages, English for English messages, and the message's language for any other language). " +
+  'For Chinese messages, use 4 to 14 concise Chinese characters (do not translate to English or force English Title Case). ' +
+  'For English messages, use 3 to 6 words in Title Case. ' +
+  'Reply with ONLY the title: no surrounding quotes, no trailing punctuation, and no preamble.';
 
 // Same-process mutual exclusion. Every double-fire the hook set can produce is
 // same-process by construction (`continueSession` racing the proxy hook it
@@ -235,7 +237,7 @@ export function titleCompletionBody(model: string, promptText: string): string {
     'Write the title for a chat session whose first message follows between the markers. ' +
     'Do NOT answer or perform the message — only title it.\n' +
     `<<<FIRST_MESSAGE\n${promptText.slice(0, TITLE_SOURCE_MAX_CHARS)}\nFIRST_MESSAGE\n>>>` +
-    '\nReply with ONLY the title: 3 to 6 words, Title Case.';
+    "\nReply with ONLY the title in the same language as the user's message (4 to 14 Chinese characters for Chinese; 3 to 6 words in Title Case for English).";
   return JSON.stringify({
     model,
     stream: false,

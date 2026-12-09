@@ -1,4 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { HARNESS_IDS, HARNESS_REGISTRY, type HarnessId } from '@kortix/sdk';
 import {
   HARNESS_REGISTRY as CONTRACT_HARNESS_REGISTRY,
@@ -50,6 +52,7 @@ afterAll(() => {
 
 // Imported after happy-dom globals exist so Base UI popover portals mount properly.
 const { TooltipProvider } = await import('../../primitives/tooltip');
+const { IntlTestProvider } = await import('../../test-utils/intl');
 const {
   compactHarnessOptions,
   countActiveHarnessOptions,
@@ -62,22 +65,39 @@ const {
 } = await import('./harness-selector');
 type HarnessOptions = import('./harness-selector').HarnessOptions;
 
+const EN_MESSAGES = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../apps/web/translations/en.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+const ZH_MESSAGES = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../apps/web/translations/zh.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+
 const roots: Root[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => root.unmount());
   windowObject.document.body.innerHTML = '';
 });
 
-function wrap(node: ReactNode) {
-  return createElement(TooltipProvider, null, node);
+function wrap(node: ReactNode, locale: 'en' | 'zh' = 'en') {
+  return createElement(
+    IntlTestProvider,
+    { locale, messages: (locale === 'zh' ? ZH_MESSAGES : EN_MESSAGES) as never, children: null },
+    createElement(TooltipProvider, null, node),
+  );
 }
 
-async function mount(node: ReactNode) {
+async function mount(node: ReactNode, locale: 'en' | 'zh' = 'en') {
   const host = windowObject.document.createElement('div');
   windowObject.document.body.appendChild(host);
   const root = createRoot(host as unknown as Container);
   roots.push(root);
-  await act(async () => root.render(wrap(node)));
+  await act(async () => root.render(wrap(node, locale)));
   return windowObject.document.body;
 }
 
@@ -502,5 +522,86 @@ describe('HarnessSelector and HarnessOptionsPopover', () => {
           windowObject.document.body.querySelectorAll('[role="option"]').length === HARNESS_IDS.length,
       );
     }
+  });
+});
+
+describe('Chinese localization for HarnessSelector and HarnessOptionsPopover', () => {
+  test('renders Simplified Chinese labels and subtitles while preserving harness brand names in English', async () => {
+    const body = await mount(
+      createElement(HarnessSelector, {
+        harness: 'codex',
+        harnessOptions: { subagent_isolation: 'separate', reasoning_effort: 'high' },
+        onSelect: () => {},
+        onHarnessOptionsChange: () => {},
+      }),
+      'zh',
+    );
+
+    const trigger = body.querySelector('[data-testid="harness-selector-trigger"]') as HTMLButtonElement | null;
+    expect(trigger?.textContent).toContain('Codex');
+    expect(trigger?.getAttribute('aria-label')).toContain('运行引擎：Codex');
+
+    await act(async () => trigger?.click());
+    await until(() => body.querySelectorAll('[role="option"]').length === HARNESS_IDS.length);
+
+    const listboxText = body.querySelector('[role="listbox"]')?.textContent ?? '';
+    // All 6 brand names remain in English.
+    for (const id of HARNESS_IDS) {
+      expect(listboxText).toContain(HARNESS_REGISTRY[id].displayName);
+    }
+    // Subtitles are localized to Chinese.
+    expect(listboxText).toContain('支持工具调用的全栈云端智能体');
+    expect(listboxText).toContain('OpenAI 推理与沙箱命令行工具');
+    expect(listboxText).toContain('DeepSeek 对话与推理循环');
+
+    const toggle = body.querySelector('[data-testid="harness-options-toggle"]') as HTMLButtonElement | null;
+    expect(toggle?.textContent).toContain('运行引擎选项');
+    expect(toggle?.textContent).toContain('已设 2 项');
+    await act(async () => toggle?.click());
+
+    const panel = body.querySelector('[data-testid="harness-options-panel"]')?.textContent ?? '';
+    expect(panel).toContain('子智能体隔离');
+    expect(panel).toContain('独立沙箱');
+    expect(panel).toContain('推理强度');
+    expect(panel).toContain('沙箱模式');
+    expect(panel).toContain('工作区可写');
+  });
+
+  test('renders Chinese options for claude-code and deepseek-harness and locked tooltip', () => {
+    const lockedHtml = renderToStaticMarkup(
+      wrap(createElement(HarnessSelector, { harness: 'pi', locked: true }), 'zh'),
+    );
+    expect(lockedHtml).toContain('PI');
+    expect(lockedHtml).toContain('新建会话即可切换运行引擎');
+
+    const claudeHtml = renderToStaticMarkup(
+      wrap(
+        createElement(HarnessOptionsPopover, {
+          harness: 'claude-code',
+          options: { permission_mode: 'acceptEdits' },
+          onChange: () => {},
+        }),
+        'zh',
+      ),
+    );
+    expect(claudeHtml).toContain('权限模式');
+    expect(claudeHtml).toContain('自动接受编辑');
+    expect(claudeHtml).toContain('规划模式');
+
+    const deepseekHtml = renderToStaticMarkup(
+      wrap(
+        createElement(HarnessOptionsPopover, {
+          harness: 'deepseek-harness',
+          options: { mode: 'code', plugins: ['dsh-agent-teams'] },
+          onChange: () => {},
+        }),
+        'zh',
+      ),
+    );
+    expect(deepseekHtml).toContain('模式');
+    expect(deepseekHtml).toContain('编程');
+    expect(deepseekHtml).toContain('插件');
+    expect(deepseekHtml).toContain('智能体团队');
+    expect(deepseekHtml).toContain('超长上下文');
   });
 });

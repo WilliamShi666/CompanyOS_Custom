@@ -87,7 +87,7 @@ function LegalDocuments() {
   const t = useTranslations('workspaceLegalDocuments');
   if (!isBillingEnabled()) return null;
   return (
-    <section id="general-legal" className="space-y-3">
+    <section id="general-legal" className="space-y-3" data-settings-search-id="general-legal-documents">
       <SettingsSubsectionHeader title={t('title')} />
       <SettingsRowGroup>
         {LEGAL_DOCUMENTS.map(({ id, href }) => (

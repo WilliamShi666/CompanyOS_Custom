@@ -171,4 +171,5 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Create workspace': 'text4b892277843c',
   'new workspace create add team': 'text41018e566b60',
   'Workspace · Access': 'texta99ac8f9050b',
+  'Switch language': 'text361335922f0b',
 };

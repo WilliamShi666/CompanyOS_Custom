@@ -1,6 +1,7 @@
 'use client';
 
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
+import { useTranslations } from '../../i18n';
 import { useInCustomizeFrame } from './customize-tab-bar';
 import { cn } from '../../internal/lib/utils';
 import { createContext, type ReactNode, useContext } from 'react';
@@ -90,6 +91,18 @@ export function CapabilityPageShell({
   const embed = useCapabilityShellEmbed();
   const framed = useInCustomizeFrame();
   const settingsTitle = useSettingsPageTitle();
+  const tShell = useTranslations('capabilityShell' as never) as unknown as {
+    (key: string): string;
+    has?: (key: string) => boolean;
+  };
+  const readShell = (key: string, fallback: string) =>
+    typeof tShell.has === 'function' && tShell.has(key) ? tShell(key) : fallback;
+  const localizedTitle =
+    title === 'Models' ? readShell('modelsTitle', title) : title;
+  const localizedDescription =
+    description === 'Choose the providers and models this workspace can use.'
+      ? readShell('modelsDescription', description)
+      : description;
   if (embed?.titled) {
     // Beside the agent page's rail: the view's title left (no sentence under
     // it, the Settings dialect), its grant control (`filters`) right; search
@@ -99,7 +112,7 @@ export function CapabilityPageShell({
         <div className={cn('w-full space-y-5 px-4 pt-5 pb-24 md:px-8', embed.className)}>
           {embed.lead}
           <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <SettingsSectionHeader title={title} className="min-w-0" />
+            <SettingsSectionHeader title={localizedTitle} className="min-w-0" />
             {filters ? <div className="shrink-0">{filters}</div> : null}
           </header>
           {search || action ? (
@@ -119,8 +132,8 @@ export function CapabilityPageShell({
         <div className={cn('w-full space-y-5 px-4 pt-5 pb-24 md:px-8', embed.className)}>
           {embed.lead}
           <header className={cn('flex flex-col gap-3', !stacked && 'md:flex-row md:items-center md:justify-between')}>
-            <h2 className="sr-only">{title}</h2>
-            {description ? <p className="text-muted-foreground min-w-0 text-sm text-pretty md:max-w-xl">{description}</p> : null}
+            <h2 className="sr-only">{localizedTitle}</h2>
+            {localizedDescription ? <p className="text-muted-foreground min-w-0 text-sm text-pretty md:max-w-xl">{localizedDescription}</p> : null}
             {search || action ? (
               <div className={cn('flex w-full shrink-0 items-center gap-2', !stacked && 'md:w-auto')}>
                 {search ? <div className={cn('min-w-0 flex-1', !stacked && 'md:w-64 md:flex-none')}>{search}</div> : null}
@@ -150,9 +163,9 @@ export function CapabilityPageShell({
         <div className={SETTINGS_PAGE_COLUMN_CLASS}>
           <div className={cn('w-full space-y-5', wide ? 'max-w-7xl' : 'max-w-5xl')}>
             <SettingsPageHeader
-              title={title}
+              title={localizedTitle}
               titleAccessory={titleAddon}
-              description={description}
+              description={localizedDescription}
               action={stacked ? undefined : controls}
             />
             {stacked ? controls : null}
@@ -188,10 +201,10 @@ export function CapabilityPageShell({
               {/* The page's own sidebar opener, only without the Customize bar
                   above (which holds one). It hides while the sidebar is docked open. */}
               {framed ? null : <SidebarToggle className="-ml-2" />}
-              <h1 className="text-foreground text-xl font-medium text-balance">{title}</h1>
+              <h1 className="text-foreground text-xl font-medium text-balance">{localizedTitle}</h1>
               {titleAddon}
             </div>
-            {description ? <p className="text-muted-foreground text-sm text-balance">{description}</p> : null}
+            {localizedDescription ? <p className="text-muted-foreground text-sm text-balance">{localizedDescription}</p> : null}
           </div>
           {/* Search and action are ONE right-hand group, search first. As three
               loose children of a `justify-between` row, `action` was pushed to

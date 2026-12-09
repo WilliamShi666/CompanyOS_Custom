@@ -820,7 +820,7 @@ export function SnapshotsTabView({
               <EnvironmentSummary status={status} copy={copy} />
             ) : null}
 
-            <section className="space-y-4">
+            <section className="space-y-4" data-settings-search-id="sandbox-build-log">
               <SettingsSubsectionHeader
                 title={copy.view.logTitle}
                 description={copy.view.logDescription}

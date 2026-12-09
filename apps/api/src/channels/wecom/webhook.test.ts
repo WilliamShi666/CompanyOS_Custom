@@ -244,8 +244,8 @@ describe('WeCom public callback webhook (GET echostr + POST encrypted XML)', () 
     });
     expect(cardUpdates).toHaveLength(2);
     expect(cardUpdates[0]?.responseCode).toBe(RESPONSE_CODE);
-    expect(cardUpdates[0]?.button?.replace_name).toContain('Approved');
-    expect(cardUpdates[1]?.button?.replace_name).toContain('Denied');
+    expect(cardUpdates[0]?.button?.replace_name).toContain('已批准');
+    expect(cardUpdates[1]?.button?.replace_name).toContain('已拒绝');
   });
 
   test('POST /{projectId} fails closed on invalid signature, wrong corpId, or XXE DOCTYPE', async () => {

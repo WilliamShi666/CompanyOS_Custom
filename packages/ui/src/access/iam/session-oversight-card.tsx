@@ -57,6 +57,7 @@ export function SessionOversightCard({ accountId }: { accountId: string }) {
   return (
     <>
       <SettingsRow
+        data-settings-search-id="security-oversight"
         label={t.raw('label')}
         description={canChange ? t.raw('description') : t.raw('ownerOnlyDescription')}
       >

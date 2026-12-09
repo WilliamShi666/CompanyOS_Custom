@@ -12,7 +12,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { useDebounce } from '../../../hooks/use-debounce';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { browseSections, sectionsPageFromDiscover, type BrowseSectionsPage } from './browse-sections';
 import { catalogEntryFromDiscover, connectToolkitApp, type CatalogEntry } from './catalog-entry';
 import { CATEGORY_ROW_CAP, localizedSectionTitle } from './connector-categories';
@@ -219,6 +219,7 @@ export function useCatalog(
   },
 ): CatalogState {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const { debouncedValue: activeQuery } = useDebounce(query.trim(), 300);
   const hideComputerRecord = opts.computers !== true;
   const searching = activeQuery.length > 0;
@@ -310,9 +311,9 @@ export function useCatalog(
     if (searching || !sectionsQuery.data) return [];
     return browseSections(sectionsQuery.data, {
       cardCount: SECTION_CARD_COUNT,
-      title: (label) => localizedSectionTitle(label, tI18nComplete),
+      title: (label) => localizedSectionTitle(label, tI18nComplete, locale),
     }).map((section) => ({ ...section, items: withoutComputerRecord(hideComputerRecord, section.items) }));
-  }, [searching, sectionsQuery.data, tI18nComplete, hideComputerRecord]);
+  }, [searching, sectionsQuery.data, tI18nComplete, locale, hideComputerRecord]);
 
   const toggleChinaExpand = useCallback(() => {
     setChinaExpanded((prev) => !prev);

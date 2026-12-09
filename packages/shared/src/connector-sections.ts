@@ -103,7 +103,7 @@ export const CURATED_SECTIONS: readonly CatalogSectionDef[] = [
   },
   {
     key: 'china-ecosystem',
-    title: '中国生态 (China Ecosystem)',
+    title: 'China Ecosystem',
     match: ['chinaecosystem', 'china', 'cn', 'cnecosystem'],
   },
   {
@@ -278,6 +278,21 @@ const CURATED_TITLE = new Map<string, string>(
   CURATED_SECTIONS.map((section) => [section.key, section.title]),
 );
 
+const CURATED_TITLE_ZH = new Map<string, string>([
+  ['productivity', '效率工具'],
+  ['china-ecosystem', '中国生态'],
+  ['operations', '运营管理'],
+  ['finance', '财务金融'],
+  ['data-analytics', '数据分析'],
+  ['communication', '沟通协作'],
+  ['sales-marketing', '销售与营销'],
+  ['customer-support', '客户支持'],
+  ['commerce', '电商零售'],
+  ['content-design', '内容与设计'],
+  ['developer-tools', '开发者工具'],
+  [OTHER, '其他'],
+]);
+
 /** Everything uncurated shares one rank, so the size rule still orders the
  *  tail among itself. `Other` sits below all of it. */
 const UNCURATED_RANK = CURATED_SECTIONS.length;
@@ -302,7 +317,10 @@ export function sectionKeyForCategory(raw: string): string {
  * A section key as a heading. Curated sections use the title we chose;
  * anything else falls back to the catalogue's own value, humanized.
  */
-export function sectionTitle(key: string): string {
+export function sectionTitle(key: string, locale = 'en'): string {
+  if (locale.toLowerCase().startsWith('zh')) {
+    return CURATED_TITLE_ZH.get(key) ?? CURATED_TITLE.get(key) ?? humanizeCategory(key);
+  }
   return CURATED_TITLE.get(key) ?? humanizeCategory(key);
 }
 

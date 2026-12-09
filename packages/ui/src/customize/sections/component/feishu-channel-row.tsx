@@ -134,6 +134,8 @@ export function FeishuChannelRow({
   );
 }
 
+const FEISHU_APP_ID_PLACEHOLDER = 'cli_a1b2c3d4e5f6g7h8';
+
 function FeishuConnectForm({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const tPages = useTranslations('connectorPages');
@@ -179,7 +181,7 @@ function FeishuConnectForm({ projectId, onDone }: { projectId: string; onDone: (
             <Input
               type="text"
               autoComplete="off"
-              placeholder="cli_a1b2c3d4e5f6g7h8"
+              placeholder={FEISHU_APP_ID_PLACEHOLDER}
               value={appId}
               onChange={(event) => setAppId(event.target.value)}
             />

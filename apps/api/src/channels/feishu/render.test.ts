@@ -95,7 +95,7 @@ describe('feishu render helpers', () => {
 
     const header = card.header as { template: string; title: { content: string } };
     expect(header.template).toBe('red');
-    expect(header.title.content).toBe('Approval Required');
+    expect(header.title.content).toBe('需要审批');
 
     const elements = card.elements as Array<Record<string, unknown>>;
     const markdownContent = elements
@@ -103,28 +103,57 @@ describe('feishu render helpers', () => {
       .map((e) => String(e.content))
       .join('\n');
     expect(markdownContent).toContain('feishu.bitable_delete_record');
-    expect(markdownContent).toContain('RISK: DESTRUCTIVE');
-    expect(markdownContent).toContain('_hidden credential_');
+    expect(markdownContent).toContain('风险等级：破坏性');
+    expect(markdownContent).toContain('_已隐藏凭据_');
 
     const actionBlock = elements.find((e) => e.tag === 'action') as {
       actions: Array<{ text: { content: string }; type: string; value?: unknown; url?: string }>;
     };
     expect(actionBlock.actions).toHaveLength(3);
-    expect(actionBlock.actions[0]?.text.content).toBe('Allow');
+    expect(actionBlock.actions[0]?.text.content).toBe('允许');
     expect(actionBlock.actions[0]?.type).toBe('primary');
     expect(actionBlock.actions[0]?.value).toEqual({
       k: 'ka',
       call_id: 'exec_123',
       decision: 'allow',
     });
-    expect(actionBlock.actions[1]?.text.content).toBe('Deny');
+    expect(actionBlock.actions[1]?.text.content).toBe('拒绝');
     expect(actionBlock.actions[1]?.type).toBe('danger');
     expect(actionBlock.actions[1]?.value).toEqual({
       k: 'ka',
       call_id: 'exec_123',
       decision: 'deny',
     });
+    expect(actionBlock.actions[2]?.text.content).toBe('在 Kortix 中打开');
     expect(actionBlock.actions[2]?.url).toBe('https://app.kortix.com/approvals/exec_123');
+
+    const enCard = buildFeishuApprovalCard({
+      executionId: 'exec_123',
+      actionPath: 'feishu.bitable_delete_record',
+      risk: 'destructive',
+      approvalContext: 'Delete obsolete row',
+      argsPreview: { app_token: 'app_1', token: '[redacted]' },
+      approvalUrl: 'https://app.kortix.com/approvals/exec_123',
+      approvable: true,
+      locale: 'en',
+    });
+    const enHeader = enCard.header as { title: { content: string } };
+    expect(enHeader.title.content).toBe('Approval Required');
+    const enElements = enCard.elements as Array<Record<string, unknown>>;
+    const enMarkdown = enElements
+      .filter((e) => e.tag === 'markdown')
+      .map((e) => String(e.content))
+      .join('\n');
+    expect(enMarkdown).toContain('RISK: DESTRUCTIVE');
+    expect(enMarkdown).toContain('_hidden credential_');
+    const enActions = enElements.find((e) => e.tag === 'action') as {
+      actions: Array<{ text: { content: string }; value?: unknown }>;
+    };
+    expect(enActions.actions.map((a) => a.text.content)).toEqual([
+      'Allow',
+      'Deny',
+      'Open in Kortix',
+    ]);
   });
 
   test('buildFeishuApprovalCard omits Allow button when approvable is false', () => {
@@ -137,7 +166,18 @@ describe('feishu render helpers', () => {
     const actionBlock = elements.find((e) => e.tag === 'action') as {
       actions: Array<{ text: { content: string } }>;
     };
-    expect(actionBlock.actions.map((a) => a.text.content)).toEqual(['Deny']);
+    expect(actionBlock.actions.map((a) => a.text.content)).toEqual(['拒绝']);
+
+    const enCard = buildFeishuApprovalCard({
+      executionId: 'exec_456',
+      actionPath: 'feishu.im_send_message',
+      approvable: false,
+      locale: 'en',
+    });
+    const enActionBlock = (enCard.elements as Array<Record<string, unknown>>).find(
+      (e) => e.tag === 'action',
+    ) as { actions: Array<{ text: { content: string } }> };
+    expect(enActionBlock.actions.map((a) => a.text.content)).toEqual(['Deny']);
   });
 
   test('buildFeishuApprovalOutcomeCard handles all statuses and removes all interactive buttons', () => {

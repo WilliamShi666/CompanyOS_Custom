@@ -1929,7 +1929,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "Labels",
-      "members": "Mitglieder"
+      "members": "Mitglieder",
+      "harness": "Harness"
     },
     "loadingMore": "Wird geladen …",
     "loadMoreSessions": "Weitere Sitzungen laden",
@@ -3684,7 +3685,8 @@
         "openNewTab": "In neuem Tab öffnen",
         "model": "Modell",
         "runsAs": "Läuft als",
-        "inline": "Lief in dieser Sitzung und hat keine eigene Sitzung zum Öffnen."
+        "inline": "Lief in dieser Sitzung und hat keine eigene Sitzung zum Öffnen.",
+        "harness": "Harness"
       },
       "notStarted": "Nicht gestartet",
       "notStartedSentence": "Kortix konnte diesen Kollegen nicht starten. Es lief nichts.",
@@ -21847,7 +21849,20 @@
       "triggerDueNow": "Jetzt fällig",
       "textdc20b3d5d2cd": "Bibliothek",
       "text2b938243440a": "Workspace · AVV",
-      "connectorEventsTab": "Ereignisse"
+      "connectorEventsTab": "Ereignisse",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22128,7 +22143,10 @@
     "themesHeading": "Designs",
     "wallpapersHeading": "Hintergründe",
     "appearanceSettings": "Darstellungseinstellungen",
-    "searchWallpapers": "Hintergründe suchen..."
+    "searchWallpapers": "Hintergründe suchen...",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "Schließen",
@@ -23273,7 +23291,11 @@
     "browserAccountsSettingsDescription": "Änderungen gelten beim nächsten Öffnen des Browsers dieses Kontos.",
     "browserAccountsIdentityWarning": "{site} fragt eventuell erneut nach einer Anmeldung: Ein neues Land, Betriebssystem oder Netzwerk gibt diesem Konto eine andere Adresse oder ein anderes Gerät.",
     "browserAccountsSave": "Speichern",
-    "browserAccountsSettingsSaved": "Einstellungen gespeichert. Sie gelten beim nächsten Öffnen des Browsers."
+    "browserAccountsSettingsSaved": "Einstellungen gespeichert. Sie gelten beim nächsten Öffnen des Browsers.",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "Durch Arbeitsbereichsrichtlinie deaktiviert"
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -23307,6 +23329,10 @@
       "email": "Deine E-Mail-Adresse ansehen",
       "kortix": "In deinen Kortix-Workspaces in deinem Namen handeln: Sessions, Dateien und alles, was deine Rolle erlaubt",
       "machinesRead": "Die Sandboxes deiner Sessions ansehen"
+    },
+    "errors": {
+      "sessionExpired": "Sitzung abgelaufen. Bitte melden Sie sich erneut an.",
+      "networkError": "Netzwerkfehler. Bitte versuchen Sie es erneut."
     }
   },
   "reminders": {
@@ -27624,7 +27650,8 @@
       },
       "runFallback": "Workflow",
       "openRun": "Lauf öffnen",
-      "runNoAgents": "Noch keine Agenten"
+      "runNoAgents": "Noch keine Agenten",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "Agent",
@@ -29728,5 +29755,485 @@
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
     "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste."
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "emoji avatar arbeitsbereich symbol bild"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "stoppen deaktivieren zeitplaene schleifen webhooks automatisierungen"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api kennung kopieren"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "verlassen beenden mich entfernen"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp authentifikator zweifaktor"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "anmeldung ablauf abmelden sitzungsdauer"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "inaktiv abmelden sitzung zeitlimit"
+    },
+    "security-oversight": {
+      "label": "Admins können private Sitzungen, Kanäle und Ordner öffnen",
+      "keywords": "aufsicht admin sitzungen kanaele dateien ordner laufwerk anmeldungen chatgpt claude datenschutz audit"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "geraete angemeldet anmeldungen widerrufen"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api schluessel richtlinie ablauf enddatum ungenutzte schluessel"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "dsgvo europa datenresidenz region datenstandort compliance"
+    },
+    "general-dpa": {
+      "label": "Auftragsverarbeitungsvertrag (DPA)",
+      "keywords": "dpa dsgvo vertrag unterschreiben documenso recht compliance"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "nutzungsbedingungen datenschutz unterauftragsverarbeiter impressum sicherheit soc 2 rechtlich"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "white label app name umbenennen"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "logo symbol favicon white label"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth client id geheimnis weiterleitung integration anwendung"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "api schluessel token pat persoenlicher zugriff erstellen"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "denken schlussfolgerung aufwand automatisch hoch niedrig"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "anbieter openai anthropic google openrouter api schluessel verbinden llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "modellliste aktivieren deaktivieren standardmodell"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "benutzerdefiniert gateway anbieter endpunkt basis url openai kompatibel selbst gehostet"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "gateway schluessel modelle ueberall nutzen llm gateway zugriff"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "gateway api schluessel token"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "fallback route failover modell routing reihenfolge"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "kosten ausgaben geld preis uebersicht hoechste ausgaben top sitzungen"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "ausgabenlimit obergrenze monatliches budget"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "fehler modellfehler ratenlimit"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "anfragen aufrufe protokoll verlauf llm protokolle"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex abonnement nutzung limits woechentliches kontingent code review"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic abonnement nutzung limits woechentliches kontingent opus sonnet extra"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "verbundene apps integrationen installiert"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram e-mail telefon sms text anruf kanal"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "richtlinien genehmigung berechtigungen erlauben blockieren regeln"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron zeitplan wiederkehrend timer"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "ereignis ausloeser integration ereignis"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http endpunkt eingehend"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu arbeitsspeicher prozessor speicher maschinengroesse vorlage"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "schnappschuss abbild build protokolle"
+    },
+    "git-client": {
+      "label": "Eigenen Git-Client verwenden",
+      "keywords": "klonen git remote push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "Lokal daran arbeiten",
+      "keywords": "lokal klonen cli checkout"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github app installation konto verbinden"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "exportieren commit pausieren fortsetzen konfiguration volume"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "verlauf versionen wiederherstellen rueckgaengig konfiguration aenderung"
+    },
+    "versions-held": {
+      "label": "Warten auf eine Person",
+      "keywords": "zurueckgehalten aenderung genehmigen agent pruefung"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "einladen mitglied teamkollege e-mail beitreten"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml anmeldung single sign on okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt domain bestaetigen"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim verzeichnis bereitstellung synchronisieren benutzer gruppen"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit bereitstellung gruppen sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem exportieren stream ereignisse webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "aufladen guthaben kaufen saldo"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "rechnungen zahlungsmethode karte belege"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "transaktionen guthaben verlauf hauptbuch"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "kosten pro sitzung ausgaben explorer"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "Geteilten Arbeitsbereichsschlüssel verwenden",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "Eigenen API-Schlüssel verwenden",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "Verwendet Ihren vorhandenen persönlichen Schlüssel erneut oder geben Sie einen neuen ein, um ihn zu ersetzen.",
+      "byoFreshHint": "Wird nur für Ihre Aufrufe verwendet. Beeinflusst keine anderen Mitglieder des Arbeitsbereichs.",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "Leer lassen, um den gespeicherten Schlüssel zu behalten"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "App-Anmeldeinformationen der DingTalk Open Platform. Zugriffstoken werden automatisch aktualisiert.",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "Unternehmens-App-Anmeldeinformationen aus WeCom Admin. Zugriffstoken werden automatisch aktualisiert.",
+      "wecomAllowlistTitle": "Vertrauenswürdige IP-Zulassungsliste erforderlich",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Bailian-, ModelScope-, DingTalk- oder Cursor-JSON einfügen. Geheimnisse werden verschlüsselt gespeichert.",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "Konsole öffnen, um die Instanz-URL zu kopieren",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "Durch Arbeitsbereichsrichtlinie deaktiviert",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "Geben Sie Agenten Zugriff auf externe Tools und Daten.",
+      "scopeChannels": "Chatten Sie mit Ihren Agenten über die Apps Ihres Teams und lassen Sie sie auf Ihrem Computer arbeiten."
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "Wählen Sie die Anbieter und Modelle aus, die dieser Arbeitsbereich verwenden kann."
+  },
+  "harnessSelector": {
+    "lockedTooltip": "Neue Sitzung starten, um die Laufzeit zu wechseln",
+    "startNewWith": "Neue Sitzung starten mit",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "Full-Stack-Cloud-Agent mit Tools",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic-Coding-CLI für Agenten",
+      "codex": "OpenAI-Reasoning- und Sandbox-CLI",
+      "deepseek-harness": "DeepSeek-Chat- und Reasoning-Schleife",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "Zum Ändern der Größe ziehen — Doppelklick zum Zurücksetzen",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "Zurück zu den voreingestellten Farben",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "Diagramm konnte nicht gerendert werden",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "Nicht unterstützter Diagrammtyp (in Mermaid 11.x nicht verfügbar)",
+    "mermaidRenderFailed": "Mermaid-Diagramm konnte nicht gerendert werden",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "Das Zahlungssystem lädt zu lange. Bitte laden Sie die Seite neu.",
+      "missingSession": "Keine Checkout-Sitzung angegeben. Bitte starten Sie den Checkout erneut.",
+      "loadFailed": "Checkout konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "Diese Freigabe ist nicht mehr verfügbar",
+      "unavailable": "Share link unavailable"
+    }
   }
 }

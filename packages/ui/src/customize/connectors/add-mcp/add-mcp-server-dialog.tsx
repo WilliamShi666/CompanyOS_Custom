@@ -59,6 +59,9 @@ function toDraftAuth(parsed: ParsedMcpServer['auth']): ConnectorDraftInput['auth
  * provider's consent page. It replaced eight steps through the custom
  * connector form, Sign in and Add account.
  */
+const MCP_SERVERS_JSON_PLACEHOLDER =
+  '{\n  "mcpServers": {\n    "server": { "url": "https://mcp.example.com/sse" }\n  }\n}';
+
 export function AddMcpServerDialog({
   projectId,
   open,
@@ -84,6 +87,7 @@ export function AddMcpServerDialog({
   const t = useTranslations('connectorPages');
   const tSharing = useTranslations('accessSharing');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tCnMcp = useTranslations('cnConnectors.addMcp' as never);
   const router = useUiRouter();
   const id = useId();
   const accountId = useProjectAccountId(projectId);
@@ -271,25 +275,25 @@ export function AddMcpServerDialog({
                   onClick={() => setJsonOpen((prev) => !prev)}
                   disabled={add.isPending}
                 >
-                  {jsonOpen ? 'Hide mcpServers JSON' : 'Paste mcpServers JSON'}
+                  {jsonOpen ? tCnMcp('hideJson' as never) : tCnMcp('pasteJson' as never)}
                 </Button>
                 {parsedServers.length > 0 && !jsonError ? (
                   <span className="text-muted-foreground text-xs">
                     {parsedServers.length === 1
-                      ? `Imported ${parsedServers[0]!.name}`
-                      : `${parsedServers.length} servers found`}
+                      ? tCnMcp('importedServer' as never, { name: parsedServers[0]!.name } as never)
+                      : tCnMcp('serversFound' as never, { count: parsedServers.length } as never)}
                   </span>
                 ) : null}
               </div>
               {jsonOpen ? (
                 <div className="space-y-3">
                   <Field>
-                    <FieldLabel htmlFor={`${id}-json`}>mcpServers JSON</FieldLabel>
+                    <FieldLabel htmlFor={`${id}-json`}>{tCnMcp('jsonLabel' as never)}</FieldLabel>
                     <Textarea
                       id={`${id}-json`}
                       value={jsonInput}
                       onChange={(event) => handleJsonChange(event.target.value)}
-                      placeholder={'{\n  "mcpServers": {\n    "server": { "url": "https://mcp.example.com/sse" }\n  }\n}'}
+                      placeholder={MCP_SERVERS_JSON_PLACEHOLDER}
                       aria-invalid={Boolean(jsonError) || undefined}
                       disabled={add.isPending}
                       className="min-h-24 font-mono text-xs"
@@ -300,13 +304,13 @@ export function AddMcpServerDialog({
                       </FieldDescription>
                     ) : (
                       <FieldDescription>
-                        Paste Bailian, ModelScope, DingTalk, or Cursor JSON. Secrets are stored encrypted.
+                        {tCnMcp('jsonHint' as never)}
                       </FieldDescription>
                     )}
                   </Field>
                   {parsedServers.length > 1 ? (
                     <div className="space-y-1.5">
-                      <FieldLabel>Select server</FieldLabel>
+                      <FieldLabel>{tCnMcp('selectServer' as never)}</FieldLabel>
                       <ul className="divide-border border-border divide-y rounded-md border">
                         {parsedServers.map((server, index) => {
                           const active = index === selectedServerIndex;
@@ -383,7 +387,7 @@ export function AddMcpServerDialog({
             )}
             {app ? null : (
             <Field>
-              <FieldLabel>Transport</FieldLabel>
+              <FieldLabel>{tI18nComplete.raw('textaaead4abf5d0')}</FieldLabel>
               <ButtonGroup className="w-full">
                 <Button
                   type="button"
@@ -425,7 +429,9 @@ export function AddMcpServerDialog({
             {!app && auth && auth.type !== 'none' ? (
             <Field>
               <FieldLabel htmlFor={`${id}-secret`}>
-                {auth.type === 'bearer' ? 'Bearer token' : `Credential (${auth.name ?? 'secret'})`}
+                {auth.type === 'bearer'
+                  ? tCnMcp('bearerToken' as never)
+                  : tCnMcp('credentialNamed' as never, { name: auth.name ?? 'secret' } as never)}
               </FieldLabel>
               <Input
                 id={`${id}-secret`}
@@ -437,14 +443,14 @@ export function AddMcpServerDialog({
               />
               <FieldDescription>
                 {auth.in === 'query'
-                  ? `Sent encrypted as query parameter "${auth.name ?? 'key'}".`
-                  : `Sent encrypted as ${auth.name ?? 'Authorization'} header.`}
+                  ? tCnMcp('sentEncryptedQuery' as never, { name: auth.name ?? 'key' } as never)
+                  : tCnMcp('sentEncryptedHeader' as never, { name: auth.name ?? 'Authorization' } as never)}
               </FieldDescription>
             </Field>
             ) : null}
             {!app && Object.keys(headers).length > 0 ? (
             <FieldDescription>
-              Static headers: {Object.keys(headers).join(', ')}
+              {tCnMcp('staticHeaders' as never, { headers: Object.keys(headers).join(', ') } as never)}
             </FieldDescription>
             ) : null}
             <AudienceFields

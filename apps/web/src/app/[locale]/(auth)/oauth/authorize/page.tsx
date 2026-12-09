@@ -68,6 +68,7 @@ type ConsentLoadResult =
 async function loadAndMaybeApprove(
   requestId: string,
   tI18nComplete: UiTranslator,
+  networkErrorFallback: string,
 ): Promise<ConsentLoadResult> {
   const supabase = createClient();
   const {
@@ -140,8 +141,7 @@ async function loadAndMaybeApprove(
   } catch (err) {
     return {
       kind: 'error',
-      message:
-        err instanceof Error && err.message ? err.message : 'Network error. Please try again.',
+      message: err instanceof Error && err.message ? err.message : networkErrorFallback,
       request: { ...request, remembered: false },
     };
   }
@@ -160,6 +160,12 @@ function OAuthConsent() {
   const [consentRequest, setConsentRequest] = useState<ConsentRequestView | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string>('');
   const t = useTranslations('oauthConsent');
+  const networkErrorFallback = t.has('errors.networkError' as never)
+    ? (t('errors.networkError' as never) as string)
+    : 'Network error. Please try again.';
+  const sessionExpiredFallback = t.has('errors.sessionExpired' as never)
+    ? (t('errors.sessionExpired' as never) as string)
+    : 'Session expired. Please sign in again.';
 
   const requestId = searchParams.get('request_id') || '';
   const clientName = consentRequest?.clientName || 'Unknown App';
@@ -195,7 +201,10 @@ function OAuthConsent() {
     if (isLoading || !user || !requestId) return;
     let cancelled = false;
     if (loadRef.current?.requestId !== requestId) {
-      loadRef.current = { requestId, promise: loadAndMaybeApprove(requestId, tI18nComplete) };
+      loadRef.current = {
+        requestId,
+        promise: loadAndMaybeApprove(requestId, tI18nComplete, networkErrorFallback),
+      };
     }
     loadRef.current.promise.then((result) => {
       if (cancelled) return;
@@ -219,7 +228,7 @@ function OAuthConsent() {
     return () => {
       cancelled = true;
     };
-  }, [isLoading, requestId, tI18nComplete, user]);
+  }, [isLoading, networkErrorFallback, requestId, tI18nComplete, user]);
 
   const handleConsent = async (approved: boolean) => {
     setDecision(approved ? 'allow' : 'deny');
@@ -231,7 +240,7 @@ function OAuthConsent() {
         data: { session },
       } = await supabase.auth.getSession();
       if (!session?.access_token) {
-        setError('Session expired. Please sign in again.');
+        setError(sessionExpiredFallback);
         setDecision(null);
         return;
       }
@@ -258,7 +267,7 @@ function OAuthConsent() {
       }
     } catch (err) {
       // The API says why (expired or already used request): show it.
-      setError(err instanceof Error && err.message ? err.message : 'Network error. Please try again.');
+      setError(err instanceof Error && err.message ? err.message : networkErrorFallback);
       setDecision(null);
     }
   };

@@ -16,6 +16,7 @@ import { Input, type InputProps } from './input';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { ScrollArea } from './scroll-area';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 
 type PhoneInputProps = Omit<React.ComponentProps<'input'>, 'onChange' | 'value' | 'ref'> &
   Omit<RPNInput.Props<typeof RPNInput.default>, 'onChange'> & {
@@ -90,6 +91,7 @@ const CountrySelect = ({
   options: countryList,
   onChange,
 }: CountrySelectProps) => {
+  const strings = useUiStrings();
   const scrollAreaRef = React.useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = React.useState(false);
 
@@ -122,10 +124,10 @@ const CountrySelect = ({
             return 0;
           }}
         >
-          <CommandInput placeholder="Search country..." />
+          <CommandInput placeholder={strings.phoneSearchCountry} />
           <CommandList>
             <ScrollArea ref={scrollAreaRef} className="h-72">
-              <CommandEmpty>No country found.</CommandEmpty>
+              <CommandEmpty>{strings.phoneNoCountry}</CommandEmpty>
               <CommandGroup>
                 {countryList.map(({ value, label }) =>
                   value ? (

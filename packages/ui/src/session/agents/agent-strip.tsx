@@ -324,7 +324,7 @@ export function AgentsPanel({
             onClick={onOpenTeamView}
             className="text-muted-foreground hover:text-foreground w-full justify-between px-2 text-xs"
           >
-            <span>Open team view</span>
+            <span>{t('openTeamView' as never)}</span>
             <ArrowUpRightIcon className="size-3.5 shrink-0" aria-hidden />
           </Button>
         </div>

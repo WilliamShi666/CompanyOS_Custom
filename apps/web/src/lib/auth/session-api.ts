@@ -5,6 +5,7 @@
  * and hands it to the in-memory browser session (`browser-session.ts`).
  */
 import { AUTH_UNEXPECTED_MESSAGE } from './submit-auth';
+import { normalizeLocale } from '@/i18n/locale';
 
 import {
   adoptBrowserSession,
@@ -52,10 +53,20 @@ export async function verifyEmailCode(input: {
   email: string;
   token: string;
   mobileCallbackState?: string | null;
+  locale?: string | null;
 }): Promise<{ session: BrowserSession; mobileHandoffUrl: string | null }> {
+  const activeLocale =
+    normalizeLocale(input.locale) ??
+    (typeof document !== 'undefined' ? normalizeLocale(document.documentElement?.lang) : null);
   const result = await postJson<{ session: BrowserSession; mobileHandoffUrl: string | null }>(
     '/api/auth/verify-otp',
-    { type: 'email', email: input.email, token: input.token, mobileCallbackState: input.mobileCallbackState ?? null },
+    {
+      type: 'email',
+      email: input.email,
+      token: input.token,
+      mobileCallbackState: input.mobileCallbackState ?? null,
+      ...(activeLocale ? { locale: activeLocale } : {}),
+    },
   );
   adoptBrowserSession(result.session);
   return result;

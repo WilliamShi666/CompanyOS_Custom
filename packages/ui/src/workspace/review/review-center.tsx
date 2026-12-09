@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../i18n';
+import { useTranslations, type UiTranslator } from '../../i18n';
 /**
  * Review Center — the unified human-in-the-loop inbox. One place to see what
  * finished, what changed, what needs approval, and what's waiting on a decision,
@@ -193,6 +193,20 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ['/'], label: 'Search' },
   { keys: ['?'], label: 'This help' },
 ];
+
+/** Translate an i18nComplete key when present, else interpolate the English fallback. */
+function translateComplete(
+  t: UiTranslator,
+  key: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+): string {
+  if (typeof t.has === 'function' && t.has(key as never)) {
+    return t(key as never, values as never);
+  }
+  if (!values) return fallback;
+  return fallback.replace(/\{(\w+)\}/g, (m, k) => (k in values ? String(values[k]) : m));
+}
 
 /** Flat rows, no chrome: the row itself lifts on hover, focus and selection. */
 const LIST_CLASS = 'space-y-px';
@@ -914,7 +928,15 @@ export function ReviewCenter({
     if (segment === 'needs_you') {
       for (const ask of sessionAsks) {
         if (!options.some((option) => option.sessionId === ask.surface_session_id)) {
-          options.push({ sessionId: ask.surface_session_id, label: ask.session_title ?? labelFor(ask.surface_session_id) ?? `Session ${ask.surface_session_id.slice(0, 8)}` });
+          options.push({
+            sessionId: ask.surface_session_id,
+            label:
+              ask.session_title ??
+              labelFor(ask.surface_session_id) ??
+              translateComplete(tI18nComplete, 'text29dcbd66d669', 'Session {id}', {
+                id: ask.surface_session_id.slice(0, 8),
+              }),
+          });
         }
       }
     }
@@ -1158,7 +1180,7 @@ export function ReviewCenter({
       }
       apply(
         setStatus(items, id, status),
-        message ?? 'Updated',
+        message ?? translateComplete(tI18nComplete, 'reviewUpdated', 'Updated'),
         status === 'rejected' || status === 'changes_requested' ? 'info' : 'success',
         verdict && onAct ? () => onAct(id, verdict, feedback) : undefined,
         { id, status },
@@ -1181,7 +1203,9 @@ export function ReviewCenter({
     actions.resolve(
       item.id,
       decision === 'approve' ? 'approved' : 'rejected',
-      decision === 'approve' ? 'Approved — the agent will continue' : 'Denied',
+      decision === 'approve'
+        ? translateComplete(tI18nComplete, 'text24234d557d8d', 'Approved — the agent will continue')
+        : translateComplete(tI18nComplete, 'textda404deb110f', 'Denied'),
     );
   };
 
@@ -1200,7 +1224,9 @@ export function ReviewCenter({
     if (!verdictAllowed(item, 'approve')) return;
     apply(
       setStatus(items, item.id, 'approved'),
-      `${item.primaryAction} · done`,
+      translateComplete(tI18nComplete, 'text6f2a8c58a1d7', '{action} · done', {
+        action: item.primaryAction,
+      }),
       'success',
       onAct ? () => onAct(item.id, 'approve') : undefined,
     );
@@ -1215,7 +1241,7 @@ export function ReviewCenter({
       if (!verdictAllowed(item, 'changes')) return;
       apply(
         setStatus(items, item.id, 'changes_requested'),
-        'Sent back to the agent',
+        translateComplete(tI18nComplete, 'textd9c70d84bb09', 'Sent back to the agent'),
         'info',
         onAct ? () => onAct(item.id, 'changes') : undefined,
       );
@@ -1242,7 +1268,9 @@ export function ReviewCenter({
       if (outcome.act.length > 0) {
         apply(
           bulkSetStatus(items, outcome.act, 'dismissed'),
-          `Dismissed ${outcome.act.length}`,
+          translateComplete(tI18nComplete, 'textd70ed3846732', 'Dismissed {count}', {
+            count: outcome.act.length,
+          }),
           'info',
           () =>
             void Promise.resolve(onBulkAct(outcome.act, 'dismiss')).catch((e: Error) =>
@@ -1254,7 +1282,9 @@ export function ReviewCenter({
     }
     apply(
       bulkSetStatus(items, ids, 'dismissed'),
-      `Dismissed ${ids.length}`,
+      translateComplete(tI18nComplete, 'textd70ed3846732', 'Dismissed {count}', {
+        count: ids.length,
+      }),
       'info',
       onBulkAct ? () => onBulkAct(ids, 'dismiss') : undefined,
     );

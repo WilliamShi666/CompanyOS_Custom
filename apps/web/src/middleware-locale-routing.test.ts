@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { NextRequest } from 'next/server';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -61,11 +61,17 @@ describe('locale rewrite onto app/[locale]', () => {
   });
 
   test('explicit app locales are not prefixed again, even with a different cookie locale', async () => {
-    for (const path of ['/en/auth', '/fr/debug/session-fixture', '/en/debug/session-fixture?view=compact']) {
+    for (const path of ['/en/auth', '/zh/auth', '/fr/debug/session-fixture', '/en/debug/session-fixture?view=compact']) {
       const response = await middleware(request(path, GERMAN_SESSION));
       expect(response.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}${path}`);
       expect(response.headers.get('x-middleware-request-x-next-intl-locale')).toBe(path.split('/')[1]);
     }
+  });
+
+  test('explicit /zh/auth without a session rewrites to /zh/auth', async () => {
+    const response = await middleware(request('/zh/auth'));
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}/zh/auth`);
+    expect(response.headers.get('x-middleware-request-x-next-intl-locale')).toBe('zh');
   });
 
   test('locale-prefixed protected routes still require authentication', async () => {
@@ -251,6 +257,54 @@ describe('docs Markdown negotiation without the middleware', () => {
     const anonymous = await middleware(request('/api/auth/send-code'));
     expect(anonymous.headers.get('x-middleware-request-x-next-intl-locale')).toBe('en');
     expect(anonymous.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+
+  describe('NEXT_PUBLIC_DEFAULT_LOCALE=zh deployment mode', () => {
+    const originalDefaultLocale = process.env.NEXT_PUBLIC_DEFAULT_LOCALE;
+    const originalKortixDefaultLocale = process.env.KORTIX_PUBLIC_DEFAULT_LOCALE;
+
+    afterEach(() => {
+      if (originalDefaultLocale === undefined) delete process.env.NEXT_PUBLIC_DEFAULT_LOCALE;
+      else process.env.NEXT_PUBLIC_DEFAULT_LOCALE = originalDefaultLocale;
+      if (originalKortixDefaultLocale === undefined) delete process.env.KORTIX_PUBLIC_DEFAULT_LOCALE;
+      else process.env.KORTIX_PUBLIC_DEFAULT_LOCALE = originalKortixDefaultLocale;
+    });
+
+    test('unprefixed routes without a signed-in user_metadata.locale resolve to zh', async () => {
+      process.env.NEXT_PUBLIC_DEFAULT_LOCALE = 'zh';
+
+      for (const path of ['/auth', '/pricing', '/legal']) {
+        const response = await middleware(request(path));
+        expect(response.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}/zh${path}`);
+        expect(response.headers.get('x-middleware-request-x-next-intl-locale')).toBe('zh');
+      }
+
+      const home = await middleware(request('/'));
+      expect(home.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}/zh`);
+      expect(home.headers.get('x-middleware-request-x-next-intl-locale')).toBe('zh');
+
+      const authApi = await middleware(request('/api/auth/send-code'));
+      expect(authApi.headers.get('x-middleware-request-x-next-intl-locale')).toBe('zh');
+      expect(authApi.headers.get('x-middleware-rewrite')).toBeNull();
+    });
+
+    test('explicit /en/... switches back to English even when NEXT_PUBLIC_DEFAULT_LOCALE=zh', async () => {
+      process.env.NEXT_PUBLIC_DEFAULT_LOCALE = 'zh';
+
+      for (const path of ['/en/auth', '/en/pricing']) {
+        const response = await middleware(request(path));
+        expect(response.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}${path}`);
+        expect(response.headers.get('x-middleware-request-x-next-intl-locale')).toBe('en');
+      }
+    });
+
+    test('signed-in cookie profile locale still overrides NEXT_PUBLIC_DEFAULT_LOCALE=zh', async () => {
+      process.env.NEXT_PUBLIC_DEFAULT_LOCALE = 'zh';
+
+      const response = await middleware(request('/pricing', GERMAN_SESSION));
+      expect(response.headers.get('x-middleware-rewrite')).toBe(`${ORIGIN}/de/pricing`);
+      expect(response.headers.get('x-middleware-request-x-next-intl-locale')).toBe('de');
+    });
   });
 
   test('the rewrite targets resolve to the docs Markdown records', async () => {

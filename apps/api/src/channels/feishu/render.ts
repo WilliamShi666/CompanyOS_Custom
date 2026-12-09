@@ -13,6 +13,16 @@ const APPROVAL_CONTEXT_MAX = 2000;
 
 export type FeishuCard = Record<string, unknown>;
 type FeishuCardElement = Record<string, unknown>;
+export type FeishuCardLocale = 'zh' | 'en';
+
+function resolveLocale(locale?: string | null): FeishuCardLocale {
+  if (!locale) return 'zh';
+  const normalized = locale.trim().toLowerCase();
+  if (normalized === 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
+    return 'en';
+  }
+  return 'zh';
+}
 
 /**
  * Clip `text` to at most `maxChars` UTF-16 code units without splitting a
@@ -314,29 +324,71 @@ export interface FeishuApprovalCardInput {
   approvalContext?: string | null;
   approvalUrl?: string | null;
   approvable?: boolean;
+  locale?: FeishuCardLocale;
 }
 
-function riskBadge(risk: string | null | undefined): { label: string; template: FeishuHeaderTemplate } {
+const RISK_ZH: Record<string, string> = {
+  high: '高',
+  destructive: '破坏性',
+  critical: '严重',
+  medium: '中',
+  write: '写入',
+  low: '低',
+  read: '只读',
+};
+
+function riskBadge(
+  risk: string | null | undefined,
+  locale: FeishuCardLocale,
+): { label: string; template: FeishuHeaderTemplate } {
   const normalized = (risk ?? '').trim().toLowerCase();
   if (normalized === 'high' || normalized === 'destructive' || normalized === 'critical') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, template: 'red' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      template: 'red',
+    };
   }
   if (normalized === 'medium' || normalized === 'write') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, template: 'orange' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      template: 'orange',
+    };
   }
   if (normalized) {
-    return { label: `RISK: ${normalized.toUpperCase()}`, template: 'blue' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      template: 'blue',
+    };
   }
-  return { label: 'APPROVAL REQUIRED', template: 'orange' };
+  return {
+    label: locale === 'en' ? 'APPROVAL REQUIRED' : '需要审批',
+    template: 'orange',
+  };
 }
 
-function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefined): string {
+function formatArgsPreview(
+  argsPreview: Record<string, unknown> | null | undefined,
+  locale: FeishuCardLocale,
+): string {
   const entries = Object.entries(argsPreview ?? {});
-  if (entries.length === 0) return '_No parameters recorded._';
+  if (entries.length === 0) {
+    return locale === 'en' ? '_No parameters recorded._' : '_未记录参数。_';
+  }
   const lines = entries.slice(0, 12).map(([key, value]) => {
     const rendered =
       value === '[redacted]'
-        ? '_hidden credential_'
+        ? locale === 'en'
+          ? '_hidden credential_'
+          : '_已隐藏凭据_'
         : clipFeishuText(
             typeof value === 'string' ? value : JSON.stringify(value) ?? '',
             APPROVAL_VALUE_MAX,
@@ -344,7 +396,11 @@ function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefin
     return `- **${key}**: ${rendered}`;
   });
   if (entries.length > 12) {
-    lines.push(`- _…and ${entries.length - 12} more parameter(s)_`);
+    lines.push(
+      locale === 'en'
+        ? `- _…and ${entries.length - 12} more parameter(s)_`
+        : `- _…另有 ${entries.length - 12} 个参数_`,
+    );
   }
   return lines.join('\n');
 }
@@ -354,22 +410,34 @@ function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefin
  * call. Allow/Deny buttons carry `{ k: 'ka', call_id, decision }`.
  */
 export function buildFeishuApprovalCard(input: FeishuApprovalCardInput): FeishuCard {
-  const badge = riskBadge(input.risk);
+  const locale = resolveLocale(input.locale);
+  const badge = riskBadge(input.risk, locale);
   const approvable = input.approvable !== false;
   const elements: FeishuCardElement[] = [
-    larkMd(`**Action**: \`${input.actionPath}\`\n**Level**: ${badge.label}`),
+    larkMd(
+      locale === 'en'
+        ? `**Action**: \`${input.actionPath}\`\n**Level**: ${badge.label}`
+        : `**操作**：\`${input.actionPath}\`\n**级别**：${badge.label}`,
+    ),
   ];
 
   if (input.approvalContext?.trim()) {
+    const clippedContext = clipFeishuText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX);
     elements.push(
       larkMd(
-        `**Agent description** _(unverified)_\n${clipFeishuText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX)}`,
+        locale === 'en'
+          ? `**Agent description** _(unverified)_\n${clippedContext}`
+          : `**智能体说明** _（未经验证）_\n${clippedContext}`,
       ),
     );
   }
 
   elements.push(
-    larkMd(`**Parameters**\n${formatArgsPreview(input.argsPreview)}`),
+    larkMd(
+      locale === 'en'
+        ? `**Parameters**\n${formatArgsPreview(input.argsPreview, locale)}`
+        : `**参数**\n${formatArgsPreview(input.argsPreview, locale)}`,
+    ),
     { tag: 'hr' },
   );
 
@@ -377,7 +445,7 @@ export function buildFeishuApprovalCard(input: FeishuApprovalCardInput): FeishuC
   if (approvable) {
     actions.push(
       actionButton({
-        label: 'Allow',
+        label: locale === 'en' ? 'Allow' : '允许',
         type: 'primary',
         value: { k: 'ka', call_id: input.executionId, decision: 'allow' },
       }),
@@ -385,7 +453,7 @@ export function buildFeishuApprovalCard(input: FeishuApprovalCardInput): FeishuC
   }
   actions.push(
     actionButton({
-      label: 'Deny',
+      label: locale === 'en' ? 'Deny' : '拒绝',
       type: 'danger',
       value: { k: 'ka', call_id: input.executionId, decision: 'deny' },
     }),
@@ -393,7 +461,7 @@ export function buildFeishuApprovalCard(input: FeishuApprovalCardInput): FeishuC
   if (isSafeHttpUrl(input.approvalUrl)) {
     actions.push(
       actionButton({
-        label: 'Open in Kortix',
+        label: locale === 'en' ? 'Open in Kortix' : '在 Kortix 中打开',
         type: 'default',
         url: input.approvalUrl,
       }),
@@ -403,14 +471,18 @@ export function buildFeishuApprovalCard(input: FeishuApprovalCardInput): FeishuC
   elements.push({ tag: 'action', actions });
   elements.push(
     noteElement(
-      approvable
-        ? 'Your decision applies to this single call only.'
-        : 'This call recorded no reviewable parameters and can only be denied here.',
+      locale === 'en'
+        ? approvable
+          ? 'Your decision applies to this single call only.'
+          : 'This call recorded no reviewable parameters and can only be denied here.'
+        : approvable
+          ? '您的决定仅对本次调用生效。'
+          : '本次调用未记录可审核的参数，仅可在此拒绝。',
     ),
   );
 
   return cardEnvelope({
-    title: 'Approval Required',
+    title: locale === 'en' ? 'Approval Required' : '需要审批',
     template: badge.template,
     elements,
   });
@@ -430,18 +502,32 @@ export interface FeishuApprovalOutcomeInput {
   decidedBy?: string | null;
   note?: string | null;
   detail?: string | null;
+  locale?: FeishuCardLocale;
 }
 
 const OUTCOME_META: Record<
-  FeishuApprovalOutcomeStatus,
-  { title: string; label: string; template: FeishuHeaderTemplate }
+  FeishuCardLocale,
+  Record<
+    FeishuApprovalOutcomeStatus,
+    { title: string; label: string; template: FeishuHeaderTemplate }
+  >
 > = {
-  approved: { title: 'Approved', label: 'Approved', template: 'green' },
-  running: { title: 'Approved · Running', label: 'Running…', template: 'blue' },
-  succeeded: { title: 'Approved · Succeeded', label: 'Completed successfully.', template: 'green' },
-  failed: { title: 'Approved · Failed', label: 'Execution failed.', template: 'red' },
-  denied: { title: 'Denied', label: 'Denied', template: 'red' },
-  expired: { title: 'Expired', label: 'Approval expired with no decision.', template: 'grey' },
+  zh: {
+    approved: { title: '已批准', label: '已批准', template: 'green' },
+    running: { title: '已批准 · 运行中', label: '运行中…', template: 'blue' },
+    succeeded: { title: '已批准 · 执行成功', label: '执行成功。', template: 'green' },
+    failed: { title: '已批准 · 执行失败', label: '执行失败。', template: 'red' },
+    denied: { title: '已拒绝', label: '已拒绝', template: 'red' },
+    expired: { title: '已过期', label: '审批已过期，未作出决定。', template: 'grey' },
+  },
+  en: {
+    approved: { title: 'Approved', label: 'Approved', template: 'green' },
+    running: { title: 'Approved · Running', label: 'Running…', template: 'blue' },
+    succeeded: { title: 'Approved · Succeeded', label: 'Completed successfully.', template: 'green' },
+    failed: { title: 'Approved · Failed', label: 'Execution failed.', template: 'red' },
+    denied: { title: 'Denied', label: 'Denied', template: 'red' },
+    expired: { title: 'Expired', label: 'Approval expired with no decision.', template: 'grey' },
+  },
 };
 
 /**
@@ -449,20 +535,38 @@ const OUTCOME_META: Record<
  * state change. All interactive buttons are removed.
  */
 export function buildFeishuApprovalOutcomeCard(input: FeishuApprovalOutcomeInput): FeishuCard {
-  const meta = OUTCOME_META[input.status];
-  const lines = [`**Action**: \`${input.actionPath}\``, `**Status**: ${meta.label}`];
+  const locale = resolveLocale(input.locale);
+  const meta = OUTCOME_META[locale][input.status];
+  const lines =
+    locale === 'en'
+      ? [`**Action**: \`${input.actionPath}\``, `**Status**: ${meta.label}`]
+      : [`**操作**：\`${input.actionPath}\``, `**状态**：${meta.label}`];
   if (input.decidedBy?.trim()) {
-    lines.push(`**Decided by**: ${input.decidedBy.trim()}`);
+    lines.push(
+      locale === 'en'
+        ? `**Decided by**: ${input.decidedBy.trim()}`
+        : `**决定人**：${input.decidedBy.trim()}`,
+    );
   }
   if (input.detail?.trim()) {
-    lines.push(`**Details**: ${clipFeishuText(input.detail.trim(), 500)}`);
+    lines.push(
+      locale === 'en'
+        ? `**Details**: ${clipFeishuText(input.detail.trim(), 500)}`
+        : `**详情**：${clipFeishuText(input.detail.trim(), 500)}`,
+    );
   }
 
   const elements: FeishuCardElement[] = [larkMd(lines.join('\n'))];
   if (input.note?.trim()) {
-    elements.push(larkMd(`**Note**: ${clipFeishuText(input.note.trim(), 1000)}`));
+    elements.push(
+      larkMd(
+        locale === 'en'
+          ? `**Note**: ${clipFeishuText(input.note.trim(), 1000)}`
+          : `**备注**：${clipFeishuText(input.note.trim(), 1000)}`,
+      ),
+    );
   }
-  elements.push(noteElement('This approval card is closed.'));
+  elements.push(noteElement(locale === 'en' ? 'This approval card is closed.' : '此审批卡片已关闭。'));
 
   return cardEnvelope({
     title: meta.title,
@@ -495,6 +599,7 @@ export interface FeishuQuestionCardInput {
   more?: string;
   done?: string;
   footer?: string;
+  locale?: FeishuCardLocale;
 }
 
 /**
@@ -502,11 +607,23 @@ export interface FeishuQuestionCardInput {
  * buttons (and optional pagination / Done controls).
  */
 export function buildFeishuQuestionCard(input: FeishuQuestionCardInput): FeishuCard {
-  const titlePrefix = input.step ? `Question ${input.step.at} of ${input.step.count}` : 'Question';
+  const locale = resolveLocale(input.locale);
+  const titlePrefix = input.step
+    ? locale === 'en'
+      ? `Question ${input.step.at} of ${input.step.count}`
+      : `第 ${input.step.at} 题（共 ${input.step.count} 题）`
+    : locale === 'en'
+      ? 'Question'
+      : '问题';
   const title = input.title?.trim() ? `${titlePrefix} · ${input.title.trim()}` : titlePrefix;
 
+  const multipleHint = input.multiple
+    ? locale === 'en'
+      ? ' _(select one or more)_'
+      : ' _（可多选）_'
+    : '';
   const bodyLines = [
-    `**${clipFeishuText(input.question, 1500)}**${input.multiple ? ' _(select one or more)_' : ''}`,
+    `**${clipFeishuText(input.question, 1500)}**${multipleHint}`,
   ];
   if (input.options && input.options.length > 0) {
     bodyLines.push(
@@ -535,14 +652,28 @@ export function buildFeishuQuestionCard(input: FeishuQuestionCardInput): FeishuC
 
   const navActions: FeishuCardElement[] = [];
   if (input.back) {
-    navActions.push(actionButton({ label: '‹ Back', value: { k: 'kq', data: input.back } }));
+    navActions.push(
+      actionButton({
+        label: locale === 'en' ? '‹ Back' : '‹ 上一页',
+        value: { k: 'kq', data: input.back },
+      }),
+    );
   }
   if (input.more) {
-    navActions.push(actionButton({ label: 'More ›', value: { k: 'kq', data: input.more } }));
+    navActions.push(
+      actionButton({
+        label: locale === 'en' ? 'More ›' : '更多 ›',
+        value: { k: 'kq', data: input.more },
+      }),
+    );
   }
   if (input.done) {
     navActions.push(
-      actionButton({ label: 'Done ›', type: 'primary', value: { k: 'kq', data: input.done } }),
+      actionButton({
+        label: locale === 'en' ? 'Done ›' : '完成 ›',
+        type: 'primary',
+        value: { k: 'kq', data: input.done },
+      }),
     );
   }
   if (navActions.length > 0) {
@@ -579,6 +710,7 @@ export interface FeishuCommandMenuCardInput {
   url?: string;
   urlLabel?: string;
   footer?: string;
+  locale?: FeishuCardLocale;
 }
 
 /**
@@ -586,6 +718,7 @@ export interface FeishuCommandMenuCardInput {
  * `kc:` interactive buttons.
  */
 export function buildFeishuCommandMenuCard(input: FeishuCommandMenuCardInput): FeishuCard {
+  const locale = resolveLocale(input.locale);
   const elements: FeishuCardElement[] = [larkMd(clipFeishuText(input.body, 3200))];
 
   const buttons = input.buttons ?? [];
@@ -604,15 +737,25 @@ export function buildFeishuCommandMenuCard(input: FeishuCommandMenuCardInput): F
 
   const extraActions: FeishuCardElement[] = [];
   if (input.back) {
-    extraActions.push(actionButton({ label: '‹ Back', value: { k: 'kc', data: input.back } }));
+    extraActions.push(
+      actionButton({
+        label: locale === 'en' ? '‹ Back' : '‹ 上一页',
+        value: { k: 'kc', data: input.back },
+      }),
+    );
   }
   if (input.more) {
-    extraActions.push(actionButton({ label: 'More ›', value: { k: 'kc', data: input.more } }));
+    extraActions.push(
+      actionButton({
+        label: locale === 'en' ? 'More ›' : '更多 ›',
+        value: { k: 'kc', data: input.more },
+      }),
+    );
   }
   if (isSafeHttpUrl(input.url)) {
     extraActions.push(
       actionButton({
-        label: input.urlLabel ?? 'Open in Kortix',
+        label: input.urlLabel ?? (locale === 'en' ? 'Open in Kortix' : '在 Kortix 中打开'),
         type: 'default',
         url: input.url,
       }),

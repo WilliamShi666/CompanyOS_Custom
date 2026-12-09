@@ -97,7 +97,7 @@ export function AuditWebhooksCard({ accountId, canManage }: AuditWebhooksCardPro
   const hooks = hooksQuery.data ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-settings-search-id="audit-webhooks">
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-0.5">
           <p className="text-foreground text-sm font-medium">

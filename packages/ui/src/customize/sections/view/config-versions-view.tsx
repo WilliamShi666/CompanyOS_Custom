@@ -123,7 +123,7 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-8" data-testid="config-versions">
       {waiting.length ? (
-        <section className="space-y-3">
+        <section className="space-y-3" data-settings-search-id="versions-held">
           <SettingsSubsectionHeader title={t('heldTitle')} description={t('heldDescription')} />
           <SettingsRowGroup>
             {waiting.map((cr) => {
@@ -151,7 +151,7 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
         </section>
       ) : null}
 
-      <section className="space-y-3">
+      <section className="space-y-3" data-settings-search-id="versions-history">
         <SettingsSubsectionHeader title={t('historyTitle')} />
         <SettingsRowGroup>
           {rows.map((version) => (

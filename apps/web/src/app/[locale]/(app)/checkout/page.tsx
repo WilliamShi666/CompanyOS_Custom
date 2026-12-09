@@ -10,7 +10,7 @@ import { Rise, StepHeader } from '@kortix/ui/internal/auth/auth-primitives';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import Script from 'next/script';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 /** The slice of Stripe.js (loaded from js.stripe.com below) this page calls.
  *  `window.Stripe` used to type-check only because `@next/third-parties`
@@ -31,6 +31,12 @@ declare global {
 
 function CheckoutContent() {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tCheckout = useTranslations('checkout' as never);
+  const checkoutText = useCallback(
+    (key: string, fallback: string) =>
+      tCheckout.has(key as never) ? (tCheckout(key as never) as string) : fallback,
+    [tCheckout],
+  );
   const searchParams = useSearchParams();
   const clientSecret = searchParams.get('client_secret');
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +67,12 @@ function CheckoutContent() {
       clearInterval(interval);
       if (typeof window.Stripe === 'undefined') {
         console.error('Stripe.js did not load within 5s');
-        setError('Payment system taking too long to load. Please refresh the page.');
+        setError(
+          checkoutText(
+            'errors.loadTimeout',
+            'Payment system taking too long to load. Please refresh the page.',
+          ),
+        );
         setIsLoading(false);
       }
     }, 5000);
@@ -70,7 +81,7 @@ function CheckoutContent() {
       clearInterval(interval);
       clearTimeout(timeout);
     };
-  }, []);
+  }, [checkoutText]);
 
   // The Stripe instance, once `initEmbeddedCheckout` answered. Mounted by the
   // effect below, after React committed the container: no timer, and no
@@ -80,7 +91,12 @@ function CheckoutContent() {
 
   useEffect(() => {
     if (!clientSecret) {
-      setError('No checkout session provided. Please start the checkout process again.');
+      setError(
+        checkoutText(
+          'errors.missingSession',
+          'No checkout session provided. Please start the checkout process again.',
+        ),
+      );
       setIsLoading(false);
       return;
     }
@@ -122,7 +138,10 @@ function CheckoutContent() {
       } catch (err: any) {
         if (disposed) return;
         console.error('Checkout initialization failed:', err);
-        setError(err.message || 'Failed to load checkout. Please try again.');
+        setError(
+          err.message ||
+            checkoutText('errors.loadFailed', 'Failed to load checkout. Please try again.'),
+        );
         setIsLoading(false);
       }
     };
@@ -136,22 +155,25 @@ function CheckoutContent() {
       instance?.destroy();
       setCheckout(null);
     };
-  }, [clientSecret, stripeLoaded, error]);
+  }, [clientSecret, stripeLoaded, error, checkoutText]);
 
   useEffect(() => {
     if (!checkout || isLoading || error) return;
     const container = containerRef.current;
     if (!container) {
-      setError('Failed to load checkout. Please try again.');
+      setError(checkoutText('errors.loadFailed', 'Failed to load checkout. Please try again.'));
       return;
     }
     try {
       checkout.mount(container);
     } catch (err: any) {
       console.error('Checkout mount failed:', err);
-      setError(err?.message || 'Failed to load checkout. Please try again.');
+      setError(
+        err?.message ||
+          checkoutText('errors.loadFailed', 'Failed to load checkout. Please try again.'),
+      );
     }
-  }, [checkout, isLoading, error]);
+  }, [checkout, isLoading, error, checkoutText]);
 
   return (
     <>

@@ -8,6 +8,7 @@ import { KortixLoader } from './kortix-loader';
 import { renderMermaidSvg, zoomAtPoint } from './mermaid-render';
 import { Modal, ModalBody, ModalClose, ModalContent, ModalTitle } from './modal';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 import {
   CheckIcon as Check,
   ArrowsOutSimpleIcon as Maximize2,
@@ -34,6 +35,7 @@ interface MermaidRendererProps {
 
 export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
   ({ chart, className, enableFullscreen = true, isStreaming = false, actions }) => {
+    const strings = useUiStrings();
     const containerRef = useRef<HTMLDivElement>(null);
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -249,7 +251,7 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
           setError(null);
         } catch (err) {
           if (mounted) {
-            const errorMessage = err instanceof Error ? err.message : 'Failed to render diagram';
+            const errorMessage = err instanceof Error ? err.message : strings.mermaidRenderErrorFallback;
 
             // Unsupported diagram types render as a plain code block below.
             if (
@@ -284,7 +286,7 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
           )}
         >
           <div className="text-center">
-            <div className="text-muted-foreground mb-2 text-sm">Rendering Mermaid diagram...</div>
+            <div className="text-muted-foreground mb-2 text-sm">{strings.mermaidRendering}</div>
             <KortixLoader size="medium" />
           </div>
         </div>
@@ -297,7 +299,7 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
         return (
           <div className={cn('my-2', className)}>
             <div className="text-muted-foreground mb-1 text-xs">
-              Unsupported diagram type (not available in Mermaid 11.x)
+              {strings.mermaidUnsupported}
             </div>
             <pre className="bg-muted/50 overflow-x-auto rounded-lg border p-3 font-mono text-xs whitespace-pre-wrap">
               {chart}
@@ -310,14 +312,14 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
       return (
         <div className={cn('bg-muted/30 border-border rounded-lg border p-4', className)}>
           <div className="text-muted-foreground mb-2 text-sm font-medium">
-            Failed to render Mermaid diagram
+            {strings.mermaidRenderFailed}
           </div>
           <div className="text-muted-foreground bg-muted/50 rounded-sm p-2 font-mono text-xs">
             {error}
           </div>
           <details className="mt-2">
             <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-              Show diagram source
+              {strings.mermaidShowSource}
             </summary>
             <pre className="bg-muted/50 mt-2 overflow-x-auto rounded-sm p-2 text-xs whitespace-pre-wrap">
               {chart}
@@ -375,12 +377,12 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
           <div className="absolute top-2 right-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
             <ButtonGroup>
               {actions}
-              <Hint label={copied ? 'Copied' : 'Copy source'} side="top">
+              <Hint label={copied ? strings.copied : strings.mermaidCopySource} side="top">
                 <Button
                   variant="secondary"
                   size="icon-sm"
                   onClick={handleCopySource}
-                  aria-label="Copy diagram source"
+                  aria-label={strings.mermaidCopySourceLabel}
                 >
                   {copied ? (
                     <Check className="text-kortix-green size-3.5" />
@@ -391,12 +393,12 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
               </Hint>
               {/* Last: edit (a host action), copy, then fullscreen. */}
               {enableFullscreen && (
-                <Hint label="Fullscreen" side="top">
+                <Hint label={strings.mermaidFullscreen} side="top">
                   <Button
                     variant="secondary"
                     size="icon-sm"
                     onClick={handleFullscreenOpen}
-                    aria-label="Open diagram fullscreen"
+                    aria-label={strings.mermaidFullscreenLabel}
                   >
                     <Maximize2 className="size-3.5" />
                   </Button>
@@ -416,40 +418,40 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
             className="flex h-[90vh] flex-col space-y-0 overflow-hidden lg:h-[90vh] lg:max-w-7xl"
             closeButtonChildren={
               <ButtonGroup>
-                <Hint label="Zoom in" side="bottom">
-                  <Button variant="outline" size="icon" onClick={handleZoomIn} aria-label="Zoom in">
+                <Hint label={strings.mermaidZoomIn} side="bottom">
+                  <Button variant="outline" size="icon" onClick={handleZoomIn} aria-label={strings.mermaidZoomIn}>
                     <ZoomIn className="size-4" />
                   </Button>
                 </Hint>
-                <Hint label="Zoom out" side="bottom">
+                <Hint label={strings.mermaidZoomOut} side="bottom">
                   <Button
                     variant="outline"
                     size="icon"
                     onClick={handleZoomOut}
-                    aria-label="Zoom out"
+                    aria-label={strings.mermaidZoomOut}
                   >
                     <ZoomOut className="size-4" />
                   </Button>
                 </Hint>
-                <Hint label="Rotate" side="bottom">
+                <Hint label={strings.mermaidRotate} side="bottom">
                   <Button
                     variant="outline"
                     size="icon"
                     onClick={handleRotate}
-                    aria-label="Rotate diagram"
+                    aria-label={strings.mermaidRotateLabel}
                   >
                     <RotateCcw className="size-4" />
                   </Button>
                 </Hint>
                 <ModalClose asChild>
-                  <Button variant="outline" size="icon" aria-label="Close">
+                  <Button variant="outline" size="icon" aria-label={strings.close}>
                     <X className="size-4" />
                   </Button>
                 </ModalClose>
               </ButtonGroup>
             }
           >
-            <ModalTitle className="sr-only">Diagram</ModalTitle>
+            <ModalTitle className="sr-only">{strings.mermaidDiagramTitle}</ModalTitle>
             <ModalBody className="relative min-h-0 flex-1 space-y-0 p-0">
               <div
                 ref={canvasRef}

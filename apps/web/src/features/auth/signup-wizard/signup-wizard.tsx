@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { AuthCardForm } from '@/app/[locale]/(auth)/auth/auth-card-form';
+import { LanguageSwitcher } from '@/components/language-switcher';
 import { useTranslations } from '@/i18n/use-translations';
 import { trackCtaSignup } from '@/lib/analytics/gtm';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
@@ -126,9 +127,12 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           <KortixLogo variant="icon" size={24} className="text-foreground" />
         </Link>
         {nav}
-        <Button asChild variant="ghost" size="sm" className="hit-area-y-2 justify-self-end">
-          <Link href={authHref}>{t('signIn')}</Link>
-        </Button>
+        <div className="flex items-center gap-1 justify-self-end">
+          <LanguageSwitcher />
+          <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
+            <Link href={authHref}>{t('signIn')}</Link>
+          </Button>
+        </div>
       </header>
 
       <main ref={mainRef} className="flex flex-1 flex-col items-center justify-center px-4 pb-16 sm:px-6">

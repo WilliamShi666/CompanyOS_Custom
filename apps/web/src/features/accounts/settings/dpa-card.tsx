@@ -41,6 +41,7 @@ export function DpaCard() {
   return (
     <SettingsRowGroup>
       <SettingsRow
+        data-settings-search-id="general-dpa"
         label={t('rowLabel')}
         description={DPA_SIGN_URL ? t('rowDescription') : t('emailDescription')}
       >

@@ -3,10 +3,12 @@ import { Slot } from '../lib/base-ui-compat';
 import * as React from 'react';
 
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 import { LineVerticalIcon as HiOutlineSlash } from '@phosphor-icons/react';
 
 function Breadcrumb({ ...props }: React.ComponentProps<'nav'>) {
-  return <nav aria-label="breadcrumb" data-slot="breadcrumb" {...props} />;
+  const strings = useUiStrings();
+  return <nav aria-label={strings.breadcrumbLabel} data-slot="breadcrumb" {...props} />;
 }
 
 function BreadcrumbList({ className, ...props }: React.ComponentProps<'ol'>) {
@@ -78,6 +80,7 @@ function BreadcrumbSeparator({ children, className, ...props }: React.ComponentP
 }
 
 function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<'span'>) {
+  const strings = useUiStrings();
   return (
     <span
       data-slot="breadcrumb-ellipsis"
@@ -87,7 +90,7 @@ function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<'span'
       {...props}
     >
       <MoreHorizontal className="size-4" />
-      <span className="sr-only">More</span>
+      <span className="sr-only">{strings.breadcrumbMore}</span>
     </span>
   );
 }

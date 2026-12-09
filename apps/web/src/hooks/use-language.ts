@@ -1,35 +1,35 @@
 'use client';
 
 import { useAuth } from '@/features/providers/auth-provider';
-import { defaultLocale, locales, type Locale } from '@/i18n/config';
-import { getExplicitLocale, LOCALE_CHANGE_EVENT } from '@/i18n/locale';
+import { getDefaultLocale, locales, type Locale } from '@/i18n/config';
+import { getUserLocale, LOCALE_CHANGE_EVENT, normalizeLocale } from '@/i18n/locale';
+import { buildExplicitLocaleUrl } from '@/i18n/routing';
+import { useLocale } from '@/i18n/use-translations';
 import { updateProfileMetadata } from '@/lib/auth/update-profile';
+import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 export function useLanguage() {
   // Use AuthProvider's user to avoid unnecessary getUser calls
   const { user } = useAuth();
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
+  const router = useRouter();
+  const pathname = usePathname();
+  const routeLocale = normalizeLocale(useLocale()) ?? getDefaultLocale();
+  const resolvedLocale = user ? (getUserLocale(user) ?? routeLocale) : routeLocale;
+
+  const [locale, setLocale] = useState<Locale>(resolvedLocale);
   const [isChanging, setIsChanging] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load locale on mount. Only profile metadata can switch away from English.
   useEffect(() => {
-    let mounted = true;
-
-    const storedLocale = getExplicitLocale(user);
-    if (mounted) {
-      setLocale(storedLocale);
-      setIsLoading(false);
-    }
-
-    return () => {
-      mounted = false;
-    };
-  }, [user]);
+    setLocale(resolvedLocale);
+    setIsLoading(false);
+  }, [resolvedLocale]);
 
   // Listen for locale changes from other components
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+
     const handleLocaleChange = (e: CustomEvent<Locale>) => {
       const newLocale = e.detail;
       if (newLocale !== locale) {
@@ -41,7 +41,9 @@ export function useLanguage() {
     window.addEventListener(LOCALE_CHANGE_EVENT as any, handleLocaleChange as EventListener);
 
     return () => {
-      window.removeEventListener(LOCALE_CHANGE_EVENT as any, handleLocaleChange as EventListener);
+      if (typeof window.removeEventListener === 'function') {
+        window.removeEventListener(LOCALE_CHANGE_EVENT as any, handleLocaleChange as EventListener);
+      }
     };
   }, [locale]);
 
@@ -52,7 +54,20 @@ export function useLanguage() {
       setIsChanging(true);
 
       if (!user) {
-        setLocale(defaultLocale);
+        // Scheme A (signed out): explicit URL prefix navigation with zero
+        // cookie, localStorage, or browser-header inference.
+        const search = typeof window !== 'undefined' ? window.location.search : '';
+        const targetUrl = buildExplicitLocaleUrl(
+          pathname || '/',
+          newLocale,
+          search,
+          getDefaultLocale(),
+        );
+        setLocale(newLocale);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(LOCALE_CHANGE_EVENT, { detail: newLocale }));
+        }
+        router.push(targetUrl);
         setIsChanging(false);
         return;
       }
@@ -69,15 +84,17 @@ export function useLanguage() {
       setLocale(newLocale);
 
       // Dispatch custom event to notify I18nProvider and other components
-      const event = new CustomEvent(LOCALE_CHANGE_EVENT, { detail: newLocale });
-      window.dispatchEvent(event);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(LOCALE_CHANGE_EVENT, { detail: newLocale }));
+      }
+      router.refresh();
 
       // Reset changing state after a brief delay
       setTimeout(() => {
         setIsChanging(false);
       }, 100);
     },
-    [locale, user],
+    [locale, pathname, router, user],
   );
 
   return {

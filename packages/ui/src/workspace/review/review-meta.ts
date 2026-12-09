@@ -143,17 +143,22 @@ export const ROW_STATUS_GLYPH: Record<ReviewStatus, { icon: IconCmp; className: 
 /** A merged change reads as a merge, not a generic check. */
 export const ROW_MERGED_GLYPH = { icon: GitMerge, className: 'text-kortix-green' } as const;
 
-export const SEGMENT_LABEL = {
+export const SEGMENT_LABEL: Record<'needs_you' | 'waiting' | 'done', string> = {
   needs_you: 'Needs you',
   waiting: 'Waiting',
   done: 'Done',
-} as const;
+};
+
+const ALL_REVIEW_META_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  ...REVIEW_META_TRANSLATION_KEYS,
+  Waiting: 'text6e293a8c009e',
+};
 
 export function getLocalizedReviewMeta(tI18nComplete: UiTranslator) {
   return localizeUiCatalog(
     { KIND_META, STATUS_META, SOURCE_META, SEGMENT_LABEL },
     tI18nComplete,
-    REVIEW_META_TRANSLATION_KEYS,
+    ALL_REVIEW_META_TRANSLATION_KEYS,
   );
 }
 

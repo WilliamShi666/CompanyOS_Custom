@@ -154,7 +154,7 @@ export function GatewayAccessTab({
 
       {/* Rows only — the hero above already says what a key is and carries
           Create. The create and show-once dialogs live in here either way. */}
-      <section className={cn('space-y-3', keyCount === 0 && 'hidden')}>
+      <section className={cn('space-y-3', keyCount === 0 && 'hidden')} data-settings-search-id="models-gateway-keys">
         <h3 className="text-foreground text-sm font-medium">
           {tI18nComplete.raw('textbaf049ac2b9e')}
         </h3>

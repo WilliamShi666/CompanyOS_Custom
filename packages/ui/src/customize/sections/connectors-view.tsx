@@ -2689,6 +2689,7 @@ export function SetCredentialModal({
   plazaGroup?: string | null;
 }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
+  const tConnectorPages = useTranslations('connectorPages');
   /**
    * `null` until the user picks a tab. The effective tab is then derived from
    * discovery, so a server that supports one-click OAuth opens on OAuth and a
@@ -3081,7 +3082,9 @@ export function SetCredentialModal({
     >
       <TabsList>
         {cnPreset !== null ? (
-          <TabsTrigger value="token_exchange">App Credentials</TabsTrigger>
+          <TabsTrigger value="token_exchange">
+            {tConnectorPages('appCredentialsTab')}
+          </TabsTrigger>
         ) : null}
         <TabsTrigger value="static">
           {tI18nHardcoded.raw('i18nComplete.text8f0b0d462a16')}

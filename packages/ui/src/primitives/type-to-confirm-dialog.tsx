@@ -127,12 +127,16 @@ export function TypeToConfirmDialog({ open, onOpenChange, ...content }: TypeToCo
   );
 }
 
+function formatUiTemplate(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key]! : match));
+}
+
 function TypeToConfirmBody({
   onOpenChange,
   title,
   description,
   consequences,
-  consequencesTitle = 'This removes:',
+  consequencesTitle,
   reassurance,
   confirmPhrase,
   confirmLabel,
@@ -141,6 +145,8 @@ function TypeToConfirmBody({
   isPending = false,
 }: Omit<TypeToConfirmDialogProps, 'open'>) {
   const strings = useUiStrings();
+  const resolvedConsequencesTitle = consequencesTitle ?? strings.typeToConfirmConsequencesTitle;
+  const promptParts = strings.typeToConfirmPrompt.split('{phrase}');
   const [typed, setTyped] = useState('');
   const inputId = useId();
 
@@ -168,7 +174,7 @@ function TypeToConfirmBody({
         <ModalBody>
           {consequences?.length ? (
             <div className="bg-popover space-y-2 rounded-md border px-4 py-3">
-              <p className="text-sm font-medium">{consequencesTitle}</p>
+              <p className="text-sm font-medium">{resolvedConsequencesTitle}</p>
               <ul className="text-muted-foreground list-disc space-y-1.5 pl-5 text-sm text-pretty">
                 {(() => {
                   // Callers pass static string lists — key by content, with an
@@ -192,14 +198,23 @@ function TypeToConfirmBody({
 
           <div className="space-y-2">
             <Label htmlFor={inputId} className="text-sm font-normal">
-              Type{' '}
               {/* The phrase is shown, not memorised. Hiding it would only
                     convert a deliberateness check into a recall test, and the
                     user would go read the name off the page behind the dialog
                     anyway. `break-all` keeps a long name from widening the
                     modal. */}
-              <span className="text-foreground font-medium break-all">{confirmPhrase}</span> to
-              confirm
+              {promptParts.length === 2 ? (
+                <>
+                  {promptParts[0]}
+                  <span className="text-foreground font-medium break-all">{confirmPhrase}</span>
+                  {promptParts[1]}
+                </>
+              ) : (
+                <>
+                  {strings.typeToConfirmPrompt}{' '}
+                  <span className="text-foreground font-medium break-all">{confirmPhrase}</span>
+                </>
+              )}
             </Label>
             <Input
               id={inputId}
@@ -224,8 +239,8 @@ function TypeToConfirmBody({
                 keystroke. */}
             <p id={`${inputId}-hint`} className="sr-only" aria-live="polite">
               {armed
-                ? `Confirmed. ${confirmLabel} is now enabled.`
-                : `Type the exact name to enable ${confirmLabel}.`}
+                ? formatUiTemplate(strings.typeToConfirmArmed, { label: confirmLabel })
+                : formatUiTemplate(strings.typeToConfirmHint, { label: confirmLabel })}
             </p>
           </div>
         </ModalBody>

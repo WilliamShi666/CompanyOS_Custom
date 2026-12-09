@@ -244,7 +244,7 @@ describe('ConnectorBrowse dedicated China Ecosystem section', () => {
     popularity: 1_000_007,
   };
 
-  test('renders dedicated 中国生态 (China Ecosystem) section above global catalog and deduplicates CN items below', () => {
+  test('renders dedicated China Ecosystem section above global catalog and deduplicates CN items below', () => {
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="en" timeZone="UTC" messages={en}>
         <ConnectorBrowse
@@ -255,14 +255,14 @@ describe('ConnectorBrowse dedicated China Ecosystem section', () => {
             sections: [
               {
                 key: 'china-ecosystem',
-                label: '中国生态 (China Ecosystem)',
+                label: 'China Ecosystem',
                 total: 25,
                 items: [catalogEntryFromDiscover(cnAmap)],
               },
             ],
             chinaSection: {
               key: 'china-ecosystem',
-              label: '中国生态 (China Ecosystem)',
+              label: 'China Ecosystem',
               total: 25,
               items: [catalogEntryFromDiscover(cnAmap)],
               expanded: false,
@@ -287,7 +287,7 @@ describe('ConnectorBrowse dedicated China Ecosystem section', () => {
       </NextIntlClientProvider>,
     );
 
-    expect(html).toContain('中国生态 (China Ecosystem)');
+    expect(html).toContain('China Ecosystem');
     expect(html).toContain('View all (25)');
     expect(html).toContain('Global catalog');
     expect(html).toContain('Linear');
@@ -306,7 +306,7 @@ describe('ConnectorBrowse dedicated China Ecosystem section', () => {
             sections: [
               {
                 key: 'china-ecosystem',
-                label: '中国生态 (China Ecosystem)',
+                label: 'China Ecosystem',
                 total: 25,
                 items: [catalogEntryFromDiscover(cnAmap)],
               },

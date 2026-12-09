@@ -11,7 +11,7 @@ import { KortixLoader } from '../../primitives/kortix-loader';
 import { downloadFile } from '../../internal/files/runtime-files';
 import { cn } from '../../lib/utils';
 
-import { getPptxI18n } from './pptx-i18n';
+import { usePptxI18n } from './pptx-i18n';
 import './pptx-viewer.css';
 import { Download } from '../../internal/icons/download';
 import { useStageFitScale } from './shared/use-stage-fit-scale';
@@ -101,6 +101,7 @@ export function PptxRenderer({
   isDownloading,
 }: PptxRendererProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const pptxI18n = usePptxI18n();
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -204,7 +205,7 @@ export function PptxRenderer({
           transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
         }}
       >
-        <I18nextProvider i18n={getPptxI18n()}>
+        <I18nextProvider i18n={pptxI18n}>
           <PowerPointViewer
             content={bytes}
             fileName={fileName}

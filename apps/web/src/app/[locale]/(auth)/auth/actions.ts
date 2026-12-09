@@ -34,6 +34,7 @@ import { createClient } from '@/lib/supabase/server';
 import { toPublicSession } from '@/lib/auth/server-session';
 import { checkAccessEmail, submitAccessRequest } from '@kortix/sdk';
 import { getTranslations } from '@/i18n/get-translations';
+import { normalizeLocale } from '@/i18n/locale';
 import type { UiTranslator } from '@/i18n/translator';
 import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
 import { cookies, headers } from 'next/headers';
@@ -127,11 +128,13 @@ async function emailRedirectUrl({
   returnUrl,
   acceptedTerms = false,
   mobileState,
+  locale,
 }: {
   origin: string;
   returnUrl: string;
   acceptedTerms?: boolean;
   mobileState?: string | null;
+  locale?: string | null;
 }): Promise<string> {
   // This route intentionally is not an app universal-link path: the browser
   // owns the PKCE verifier and must exchange the code before bouncing the
@@ -142,6 +145,7 @@ async function emailRedirectUrl({
   );
   url.searchParams.set('returnUrl', returnUrl);
   if (acceptedTerms) url.searchParams.set('terms_accepted', 'true');
+  if (locale) url.searchParams.set('locale', locale);
   if (mobileState) {
     url.searchParams.set('mobile_callback', '1');
     url.searchParams.set('state', mobileState);
@@ -158,6 +162,27 @@ async function emailRedirectUrl({
   }
 
   return url.toString();
+}
+
+/** Seed `user_metadata.locale` on sign-in when the profile does not have one yet. */
+async function seedLocaleIfUnset(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: { user_metadata?: Record<string, unknown> | null } | null | undefined,
+  explicitLocale: string | null,
+): Promise<boolean> {
+  if (!explicitLocale || !user || user.user_metadata?.locale) return false;
+  if (typeof supabase.auth.updateUser !== 'function') return false;
+  try {
+    await supabase.auth.updateUser({
+      data: {
+        ...(user.user_metadata ?? {}),
+        locale: explicitLocale,
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -282,6 +307,7 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
   const acceptedTerms = formData.get('acceptedTerms') === 'true';
   const referralCode = formData.get('referralCode') as string | undefined;
   const mobileState = mobileCallbackState(formData);
+  const explicitLocale = normalizeLocale(formData.get('locale'));
 
   if (!email || !email.includes('@')) {
     return { message: tI18nComplete.raw('textb00f7e3ae5e8') };
@@ -347,22 +373,22 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
     returnUrl,
     acceptedTerms,
     mobileState,
+    locale: explicitLocale,
   });
 
   // Resolve presentation before the irreversible send; it must not turn a
   // delivered email into a failed submit.
   const successMessage = tI18nComplete.raw('textd7eb7cdcff7d');
+  const otpMetadata: Record<string, string> = {};
+  if (referralCode) otpMetadata.referral_code = referralCode.trim().toUpperCase();
+  if (explicitLocale) otpMetadata.locale = explicitLocale;
   const { error } = await settleWithin(
     supabase.auth.signInWithOtp({
       email: normalizedEmail,
       options: {
         emailRedirectTo,
         shouldCreateUser: !closedSignups,
-        data: referralCode
-          ? {
-              referral_code: referralCode.trim().toUpperCase(),
-            }
-          : undefined,
+        data: Object.keys(otpMetadata).length > 0 ? otpMetadata : undefined,
       },
     }),
     AUTH_UPSTREAM_TIMEOUT_MS,
@@ -534,6 +560,7 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   const returnUrl = sanitizeAuthReturnUrl(formData.get('returnUrl') as string | undefined);
   const origin = formData.get('origin') as string;
   const mobileState = mobileCallbackState(formData);
+  const explicitLocale = normalizeLocale(formData.get('locale'));
 
   if (!email || !email.includes('@')) {
     return { message: tI18nComplete.raw('textb00f7e3ae5e8') };
@@ -579,6 +606,14 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   // Determine if new user (for analytics)
   const isNewUser = data.user && Date.now() - new Date(data.user.created_at).getTime() < 60000;
   const authEvent = isNewUser ? 'signup' : 'login';
+  const seededLocale = await seedLocaleIfUnset(supabase, data.user, explicitLocale);
+  const sessionUser =
+    seededLocale && data.user
+      ? {
+          ...data.user,
+          user_metadata: { ...(data.user.user_metadata ?? {}), locale: explicitLocale },
+        }
+      : data.user;
 
   // Return success — let the client redirect after auth state hydrates. An
   // account this young signed up moments ago (the sign-up form ends in a
@@ -603,7 +638,7 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   return {
     success: true,
     redirectTo: `${redirectUrl.pathname}${redirectUrl.search}`,
-    session: data.session ? toPublicSession(data.session, data.user) : null,
+    session: data.session ? toPublicSession(data.session, sessionUser) : null,
     mobileHandoffUrl: buildMobileSessionHandoffUrl({
       origin: trustedWebOrigin(origin),
       state: mobileState,
@@ -637,6 +672,7 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
   const newAccountReturnUrl = resolveNewAccountReturnUrl(requestedReturnUrl);
   const origin = formData.get('origin') as string;
   const mobileState = mobileCallbackState(formData);
+  const explicitLocale = normalizeLocale(formData.get('locale'));
 
   if (!email || !email.includes('@')) {
     return { message: tI18nComplete.raw('textb00f7e3ae5e8') };
@@ -669,6 +705,7 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
     // the signup rule has to be applied before it is minted, not after.
     returnUrl: newAccountReturnUrl,
     mobileState,
+    locale: explicitLocale,
   });
 
   // GoTrue mails the confirmation again on every signUp for an unconfirmed
@@ -683,7 +720,10 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
         supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo },
+          options: {
+            emailRedirectTo,
+            ...(explicitLocale ? { data: { locale: explicitLocale } } : {}),
+          },
         }),
         AUTH_UPSTREAM_TIMEOUT_MS,
         () => ({ data: { user: null, session: null }, error: timeoutAuthError() }),
@@ -764,13 +804,21 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
     ? newAccountReturnUrl
     : requestedReturnUrl;
   await clearAuthBounceCookie();
+  const seededLocale = await seedLocaleIfUnset(supabase, signInData.user, explicitLocale);
+  const sessionUser =
+    seededLocale && signInData.user
+      ? {
+          ...signInData.user,
+          user_metadata: { ...(signInData.user.user_metadata ?? {}), locale: explicitLocale },
+        }
+      : signInData.user;
 
   // The session cookie is HttpOnly and set on this response; the browser gets
   // only the public part (never the refresh token).
   return {
     success: true,
     redirectTo,
-    session: signInData.session ? toPublicSession(signInData.session, signInData.user) : null,
+    session: signInData.session ? toPublicSession(signInData.session, sessionUser) : null,
     mobileHandoffUrl: buildMobileSessionHandoffUrl({
       origin: trustedWebOrigin(origin),
       state: mobileState,

@@ -20,6 +20,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState } from 'react';
 
+import { useTranslations } from '../../i18n';
 import { HarnessIcon } from '../../internal/icons/harness-icon';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
@@ -64,39 +65,44 @@ export const HARNESS_CHOICES: readonly HarnessChoiceMeta[] = HARNESS_IDS.map((id
   subtitle: HARNESS_SUBTITLES[id],
 }));
 
-const SUBAGENT_ISOLATION_CHOICES: ReadonlyArray<{ value: SubagentIsolation; label: string }> = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'separate', label: 'Separate sandboxes' },
-  { value: 'same', label: 'Same sandbox' },
+interface HarnessChoiceOption<V extends string> {
+  value: V;
+  labelKey: string;
+}
+
+const SUBAGENT_ISOLATION_CHOICES: ReadonlyArray<HarnessChoiceOption<SubagentIsolation>> = [
+  { value: 'auto', labelKey: 'choices.auto' },
+  { value: 'separate', labelKey: 'choices.separate' },
+  { value: 'same', labelKey: 'choices.same' },
 ];
 
-const CODEX_EFFORT_CHOICES: ReadonlyArray<{ value: CodexReasoningEffort; label: string }> = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
+const CODEX_EFFORT_CHOICES: ReadonlyArray<HarnessChoiceOption<CodexReasoningEffort>> = [
+  { value: 'low', labelKey: 'choices.low' },
+  { value: 'medium', labelKey: 'choices.medium' },
+  { value: 'high', labelKey: 'choices.high' },
 ];
 
-const CODEX_SANDBOX_CHOICES: ReadonlyArray<{ value: CodexSandboxMode; label: string }> = [
-  { value: 'workspace-write', label: 'Workspace write' },
-  { value: 'danger-full-access', label: 'Full access' },
+const CODEX_SANDBOX_CHOICES: ReadonlyArray<HarnessChoiceOption<CodexSandboxMode>> = [
+  { value: 'workspace-write', labelKey: 'choices.workspace-write' },
+  { value: 'danger-full-access', labelKey: 'choices.danger-full-access' },
 ];
 
-const CLAUDE_PERMISSION_CHOICES: ReadonlyArray<{ value: ClaudePermissionMode; label: string }> = [
-  { value: 'default', label: 'Default' },
-  { value: 'acceptEdits', label: 'Accept edits' },
-  { value: 'plan', label: 'Plan' },
+const CLAUDE_PERMISSION_CHOICES: ReadonlyArray<HarnessChoiceOption<ClaudePermissionMode>> = [
+  { value: 'default', labelKey: 'choices.default' },
+  { value: 'acceptEdits', labelKey: 'choices.acceptEdits' },
+  { value: 'plan', labelKey: 'choices.plan' },
 ];
 
-const DEEPSEEK_MODE_CHOICES: ReadonlyArray<{ value: DeepSeekMode; label: string }> = [
-  { value: 'standard', label: 'Standard' },
-  { value: 'code', label: 'Code' },
-  { value: 'minimal', label: 'Minimal' },
-  { value: 'creator', label: 'Creator' },
+const DEEPSEEK_MODE_CHOICES: ReadonlyArray<HarnessChoiceOption<DeepSeekMode>> = [
+  { value: 'standard', labelKey: 'choices.standard' },
+  { value: 'code', labelKey: 'choices.code' },
+  { value: 'minimal', labelKey: 'choices.minimal' },
+  { value: 'creator', labelKey: 'choices.creator' },
 ];
 
-const DEEPSEEK_PLUGIN_CHOICES: ReadonlyArray<{ value: DeepSeekPlugin; label: string }> = [
-  { value: 'dsh-agent-teams', label: 'Agent Teams' },
-  { value: 'billion-context', label: 'Billion Context' },
+const DEEPSEEK_PLUGIN_CHOICES: ReadonlyArray<HarnessChoiceOption<DeepSeekPlugin>> = [
+  { value: 'dsh-agent-teams', labelKey: 'choices.dsh-agent-teams' },
+  { value: 'billion-context', labelKey: 'choices.billion-context' },
 ];
 
 /** Read `wire_apis` (or `wireApis`) from a model object when the catalog provides it. */
@@ -197,12 +203,14 @@ function OptionChipGroup<V extends string>({
   choices,
   onSelect,
   disabled,
+  translateChoice,
 }: {
   label: string;
   value: V | undefined;
-  choices: ReadonlyArray<{ value: V; label: string }>;
+  choices: ReadonlyArray<HarnessChoiceOption<V>>;
   onSelect: (next: V) => void;
   disabled?: boolean;
+  translateChoice: (labelKey: string) => string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -225,7 +233,7 @@ function OptionChipGroup<V extends string>({
                   : 'text-muted-foreground hover:bg-hover hover:text-foreground bg-transparent',
               )}
             >
-              {choice.label}
+              {translateChoice(choice.labelKey)}
             </button>
           );
         })}
@@ -250,60 +258,67 @@ export function HarnessOptionsPopover({
   onChange,
   disabled = false,
 }: HarnessOptionsPopoverProps) {
+  const t = useTranslations('harnessSelector' as never);
+  const translateChoice = (key: string) => t(key as never);
   const isolation = options.subagent_isolation ?? 'auto';
   const patch = (partial: Partial<HarnessOptions>) => onChange({ ...options, ...partial });
 
   return (
     <div data-testid="harness-options-panel" className="flex flex-col gap-2.5">
       <OptionChipGroup
-        label="Subagent isolation"
+        label={t('groups.subagentIsolation' as never)}
         value={isolation}
         choices={SUBAGENT_ISOLATION_CHOICES}
         onSelect={(next) => patch({ subagent_isolation: next })}
         disabled={disabled}
+        translateChoice={translateChoice}
       />
 
       {harness === 'codex' && (
         <>
           <OptionChipGroup
-            label="Reasoning effort"
+            label={t('groups.reasoningEffort' as never)}
             value={options.reasoning_effort ?? 'medium'}
             choices={CODEX_EFFORT_CHOICES}
             onSelect={(next) => patch({ reasoning_effort: next })}
             disabled={disabled}
+            translateChoice={translateChoice}
           />
           <OptionChipGroup
-            label="Sandbox mode"
+            label={t('groups.sandboxMode' as never)}
             value={options.sandbox_mode ?? 'workspace-write'}
             choices={CODEX_SANDBOX_CHOICES}
             onSelect={(next) => patch({ sandbox_mode: next })}
             disabled={disabled}
+            translateChoice={translateChoice}
           />
         </>
       )}
 
       {harness === 'claude-code' && (
         <OptionChipGroup
-          label="Permission mode"
+          label={t('groups.permissionMode' as never)}
           value={options.permission_mode ?? 'default'}
           choices={CLAUDE_PERMISSION_CHOICES}
           onSelect={(next) => patch({ permission_mode: next })}
           disabled={disabled}
+          translateChoice={translateChoice}
         />
       )}
 
       {harness === 'deepseek-harness' && (
         <>
           <OptionChipGroup
-            label="Mode"
+            label={t('groups.mode' as never)}
             value={options.mode ?? 'standard'}
             choices={DEEPSEEK_MODE_CHOICES}
             onSelect={(next) => patch({ mode: next })}
             disabled={disabled}
+            translateChoice={translateChoice}
           />
           <div className="flex flex-col gap-1.5">
-            <span className="text-muted-foreground text-xs">Plugins</span>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Plugins">
+            <span className="text-muted-foreground text-xs">{t('groups.plugins' as never)}</span>
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t('groups.plugins' as never)}>
               {DEEPSEEK_PLUGIN_CHOICES.map((plugin) => {
                 const active = Boolean(options.plugins?.includes(plugin.value));
                 return (
@@ -328,7 +343,7 @@ export function HarnessOptionsPopover({
                         : 'text-muted-foreground hover:bg-hover hover:text-foreground bg-transparent',
                     )}
                   >
-                    {plugin.label}
+                    {t(plugin.labelKey as never)}
                   </button>
                 );
               })}
@@ -371,6 +386,7 @@ export function HarnessSelector({
   onOpenChange,
   className,
 }: HarnessSelectorProps) {
+  const t = useTranslations('harnessSelector' as never);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
@@ -383,6 +399,7 @@ export function HarnessSelector({
   const activeHarness: HarnessId = harness && isHarnessId(harness) ? harness : 'pi';
   const displayName = defaultHarnessDisplayName(activeHarness);
   const activeOptionCount = countActiveHarnessOptions(activeHarness, harnessOptions);
+  const lockedTooltip = t('lockedTooltip' as never);
 
   if (locked) {
     const pill = (
@@ -390,7 +407,7 @@ export function HarnessSelector({
         data-testid="harness-selector-locked"
         data-harness={activeHarness}
         data-harness-locked="true"
-        aria-label={`${displayName} (${LOCKED_HARNESS_TOOLTIP})`}
+        aria-label={`${displayName} (${lockedTooltip})`}
         className={cn(
           'text-muted-foreground border-border inline-flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs select-none',
           onStartNewWithHarness && 'hover:bg-hover hover:text-foreground duration-fast cursor-pointer transition-colors motion-reduce:transition-none',
@@ -405,7 +422,7 @@ export function HarnessSelector({
 
     if (!onStartNewWithHarness) {
       return (
-        <Hint label={LOCKED_HARNESS_TOOLTIP} side="top" sideOffset={6}>
+        <Hint label={lockedTooltip} side="top" sideOffset={6}>
           {pill}
         </Hint>
       );
@@ -413,7 +430,7 @@ export function HarnessSelector({
 
     return (
       <Popover open={disabled ? false : open} onOpenChange={(next) => !disabled && setOpen(next)}>
-        <Hint label={LOCKED_HARNESS_TOOLTIP} side="top" sideOffset={6}>
+        <Hint label={lockedTooltip} side="top" sideOffset={6}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -421,7 +438,7 @@ export function HarnessSelector({
               data-testid="harness-selector-locked"
               data-harness={activeHarness}
               data-harness-locked="true"
-              aria-label={`${displayName}. ${LOCKED_HARNESS_TOOLTIP}`}
+              aria-label={`${displayName}. ${lockedTooltip}`}
               className={cn(
                 'text-muted-foreground border-border hover:bg-hover hover:text-foreground duration-fast inline-flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors outline-none motion-reduce:transition-none focus-visible:ring-ring focus-visible:ring-2',
                 className,
@@ -439,10 +456,10 @@ export function HarnessSelector({
           sideOffset={8}
           className="border-border bg-popover w-64 border p-1.5"
         >
-          <p className="text-muted-foreground px-2 py-1 text-xs">{LOCKED_HARNESS_TOOLTIP}</p>
+          <p className="text-muted-foreground px-2 py-1 text-xs">{lockedTooltip}</p>
           <div className="border-border my-1 border-t" />
           <p className="text-muted-foreground px-2 py-1 text-xs font-medium">
-            Start new session with
+            {t('startNewWith' as never)}
           </p>
           <div className="flex flex-col gap-0.5">
             {HARNESS_CHOICES.map((choice) => (
@@ -478,7 +495,7 @@ export function HarnessSelector({
           disabled={disabled}
           data-testid="harness-selector-trigger"
           data-harness={activeHarness}
-          aria-label={`Harness: ${displayName}`}
+          aria-label={t('harnessAria' as never, { name: displayName } as never)}
           className={cn(
             'text-muted-foreground hover:text-foreground min-w-0 shrink rounded-lg hit-area-y-3 gap-1.5 px-2',
             className,
@@ -489,7 +506,7 @@ export function HarnessSelector({
           {activeOptionCount > 0 && (
             <span
               className="text-muted-foreground text-xs tabular-nums"
-              aria-label={`${activeOptionCount} options customized`}
+              aria-label={t('optionsCustomized' as never, { count: activeOptionCount } as never)}
             >
               +{activeOptionCount}
             </span>
@@ -509,7 +526,7 @@ export function HarnessSelector({
         sideOffset={8}
         className="border-border bg-popover w-[min(22rem,calc(100vw-1.5rem))] border p-1.5"
       >
-        <div className="flex flex-col gap-0.5" role="listbox" aria-label="Harness">
+        <div className="flex flex-col gap-0.5" role="listbox" aria-label={t('harnessLabel' as never)}>
           {HARNESS_CHOICES.map((choice) => {
             const selected = choice.id === activeHarness;
             return (
@@ -535,7 +552,7 @@ export function HarnessSelector({
                       {choice.displayName}
                     </span>
                     <span className="text-muted-foreground block truncate text-xs">
-                      {choice.subtitle}
+                      {t(`subtitles.${choice.id}` as never)}
                     </span>
                   </span>
                 </span>
@@ -558,10 +575,12 @@ export function HarnessSelector({
             >
               <span className="flex items-center gap-1.5">
                 <SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden />
-                <span>Harness options</span>
+                <span>{t('optionsTitle' as never)}</span>
               </span>
               <span className="tabular-nums">
-                {activeOptionCount > 0 ? `${activeOptionCount} set` : 'Default'}
+                {activeOptionCount > 0
+                  ? t('optionsSetCount' as never, { count: activeOptionCount } as never)
+                  : t('defaultOption' as never)}
               </span>
             </button>
             {optionsOpen && (

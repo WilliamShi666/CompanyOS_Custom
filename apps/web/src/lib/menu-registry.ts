@@ -1381,6 +1381,16 @@ export const menuRegistry: MenuItemDef[] = [
       'density conversation verbosity compact minimal normal quiet activity thinking text detail steps working burst',
   },
   {
+    id: 'switch-language',
+    label: 'Switch language',
+    icon: Globe,
+    group: 'view',
+    showIn: ['commandPalette'],
+    kind: 'action',
+    actionId: 'openLanguage',
+    keywords: 'language 切换语言 locale switch english chinese mandarin 中文 语言',
+  },
+  {
     id: 'logout',
     label: 'Log Out',
     icon: LogOut,

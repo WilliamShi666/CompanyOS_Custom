@@ -1929,7 +1929,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "ラベル",
-      "members": "メンバー"
+      "members": "メンバー",
+      "harness": "Harness"
     },
     "loadingMore": "読み込み中…",
     "loadMoreSessions": "セッションをさらに読み込む",
@@ -3684,7 +3685,8 @@
         "openNewTab": "新しいタブで開く",
         "model": "モデル",
         "runsAs": "実行エージェント",
-        "inline": "このセッション内で実行されたため、開ける専用のセッションはありません。"
+        "inline": "このセッション内で実行されたため、開ける専用のセッションはありません。",
+        "harness": "Harness"
       },
       "notStarted": "開始されませんでした",
       "notStartedSentence": "Kortix はこの同僚を開始できませんでした。何も実行されていません。",
@@ -21847,7 +21849,20 @@
       "triggerDueNow": "実行待ち",
       "textdc20b3d5d2cd": "ライブラリ",
       "text2b938243440a": "ワークスペース · DPA",
-      "connectorEventsTab": "イベント"
+      "connectorEventsTab": "イベント",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22128,7 +22143,10 @@
     "themesHeading": "テーマ",
     "wallpapersHeading": "壁紙",
     "appearanceSettings": "外観の設定",
-    "searchWallpapers": "壁紙を検索…"
+    "searchWallpapers": "壁紙を検索…",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "閉じる",
@@ -23273,7 +23291,11 @@
     "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
     "browserAccountsIdentityWarning": "{site} から再度サインインを求められる場合があります。国、オペレーティングシステム、ネットワークを変えると、このアカウントのアドレスやマシンが変わります。",
     "browserAccountsSave": "保存",
-    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。"
+    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "ワークスペースポリシーにより無効"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23307,6 +23329,10 @@
       "email": "メールアドレスを表示",
       "kortix": "あなたの Kortix ワークスペースであなたの代わりに操作: セッション、ファイル、ロールが許可するすべて",
       "machinesRead": "セッションのサンドボックスを表示"
+    },
+    "errors": {
+      "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
+      "networkError": "ネットワークエラーが発生しました。もう一度お試しください。"
     }
   },
   "reminders": {
@@ -27624,7 +27650,8 @@
       },
       "runFallback": "ワークフロー",
       "openRun": "実行を開く",
-      "runNoAgents": "エージェントはまだありません"
+      "runNoAgents": "エージェントはまだありません",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "エージェント",
@@ -29728,5 +29755,485 @@
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
     "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。"
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "絵文字 アバター ワークスペース アイコン 画像"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "停止 無効化 スケジュール ループ webhook 自動化"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api 識別子 コピー"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "退出 離脱 自分を削除"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp 認証アプリ 二要素認証"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "ログイン 有効期限 サインアウト セッション時間"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "非アクティブ サインアウト セッション タイムアウト"
+    },
+    "security-oversight": {
+      "label": "管理者は非公開セッション、チャネル、フォルダーを開けます",
+      "keywords": "監査 管理者 閲覧 セッション チャネル ファイル フォルダ ドライブ ログイン chatgpt claude プライバシー"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "デバイス ログイン済み セッション 取り消し"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api キー ポリシー 有効期限 終了日 未使用キー"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "gdpr 欧州 データ所在地 リージョン 保存場所 コンプライアンス"
+    },
+    "general-dpa": {
+      "label": "データ処理補遺 (DPA)",
+      "keywords": "dpa gdpr 契約 署名 documenso 法務 コンプライアンス"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "利用規約 プライバシーポリシー 復委託先 法的情報 セキュリティ soc 2"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "ホワイトラベル アプリ名 名前変更"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "ロゴ アイコン ファビコン ホワイトラベル"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth クライアント id シークレット リダイレクト 連携 アプリ"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "api キー トークン pat 個人アクセス 作成"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "思考 推論 強度 自動 高 低"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "プロバイダー openai anthropic google openrouter api キー 接続 llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "モデル一覧 有効 無効 デフォルトモデル"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "カスタム ゲートウェイ プロバイダー エンドポイント ベース url openai 互換 セルフホスト"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "ゲートウェイ キー どこでもモデル利用 llm ゲートウェイ アクセス"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "ゲートウェイ api キー トークン"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "フォールバック ルート フェイルオーバー モデルルーティング 順序"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "コスト 支出 金額 価格 概要 最多支出 上位セッション"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "支出制限 上限 月間予算"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "失敗 モデルエラー レート制限"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "リクエスト 呼び出し ログ 履歴 llm ログ"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex サブスクリプション 使用量 制限 週間枠 コードレビュー"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic サブスクリプション 使用量 制限 週間枠 opus sonnet 追加"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "接続済み アプリ 連携 インストール済み"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram メール 電話 sms 通話 チャネル"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "ポリシー 承認 権限 許可 ブロック ルール"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron スケジュール 定期 タイマー"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "イベント トリガー 連携 イベント"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http エンドポイント 受信"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu メモリ プロセッサ ストレージ マシンサイズ テンプレート"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "スナップショット イメージ ビルドログ"
+    },
+    "git-client": {
+      "label": "独自の Git クライアントを使用",
+      "keywords": "クローン git リモート push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "ローカルで作業する",
+      "keywords": "ローカル クローン cli チェックアウト"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github アプリ インストール アカウント接続"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "エクスポート コミット 一時停止 再開 設定 ボリューム"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "履歴 バージョン 復元 元に戻す 取り消し 設定変更"
+    },
+    "versions-held": {
+      "label": "担当者の確認待ち",
+      "keywords": "保留 変更 承認 エージェント レビュー"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "招待 メンバー追加 チームメイト メール 参加"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml シングルサインオン okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt ドメイン確認"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim ディレクトリ プロビジョニング 同期 ユーザー グループ"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit プロビジョニング グループ sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem エクスポート ストリーム イベント webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "チャージ クレジット購入 残高"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "請求書 支払い方法 カード 領収書"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "取引 クレジット 履歴 台帳"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "セッションあたりコスト 支出エクスプローラー"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "ワークスペース共有キーを使用",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "自分の API キーを使用",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "保存済みの個人キーを再利用するか、新しいキーを入力して置き換えます。",
+      "byoFreshHint": "あなたの呼び出しにのみ使用され、他のワークスペースメンバーには影響しません。",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "保存済みキーを保持する場合は空欄のままにします"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "DingTalk オープンプラットフォームの自社アプリ認証情報です。アクセストークンは自動更新されます。",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "WeCom 管理コンソールの企業アプリ認証情報です。アクセストークンは自動更新されます。",
+      "wecomAllowlistTitle": "信頼済み IP 許可リストが必要です",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Bailian、ModelScope、DingTalk、または Cursor の JSON を貼り付けてください。シークレットは暗号化されて保存されます。",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "コンソールを開いてインスタンス URL をコピー",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "ワークスペースポリシーにより無効",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "エージェントに外部ツールやデータへのアクセスを付与します。",
+      "scopeChannels": "チームが使うアプリからエージェントと会話し、パソコン上で作業させましょう。"
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "このワークスペースで使用できるプロバイダーとモデルを選択します。"
+  },
+  "harnessSelector": {
+    "lockedTooltip": "ハーネスを切り替えるには新しいセッションを開始してください",
+    "startNewWith": "次で新しいセッションを開始",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "ツールを備えたフルスタッククラウドエージェント",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic エージェント型コーディング CLI",
+      "codex": "OpenAI 推論およびサンドボックス CLI",
+      "deepseek-harness": "DeepSeek チャット＆推論ループ",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "モバイル用サイドバーを表示します。",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "ドラッグしてサイズ変更 — ダブルクリックでリセット",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "プリセットカラーに戻る",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "図のレンダリングに失敗しました",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "サポートされていない図の種類です（Mermaid 11.x では利用不可）",
+    "mermaidRenderFailed": "Mermaid 図のレンダリングに失敗しました",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "決済システムの読み込みに時間がかかっています。ページを再読み込みしてください。",
+      "missingSession": "チェックアウトセッションが指定されていません。最初からやり直してください。",
+      "loadFailed": "チェックアウトの読み込みに失敗しました。もう一度お試しください。"
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "この共有リンクは利用できなくなりました",
+      "unavailable": "Share link unavailable"
+    }
   }
 }

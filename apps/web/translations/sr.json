@@ -1929,7 +1929,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "Oznake",
-      "members": "Чланови"
+      "members": "Чланови",
+      "harness": "Harness"
     },
     "loadingMore": "Учитавање…",
     "loadMoreSessions": "Учитајте још сесија",
@@ -3684,7 +3685,8 @@
         "openNewTab": "Otvori u novoj kartici",
         "model": "Model",
         "runsAs": "Radi kao",
-        "inline": "Radio je u ovoj sesiji, pa nema svoju sesiju za otvaranje."
+        "inline": "Radio je u ovoj sesiji, pa nema svoju sesiju za otvaranje.",
+        "harness": "Harness"
       },
       "notStarted": "Nije pokrenut",
       "notStartedSentence": "Kortix nije mogao da pokrene ovog kolegu. Ništa nije pokrenuto.",
@@ -21847,7 +21849,20 @@
       "triggerDueNow": "Na redu sada",
       "textdc20b3d5d2cd": "Библиотека",
       "text2b938243440a": "Радни простор · DPA",
-      "connectorEventsTab": "Događaji"
+      "connectorEventsTab": "Događaji",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22128,7 +22143,10 @@
     "themesHeading": "Теме",
     "wallpapersHeading": "Позадине",
     "appearanceSettings": "Подешавања изгледа",
-    "searchWallpapers": "Претражи позадине..."
+    "searchWallpapers": "Претражи позадине...",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "Затвори",
@@ -23273,7 +23291,11 @@
     "browserAccountsSettingsDescription": "Izmene važe kada se pregledač ovog naloga sledeći put otvori.",
     "browserAccountsIdentityWarning": "{site} može ponovo da traži prijavu: nova zemlja, operativni sistem ili mreža daju ovom nalogu drugu adresu ili drugi računar.",
     "browserAccountsSave": "Sačuvaj",
-    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori."
+    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori.",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "Онемогућено политиком радног простора"
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -23307,6 +23329,10 @@
       "email": "Преглед твоје адресе е-поште",
       "kortix": "Делује у твоје име у твојим Kortix радним просторима: сесије, фајлови и све што твоја улога дозвољава",
       "machinesRead": "Преглед sandbox окружења твојих сесија"
+    },
+    "errors": {
+      "sessionExpired": "Сесија је истекла. Пријавите се поново.",
+      "networkError": "Мрежна грешка. Покушајте поново."
     }
   },
   "reminders": {
@@ -27624,7 +27650,8 @@
       },
       "runFallback": "Ток рада",
       "openRun": "Отвори покретање",
-      "runNoAgents": "Још нема агената"
+      "runNoAgents": "Још нема агената",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "Агент",
@@ -29728,5 +29755,485 @@
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
     "onboardingFailed": "Нисмо могли да отворимо твој први разговор. Покрени га из бочне траке."
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "emoji avatar radni prostor ikona slika"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "zaustavi onemoguci rasporedi petlje webhook automatizacije"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api identifikator kopiraj"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "napusti izadji ukloni me"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp autentifikator dvofaktorska"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "prijava istek odjava trajanje sesije"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "neaktivan odjava sesija istek vremena"
+    },
+    "security-oversight": {
+      "label": "Администратори могу да отворе приватне сесије, канале и фасцикле",
+      "keywords": "nadzor admin pregled sesije kanali fajlovi fascikle disk prijave chatgpt claude privatnost revizija"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "uredjaji prijavljeni prijave opozovi"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api kljuc pravila istek krajnji datum neiskorisceni kljucevi"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "gdpr evropa rezidentnost podataka region lokacija uskladjenost"
+    },
+    "general-dpa": {
+      "label": "Анекс о обради података (DPA)",
+      "keywords": "dpa gdpr ugovor potpis documenso pravno uskladjenost"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "uslovi koriscenja politika privatnosti podizvodjaci pravno bezbednost soc 2"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "white label naziv aplikacije preimenuj"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "logo ikona favikona white label"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth klijent id tajna preusmeravanje integracija aplikacija"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "napravi api kljuc token pat licni pristup"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "razmisljanje zakljucivanje napor automatski visok nizak"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "provajder openai anthropic google openrouter api kljuc povezi llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "lista modela omoguci onemoguci podrazumevani model"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "prilagodjeno gateway provajder krajnja tacka bazni url openai kompatibilno"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "gateway kljucevi koristi modele svuda pristup llm gateway"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "gateway api kljuc token"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "rezervna ruta prebacivanje rutiranje modela redosled"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "trosak potrosnja novac cena pregled najvisa potrosnja vrh sesije"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "ogranicenje potrosnje limit mesecni budzet"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "greske padovi modela ogranicenje brzine"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "zahtevi pozivi evidencija istorija llm zapisi"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex pretplata upotreba limiti nedeljna kvota pregled koda"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic pretplata upotreba limiti nedeljna kvota opus sonnet dodatno"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "povezane aplikacije integracije instalirane"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram e-posta telefon sms poziv kanal"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "politike odobrenje dozvole dozvoli blokiraj pravila"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron raspored ponavljajuci tajmer"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "dogadjaj okidac integracija dogadjaj"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http krajnja tacka dolazni"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu memorija procesor skladiste velicina masine sablon"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "snimak slika evidencija gradnje"
+    },
+    "git-client": {
+      "label": "Користите сопствени Git клијент",
+      "keywords": "kloniraj git udaljeni push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "Радите на овоме локално",
+      "keywords": "lokalno kloniraj cli checkout"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github aplikacija instalacija povezi nalog"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "izvezi commit pauziraj nastavi konfiguracija volumen"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "istorija verzije vrati ponisti promena konfiguracije"
+    },
+    "versions-held": {
+      "label": "Чека се особа",
+      "keywords": "zadrzano promena odobri agent pregled"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "pozovi dodaj clana kolega e-posta pridruzi se"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml jedinstvena prijava okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt potvrdi domen"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim direktorijum obezbedjivanje sinhronizuj korisnike grupe"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit obezbedjivanje grupe sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem izvoz tok dogadjaji webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "dopuna kupi kredite stanje"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "fakture nacin placanja kartica racuni"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "transakcije krediti istorija knjiga"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "trosak po sesiji istrazivac potrosnje"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "Користи дељени кључ радног простора",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "Користи сопствени API кључ",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "Поново користи постојећи лични кључ или унесите нови да га замените.",
+      "byoFreshHint": "Користи се само за ваше позиве. Не утиче на друге чланове радног простора.",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "Оставите празно да сачувате постојећи кључ"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "Акредитиви сопствене апликације са DingTalk Open Platform. Приступни токени се аутоматски освежавају.",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "Акредитиви пословне апликације из WeCom Admin-а. Приступни токени се аутоматски освежавају.",
+      "wecomAllowlistTitle": "Потребна је листа дозвољених поузданих IP адреса",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Налепите Bailian, ModelScope, DingTalk или Cursor JSON. Тајне се чувају шифровано.",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "Отворите конзолу да копирате URL инстанце",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "Онемогућено политиком радног простора",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "Дајте агентима приступ спољним алатима и подацима.",
+      "scopeChannels": "Разговарајте са агентима из апликација које ваш тим користи и пустите их да раде на вашем рачунару."
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "Изаберите провајдере и моделе које овај радни простор може да користи."
+  },
+  "harnessSelector": {
+    "lockedTooltip": "Покрените нову сесију да промените окружење",
+    "startNewWith": "Покрени нову сесију са",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "Потпуни облачни агент са алатима",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic агентски CLI за програмирање",
+      "codex": "OpenAI CLI за закључивање и sandbox",
+      "deepseek-harness": "DeepSeek петља за ћаскање и закључивање",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "Приказује мобилну бочну траку.",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "Превуците за промену величине — двоклик за враћање",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "Назад на унапред подешене боје",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "Неуспешно приказивање дијаграма",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "Неподржан тип дијаграма (није доступно у Mermaid 11.x)",
+    "mermaidRenderFailed": "Неуспешно приказивање Mermaid дијаграма",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "Систем плаћања се предуго учитава. Освежите страницу.",
+      "missingSession": "Није наведена сесија плаћања. Покрените поступак плаћања поново.",
+      "loadFailed": "Неуспешно учитавање плаћања. Покушајте поново."
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "Ово дељење више није доступно",
+      "unavailable": "Share link unavailable"
+    }
   }
 }

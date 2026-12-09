@@ -4,7 +4,7 @@ import { Button } from './button';
 import { useProximityHover } from '../hooks/use-proximity-hover';
 import { fontWeights } from '../lib/font-weight';
 import { useIcon, type IconComponent } from '../lib/icon-context';
-import { useUiLink } from '../providers/ui-provider';
+import { useUiLink, useUiStrings } from '../providers/ui-provider';
 import { spring } from '../lib/springs';
 import { cn } from '../lib/utils';
 import { AnimatePresence, m } from 'motion/react';
@@ -276,6 +276,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
     const group = useContext(CardGroupContext);
     const XIcon = useIcon('x');
     const Link = useUiLink();
+    const strings = useUiStrings();
 
     const orientation = group?.orientation ?? 'card';
     const columns = group?.columns ?? 1;
@@ -460,7 +461,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
               variant="ghost"
               size="icon-sm"
               onClick={onDismiss}
-              aria-label="Dismiss"
+              aria-label={strings.dismiss}
               className="text-muted-foreground hover:text-foreground absolute top-2 right-2 z-30"
             >
               {/* Explicit size class so Button's

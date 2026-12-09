@@ -152,14 +152,41 @@ export const PANE_META: Partial<Record<AccountSection, { title: string; descript
 const ACCOUNT_SECTION_TRANSLATION_KEYS = {
   ...ACCOUNT_HUB_TRANSLATION_KEYS,
   ...REMAINING_UI_TRANSLATION_KEYS,
+  'API keys': 'text98aae8972102',
 };
 
+function safeAccountTranslator(tI18nComplete: UiTranslator): UiTranslator {
+  if (typeof tI18nComplete.has !== 'function') return tI18nComplete;
+  return Object.assign(
+    ((key: string, values?: Record<string, unknown>) =>
+      tI18nComplete.has(key as never) ? tI18nComplete(key as never, values as never) : key) as UiTranslator,
+    tI18nComplete,
+    {
+      raw: ((key: string) => {
+        if (!tI18nComplete.has(key as never)) {
+          const entry = Object.entries(ACCOUNT_SECTION_TRANSLATION_KEYS).find(([, k]) => k === key);
+          return entry ? entry[0] : key;
+        }
+        return tI18nComplete.raw(key as never);
+      }) as UiTranslator['raw'],
+    },
+  );
+}
+
 export function localizedAccountNavGroups(tI18nComplete: UiTranslator) {
-  return localizeUiCatalog(NAV_GROUPS, tI18nComplete, ACCOUNT_SECTION_TRANSLATION_KEYS);
+  return localizeUiCatalog(
+    NAV_GROUPS,
+    safeAccountTranslator(tI18nComplete),
+    ACCOUNT_SECTION_TRANSLATION_KEYS,
+  );
 }
 
 export function localizedAccountPaneMeta(tI18nComplete: UiTranslator) {
-  return localizeUiCatalog(PANE_META, tI18nComplete, ACCOUNT_SECTION_TRANSLATION_KEYS);
+  return localizeUiCatalog(
+    PANE_META,
+    safeAccountTranslator(tI18nComplete),
+    ACCOUNT_SECTION_TRANSLATION_KEYS,
+  );
 }
 
 /**

@@ -34,9 +34,12 @@ export function useSettingsSearchLanding(
     const text = pending.text.trim().toLowerCase();
 
     const land = (): boolean => {
-      const target = findText(root, text);
-      if (!target) return false;
-      const row = rowOf(target, root);
+      const match = findSettingsSearchTarget(root, { id: pending.id, text: pending.text });
+      if (!match) return false;
+      const row =
+        match.matchedById && !match.element.matches('button, a, input')
+          ? match.element
+          : rowOf(match.element, root);
       const reduce = prefersReducedMotion();
       // Instant: a long smooth scroll is motion the person did not ask for.
       row.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -100,14 +103,45 @@ export function useSettingsAnchorLanding(section: string | undefined, rootRef: R
   }, [section, rootRef]);
 }
 
+function isVisibleSearchTarget(element: HTMLElement, requireLayout: boolean): boolean {
+  if (element.closest('[hidden], [aria-hidden="true"], option')) return false;
+  return !requireLayout || element.getClientRects().length > 0;
+}
+
+/**
+ * Resolves a settings search target inside `root`: prefers a locale-independent
+ * `data-settings-search-id` attribute when `pending.id` is set, and falls back
+ * to exact visible text lookup.
+ */
+export function findSettingsSearchTarget(
+  root: HTMLElement,
+  pending: { id?: string; text?: string },
+  options?: { requireLayout?: boolean },
+): { element: HTMLElement; matchedById: boolean } | null {
+  const requireLayout = options?.requireLayout ?? true;
+  if (pending.id) {
+    const candidates = root.querySelectorAll<HTMLElement>('[data-settings-search-id]');
+    for (const candidate of candidates) {
+      if (candidate.getAttribute('data-settings-search-id') !== pending.id) continue;
+      if (isVisibleSearchTarget(candidate, requireLayout)) {
+        return { element: candidate, matchedById: true };
+      }
+    }
+  }
+  const text = pending.text?.trim().toLowerCase() ?? '';
+  if (!text) return null;
+  const byText = findText(root, text, requireLayout);
+  return byText ? { element: byText, matchedById: false } : null;
+}
+
 /** The first visible element whose own text is exactly `text` (case-insensitive). */
-function findText(root: HTMLElement, text: string): HTMLElement | null {
+function findText(root: HTMLElement, text: string, requireLayout = true): HTMLElement | null {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeValue?.trim().toLowerCase() !== text) continue;
     const element = node.parentElement;
     // Skip text inside a closed disclosure, a hidden tab or an input's options.
-    if (element && element.getClientRects().length > 0 && !element.closest('[hidden], [aria-hidden="true"], option')) {
+    if (element && isVisibleSearchTarget(element, requireLayout)) {
       return element;
     }
   }

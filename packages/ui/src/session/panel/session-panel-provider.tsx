@@ -123,6 +123,7 @@ export function SessionPanelProvider({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tDesktop = useTranslations('sessionDesktop');
   const tReminders = useTranslations('reminders');
+  const tStrip = useTranslations('multiAgent.strip');
   const { steps, calls, outputs, context, sources, apps, files, isRunning, outcome } = usePanelDerivations({
     sessionId, projectId, projectSessionId, isSessionBusy,
   });
@@ -585,7 +586,7 @@ export function SessionPanelProvider({
     (tab: MultiAgentPanelTab = 'agents') => {
       openDetail({
         key: 'multi-agent',
-        title: 'Team',
+        title: tStrip('team'),
         hideHeader: true,
         padded: false,
         body: (
@@ -600,7 +601,7 @@ export function SessionPanelProvider({
         ),
       });
     },
-    [openDetail, projectId, projectSessionId, sessionId, isSessionBusy, closeDetail],
+    [openDetail, projectId, projectSessionId, sessionId, isSessionBusy, closeDetail, tStrip],
   );
 
   // A session with more reminders than the header popover holds opens them here.

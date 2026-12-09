@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   AGENT_LIVENESS_STATES,
   MULTI_AGENT_PROJECTION_SCHEMA_VERSION,
@@ -24,10 +26,17 @@ import {
 } from './liveness-badge';
 import { executionKindLabel, MultiAgentDetailPanel } from './multi-agent-detail-panel';
 
+const extraEn = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../apps/web/translations/en.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
+
 function wrap(node: ReactNode) {
   return createElement(
     IntlTestProvider,
-    { locale: 'en', onError: () => {}, children: null },
+    { locale: 'en', messages: extraEn as never, onError: () => {}, children: null },
     createElement(
       QueryClientProvider,
       { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
@@ -109,7 +118,7 @@ describe('7-state liveness mappings and badge', () => {
 
     for (const state of AGENT_LIVENESS_STATES) {
       const html = renderToStaticMarkup(
-        createElement(LivenessBadge, { state, durationMs: 45_000 }),
+        wrap(createElement(LivenessBadge, { state, durationMs: 45_000 })),
       );
       expect(html).toContain(`data-liveness="${state}"`);
       expect(html).toContain('tabular-nums');

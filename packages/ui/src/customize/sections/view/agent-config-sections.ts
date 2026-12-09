@@ -19,6 +19,8 @@ import {
   WrenchIcon,
 } from '@phosphor-icons/react';
 
+import { useMemo } from 'react';
+import { useTranslations } from '../../../i18n';
 import { useLocalizedUiCatalog } from '../../../i18n/ui-catalog/use-localized-ui-catalog';
 
 /**
@@ -65,10 +67,27 @@ export const AGENT_CONFIG_SECTIONS = [
 ] as const satisfies readonly { key: string; label: string; group: AgentConfigSectionGroup }[];
 
 export function useLocalizedAgentConfigCatalog() {
-  return useLocalizedUiCatalog({
+  const base = useLocalizedUiCatalog({
     groups: AGENT_CONFIG_SECTION_GROUPS,
     sections: AGENT_CONFIG_SECTIONS,
   });
+  const t = useTranslations('agentConfig' as never) as unknown as {
+    (key: string): string;
+    has?: (key: string) => boolean;
+  };
+  return useMemo(() => {
+    const read = (key: string, fallback: string) =>
+      typeof t.has === 'function' && t.has(key) ? t(key) : fallback;
+    return {
+      groups: AGENT_CONFIG_SECTION_GROUPS.map((group, idx) =>
+        read(`groups.${group}`, base.groups[idx] ?? group),
+      ) as unknown as typeof base.groups,
+      sections: AGENT_CONFIG_SECTIONS.map((section, idx) => ({
+        ...section,
+        label: read(`sections.${section.key}`, base.sections[idx]?.label ?? section.label),
+      })) as unknown as typeof base.sections,
+    };
+  }, [base, t]);
 }
 
 export type AgentConfigSectionKey = (typeof AGENT_CONFIG_SECTIONS)[number]['key'];

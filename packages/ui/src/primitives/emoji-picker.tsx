@@ -4,6 +4,7 @@ import { EmojiPicker as Frimousse } from 'frimousse';
 
 import Hint from './hint';
 import Loading from './loading';
+import { useUiStrings } from '../providers/ui-provider';
 import { cn } from '../lib/utils';
 
 export interface EmojiSelection {
@@ -46,6 +47,7 @@ export function EmojiPicker({
    */
   emojibaseUrl?: string;
 }) {
+  const strings = useUiStrings();
   return (
     <Frimousse.Root
       onEmojiSelect={onEmojiSelect}
@@ -77,8 +79,8 @@ export function EmojiPicker({
     >
       <div className="border-border flex h-11 shrink-0 items-center border-b px-4">
         <Frimousse.Search
-          aria-label="Search emoji"
-          placeholder="Search emoji…"
+          aria-label={strings.emojiSearchLabel}
+          placeholder={strings.emojiSearchPlaceholder}
           className={cn(
             'text-foreground placeholder:text-muted-foreground h-full w-full bg-transparent text-sm outline-none',
             '[&::-webkit-search-cancel-button]:appearance-none',
@@ -92,11 +94,11 @@ export function EmojiPicker({
         </Frimousse.Loading>
 
         <Frimousse.Empty className="text-muted-foreground absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-balance">
-          {({ search }) => <>No emoji for &ldquo;{search}&rdquo;</>}
+          {({ search }) => <>{strings.emojiEmpty.replace('{query}', search)}</>}
         </Frimousse.Empty>
 
         <Frimousse.List
-          aria-label="Emoji"
+          aria-label={strings.emojiListLabel}
           className="pb-1.5 select-none"
           components={{
             // In each of these, `className` comes AFTER `{...props}` and merges
@@ -138,11 +140,11 @@ export function EmojiPicker({
                 <span className="text-muted-foreground truncate text-xs">{emoji.label}</span>
               </span>
             ) : (
-              <span className="text-muted-foreground text-xs">Pick an emoji</span>
+              <span className="text-muted-foreground text-xs">{strings.emojiPickPrompt}</span>
             )
           }
         </Frimousse.ActiveEmoji>
-        <Hint label="Change skin tone" side="top">
+        <Hint label={strings.emojiSkinTone} side="top">
           <Frimousse.SkinToneSelector className="hover:bg-muted ml-auto flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-base transition-[background-color,scale] duration-fast active:scale-[0.96]" />
         </Hint>
       </div>
