@@ -30,6 +30,7 @@ const { autoUpdater } = require('electron-updater');
 // Electron runtime (see update-channel.test.js).
 const { resolveChannel, isUpdaterSupported } = require('./update-channel');
 const { showMessage } = require('./message-box');
+const { t } = require('./i18n');
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
@@ -72,13 +73,14 @@ async function promptRestart(info) {
   const version = (info && info.version) || '';
   const opts = {
     type: 'info',
-    buttons: ['Restart now', 'Later'],
+    buttons: [t('updater.restartNow'), t('updater.later')],
     defaultId: 0,
     cancelId: 1,
-    title: 'Update ready',
-    message: version ? `Kortix ${version} is ready to install.` : 'A Kortix update is ready to install.',
-    detail:
-      'Restart Kortix to finish updating. It only takes a moment — your work lives on the web, so nothing is lost.',
+    title: t('updater.readyTitle'),
+    message: version
+      ? t('updater.readyMessageVersion', { version })
+      : t('updater.readyMessageGeneric'),
+    detail: t('updater.readyDetail'),
   };
   const { response } = await showMessage(opts, getMainWindow());
   if (response === 0) {
@@ -89,12 +91,12 @@ async function promptRestart(info) {
 
 function registerHandlers() {
   autoUpdater.on('checking-for-update', () => {
-    setSplashStatus('Checking for updates…');
+    setSplashStatus(t('updater.checking'));
   });
 
   autoUpdater.on('update-available', (info) => {
     console.log('[kortix-updater] update available:', info && info.version);
-    setSplashStatus('Downloading update…');
+    setSplashStatus(t('updater.downloading'));
   });
 
   autoUpdater.on('update-not-available', () => {
@@ -103,9 +105,9 @@ function registerHandlers() {
       interactive = false;
       const opts = {
         type: 'info',
-        buttons: ['OK'],
-        title: 'You’re up to date',
-        message: `Kortix ${app.getVersion()} is the latest version.`,
+        buttons: [t('updater.ok')],
+        title: t('updater.upToDateTitle'),
+        message: t('updater.upToDateMessage', { version: app.getVersion() }),
       };
       showMessage(opts, getMainWindow());
     }
@@ -113,7 +115,7 @@ function registerHandlers() {
 
   autoUpdater.on('download-progress', (p) => {
     const pct = p && typeof p.percent === 'number' ? Math.round(p.percent) : null;
-    setSplashStatus(pct == null ? 'Downloading update…' : `Downloading update… ${pct}%`);
+    setSplashStatus(pct == null ? t('updater.downloading') : t('updater.downloadingPct', { pct }));
   });
 
   autoUpdater.on('update-downloaded', (info) => {
@@ -131,10 +133,10 @@ function registerHandlers() {
       interactive = false;
       const opts = {
         type: 'error',
-        buttons: ['OK'],
-        title: 'Update check failed',
-        message: 'Couldn’t check for updates.',
-        detail: (err && err.message) || 'Please try again later.',
+        buttons: [t('updater.ok')],
+        title: t('updater.failedTitle'),
+        message: t('updater.failedMessage'),
+        detail: (err && err.message) || t('updater.failedDetailFallback'),
       };
       showMessage(opts, getMainWindow());
     }
@@ -181,11 +183,11 @@ function checkForUpdatesInteractive() {
   if (!supported()) {
     const opts = {
       type: 'info',
-      buttons: ['OK'],
-      title: 'Updates',
+      buttons: [t('updater.ok')],
+      title: t('updater.updatesTitle'),
       message: app.isPackaged
-        ? 'This build doesn’t use the automatic update channel.'
-        : 'Automatic updates are only available in the installed app.',
+        ? t('updater.unsupportedChannel')
+        : t('updater.unsupportedUnpackaged'),
     };
     dialog.showMessageBox(opts);
     return;

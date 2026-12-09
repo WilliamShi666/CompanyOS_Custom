@@ -1,3 +1,5 @@
+import { resolveUserLocale } from "../../shared/locale";
+
 /**
  * The name an account gets when nobody has chosen one yet (KRTX-638).
  *
@@ -5,8 +7,8 @@
  * which then sat in the sidebar, the account picker, the hub and the admin
  * console for every user who never renamed it. In order of preference:
  *
- *   1. the person's first name       → "Ada's workspace"
- *   2. no profile name              → "My workspace"
+ *   1. the person's first name       → "Ada's workspace" / "Ada的工作区"
+ *   2. no profile name              → "My workspace" / "我的工作区"
  *
  * The DOMAIN is never used: most people sign up with a consumer address, and
  * an account called "Gmail" is wrong for all of them.
@@ -15,11 +17,18 @@
  */
 export function suggestAccountName({
   fullName,
+  locale,
 }: {
   email?: string | null;
   fullName?: string | null;
+  locale?: string | null;
 }): string {
   const firstName = fullName?.trim().split(/\s+/)[0];
+  const resolvedLocale = resolveUserLocale({ explicitLocale: locale });
+  if (resolvedLocale === "zh") {
+    if (firstName) return `${capitalize(firstName)}的工作区`;
+    return "我的工作区";
+  }
   if (firstName) return `${capitalize(firstName)}'s workspace`;
 
   return "My workspace";

@@ -4,6 +4,7 @@ import { Hub } from './hub';
 import { getStored, setStored } from './state';
 import { DEFAULT_API_URL, type PageMessage, type Status } from './types';
 import { MAX_QUOTE_CHARS, type PanelContext } from '../pages/panel-bridge';
+import { t } from '../lib/i18n';
 
 const hub = new Hub((f) => control.send(f));
 const control: Control = new Control({
@@ -62,8 +63,8 @@ const ASK_SELECTION = 'kortix-ask-selection';
 const ASK_PAGE = 'kortix-ask-page';
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: ASK_SELECTION, title: 'Ask Kortix about this selection', contexts: ['selection'] });
-    chrome.contextMenus.create({ id: ASK_PAGE, title: 'Ask Kortix about this page', contexts: ['page'] });
+    chrome.contextMenus.create({ id: ASK_SELECTION, title: t('ctxMenuAskSelection'), contexts: ['selection'] });
+    chrome.contextMenus.create({ id: ASK_PAGE, title: t('ctxMenuAskPage'), contexts: ['page'] });
   });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -92,12 +93,12 @@ chrome.windows.onRemoved.addListener((id) => hub.onWindowRemoved(id));
 
 async function api(path: string, init: RequestInit = {}) {
   const [{ apiUrl }, token] = [await getStored(), await getToken()];
-  if (!token) throw new Error('Sign in to Kortix first.');
+  if (!token) throw new Error(t('errSignInFirst'));
   const r = await send(`${apiUrl ?? DEFAULT_API_URL}/v1${path}`, {
     ...init,
     headers: { ...init.headers, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   });
-  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Request failed (${r.status})`);
+  if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? t('errRequestFailed', [String(r.status)]));
   return r.status === 204 ? undefined : r.json();
 }
 
@@ -120,7 +121,7 @@ async function connectFlow(callbackUrl: string) {
   await finishSignIn(callbackUrl);
   control.stop();
   await control.connect();
-  if (!(await control.ready())) throw new Error('Signed in, but Kortix did not answer. Try again.');
+  if (!(await control.ready())) throw new Error(t('errKortixNoAnswer'));
   return status();
 }
 
@@ -138,7 +139,7 @@ chrome.runtime.onMessage.addListener((m: PageMessage, sender, reply) => {
       case 'panel-session': {
         // The side panel's web app has no cookie yet: mint it a session for this account. The hash is a credential; never log it.
         const r = (await api('/chrome/panel-session', { method: 'POST' })) as { tokenHash?: unknown };
-        if (typeof r?.tokenHash !== 'string' || !r.tokenHash) throw new Error('Kortix did not return a session.');
+        if (typeof r?.tokenHash !== 'string' || !r.tokenHash) throw new Error(t('errNoSessionReturned'));
         return { tokenHash: r.tokenHash };
       }
       case 'disconnect': {
@@ -207,12 +208,12 @@ chrome.runtime.onMessageExternal.addListener((m: { type?: string; apiUrl?: strin
         const u = new URL(m.apiUrl);
         if (u.hostname === 'localhost') api = normalizeApiUrl(m.apiUrl);
       }
-      if (!api) return { ok: false, error: 'This site cannot connect a browser.' };
+      if (!api) return { ok: false, error: t('errSiteCannotConnect') };
       // Sign-in continues in a new tab; the page sees the browser come online in its list.
       await startSignIn(api);
       return { ok: true, chromeId: s.chromeId ?? null };
     }
-    return { ok: false, error: 'Unknown message.' };
+    return { ok: false, error: t('errUnknownMessage') };
   };
   run().then(reply, (e: Error) => reply({ ok: false, error: e.message }));
   return true;

@@ -53,6 +53,28 @@ const { setupQuickEntry } = require('./quick-entry');
 const { installMediaPermissionPolicy } = require('./media-permission');
 const { attachContextMenu } = require('./context-menu');
 const { SHORTCUTS, shortcutLabel } = require('./quick-entry-rules');
+const { getLocale, initLocale, pickMessages, setLocale, t } = require('./i18n');
+
+const BASIC_AUTH_HTML_KEYS = [
+  'basicAuth.title',
+  'basicAuth.headingPrefix',
+  'basicAuth.realmPrefix',
+  'basicAuth.realmFallback',
+  'basicAuth.username',
+  'basicAuth.password',
+  'basicAuth.remember',
+  'basicAuth.rememberUnavailable',
+  'basicAuth.cancel',
+  'basicAuth.submit',
+];
+
+function safeAppLocale() {
+  try {
+    return typeof app.getLocale === 'function' ? app.getLocale() : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // Name comes from the bundle (productName): "Kortix" for prod, "Kortix Dev" for
 // dev builds. Per-name data dir so dev + prod coexist without sharing a session,
@@ -335,7 +357,10 @@ function createSplash() {
     title: 'Kortix CompanyOS',
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
-  splashWindow.loadFile(path.join(__dirname, '..', 'assets', 'splash.html'));
+  const locale = getLocale();
+  splashWindow.loadFile(path.join(__dirname, '..', 'assets', 'splash.html'), {
+    query: { lang: locale, loading: t('splash.loading', undefined, locale) },
+  });
   splashWindow.on('closed', () => {
     splashWindow = null;
   });
@@ -411,7 +436,7 @@ function createMainWindow() {
   watchPanelToggleInFrames(mainWindow);
 
   // Right-click: the menu every browser and text field has (KRTX-2555).
-  attachContextMenu(mainWindow.webContents, { Menu, shell, clipboard, getWindow: () => mainWindow });
+  attachContextMenu(mainWindow.webContents, { Menu, shell, clipboard, getWindow: () => mainWindow, locale: getLocale });
 
   const syncRendererWindowState = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -492,11 +517,11 @@ function createMainWindow() {
   mainWindow.webContents.on('will-prevent-unload', (event) => {
     const response = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
-      buttons: ['Leave', 'Stay'],
+      buttons: [t('main.unload.leave'), t('main.unload.stay')],
       defaultId: 1,
       cancelId: 1,
-      message: 'Leave this page?',
-      detail: 'You have unsaved changes. Leaving will discard them.',
+      message: t('main.unload.message'),
+      detail: t('main.unload.detail'),
     });
     if (shouldAllowPreventedUnload(response)) event.preventDefault();
   });
@@ -582,7 +607,7 @@ function createMainWindow() {
     console.warn(`[kortix] ${validatedURL} did not load: ${errorDescription} (${errorCode}).`);
     dismissSplash();
     if (mainWindow && !mainWindow.isVisible()) mainWindow.show();
-    void changeInstance('unreachable', explainNetError(hostOf(validatedURL), errorDescription));
+    void changeInstance('unreachable', explainNetError(hostOf(validatedURL), errorDescription, getLocale()));
   });
 
   // A renderer that crashes, is killed, or runs out of memory leaves only the
@@ -595,11 +620,11 @@ function createMainWindow() {
     void dialog
       .showMessageBox(mainWindow, {
         type: 'warning',
-        buttons: ['Reload', 'Go Home'],
+        buttons: [t('main.rendererGone.reload'), t('main.rendererGone.goHome')],
         defaultId: 0,
         cancelId: 0,
-        message: 'Kortix stopped unexpectedly',
-        detail: 'Reload to return to this page, or go home to your latest workspace.',
+        message: t('main.rendererGone.message'),
+        detail: t('main.rendererGone.detail'),
       })
       .then(({ response }) => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -828,9 +853,9 @@ function forgetBasicCredentialForAppHost() {
   dialog.showMessageBox({
     type: 'info',
     message: had
-      ? `Forgot the saved environment password for ${host}.`
-      : `No environment password is saved for ${host}.`,
-    detail: had ? 'The next time this host asks, the sign-in dialog opens again.' : undefined,
+      ? t('main.basicAuth.forgot', { host })
+      : t('main.basicAuth.noneSaved', { host }),
+    detail: had ? t('main.basicAuth.forgotDetail') : undefined,
   });
 }
 
@@ -862,7 +887,7 @@ function promptForBasicCredential({ key, host, realm, user, error }) {
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
-      title: 'Sign in',
+      title: t('main.basicAuth.windowTitle'),
       backgroundColor: currentBackgroundColor(),
       webPreferences: {
         preload: path.join(__dirname, 'basic-auth-preload.js'),
@@ -901,12 +926,15 @@ function promptForBasicCredential({ key, host, realm, user, error }) {
     win.on('closed', () => finish(null));
 
     win.webContents.once('did-finish-load', () => {
+      const locale = getLocale();
       win.webContents.send('kortix:basic-auth:init', {
         host,
         realm: realm || '',
         user,
         error,
         canRemember: canRememberBasicCredential(),
+        locale,
+        strings: pickMessages(locale, BASIC_AUTH_HTML_KEYS),
       });
       win.show();
     });
@@ -931,6 +959,7 @@ async function answerBasicChallenge(authInfo, callback) {
     stored: loadBasicCredential(key),
     lastAnswer: lastBasicAnswers.get(key) || null,
     now: Date.now(),
+    locale: getLocale(),
   });
 
   if (decision.action === 'answer') {
@@ -962,7 +991,7 @@ async function answerBasicChallenge(authInfo, callback) {
     if (authInfo.isProxy) {
       void changeInstance(
         'unreachable',
-        `Proxy sign-in for ${host} was cancelled. Try again to reconnect.`,
+        t('main.basicAuth.proxyCancelled', { host }),
       );
     }
     return;
@@ -977,12 +1006,14 @@ async function answerBasicChallenge(authInfo, callback) {
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const shortcuts = isMac ? NAVIGATION_SHORTCUTS.darwin : NAVIGATION_SHORTCUTS.other;
+  const locale = getLocale();
 
   // Dev builds keep the nested preset switcher (mirrors the Tauri "Frontend
   // URL" submenu). Production builds show ONE "Change Kortix Instance…" item
   // that opens the native chooser; frontend-menu.js owns the split.
   const frontendMenu = buildFrontendMenu({
     channel: CHANNEL,
+    locale,
     onPreset: (url) => switchInstance({ kind: 'custom', url }),
     onChange: () => void changeInstance('change'),
     onReset: () => switchInstance({ kind: 'default' }),
@@ -993,6 +1024,7 @@ function buildMenu() {
   const template = buildAppMenuTemplate({
     platform: process.platform,
     appName: app.name,
+    locale,
     shortcuts,
     frontendMenu,
     quickEntry: {
@@ -1024,10 +1056,14 @@ function buildMenu() {
 function showAboutDialog() {
   const options = {
     type: 'info',
-    title: `About ${app.name}`,
+    title: t('main.about.title', { appName: app.name }),
     message: app.name,
-    detail: `Version ${app.getVersion()}\nElectron ${process.versions.electron} · Chromium ${process.versions.chrome}`,
-    buttons: ['OK'],
+    detail: t('main.about.detail', {
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+    }),
+    buttons: [t('main.about.ok')],
   };
   void showMessage(options, mainWindow);
 }
@@ -1085,8 +1121,10 @@ function chooseQuickEntryShortcut(accelerator) {
   if (!quickEntry.setShortcut(accelerator)) {
     void dialog.showMessageBox({
       type: 'warning',
-      message: `Could not use ${shortcutLabel(accelerator, process.platform)} for Quick Entry.`,
-      detail: 'Another app uses it. Choose another shortcut in File ▸ Quick Entry Shortcut.',
+      message: t('main.quickEntry.shortcutInUseMessage', {
+        shortcut: shortcutLabel(accelerator, process.platform),
+      }),
+      detail: t('main.quickEntry.shortcutInUseDetail'),
     });
   }
   buildMenu();
@@ -1151,26 +1189,39 @@ function registerIpc() {
       }
       case 'get_frontend_url':
         return instanceStore.appUrl();
+      case 'set_locale': {
+        const nextLocale = setLocale(args?.locale ?? null, {
+          dir: app.getPath('userData'),
+          systemLocale: safeAppLocale(),
+        });
+        buildMenu();
+        computerShell?.refreshTray?.();
+        quickEntry?.refreshLocale?.();
+        return nextLocale;
+      }
+      case 'get_locale':
+        return getLocale();
       case 'set_frontend_url': {
+        const locale = getLocale();
         // Same URL rules as the instance chooser.
-        const normalized = normalizeInstanceUrl(String(args.url || ''));
+        const normalized = normalizeInstanceUrl(String(args.url || ''), locale);
         if (!normalized.ok) throw new Error(normalized.error);
         // Page script must not repoint the shell on its own: a native dialog,
         // which no page can click, names the new origin first.
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning',
-          buttons: ['Switch', 'Cancel'],
+          buttons: [t('main.switchServer.switch', undefined, locale), t('main.switchServer.cancel', undefined, locale)],
           defaultId: 1,
           cancelId: 1,
-          message: 'Switch Kortix to another server?',
-          detail: `The app will load and trust ${new URL(normalized.url).origin}.`,
+          message: t('main.switchServer.message', undefined, locale),
+          detail: t('main.switchServer.detail', { origin: new URL(normalized.url).origin }, locale),
         });
-        if (response !== 0) throw new Error('Switching the server was cancelled.');
+        if (response !== 0) throw new Error(t('main.switchServer.cancelledError', undefined, locale));
         const saveError = switchInstance({
           kind: 'custom',
           url: normalized.url,
         });
-        if (saveError) throw new Error(`Kortix could not save the URL: ${saveError}`);
+        if (saveError) throw new Error(t('main.switchServer.saveError', { error: saveError }, locale));
         return null;
       }
       case 'show_app_menu': {
@@ -1345,6 +1396,7 @@ if (!gotLock) {
     }
 
     applyUserAgent();
+    initLocale({ dir: app.getPath('userData'), systemLocale: safeAppLocale() });
     // Browser permissions: the app's own page gets what it uses, the microphone
     // included; previews and popups only harmless ones. See media-permission.js.
     installMediaPermissionPolicy(session.defaultSession, {

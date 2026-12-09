@@ -32,6 +32,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { attachContextMenu } = require('./context-menu');
+const { getLocale, pickMessages, t } = require('./i18n');
 const {
   composerLabels,
   composerMenuItems,
@@ -109,6 +110,22 @@ function statusIcon(status) {
   return statusIcons.get(status);
 }
 
+const QUICK_ENTRY_HTML_KEYS = [
+  'quickEntry.windowTitle',
+  'quickEntry.promptPlaceholder',
+  'quickEntry.promptAria',
+  'quickEntry.attachFiles',
+  'quickEntry.takeScreenshot',
+  'quickEntry.newSession',
+  'quickEntry.startSession',
+  'quickEntry.send',
+  'quickEntry.sendToSession',
+  'quickEntry.newSessionInTarget',
+  'quickEntry.chooseSessionSuffix',
+  'quickEntry.agentLabel',
+  'quickEntry.removeAttachment',
+];
+
 /** The bar and its dim: frameless, transparent windows above every app. `extra.webPreferences` cannot drop the hardened ones. */
 function overlayWindowOptions(extra = {}) {
   return {
@@ -127,7 +144,7 @@ function overlayWindowOptions(extra = {}) {
     // macOS: a non-activating panel. It takes keys over a full-screen app,
     // on every Space, and does not bring the Kortix window forward.
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
-    title: 'Quick Entry',
+    title: t('quickEntry.windowTitle'),
     ...extra,
     webPreferences: { ...extra.webPreferences, contextIsolation: true, nodeIntegration: false, sandbox: true },
   };
@@ -265,8 +282,11 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
 
   /** What the bar shows: the target, the picked session, and the new session's agent. */
   function barState() {
+    const locale = getLocale();
     const session = pickedSession(target, pickedId);
     return {
+      locale,
+      strings: pickMessages(locale, QUICK_ENTRY_HTML_KEYS),
       target: target?.name ?? null,
       session: session ? { title: session.title, status: session.status } : null,
       // The app window owns the selection; without it a pick could not apply.
@@ -281,14 +301,15 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
 
   /** The picker: a native menu under the button, so keys and VoiceOver work as everywhere else. */
   function openPicker(anchor) {
-    const [fresh, ...recent] = pickerItems(target, pickedId);
+    const locale = getLocale();
+    const [fresh, ...recent] = pickerItems(target, pickedId, Date.now(), locale);
     const choose = (sessionId) => () => {
       pickedId = sessionId;
       sendState();
     };
     const template = [
       { label: fresh.label, type: 'checkbox', checked: fresh.checked, click: choose(null) },
-      ...(recent.length ? [{ type: 'separator' }, { label: 'Recent sessions', enabled: false }] : []),
+      ...(recent.length ? [{ type: 'separator' }, { label: t('quickEntry.recentSessions', undefined, locale), enabled: false }] : []),
       ...recent.map((item) => ({
         label: item.label,
         sublabel: item.statusText,
@@ -372,8 +393,8 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
       // shows the macOS prompt the first time. macOS 11+ reports a never-asked
       // app as denied, so a status check alone never asked (computer-tray.js).
       void desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
-      notify('Allow Kortix under Screen Recording, then quit and reopen Kortix.', {
-        label: 'Open Settings',
+      notify(t('quickEntry.screenRecordingNotice'), {
+        label: t('quickEntry.openSettings'),
         run: () => shell.openExternal(SCREEN_RECORDING_SETTINGS),
       });
       return;
@@ -483,7 +504,10 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
     },
     /** The project a new session starts in, and its recent sessions, for the picker. */
     setTarget(value) {
-      target = normalizeTarget(value);
+      target = normalizeTarget(value, getLocale());
+      sendState();
+    },
+    refreshLocale() {
       sendState();
     },
     /** `{ accelerator, registered }`. `accelerator` null: Quick Entry is off. `registered` null: not started. */

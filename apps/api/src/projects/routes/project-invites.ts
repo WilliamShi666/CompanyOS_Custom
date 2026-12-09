@@ -1,5 +1,6 @@
 /** Project invites: invite by email and manage pending invites. */
 import { buildInviteUrl, isInviteEmailConfigured, sendAccountInviteEmail, sendProjectAddedEmail } from '../../accounts/email';
+import { lookupUserLocale } from '../../shared/user-locale';
 import { logger } from '../../lib/logger';
 import { PROJECT_ACTIONS } from '../../iam';
 import { resolveAccountIdentityByEmail } from '../../iam/account-identity';
@@ -166,6 +167,7 @@ export function registerProjectInvitesRoutes(): void {
         .limit(1);
       const emailConfigured = isInviteEmailConfigured();
       if (emailConfigured) {
+        const inviterLocale = await lookupUserLocale(loaded.userId);
         void sendAccountInviteEmail({
           email,
           accountName: accountRow?.name ?? 'Kortix',
@@ -173,6 +175,7 @@ export function registerProjectInvitesRoutes(): void {
           inviteId,
           role,
           projectName: loaded.row.name,
+          inviterLocale,
         }).catch((err) => {
           console.warn('[projects/invite] invite email send failed:', (err as Error).message);
         });
@@ -210,12 +213,14 @@ export function registerProjectInvitesRoutes(): void {
       });
     }
 
+    const targetLocale = await lookupUserLocale(targetUserId);
     void sendProjectAddedEmail({
       email,
       projectId,
       projectName: loaded.row.name ?? 'Untitled project',
       inviterEmail: c.get('userEmail') ?? null,
       role: implicitAccess ? 'manager' : role,
+      locale: targetLocale,
     }).catch(() => {
       logger.warn('[projects/invite] project notification delivery rejected');
     });
@@ -473,6 +478,7 @@ export function registerProjectInvitesRoutes(): void {
       .from(accountsView)
       .where(eq(accountsView.accountId, loaded.row.accountId))
       .limit(1);
+    const inviterLocale = await lookupUserLocale(c.get('userId'));
     const delivery = await sendAccountInviteEmail({
       email: invite.email,
       accountName: accountRow?.name ?? 'Kortix',
@@ -480,6 +486,7 @@ export function registerProjectInvitesRoutes(): void {
       inviteId: invite.inviteId,
       role: grant.role,
       projectName: loaded.row.name,
+      inviterLocale,
     });
 
     return c.json({

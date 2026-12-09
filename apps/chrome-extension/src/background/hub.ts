@@ -4,6 +4,7 @@ import { Attachment, toTabInfo, type AttachmentEnv } from './attachment';
 import { forget } from './pool';
 import { getStored } from './state';
 import { BRAND_BLUE, OFFLINE_GREY, type AttachFrame, type AttachmentRecord, type ChromeConnection } from './types';
+import { t } from '../lib/i18n';
 
 type Reason = 'stopped' | 'closed' | 'canceled_by_user' | 'error';
 type Pending = { frame: AttachFrame; windowId?: number; decided: boolean };
@@ -55,7 +56,7 @@ export class Hub {
 
   consentInfo(id: string) {
     const f = this.pending.get(id)?.frame;
-    return f && { sessionTitle: f.sessionTitle, projectName: f.projectName, chrome: this.chrome?.name ?? 'This browser' };
+    return f && { sessionTitle: f.sessionTitle, projectName: f.projectName, chrome: this.chrome?.name ?? t('defaultBrowserName') };
   }
 
   decide(id: string, decision: 'session' | 'project' | 'deny') {
@@ -132,7 +133,7 @@ export class Hub {
     const text = n ? String(n) : this.offline ? '!' : '';
     await chrome.action.setBadgeText({ text });
     await chrome.action.setBadgeBackgroundColor({ color: n ? BRAND_BLUE : OFFLINE_GREY });
-    await chrome.action.setTitle({ title: this.offline && !n ? 'Kortix (offline)' : 'Kortix' });
+    await chrome.action.setTitle({ title: this.offline && !n ? t('actionTitleOffline') : t('actionTitleOnline') });
   }
 
   // ─── Chrome events ─────────────────────────────────────────────────────────

@@ -115,19 +115,28 @@ export function book(lang: string): Book | undefined {
 // The AI disclosure is legal text (EU AI Act Art. 50): written here for the commonest languages rather than
 // machine-translated at call start, which also took longer than the greeting can wait (a German caller was
 // greeted in English in a simulated call). Native review before launch.
-const DISCLOSURES: Record<string, string> = {
+export const DISCLOSURES: Record<string, string> = {
   de: 'Hallo, ich bin {name}, ein KI-Sprachassistent. Wie kann ich helfen?',
   fr: 'Bonjour, je suis {name}, un assistant vocal IA. Comment puis-je vous aider ?',
   es: 'Hola, soy {name}, un asistente de voz con IA. ¿En qué puedo ayudarte?',
   it: 'Ciao, sono {name}, un assistente vocale IA. Come posso aiutarti?',
   pt: 'Olá, sou {name}, um assistente de voz com IA. Como posso ajudar?',
+  zh: '你好，我是 {name}，AI 语音助手。有什么可以帮你？',
 }
 /** The AI disclosure in a language: written, translated, or English. */
-export const disclose = (lang: string) => DISCLOSURES[family(lang)] ?? book(lang)?.disclosure
+export const disclose = (lang: string) => {
+  const exact = DISCLOSURES[family(lang)]
+  if (exact) return exact
+  const base = lang.trim().toLowerCase().split(/[-_]/)[0]
+  return (base ? DISCLOSURES[family(base)] : undefined) ?? book(lang)?.disclosure
+}
 
 /** A call's own greeting in place of the disclosure's closing question ("How can I help?"): the disclosure's exact
  * words stay, then the greeting ("Hi, I'm Ava, an AI voice assistant. Thanks for calling Acme, how can I help?"). */
-export const greeted = (disclosure: string, greeting: string) => `${disclosure.replace(/\s+[^.!?¿]*¿?[^.!?¿]*\?\s*$/u, '')} ${greeting}`
+export const greeted = (disclosure: string, greeting: string) => {
+  const base = disclosure.replace(/(?:\s+|(?<=[。！？]))[^.!?¿。！？]*¿?[^.!?¿。！？]*[?？]\s*$/u, '')
+  return /[。！？]$/.test(base) ? `${base}${greeting}` : `${base} ${greeting}`
+}
 
 /** The phrasebook, waiting up to `ms` for a new language's translation (a call's first words). */
 export async function bookSoon(lang: string, ms = 1500): Promise<Book | undefined> {

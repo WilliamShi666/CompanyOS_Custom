@@ -1,6 +1,7 @@
 // The bridge socket's URL, with a Kortix credential the API accepts on the upgrade.
 import { send } from './auth';
 import { wsUrl } from './state';
+import { t } from '../lib/i18n';
 
 /**
  * A WebSocket cannot carry an Authorization header, and a token in its URL
@@ -25,9 +26,9 @@ export async function authorizedBridgeUrl(apiUrl: string, bridgePath: string, to
     url.searchParams.set('token', token);
     return url.toString();
   }
-  if (!res.ok) throw new Error(`The bridge ticket was refused (${res.status})`);
+  if (!res.ok) throw new Error(t('errBridgeRefused', [String(res.status)]));
   const { ticket } = (await res.json()) as { ticket?: unknown };
-  if (typeof ticket !== 'string' || !ticket) throw new Error('The bridge ticket was empty');
+  if (typeof ticket !== 'string' || !ticket) throw new Error(t('errBridgeEmpty'));
   url.searchParams.set('ws_ticket', ticket);
   return url.toString();
 }

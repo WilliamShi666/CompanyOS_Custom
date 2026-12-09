@@ -146,7 +146,7 @@
         <p class="sub" id="subtitle"></p>
       </header>
       <fieldset>
-        <legend>Kortix instance</legend>
+        <legend id="legend">Kortix instance</legend>
         <div class="option">
           <label class="option-head">
             <input type="radio" name="instance" value="default" id="opt-default" checked />
@@ -160,8 +160,8 @@
           <label class="option-head">
             <input type="radio" name="instance" value="custom" id="opt-custom" />
             <span class="option-text">
-              <span class="option-title">Self-hosted</span>
-              <span class="option-detail">A Kortix instance your team runs</span>
+              <span class="option-title" id="self-hosted-title">Self-hosted</span>
+              <span class="option-detail" id="self-hosted-detail">A Kortix instance your team runs</span>
             </span>
           </label>
           <input
@@ -188,31 +188,33 @@
       // error text can come from the network and must never be parsed as HTML.
       const api = window.kortixInstance;
       const $ = (id) => document.getElementById(id);
+      const format = (tpl, vars = {}) => tpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+      let strings = {};
 
       // Everything that differs between the three moments, in one place.
       //   secondary      the left button: 'quit' or 'cancel'
       //   closeOnEscape  false on first launch — there is no app behind it
       //   retry          label the primary "Try Again" while the current choice is selected
       const MODES = {
-        setup: (init) => ({
-          title: 'Connect to Kortix',
-          subtitle: 'Use Kortix Cloud, or connect to a Kortix instance your team hosts.',
-          hint: `You can change this later in ${init.menuPath}.`,
+        setup: (init, s) => ({
+          title: s['instance.setupTitle'] || 'Connect to Kortix',
+          subtitle: s['instance.setupSubtitle'] || 'Use Kortix Cloud, or connect to a Kortix instance your team hosts.',
+          hint: format(s['instance.setupHint'] || 'You can change this later in {menuPath}.', { menuPath: init.menuPath }),
           secondary: 'quit',
           closeOnEscape: false,
           retry: false,
         }),
-        change: () => ({
-          title: 'Change Kortix instance',
-          subtitle: 'Kortix reloads on the instance you choose.',
+        change: (_init, s) => ({
+          title: s['instance.changeTitle'] || 'Change Kortix instance',
+          subtitle: s['instance.changeSubtitle'] || 'Kortix reloads on the instance you choose.',
           hint: '',
           secondary: 'cancel',
           closeOnEscape: true,
           retry: false,
         }),
-        unreachable: (init) => ({
-          title: `Can’t reach ${init.host}`,
-          subtitle: 'Try again, or connect to a different instance.',
+        unreachable: (init, s) => ({
+          title: format(s['instance.unreachableTitle'] || 'Can’t reach {host}', { host: init.host }),
+          subtitle: s['instance.unreachableSubtitle'] || 'Try again, or connect to a different instance.',
           hint: '',
           secondary: 'quit',
           closeOnEscape: true,
@@ -232,11 +234,15 @@
       const typedUrl = () => $('url').value.trim();
 
       function primaryLabel() {
-        if (state.busy) return 'Checking…';
+        if (state.busy) return strings['instance.checking'] || 'Checking…';
         const kind = selected();
-        if (kind === 'custom' && typedUrl() === state.unreachableUrl) return 'Continue Anyway';
+        if (kind === 'custom' && typedUrl() === state.unreachableUrl) {
+          return strings['instance.continueAnyway'] || 'Continue Anyway';
+        }
         const isCurrent = kind === state.current.kind && (kind === 'default' || typedUrl() === state.current.url);
-        return state.mode.retry && isCurrent ? 'Try Again' : 'Continue';
+        return state.mode.retry && isCurrent
+          ? (strings['instance.tryAgain'] || 'Try Again')
+          : (strings['instance.continue'] || 'Continue');
       }
 
       let reportedHeight = 0;
@@ -258,12 +264,20 @@
       }
 
       api.onInit((init) => {
-        state.mode = MODES[init.mode](init);
+        strings = init.strings || {};
+        if (init.locale) document.documentElement.lang = init.locale === 'zh' ? 'zh-CN' : 'en';
+        if (strings['instance.legend']) $('legend').textContent = strings['instance.legend'];
+        if (strings['instance.selfHostedTitle']) $('self-hosted-title').textContent = strings['instance.selfHostedTitle'];
+        if (strings['instance.selfHostedDetail']) $('self-hosted-detail').textContent = strings['instance.selfHostedDetail'];
+        if (strings['instance.selfHostedAria']) $('url').setAttribute('aria-label', strings['instance.selfHostedAria']);
+        state.mode = MODES[init.mode](init, strings);
         state.current = init.current;
         $('title').textContent = state.mode.title;
         $('subtitle').textContent = state.mode.subtitle;
         $('hint').textContent = state.mode.hint;
-        $('secondary').textContent = state.mode.secondary === 'quit' ? 'Quit' : 'Cancel';
+        $('secondary').textContent = state.mode.secondary === 'quit'
+          ? (strings['instance.quit'] || 'Quit')
+          : (strings['instance.cancel'] || 'Cancel');
         $('default-title').textContent = init.defaultInstance.title;
         $('default-host').textContent = init.defaultInstance.host;
         if (init.current.kind === 'custom') {

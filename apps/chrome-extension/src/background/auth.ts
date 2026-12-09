@@ -1,6 +1,7 @@
 // OAuth 2.1 PKCE + dynamic client registration (protocol.md §1).
 import { DEFAULT_API_URL, SERVERS } from './types';
 import { clearStored, getStored, setStored } from './state';
+import { t } from '../lib/i18n';
 
 const b64url = (b: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -15,7 +16,7 @@ export async function pkce() {
 export const normalizeApiUrl = (u: string) => {
   const url = new URL(u.trim());
   if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
-    throw new Error('The server address must start with https://');
+    throw new Error(t('errHttpsRequired'));
   }
   return url.origin;
 };
@@ -30,7 +31,7 @@ export const send = (url: string, init: RequestInit = {}) => fetch(url, { ...ini
 type Meta ={ authorization_endpoint: string; token_endpoint: string; registration_endpoint: string };
 const meta = async (api: string): Promise<Meta> => {
   const r = await send(`${api}/.well-known/oauth-authorization-server`);
-  if (!r.ok) throw new Error(`Cannot reach ${api} (${r.status})`);
+  if (!r.ok) throw new Error(t('errCannotReachApi', [api, String(r.status)]));
   return r.json();
 };
 
@@ -58,8 +59,8 @@ export async function startSignIn(apiUrl: string | undefined, tabId?: number): P
   // A server without Kortix in Chrome answers 404 here; one with it answers 401.
   const host = SERVERS.find((x) => x.api === api)?.web ?? new URL(api).host;
   const probe = await send(`${api}/v1/chrome/connections`).catch(() => null);
-  if (!probe) throw new Error(`Cannot reach ${host}. Check the server address.`);
-  if (probe.status === 404) throw new Error(`${host} does not have Kortix in Chrome yet.`);
+  if (!probe) throw new Error(t('errCannotReachHost', [host]));
+  if (probe.status === 404) throw new Error(t('errHostNoChrome', [host]));
   const m = await meta(api);
   const back = redirectUri();
   let { clientId, clientApi, redirectUri: regRedirect } = await getStored();
@@ -76,7 +77,7 @@ export async function startSignIn(apiUrl: string | undefined, tabId?: number): P
         scope: 'kortix',
       }),
     });
-    if (!r.ok) throw new Error(`Sign-in is not available on ${host} (${r.status})`);
+    if (!r.ok) throw new Error(t('errSignInUnavailable', [host, String(r.status)]));
     clientId = (await r.json()).client_id as string;
     await setStored({ clientId, clientApi: api, redirectUri: back });
   }
@@ -96,15 +97,15 @@ export async function startSignIn(apiUrl: string | undefined, tabId?: number): P
 export async function finishSignIn(callbackUrl: string): Promise<void> {
   const { pendingSignIn: p } = (await chrome.storage.session.get('pendingSignIn')) as { pendingSignIn?: Pending };
   const back = new URL(callbackUrl);
-  if (!p || back.searchParams.get('state') !== p.state) throw new Error('Sign-in was interrupted. Try again.');
+  if (!p || back.searchParams.get('state') !== p.state) throw new Error(t('errSignInInterrupted'));
   await chrome.storage.session.remove('pendingSignIn');
   const code = back.searchParams.get('code');
-  if (!code) throw new Error(back.searchParams.get('error_description') || 'Sign-in was canceled.');
+  if (!code) throw new Error(back.searchParams.get('error_description') || t('errSignInCanceled'));
   const r = await send(p.tokenEndpoint, {
     method: 'POST',
     body: form({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), client_id: p.clientId, code_verifier: p.verifier }),
   });
-  if (!r.ok) throw new Error(`Sign-in failed (${r.status})`);
+  if (!r.ok) throw new Error(t('errSignInFailed', [String(r.status)]));
   await setStored({ apiUrl: p.api });
   await saveTokens(await r.json());
 }

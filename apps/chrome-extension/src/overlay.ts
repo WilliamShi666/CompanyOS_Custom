@@ -1,6 +1,7 @@
 // Content script injected into tabs an attachment controls (protocol.md §7,
 // "Visible state"). Shadow DOM, pointer-events none except the control bar.
 import { clampPoint, glideMs, glidePoint, inside, typingPoint, type Point } from './cursor-path';
+import { t } from './lib/i18n';
 
 declare const __TOKENS_CSS__: string;
 
@@ -26,7 +27,11 @@ const USER_SCROLL_MS = 1000;
 /** The page must move this far in one burst before the cursor says "Scrolling…": layout shifts nudge it too. */
 const SCROLL_PX = 32;
 const SCROLL_BURST_MS = 300;
-const LABEL = { idle: 'Kortix', typing: 'Typing…', scrolling: 'Scrolling…' };
+const LABEL = {
+  idle: t('overlayLabelIdle'),
+  typing: t('overlayLabelTyping'),
+  scrolling: t('overlayLabelScrolling'),
+};
 
 // tokens.css targets :root. Inside a shadow tree the host is the root, and a bare `:host:not()` is invalid CSS.
 const TOKENS = __TOKENS_CSS__
@@ -82,14 +87,19 @@ function mount() {
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${STYLE}</style>
     <div class="glow"></div>
-    <div class="cursor"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M2 1.5 17 9l-6.5 1.8L8 17.5z" fill="var(--kortix-base)" stroke="${CURSOR_OUTLINE}" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="label">Kortix</span></div>
+    <div class="cursor"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M2 1.5 17 9l-6.5 1.8L8 17.5z" fill="var(--kortix-base)" stroke="${CURSOR_OUTLINE}" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="label"></span></div>
     <div class="ripple"></div>
-    <div class="bar" role="region" aria-label="Kortix"><span class="dot"></span><span class="msg"></span>
-      <button class="pause" type="button"></button><button class="stop" type="button" title="Stop (Alt+Shift+K)">Stop</button></div>`;
+    <div class="bar" role="region"><span class="dot"></span><span class="msg"></span>
+      <button class="pause" type="button"></button><button class="stop" type="button"></button></div>`;
   const $ = <T extends Element>(s: string) => root.querySelector(s) as T;
   const glow = $<HTMLElement>('.glow'), cursor = $<HTMLElement>('.cursor'), ripple = $<HTMLElement>('.ripple'), label = $<HTMLElement>('.label');
   const bar = $<HTMLElement>('.bar'), msg = $<HTMLElement>('.msg'), pause = $<HTMLButtonElement>('.pause');
-  $<HTMLButtonElement>('.stop').onclick = () => void chrome.runtime.sendMessage({ kortix: 'overlay-stop' });
+  const stop = $<HTMLButtonElement>('.stop');
+  label.textContent = LABEL.idle;
+  bar.setAttribute('aria-label', t('overlayAriaLabel'));
+  stop.textContent = t('overlayStop');
+  stop.title = t('overlayStopTitle');
+  stop.onclick = () => void chrome.runtime.sendMessage({ kortix: 'overlay-stop' });
   pause.onclick = () => void chrome.runtime.sendMessage({ kortix: 'overlay-pause' });
   document.documentElement.append(host);
 
@@ -262,8 +272,8 @@ function mount() {
       glow.classList.toggle('paused', m.paused);
       bar.classList.add('on');
       bar.classList.toggle('paused', m.paused);
-      msg.textContent = m.paused ? 'You have control' : 'Kortix is working';
-      pause.textContent = m.paused ? 'Resume' : 'Take over';
+      msg.textContent = m.paused ? t('overlayPaused') : t('overlayWorking');
+      pause.textContent = m.paused ? t('overlayResume') : t('overlayTakeOver');
       cursor.style.display = m.paused ? 'none' : '';
       dock();
     } else if (m?.kortix === 'cursor') {

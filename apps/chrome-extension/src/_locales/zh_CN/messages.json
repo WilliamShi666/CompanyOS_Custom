@@ -1,0 +1,558 @@
+{
+  "extName": {
+    "message": "Kortix",
+    "description": "Extension display name."
+  },
+  "extDescription": {
+    "message": "让 Kortix 智能体在你的注视下使用此浏览器。",
+    "description": "Extension description in manifest."
+  },
+  "cmdOpenKortix": {
+    "message": "打开 Kortix",
+    "description": "Command description for opening the Kortix side panel."
+  },
+  "cmdStopAgents": {
+    "message": "停止此浏览器中的所有智能体",
+    "description": "Command description for stopping all active agents in the browser."
+  },
+  "overlayLabelIdle": {
+    "message": "Kortix",
+    "description": "Cursor chip label when idle."
+  },
+  "overlayLabelTyping": {
+    "message": "正在输入…",
+    "description": "Cursor chip label while typing."
+  },
+  "overlayLabelScrolling": {
+    "message": "正在滚动…",
+    "description": "Cursor chip label while scrolling."
+  },
+  "overlayAriaLabel": {
+    "message": "Kortix",
+    "description": "ARIA label for the overlay control bar."
+  },
+  "overlayStop": {
+    "message": "停止",
+    "description": "Overlay Stop button text."
+  },
+  "overlayStopTitle": {
+    "message": "停止 (Alt+Shift+K)",
+    "description": "Overlay Stop button tooltip."
+  },
+  "overlayWorking": {
+    "message": "Kortix 正在运行",
+    "description": "Overlay bar status while agent is active."
+  },
+  "overlayPaused": {
+    "message": "已由你接管",
+    "description": "Overlay bar status when paused by the user."
+  },
+  "overlayTakeOver": {
+    "message": "接管",
+    "description": "Overlay pause/take over button label."
+  },
+  "overlayResume": {
+    "message": "继续",
+    "description": "Overlay resume button label."
+  },
+  "ctxMenuAskSelection": {
+    "message": "向 Kortix 询问选中内容",
+    "description": "Context menu item for selected text."
+  },
+  "ctxMenuAskPage": {
+    "message": "向 Kortix 询问此页面",
+    "description": "Context menu item for the current page."
+  },
+  "actionTitleOnline": {
+    "message": "Kortix",
+    "description": "Toolbar icon tooltip when online."
+  },
+  "actionTitleOffline": {
+    "message": "Kortix（离线）",
+    "description": "Toolbar icon tooltip when offline."
+  },
+  "errSignInFirst": {
+    "message": "请先登录 Kortix。",
+    "description": "Error when API is called while signed out."
+  },
+  "errRequestFailed": {
+    "message": "请求失败 ($1)",
+    "description": "Generic HTTP request failure message.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "500" }
+    }
+  },
+  "errKortixNoAnswer": {
+    "message": "已登录，但 Kortix 未响应。请重试。",
+    "description": "Error when control socket does not answer after sign-in."
+  },
+  "errNoSessionReturned": {
+    "message": "Kortix 未返回会话。",
+    "description": "Error when panel-session fails to return tokenHash."
+  },
+  "errUnknownMessage": {
+    "message": "未知消息。",
+    "description": "Error for unsupported external message."
+  },
+  "errSiteCannotConnect": {
+    "message": "此站点无法连接浏览器。",
+    "description": "Error when an untrusted origin sends kortix.connect."
+  },
+  "errHttpsRequired": {
+    "message": "服务器地址必须以 https:// 开头",
+    "description": "Error when API URL does not use HTTPS."
+  },
+  "errCannotReachApi": {
+    "message": "无法连接 $1 ($2)",
+    "description": "Error when OAuth metadata endpoint returns non-OK.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "https://api.kortix.com" },
+      "2": { "content": "$2", "example": "503" }
+    }
+  },
+  "errCannotReachHost": {
+    "message": "无法连接 $1，请检查服务器地址。",
+    "description": "Error when probing server fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" }
+    }
+  },
+  "errHostNoChrome": {
+    "message": "$1 尚未启用 Kortix in Chrome。",
+    "description": "Error when server returns 404 for chrome connections.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" }
+    }
+  },
+  "errSignInUnavailable": {
+    "message": "$1 暂不支持登录 ($2)",
+    "description": "Error when OAuth client registration fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" },
+      "2": { "content": "$2", "example": "400" }
+    }
+  },
+  "errSignInInterrupted": {
+    "message": "登录已中断，请重试。",
+    "description": "Error when OAuth state mismatches."
+  },
+  "errSignInCanceled": {
+    "message": "登录已取消。",
+    "description": "Error when OAuth callback has no code."
+  },
+  "errSignInFailed": {
+    "message": "登录失败 ($1)",
+    "description": "Error when OAuth token exchange fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "401" }
+    }
+  },
+  "errBridgeRefused": {
+    "message": "桥接凭据被拒绝 ($1)",
+    "description": "Error when ws-ticket request fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "401" }
+    }
+  },
+  "errBridgeEmpty": {
+    "message": "桥接凭据为空",
+    "description": "Error when ws-ticket response lacks ticket."
+  },
+  "defaultBrowserName": {
+    "message": "此浏览器",
+    "description": "Fallback display name for the browser."
+  },
+  "welcomeTitle": {
+    "message": "Kortix in Chrome",
+    "description": "Welcome page title."
+  },
+  "welcomeHeading": {
+    "message": "让 Kortix 使用此浏览器",
+    "description": "Welcome start heading."
+  },
+  "welcomeLede": {
+    "message": "你的智能体可在此浏览器中直接使用你的登录态。每一步操作都清晰可见，你也可以随时停止。",
+    "description": "Welcome start lede."
+  },
+  "welcomePreviewAria": {
+    "message": "智能体工作时的界面预览",
+    "description": "ARIA label for welcome preview illustration."
+  },
+  "welcomePreviewInbox": {
+    "message": "收件箱",
+    "description": "Preview tab name Inbox."
+  },
+  "welcomePreviewGroup": {
+    "message": "Kortix · 查看我的收件箱",
+    "description": "Preview tab group title."
+  },
+  "welcomePreviewOrders": {
+    "message": "订单",
+    "description": "Preview tab name Orders."
+  },
+  "welcomePreviewWorking": {
+    "message": "Kortix 正在运行",
+    "description": "Preview bar text."
+  },
+  "welcomePreviewTakeOver": {
+    "message": "接管",
+    "description": "Preview bar Take over label."
+  },
+  "welcomePreviewStop": {
+    "message": "停止",
+    "description": "Preview bar Stop label."
+  },
+  "welcomePoint1Prefix": {
+    "message": "智能体打开的每个标签页都会放入蓝色的 ",
+    "description": "Bullet 1 prefix."
+  },
+  "welcomePoint1Brand": {
+    "message": "Kortix",
+    "description": "Bullet 1 brand highlight."
+  },
+  "welcomePoint1Suffix": {
+    "message": " 标签页组中。",
+    "description": "Bullet 1 suffix."
+  },
+  "welcomePoint2TakeOver": {
+    "message": "接管",
+    "description": "Bullet 2 Take over bold label."
+  },
+  "welcomePoint2Or": {
+    "message": " 或 ",
+    "description": "Bullet 2 connector."
+  },
+  "welcomePoint2Stop": {
+    "message": "停止",
+    "description": "Bullet 2 Stop bold label."
+  },
+  "welcomePoint2Mid": {
+    "message": " 可在页面上直接操作，或按 ",
+    "description": "Bullet 2 middle text."
+  },
+  "welcomePoint2Suffix": {
+    "message": "。",
+    "description": "Bullet 2 ending punctuation."
+  },
+  "welcomePoint3": {
+    "message": "由你决定：智能体可以直接使用、先询问你，或完全禁用。",
+    "description": "Bullet 3 text."
+  },
+  "welcomeServerLabel": {
+    "message": "Kortix 服务器",
+    "description": "Server dropdown label on dev builds."
+  },
+  "welcomeApiUrlLabel": {
+    "message": "API URL",
+    "description": "Custom API URL input label."
+  },
+  "welcomeApiUrlPlaceholder": {
+    "message": "https://api.example.com",
+    "description": "Custom API URL input placeholder."
+  },
+  "welcomeAnotherServer": {
+    "message": "其他服务器…",
+    "description": "Custom server option in dropdown."
+  },
+  "welcomeConnectBtn": {
+    "message": "连接到 Kortix",
+    "description": "Connect CTA button label."
+  },
+  "welcomeConnectingBtn": {
+    "message": "正在等待登录…",
+    "description": "Connect button state while signing in."
+  },
+  "welcomeFinishingBtn": {
+    "message": "正在完成登录…",
+    "description": "Connect button state while completing OAuth."
+  },
+  "welcomeErrEnterApiUrl": {
+    "message": "请输入你的 Kortix 服务器 API URL。",
+    "description": "Validation message when custom API URL is empty."
+  },
+  "welcomeSetupHeading": {
+    "message": "设置 Kortix in Chrome",
+    "description": "Welcome setup step heading."
+  },
+  "welcomeSetupLede": {
+    "message": "为此浏览器命名，并选择允许智能体执行的操作。你之后可以在设置中随时修改。",
+    "description": "Welcome setup step lede."
+  },
+  "welcomeNameLabel": {
+    "message": "名称",
+    "description": "Browser name field label."
+  },
+  "accessLabel": {
+    "message": "访问权限",
+    "description": "Access mode label."
+  },
+  "accessAlways": {
+    "message": "无需询问",
+    "description": "Access mode: always."
+  },
+  "accessAsk": {
+    "message": "先询问",
+    "description": "Access mode: ask."
+  },
+  "accessOff": {
+    "message": "关闭",
+    "description": "Access mode: off."
+  },
+  "tabsLabel": {
+    "message": "标签页",
+    "description": "Tab scope label."
+  },
+  "tabsAll": {
+    "message": "所有标签页",
+    "description": "Tab scope: all."
+  },
+  "tabsOwn": {
+    "message": "仅限智能体打开的标签页",
+    "description": "Tab scope: own."
+  },
+  "welcomeFinishBtn": {
+    "message": "完成",
+    "description": "Finish setup button."
+  },
+  "welcomeHintAlways": {
+    "message": "任务需要时，会话会使用此浏览器。你可以看到每一步并随时停止。",
+    "description": "Hint for always access mode."
+  },
+  "welcomeHintAsk": {
+    "message": "每个会话在开始前都会先在此处请求你的确认。",
+    "description": "Hint for ask access mode."
+  },
+  "welcomeHintAll": {
+    "message": "智能体可查看所有窗口中的全部标签页，并在其自己的标签页中工作。",
+    "description": "Hint for all tabs scope."
+  },
+  "welcomeHintOwn": {
+    "message": "你的其他标签页保持隐藏。智能体仅使用其自己打开的标签页。",
+    "description": "Hint for own tabs scope."
+  },
+  "welcomeDoneHeading": {
+    "message": "已连接",
+    "description": "Welcome done heading."
+  },
+  "welcomeDoneLedeSuffix": {
+    "message": " 现已显示在 Kortix 中。你可以让任意会话使用它，例如：",
+    "description": "Welcome done lede after browser name."
+  },
+  "welcomeDoneExample": {
+    "message": "“使用我的浏览器查看我明天的日程。”",
+    "description": "Welcome done example prompt."
+  },
+  "welcomeDoneStep1Before": {
+    "message": "点击工具栏中的 Kortix 图标打开侧边栏，或按 ",
+    "description": "Welcome done step 1 before shortcut."
+  },
+  "welcomeDoneStep1After": {
+    "message": "。可在扩展程序拼图菜单中固定图标，方便随时使用。",
+    "description": "Welcome done step 1 after shortcut."
+  },
+  "welcomeDoneStep2Before": {
+    "message": "随时前往 ",
+    "description": "Welcome done step 2 before settings path."
+  },
+  "welcomeDoneStep2Bold": {
+    "message": "设置 → Kortix in Chrome",
+    "description": "Welcome done step 2 bold settings path."
+  },
+  "welcomeDoneStep2After": {
+    "message": " 修改访问权限或断开连接。",
+    "description": "Welcome done step 2 ending punctuation."
+  },
+  "welcomeDoneOpenBtn": {
+    "message": "打开 Kortix in Chrome 设置",
+    "description": "Welcome done CTA button."
+  },
+  "optionsTitle": {
+    "message": "Kortix in Chrome 设置",
+    "description": "Options page title and H1."
+  },
+  "optionsConnectPrompt": {
+    "message": "连接此浏览器以更改其设置。",
+    "description": "Options signed-out prompt."
+  },
+  "optionsSectionBrowser": {
+    "message": "此浏览器",
+    "description": "Options browser section heading."
+  },
+  "optionsOnline": {
+    "message": "在线",
+    "description": "Browser status: Online."
+  },
+  "optionsOffline": {
+    "message": "离线",
+    "description": "Browser status: Offline."
+  },
+  "optionsManageInKortix": {
+    "message": "在 Kortix 中管理",
+    "description": "Link to manage browser in Kortix web app."
+  },
+  "optionsSectionPermissions": {
+    "message": "权限",
+    "description": "Options permissions section heading."
+  },
+  "optionsAccessDesc": {
+    "message": "允许 Kortix 智能体在此浏览器中执行的操作。",
+    "description": "Options access description."
+  },
+  "optionsTabsDesc": {
+    "message": "智能体可查看的标签页范围。",
+    "description": "Options tabs description."
+  },
+  "optionsSectionShortcuts": {
+    "message": "快捷键",
+    "description": "Options shortcuts section heading."
+  },
+  "optionsShortcutOpenPanel": {
+    "message": "打开侧边栏",
+    "description": "Shortcut label for opening side panel."
+  },
+  "optionsShortcutStopAgents": {
+    "message": "停止此浏览器中的所有智能体",
+    "description": "Shortcut label for stopping agents."
+  },
+  "optionsChangeShortcuts": {
+    "message": "更改快捷键",
+    "description": "Link to chrome://extensions/shortcuts."
+  },
+  "optionsShortcutNotSet": {
+    "message": "未设置",
+    "description": "Shown when a shortcut is unassigned."
+  },
+  "optionsSectionAccount": {
+    "message": "账号",
+    "description": "Options account section heading."
+  },
+  "optionsSignedInAs": {
+    "message": "当前登录账号",
+    "description": "Account email label."
+  },
+  "optionsSignOutLabel": {
+    "message": "在此浏览器中退出登录 Kortix",
+    "description": "Sign out row label."
+  },
+  "optionsSignOut": {
+    "message": "退出登录",
+    "description": "Sign out button label."
+  },
+  "optionsDisconnectLabel": {
+    "message": "断开此浏览器连接",
+    "description": "Disconnect row title."
+  },
+  "optionsDisconnectDesc": {
+    "message": "从你的 Kortix 账号中移除此浏览器。智能体将立即失去访问权限。",
+    "description": "Disconnect row description."
+  },
+  "optionsCancel": {
+    "message": "取消",
+    "description": "Cancel button in disconnect confirmation."
+  },
+  "optionsDisconnectConfirm": {
+    "message": "确认断开",
+    "description": "Confirm disconnect button."
+  },
+  "sidepanelOutDesc": {
+    "message": "连接此浏览器，让 Kortix 智能体在你的注视下使用它。",
+    "description": "Side panel signed-out description."
+  },
+  "sidepanelNewChat": {
+    "message": "新建对话",
+    "description": "Side panel new chat button label."
+  },
+  "sidepanelOpenInKortix": {
+    "message": "在 Kortix 中打开",
+    "description": "Side panel Open in Kortix button."
+  },
+  "sidepanelMore": {
+    "message": "更多",
+    "description": "Side panel More menu button aria-label."
+  },
+  "sidepanelSwitchAccount": {
+    "message": "切换账号",
+    "description": "Switch account button fallback."
+  },
+  "sidepanelSignInAs": {
+    "message": "以 $1 登录",
+    "description": "Switch account button with email.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "alice@example.com" }
+    }
+  },
+  "sidepanelDismiss": {
+    "message": "忽略",
+    "description": "Dismiss account mismatch banner button."
+  },
+  "sidepanelWarnAccountDiffer": {
+    "message": "侧边栏当前显示 $1，而此浏览器连接的是 $2。",
+    "description": "Account mismatch warning banner text.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "a@example.com" },
+      "2": { "content": "$2", "example": "b@example.com" }
+    }
+  },
+  "sidepanelAnotherAccount": {
+    "message": "另一个账号",
+    "description": "Placeholder fallback for panel account."
+  },
+  "sidepanelDifferentAccount": {
+    "message": "其他账号",
+    "description": "Placeholder fallback for browser account."
+  },
+  "sidepanelAddTab": {
+    "message": "添加此标签页",
+    "description": "Chip button to add current tab to session group."
+  },
+  "sidepanelAdded": {
+    "message": "已添加",
+    "description": "Chip button confirmation after adding tab."
+  },
+  "sidepanelOpenSessionAria": {
+    "message": "打开 $1",
+    "description": "Chip open session aria-label.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "Review inbox" }
+    }
+  },
+  "consentTitle": {
+    "message": "允许 Kortix",
+    "description": "Consent dialog window title."
+  },
+  "consentHeadingDefault": {
+    "message": "允许 Kortix 使用此浏览器吗？",
+    "description": "Consent dialog fallback heading."
+  },
+  "consentHeadingChrome": {
+    "message": "允许 Kortix 使用 $1 吗？",
+    "description": "Consent dialog heading with browser name.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "My Chrome" }
+    }
+  },
+  "consentBody": {
+    "message": "项目 $2 中的会话“$1”请求使用此浏览器。",
+    "description": "Consent dialog session/project request body.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "Review inbox" },
+      "2": { "content": "$2", "example": "My Workspace" }
+    }
+  },
+  "consentExplain": {
+    "message": "它可以在 Kortix 标签页组中打开标签页、读取页面、点击和输入。你可以随时停止。",
+    "description": "Consent dialog capability explanation."
+  },
+  "consentDeny": {
+    "message": "拒绝",
+    "description": "Consent dialog Deny button."
+  },
+  "consentAlwaysProject": {
+    "message": "始终允许此项目",
+    "description": "Consent dialog project-wide allow button."
+  },
+  "consentAllowSession": {
+    "message": "仅本次会话允许",
+    "description": "Consent dialog session-only allow button."
+  }
+}

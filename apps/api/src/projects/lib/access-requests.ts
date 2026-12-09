@@ -4,6 +4,7 @@ import { projectManagerUserIds } from '../../iam/project-managers';
 import { sendProjectAccessRequestEmail } from '../../accounts/email';
 import { config } from '../../config';
 import { db } from '../../shared/db';
+import { lookupUserLocales } from '../../shared/user-locale';
 import { type TransitionResult, transitionStatus } from '../../shared/status-transition';
 import { lookupEmailsByUserIds } from './access';
 import { projectsView } from '../../workspaces/rows';
@@ -31,9 +32,12 @@ export async function notifyProjectAccessRequestManagers(input: {
     .filter((userId) => userId !== input.requesterUserId);
   if (reviewerIds.length === 0) return;
 
-  const emails = await lookupEmailsByUserIds(
-    input.requesterEmail ? reviewerIds : [input.requesterUserId, ...reviewerIds],
-  ).catch(() => null);
+  const [emails, reviewerLocales] = await Promise.all([
+    lookupEmailsByUserIds(
+      input.requesterEmail ? reviewerIds : [input.requesterUserId, ...reviewerIds],
+    ).catch(() => null),
+    lookupUserLocales(reviewerIds),
+  ]);
   const requesterEmail =
     input.requesterEmail?.trim() ||
     emails?.get(input.requesterUserId) ||
@@ -50,6 +54,7 @@ export async function notifyProjectAccessRequestManagers(input: {
         requesterEmail,
         reviewUrl,
         message: input.message ?? null,
+        locale: reviewerLocales.get(reviewerId),
       });
       if (!delivery.ok) {
         console.warn('[project-access-request] manager email not delivered', {

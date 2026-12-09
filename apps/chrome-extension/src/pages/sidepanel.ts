@@ -2,6 +2,9 @@ import type { Status } from '../background/types';
 import { accountsDiffer, getStatus, identityFrom, needsSession, openInTab, openWelcome, PanelHandoff, reconcile, whoami, type Identity } from './common';
 import { CAPTURE_QUALITY, contextTab, freshAct, MAX_PAGE_CHARS, panelRequest, readPage, toPanelTab, type PanelContext, type PanelPage, type PanelRequest } from './panel-bridge';
 import { $, rpc } from './rpc';
+import { hydrateI18n, t } from '../lib/i18n';
+
+hydrateI18n();
 
 const frame = $<HTMLIFrameElement>('app');
 let webUrl = '';
@@ -24,8 +27,11 @@ function checkAccounts() {
   const differ = accountsDiffer(mine, theirs);
   const key = `${theirs?.userId}|${mine?.userId}`;
   $('warn').hidden = !differ || dismissed === key;
-  if (differ) $('warn-text').textContent = `The panel shows ${theirs?.email || 'another account'}. This browser is connected as ${mine?.email || 'a different account'}.`;
-  if (differ) $('switch').textContent = mine?.email ? `Sign in as ${mine.email}` : 'Switch account';
+  if (differ) $('warn-text').textContent = t('sidepanelWarnAccountDiffer', [
+    theirs?.email || t('sidepanelAnotherAccount'),
+    mine?.email || t('sidepanelDifferentAccount'),
+  ]);
+  if (differ) $('switch').textContent = mine?.email ? t('sidepanelSignInAs', [mine.email]) : t('sidepanelSwitchAccount');
 }
 
 function renderChips(s: Status) {
@@ -35,15 +41,15 @@ function renderChips(s: Status) {
     const row = document.createElement('div');
     row.className = 'chip';
     const open = Object.assign(document.createElement('button'), { className: 'chip-open' });
-    const add = Object.assign(document.createElement('button'), { className: 'sm chip-add', textContent: 'Add this tab' });
-    const stop = Object.assign(document.createElement('button'), { className: 'sm chip-stop', textContent: 'Stop' });
+    const add = Object.assign(document.createElement('button'), { className: 'sm chip-add', textContent: t('sidepanelAddTab') });
+    const stop = Object.assign(document.createElement('button'), { className: 'sm chip-stop', textContent: t('overlayStop') });
     stop.onclick = () => void rpc({ kortix: 'stop', attachmentId: a.attachmentId }).then(refresh);
     add.onclick = async () => {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (!tab?.id) return;
       await rpc({ kortix: 'add-tab', attachmentId: a.attachmentId, tabId: tab.id });
-      add.textContent = 'Added';
-      setTimeout(() => (add.textContent = 'Add this tab'), 1500);
+      add.textContent = t('sidepanelAdded');
+      setTimeout(() => (add.textContent = t('sidepanelAddTab')), 1500);
     };
     row.append(open, add, stop);
     return row;
@@ -51,7 +57,7 @@ function renderChips(s: Status) {
     const open = row.querySelector('.chip-open') as HTMLButtonElement;
     open.textContent = a.title;
     open.title = a.title;
-    open.setAttribute('aria-label', `Open ${a.title}`);
+    open.setAttribute('aria-label', t('sidepanelOpenSessionAria', [a.title]));
     open.onclick = () => go(`${webUrl}/projects/${a.projectId}/sessions/${a.sessionId}`);
   });
 }
@@ -61,10 +67,10 @@ async function refresh() {
   $('out').hidden = s.signedIn;
   $('in').hidden = !s.signedIn;
   if (!s.signedIn) { mine = undefined; return; }
-  $('bname').textContent = s.chrome?.name ?? 'This browser';
+  $('bname').textContent = s.chrome?.name ?? t('defaultBrowserName');
   $('bname').title = s.chrome?.name ?? '';
   $('dot').classList.toggle('on', s.online);
-  $('dot').title = s.online ? 'Online' : 'Offline';
+  $('dot').title = s.online ? t('optionsOnline') : t('optionsOffline');
   if (s.webUrl !== webUrl) {
     webUrl = s.webUrl;
     theirs = undefined;

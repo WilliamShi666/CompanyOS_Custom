@@ -31,8 +31,9 @@ export const accountsRouter = makeOpenApiApp<AppEnv>();
 export function defaultAccountName(
   email: string | null | undefined,
   fullName?: string | null,
+  locale?: string | null,
 ): string {
-  return suggestAccountName({ email, fullName });
+  return suggestAccountName({ email, fullName, locale });
 }
 
 // A stored name counts as "proper" only when it isn't one of the placeholder
@@ -47,8 +48,9 @@ export function properAccountName(name: string | null | undefined): string | nul
 export function accountDisplayName(
   name: string | null | undefined,
   email: string | null | undefined,
+  locale?: string | null,
 ): string {
-  return properAccountName(name) ?? defaultAccountName(email);
+  return properAccountName(name) ?? defaultAccountName(email, null, locale);
 }
 
 // ─── Shared response/request schemas (power the Scalar docs) ────────────────
@@ -263,7 +265,7 @@ export { lookupEmailsByUserIds };
 // they lived in the caller's own personal account.
 export async function resolveAccountDisplayNames(
   rows: Array<{ accountId: string; name: string | null }>,
-  caller: { userId: string; email: string | null | undefined },
+  caller: { userId: string; email: string | null | undefined; locale?: string | null },
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const unnamed: string[] = [];
@@ -298,7 +300,7 @@ export async function resolveAccountDisplayNames(
       !ownerId || ownerId === caller.userId
         ? caller.email // ownerless account: caller email beats a bare 'Account'
         : (ownerEmails.get(ownerId) ?? caller.email);
-    names.set(accountId, defaultAccountName(email));
+    names.set(accountId, defaultAccountName(email, null, caller.locale));
   }
   return names;
 }

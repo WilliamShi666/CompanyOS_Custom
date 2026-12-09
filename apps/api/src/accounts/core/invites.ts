@@ -18,6 +18,7 @@ import { parseExpiresAtBody } from '../../projects/lib/access';
 import { db } from '../../shared/db';
 import { readJsonObject } from '../../shared/http-body';
 import { buildInviteUrl, sendAccountInviteEmail } from '../email';
+import { lookupUserLocale } from '../../shared/user-locale';
 import { AccountIdParam, AccountInviteSchema, type AccountRole, OkSchema, accountsRouter, getMembership, normalizeEmail } from './app';
 import { logger } from '../../lib/logger';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
@@ -304,12 +305,14 @@ export function registerMemberInviteRoute(): void {
         })
         .returning();
 
+      const inviterLocale = await lookupUserLocale(userId);
       const delivery = await sendAccountInviteEmail({
         email,
         accountName: accountRow.name,
         inviterEmail: callerEmail,
         inviteId: invite.inviteId,
         role: inviteLadderRole(invite),
+        inviterLocale,
       });
 
       return c.json(
@@ -492,12 +495,14 @@ export function registerInviteRoutes(): void {
 
       let delivery: Awaited<ReturnType<typeof sendAccountInviteEmail>> | null = null;
       if (accountRow) {
+        const inviterLocale = await lookupUserLocale(userId);
         delivery = await sendAccountInviteEmail({
           email: updated.email,
           accountName: accountRow.name,
           inviterEmail: callerEmail,
           inviteId: updated.inviteId,
           role: inviteLadderRole(updated),
+          inviterLocale,
         });
       }
 

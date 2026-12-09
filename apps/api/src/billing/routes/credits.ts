@@ -6,7 +6,17 @@ import { getTransactionsSummary } from '../repositories/transactions';
 import { makeOpenApiApp, json, auth, errors } from '../../openapi';
 import { resolveBillingReadAccountId, resolveBillingWriteAccountId } from '../http-require-billing-write';
 import { CreditCodeError, redeemCreditCode } from '../services/credit-codes';
+import { resolveUserLocale } from '../../shared/locale';
+import { lookupUserLocale } from '../../shared/user-locale';
 import { OpaqueSchema } from './opaque-schema';
+
+export function formatTierCreditsDisplayName(creditsCount: number, locale?: string | null): string {
+  const resolved = resolveUserLocale({ explicitLocale: locale });
+  if (resolved === 'zh') {
+    return `${creditsCount.toLocaleString('zh-CN')} 积分`;
+  }
+  return `${creditsCount.toLocaleString('en-US')} credits`;
+}
 
 export const creditsRouter = makeOpenApiApp<AppEnv>();
 
@@ -41,12 +51,15 @@ creditsRouter.openapi(
     },
   }),
   async (c) => {
+    const queryLocale = c.req.query('locale');
+    const userLocale = queryLocale ? null : await lookupUserLocale(c.get('userId'));
+    const locale = resolveUserLocale({ explicitLocale: queryLocale, userLocale });
     // Each preset grants its price plus its volume bonus (planCreditsUsd; 1
     // credit = $0.01): monthly_credits stays in USD, as on every other billing
     // response.
     const tiers = PLAN_PRESETS.map((p) => ({
       name: `credits_${p.monthlyUsd}`,
-      display_name: `${Math.round(planCreditsUsd(p.monthlyUsd) * 100).toLocaleString('en-US')} credits`,
+      display_name: formatTierCreditsDisplayName(Math.round(planCreditsUsd(p.monthlyUsd) * 100), locale),
       monthly_price: p.monthlyUsd,
       yearly_price: 0,
       monthly_credits: planCreditsUsd(p.monthlyUsd),

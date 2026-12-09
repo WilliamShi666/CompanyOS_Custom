@@ -17,6 +17,7 @@
 // precedence; instance-store.js owns that.
 
 const { isDevChannel } = require('./update-channel');
+const { createTranslator } = require('./i18n');
 
 const PRESET_PROD = 'https://kortix.com/workspaces';
 const PRESET_DEV = 'https://dev.kortix.com/workspaces';
@@ -26,8 +27,9 @@ const DEV_MENU_LABEL = 'Frontend URL';
 const PRODUCTION_MENU_LABEL = 'Change Kortix Instance…';
 
 /** The top-level menu label for the build's channel. */
-function frontendMenuLabel(channel) {
-  return isDevChannel(channel) ? DEV_MENU_LABEL : PRODUCTION_MENU_LABEL;
+function frontendMenuLabel(channel, locale = 'en') {
+  const t = createTranslator(locale);
+  return isDevChannel(channel) ? t('frontendMenu.devLabel') : t('frontendMenu.prodLabel');
 }
 
 /**
@@ -35,6 +37,7 @@ function frontendMenuLabel(channel) {
  *
  * @param {{
  *   channel: string,
+ *   locale?: 'en' | 'zh',
  *   onPreset: (url: string) => void,
  *   onChange: () => void,
  *   onReset: () => void,
@@ -42,11 +45,12 @@ function frontendMenuLabel(channel) {
  * }} opts
  * @returns {object} an Electron MenuItem template object
  */
-function buildFrontendMenu({ channel, onPreset, onChange, onReset, onForgetPassword }) {
+function buildFrontendMenu({ channel, locale = 'en', onPreset, onChange, onReset, onForgetPassword }) {
+  const t = createTranslator(locale);
   if (!isDevChannel(channel)) {
     return {
       id: 'kx-change-instance',
-      label: PRODUCTION_MENU_LABEL,
+      label: t('frontendMenu.prodLabel'),
       // The native instance chooser, not the web app's prompt: it also works
       // when the current page failed to load. (Older shells dispatch
       // `kortix-open-frontend-url`; the web prompt stays for them.)
@@ -57,19 +61,19 @@ function buildFrontendMenu({ channel, onPreset, onChange, onReset, onForgetPassw
   const preset = (label, url) => ({ label, click: () => onPreset(url) });
   return {
     id: 'kx-frontend-url',
-    label: DEV_MENU_LABEL,
+    label: t('frontendMenu.devLabel'),
     submenu: [
-      preset('Production (kortix.com)', PRESET_PROD),
-      preset('Dev (dev.kortix.com)', PRESET_DEV),
-      preset('Local (localhost:3000)', PRESET_LOCAL),
+      preset(t('frontendMenu.presetProd'), PRESET_PROD),
+      preset(t('frontendMenu.presetDev'), PRESET_DEV),
+      preset(t('frontendMenu.presetLocal'), PRESET_LOCAL),
       { type: 'separator' },
-      { id: 'kx-frontend-url-custom', label: 'Custom URL…', click: () => onChange() },
-      { label: 'Reset to Default', click: () => onReset() },
+      { id: 'kx-frontend-url-custom', label: t('frontendMenu.customUrl'), click: () => onChange() },
+      { label: t('frontendMenu.resetDefault'), click: () => onReset() },
       { type: 'separator' },
       {
         // Drops the HTTP Basic credential remembered for the current app host
         // (dev/staging environment password) so the next challenge asks again.
-        label: 'Forget Saved Environment Password',
+        label: t('frontendMenu.forgetPassword'),
         click: () => onForgetPassword(),
       },
     ],

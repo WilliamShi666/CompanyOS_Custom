@@ -233,6 +233,8 @@
       const bar = window.kortixQuickEntry;
       const form = document.getElementById('bar');
       const prompt = document.getElementById('prompt');
+      const attach = document.getElementById('attach');
+      const screenshot = document.getElementById('screenshot');
       const send = document.getElementById('send');
       const pick = document.getElementById('pick');
       const pickLabel = document.getElementById('pick-label');
@@ -241,6 +243,9 @@
       const fileInput = document.getElementById('file-input');
       const notice = document.getElementById('notice');
       const controls = { agent: document.getElementById('agent') };
+      const format = (tpl, vars = {}) => tpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+      let strings = {};
+      const str = (key, fallback, vars) => format(strings[key] || fallback, vars);
       const removeIcon = '<svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z" /></svg>';
       /** @type {{ id: number, name: string, type: string, bytes: Uint8Array, url: string | null }[]} */
       let attachments = [];
@@ -272,7 +277,7 @@
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'remove';
-            remove.setAttribute('aria-label', `Remove ${file.name}`);
+            remove.setAttribute('aria-label', str('quickEntry.removeAttachment', 'Remove {name}', { name: file.name }));
             remove.innerHTML = removeIcon;
             remove.addEventListener('click', () => {
               if (file.url) URL.revokeObjectURL(file.url);
@@ -362,20 +367,38 @@
 
       // `session` is the picked recent session, or null for a new session in `target`.
       // `composer` labels the new session's agent; null hides it.
-      const render = ({ target: name, session, composer, canScreenshot }) => {
-        pickLabel.textContent = session ? session.title : 'New session';
-        pick.title = session ? `Send to ${session.title}` : name ? `New session in ${name}` : 'New session';
-        pick.setAttribute('aria-label', `${pick.title}. Choose a session`);
+      const render = (state) => {
+        const { target: name, session, composer, canScreenshot, locale, strings: nextStrings } = state;
+        if (nextStrings) strings = nextStrings;
+        if (locale) document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+        document.title = str('quickEntry.windowTitle', 'Quick Entry');
+        prompt.placeholder = str('quickEntry.promptPlaceholder', 'Describe a task to start a session…');
+        prompt.setAttribute('aria-label', str('quickEntry.promptAria', 'Prompt'));
+        const attachLabel = str('quickEntry.attachFiles', 'Attach files');
+        attach.title = attachLabel;
+        attach.setAttribute('aria-label', attachLabel);
+        const shotLabel = str('quickEntry.takeScreenshot', 'Take a screenshot');
+        screenshot.title = shotLabel;
+        screenshot.setAttribute('aria-label', shotLabel);
+
+        const newSessionLabel = str('quickEntry.newSession', 'New session');
+        pickLabel.textContent = session ? session.title : newSessionLabel;
+        pick.title = session
+          ? str('quickEntry.sendToSession', 'Send to {title}', { title: session.title })
+          : name
+            ? str('quickEntry.newSessionInTarget', 'New session in {name}', { name })
+            : newSessionLabel;
+        pick.setAttribute('aria-label', str('quickEntry.chooseSessionSuffix', '{title}. Choose a session', { title: pick.title }));
         dot.hidden = !session;
         if (session) dot.dataset.status = session.status;
-        send.setAttribute('aria-label', session ? 'Send' : 'Start session');
-        document.getElementById('screenshot').hidden = !canScreenshot;
+        send.setAttribute('aria-label', session ? str('quickEntry.send', 'Send') : str('quickEntry.startSession', 'Start session'));
+        screenshot.hidden = !canScreenshot;
         for (const [kind, button] of Object.entries(controls)) {
           const value = !session && composer ? composer[kind] : null;
           button.hidden = !value;
           if (value) {
             document.getElementById(`${kind}-label`).textContent = value;
-            button.title = `Agent: ${value}`;
+            button.title = str('quickEntry.agentLabel', 'Agent: {name}', { name: value });
             button.setAttribute('aria-label', button.title);
           }
         }
