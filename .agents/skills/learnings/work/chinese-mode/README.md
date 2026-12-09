@@ -33,6 +33,6 @@
 
 | Phase | Status | Acceptance Verdict |
 |---|---|---|
-| Phase 1 | Planned | Pending |
+| Phase 1 | Accepted (PASS) | PASS (`7faec6cdd7`) |
 | Phase 2 | Planned | Pending |
 | Phase 3 | Planned | Pending |
