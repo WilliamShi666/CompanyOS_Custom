@@ -43,6 +43,16 @@ function seededCatalog(): Permission[] {
     for (const retired of sql.matchAll(/DELETE FROM kortix\.permissions WHERE action IN \(([^)]*)\)/gi)) {
       for (const action of splitValues(retired[1])) out.delete(unquote(action));
     }
+    for (const updated of sql.matchAll(
+      /UPDATE kortix\.permissions\s+SET implies\s*=\s*(ARRAY\[[\s\S]*?\]|'\s*\{\s*\}')(?:::text\[\])?\s+WHERE action\s+(?:=\s*'([^']+)'|IN\s*\(([^)]*)\))/gi,
+    )) {
+      const nextImplies = parseArray(updated[1]);
+      const targets = updated[2] ? [updated[2]] : splitValues(updated[3]).map(unquote);
+      for (const action of targets) {
+        const existing = out.get(action);
+        if (existing) out.set(action, { ...existing, implies: nextImplies });
+      }
+    }
     const inserts = sql.matchAll(
       /INSERT INTO kortix\.permissions\s*\(([^)]*)\)\s*VALUES([\s\S]*?);/gi,
     );
@@ -481,24 +491,64 @@ describe('applyCell — a push rewrites Files, Customize and Triggers', () => {
     expect(next.has('project.review.read')).toBe(true);
   });
 
-  test('unchecking Files Edit clears gitops push and merge', () => {
+  test('unchecking Files Edit clears gitops push while keeping CR merge and review leaves', () => {
     const on = applyCell('project', new Set(), 'git', 'edit', true, CATALOG);
     const off = applyCell('project', on, 'files', 'edit', false, CATALOG);
     expect(off.has('project.gitops.push')).toBe(false);
-    expect(off.has('project.gitops.merge')).toBe(false);
-    // Submitting and acting on reviews do not rewrite the repo.
+    // Reviewing and merging existing CRs in /review do not require direct push or file writes.
+    expect(off.has('project.gitops.merge')).toBe(true);
     expect(off.has('project.review.submit')).toBe(true);
     expect(off.has('project.review.act')).toBe(true);
     expect(off.has('project.file.write')).toBe(false);
     expect(off.has('project.file.read')).toBe(true);
   });
 
-  test('unchecking Customize Edit clears the same two git leaves', () => {
+  test('unchecking Customize Edit clears gitops push while keeping CR merge', () => {
     const on = applyCell('project', new Set(), 'git', 'edit', true, CATALOG);
     const off = applyCell('project', on, 'customize', 'edit', false, CATALOG);
     expect(off.has('project.gitops.push')).toBe(false);
-    expect(off.has('project.gitops.merge')).toBe(false);
+    expect(off.has('project.gitops.merge')).toBe(true);
     expect(off.has('project.model.read')).toBe(true);
+  });
+
+  test('Bug #10: checking Merge a change request (project.gitops.merge) does NOT auto-enable Secrets, Settings, Customize, or direct Push', () => {
+    const next = applyLeaf('project', new Set(), 'project.gitops.merge', true, CATALOG);
+    expect(sorted(next)).toEqual([
+      'project.gitops.merge',
+      'project.gitops.read',
+      'project.review.read',
+    ]);
+    for (const forbidden of [
+      'project.gitops.push',
+      'project.secret.read',
+      'project.secret.write',
+      'project.settings.write',
+      'project.sandbox.write',
+      'project.model.write',
+      'project.agent.write',
+      'project.skill.write',
+      'project.connector.write',
+      'project.connector.connections.manage',
+      'project.command.write',
+      'project.file.write',
+      'project.trigger.create',
+      'project.trigger.update',
+      'project.trigger.delete',
+      'project.trigger.fire',
+    ]) {
+      expect({ forbidden, granted: next.has(forbidden) }).toEqual({ forbidden, granted: false });
+    }
+  });
+
+  test('Bug #10: CR merge + review act produces a minimal 4-capability reviewer role', () => {
+    let next = applyLeaf('project', new Set(), 'project.gitops.merge', true, CATALOG);
+    next = applyLeaf('project', next, 'project.review.act', true, CATALOG);
+    expect(sorted(next)).toEqual([
+      'project.gitops.merge',
+      'project.gitops.read',
+      'project.review.act',
+      'project.review.read',
+    ]);
   });
 
   test('the Git row carries the note that explains it', () => {

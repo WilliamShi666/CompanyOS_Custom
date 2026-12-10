@@ -56,6 +56,25 @@ interface Catalog {
   all: readonly PermissionEntry[];
 }
 
+/**
+ * Normalize a catalog permission's `implies` list.
+ *
+ * `project.gitops.merge` (approving/merging an existing CR in /review) is
+ * decoupled from direct git push (`project.gitops.push`) and from Customize,
+ * Secrets, Files, and Triggers writes — matching `project.review.act`.
+ * Enforcing this here alongside the catalog migration guarantees that both
+ * migrated and not-yet-migrated environments serve the decoupled graph.
+ */
+export function normalizePermissionImplies(
+  action: string,
+  implies: readonly string[],
+): string[] {
+  if (action === 'project.gitops.merge') {
+    return ['project.gitops.read', 'project.review.read'];
+  }
+  return [...implies];
+}
+
 const loadCatalogMemo = ttlMemo({
   ttlMs: CATALOG_TTL_MS,
   keyFn: () => 'catalog',
@@ -88,7 +107,10 @@ const loadCatalogMemo = ttlMemo({
         description: r.description,
         area: r.area,
         level: r.level,
-        implies: ((r.implies ?? []) as string[]).map(storedAction),
+        implies: normalizePermissionImplies(
+          r.action,
+          ((r.implies ?? []) as string[]).map(storedAction),
+        ),
       }));
     return { byAction: new Map(all.map((p) => [p.action, p])), all };
   },
