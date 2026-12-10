@@ -8,12 +8,14 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import { comparePatterns } from '@kortix/api-contract/permission-rules'
 import type { CompiledAgentSet } from '@kortix/api-contract/runtime-relay'
 import { managedSkillsDir } from '@/lib/config/managed-skills-dir'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
+import { resolveActiveConfigReleaseDir } from './external-config-release'
 
 export interface ProjectedExternalSkill {
   name: string
@@ -87,18 +89,34 @@ function parseSkillFrontmatter(raw: string): { name?: string; description?: stri
 /**
  * Skill directories for an external harness, most specific first:
  * `managedSkillsDir()` first (so platform `kortix-*` overrides project copies),
- * followed by `compiled.skills` entries resolved against `workspace`, deduplicated.
+ * followed by `compiled.skills` entries resolved against the active materialized
+ * config-release root (when present) and `workspace`, plus existing `.agents/skills`
+ * roots, deduplicated.
  */
 export function resolveExternalSkillDirectories(
   compiled: Partial<CompiledAgentSet> | null | undefined,
   workspace: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] {
-  const root = workspace.trim()
-  const projectSkillDirs = root
-    ? Object.values(compiled?.skills ?? {})
-        .filter((folder): folder is string => typeof folder === 'string' && folder.trim().length > 0)
-        .map((folder) => resolve(root, folder))
-    : []
+  const releaseRoot = resolveActiveConfigReleaseDir(env)
+  const workspaceRoot = workspace.trim()
+  const projectRoots = [releaseRoot, workspaceRoot].filter((r): r is string => Boolean(r && r.length > 0))
+  const declaredFolders = Object.values(compiled?.skills ?? {}).filter(
+    (folder): folder is string => typeof folder === 'string' && folder.trim().length > 0,
+  )
+  const projectSkillDirs: string[] = []
+  for (const root of projectRoots) {
+    for (const folder of declaredFolders) {
+      projectSkillDirs.push(resolve(root, folder))
+    }
+  }
+  // Also include standard `.agents/skills` convention folders when present on disk.
+  for (const root of projectRoots) {
+    const agentsSkillsDir = resolve(root, '.agents', 'skills')
+    if (isReadableDirectory(agentsSkillsDir)) {
+      projectSkillDirs.push(agentsSkillsDir)
+    }
+  }
   const out: string[] = []
   const seen = new Set<string>()
   for (const dir of [managedSkillsDir(), ...projectSkillDirs]) {
@@ -173,7 +191,7 @@ export async function discoverExternalSkills(options: {
   const env = options.env ?? process.env
   const envManagedDir = env.KORTIX_MANAGED_SKILLS_DIR?.trim()
   const baseManaged = resolve(managedSkillsDir())
-  const rawDirs = resolveExternalSkillDirectories(options.compiled, options.workspace)
+  const rawDirs = resolveExternalSkillDirectories(options.compiled, options.workspace, env)
   const dirs = envManagedDir
     ? [resolve(envManagedDir), ...rawDirs.filter((d) => d !== baseManaged && d !== resolve(envManagedDir))]
     : rawDirs
@@ -234,15 +252,48 @@ function isSafeSkillDirName(name: string, targetDir: string): boolean {
   return resolvedDest.startsWith(`${resolvedTarget}${sep}`)
 }
 
+function hasStrictSkillFrontmatter(skillMdPath: string, expectedName: string): boolean {
+  try {
+    const raw = readFileSync(skillMdPath, 'utf8')
+    const meta = parseSkillFrontmatter(raw)
+    return Boolean(meta.name && meta.name === expectedName && meta.description && meta.description.trim().length > 0)
+  } catch {
+    return false
+  }
+}
+
+function materializeNormalizedSkillCopy(skill: ProjectedExternalSkill, destDir: string): void {
+  cpSync(skill.sourceDir, destDir, { recursive: true, dereference: true })
+  const destSkillMd = join(destDir, 'SKILL.md')
+  const raw = readFileSync(destSkillMd, 'utf8')
+  const body = stripSkillFrontmatter(raw)
+  const description = skill.description.trim() || `Workspace skill ${skill.name}`
+  const normalized = [
+    '---',
+    `name: ${skill.name}`,
+    `description: ${JSON.stringify(description)}`,
+    '---',
+    '',
+    body,
+    '',
+  ].join('\n')
+  writeFileSync(destSkillMd, normalized, 'utf8')
+}
+
 /**
  * Project granted skills into `targetDir` using directory symlinks (falling back to
  * recursive copy when symlinking fails) and remove any stale entries not in `skills`.
+ *
+ * When `ensureFrontmatter` is true (required by harnesses such as DeepSeek Harness whose
+ * native skill loader ignores `SKILL.md` files missing `name` or `description` frontmatter),
+ * skills lacking strict frontmatter are copied with normalized YAML frontmatter.
  */
 export async function projectExternalSkills(options: {
   skills: readonly ProjectedExternalSkill[]
   targetDir: string
+  ensureFrontmatter?: boolean
 }): Promise<ProjectedExternalSkill[]> {
-  const { skills, targetDir } = options
+  const { skills, targetDir, ensureFrontmatter } = options
   mkdirSync(targetDir, { recursive: true, mode: 0o700 })
 
   const validSkills = skills.filter((skill) => isSafeSkillDirName(skill.name, targetDir))
@@ -263,10 +314,16 @@ export async function projectExternalSkills(options: {
     } catch {
       // Destination does not exist yet.
     }
-    try {
-      symlinkSync(skill.sourceDir, destDir, 'dir')
-    } catch {
-      cpSync(skill.sourceDir, destDir, { recursive: true, dereference: true })
+    const needsNormalizedCopy =
+      ensureFrontmatter === true && !hasStrictSkillFrontmatter(skill.skillMdPath, skill.name)
+    if (needsNormalizedCopy) {
+      materializeNormalizedSkillCopy(skill, destDir)
+    } else {
+      try {
+        symlinkSync(skill.sourceDir, destDir, 'dir')
+      } catch {
+        cpSync(skill.sourceDir, destDir, { recursive: true, dereference: true })
+      }
     }
     projected.push({
       name: skill.name,

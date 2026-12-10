@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
+	markRuntimeReadyVerified,
 	requestRuntimeReconnect,
 	resetForServerSwitch,
 	seedConnectionFromReadyStart,
@@ -143,6 +144,43 @@ describe("a ready start seeds the connection", () => {
 		seedConnectionFromReadyStart("http://runtime-c.test", ["session.subagents"]);
 		seedConnectionFromReadyStart("http://runtime-d.test", null);
 		expect(useSandboxConnectionStore.getState().runtimeCapabilities).toBeNull();
+	});
+
+	test("ready-verified seed never emits an intermediate connected+healthy state with null capabilities", () => {
+		const storage = new Map<string, string>();
+		const prevStorage = globalThis.sessionStorage;
+		Object.defineProperty(globalThis, "sessionStorage", {
+			configurable: true,
+			value: {
+				getItem: (k: string) => storage.get(k) ?? null,
+				setItem: (k: string, v: string) => { storage.set(k, v); },
+				removeItem: (k: string) => { storage.delete(k); },
+			},
+		});
+		const observed: Array<{ status: string; healthy: boolean | null; caps: readonly string[] | null }> = [];
+		const unsub = useSandboxConnectionStore.subscribe((state) => {
+			observed.push({ status: state.status, healthy: state.healthy, caps: state.runtimeCapabilities });
+		});
+		try {
+			markRuntimeReadyVerified();
+			seedConnectionFromReadyStart("http://runtime-claude.test", [
+				"runtime.log.v1",
+				"session.compact",
+				"session.commands",
+				"session.subagents",
+			]);
+			const leaky = observed.filter((s) => s.status === "connected" && s.healthy === true && s.caps === null);
+			expect(leaky).toEqual([]);
+			expect(useSandboxConnectionStore.getState().runtimeCapabilities).toEqual([
+				"runtime.log.v1",
+				"session.compact",
+				"session.commands",
+				"session.subagents",
+			]);
+		} finally {
+			unsub();
+			Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: prevStorage });
+		}
 	});
 });
 

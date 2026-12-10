@@ -83,6 +83,7 @@ describe('deepseek-harness adapter', () => {
       llmProxyPort: 4419,
       model: 'kortix/deepseek/deepseek-flash',
       workspaceRoot: '/workspace',
+      skillsDir: '/tmp/dsh-state/skills',
     })
     const patches = Bun.YAML.parse(yaml) as Array<{ id: string; disabled?: boolean; config?: Record<string, unknown> }>
     const byId = new Map(patches.map((row) => [row.id, row]))
@@ -92,6 +93,10 @@ describe('deepseek-harness adapter', () => {
     expect(byId.get('compaction-basic')?.config).toEqual({ auto: false })
     expect(byId.get('command-compact')?.disabled).toBe(true)
     expect(byId.get('sandbox-policy')?.config).toEqual({ mode: 'workspace-write', workspaceRoot: '/workspace' })
+    expect(byId.get('skill-filesystem')?.config).toEqual({
+      includeDefaultRoots: false,
+      customSkillDirs: ['/tmp/dsh-state/skills'],
+    })
     const piAi = byId.get('llm-pi-ai')?.config as { providers: { kortix: { baseURL: string; apiKeyEnv: string; api: string } } }
     expect(piAi.providers.kortix.baseURL).toBe('http://127.0.0.1:4419/v1')
     expect(piAi.providers.kortix.apiKeyEnv).toBe('OPENAI_API_KEY')

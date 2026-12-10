@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(async () => {
   globalThis.fetch = originalFetch;
   setCurrentRuntime(null);
-  useSandboxConnectionStore.setState({ status: 'connecting', healthy: null });
+  useSandboxConnectionStore.setState({ status: 'connecting', healthy: null, runtimeCapabilities: null });
 });
 
 /**
@@ -54,7 +54,11 @@ describe('useRuntimeConfig against a dead box', () => {
 
     configureKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'token' });
     setCurrentRuntime('http://test.local/v1/p/sbx_test/8000');
-    useSandboxConnectionStore.setState({ status: 'connected', healthy: true });
+    useSandboxConnectionStore.setState({
+      status: 'connected',
+      healthy: true,
+      runtimeCapabilities: ['session.config'],
+    });
 
     // The web app's global default: three retries of a 5xx (the thrown error
     // carries no status, so the 4xx short-circuit cannot classify it).
@@ -83,6 +87,62 @@ describe('useRuntimeConfig against a dead box', () => {
       expect(reads).toBeGreaterThan(0);
       expect(settledData).toBeUndefined();
       expect(settledError).toBeInstanceOf(Error);
+    } finally {
+      await act(async () => root?.unmount());
+      client.clear();
+    }
+  });
+
+  test('does not request /global/config on claude-code or before capabilities are observed (no speculative 404)', async () => {
+    const requests: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      requests.push(url);
+      return Response.json({ error: 'no claude-code proxy handler for GET /global/config' }, { status: 404 });
+    }) as typeof fetch;
+
+    configureKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'token' });
+    setCurrentRuntime('http://test.local/v1/p/sbx_claude/8000');
+    // Simulates optimistic ready mount (markRuntimeReadyVerified / ready start without capabilities yet).
+    useSandboxConnectionStore.setState({ status: 'connected', healthy: true, runtimeCapabilities: null });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let root!: ReactTestRenderer;
+    function Probe() {
+      useRuntimeConfig();
+      return null;
+    }
+    try {
+      await act(async () => {
+        root = create(
+          React.createElement(QueryClientProvider, { client }, React.createElement(Probe)),
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(requests).toEqual([]);
+
+      // Once claude-code capabilities arrive (no session.config), still zero /global/config requests.
+      await act(async () => {
+        useSandboxConnectionStore.setState({
+          runtimeCapabilities: [
+            'file.import',
+            'runtime.log.v1',
+            'session.compact',
+            'session.commands',
+            'session.subagents',
+            'session.mcp',
+            'session.todo',
+            'session.steer',
+            'session.log.v2',
+          ],
+        });
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(requests).toEqual([]);
     } finally {
       await act(async () => root?.unmount());
       client.clear();

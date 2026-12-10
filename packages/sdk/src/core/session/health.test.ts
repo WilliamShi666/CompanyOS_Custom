@@ -23,9 +23,14 @@ describe('runtimeSupports', () => {
     expect(runtimeSupports([], 'session.attach')).toBe(true);
   });
 
-  test('before any probe answered, nothing is hidden', () => {
+  test('before any probe answered, UI controls stay visible but OpenCode-only session.config stays off', () => {
     expect(runtimeSupports(null, 'session.rewind')).toBe(true);
     expect(runtimeSupports(undefined, 'session.commands')).toBe(true);
+    // OpenCode-only /global/config 404s on every active harness (pi, claude-code, codex, deepseek-harness, hermes).
+    expect(runtimeSupports(null, 'session.config')).toBe(false);
+    expect(runtimeSupports(undefined, 'session.config')).toBe(false);
+    expect(runtimeSupports(['file.import', 'config.release.v1'], 'session.config')).toBe(true);
+    expect(runtimeSupports(['session.compact', 'session.commands', 'session.subagents', 'session.mcp', 'session.todo', 'session.steer', 'session.log.v2'], 'session.config')).toBe(false);
   });
 });
 

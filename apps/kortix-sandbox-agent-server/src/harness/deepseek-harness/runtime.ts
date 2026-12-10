@@ -402,6 +402,7 @@ export class DeepSeekHarnessRuntime implements ExternalRuntimeHandle {
     this.projectedSkills = await projectExternalSkills({
       skills: discovered,
       targetDir: this.projectedSkillsDir(),
+      ensureFrontmatter: true,
     })
     this.skillsLoadedAgent = this.activeAgent
   }

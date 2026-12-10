@@ -65,13 +65,17 @@ export type { RuntimeCapability } from '../wire-values';
  *
  * A list with no `session.*` entry comes from a daemon built before runtime
  * capabilities existed; that daemon runs OpenCode, which serves every
- * feature. `null`/`undefined` (no probe answered yet) hides nothing either.
+ * feature. `null`/`undefined` (no probe answered yet) hides no UI control,
+ * except `session.config`: `/global/config` is deprecated OpenCode-only and
+ * 404s on every active harness (pi, pi-minimal, claude-code, codex,
+ * deepseek-harness, hermes), so it stays off until a runtime answers.
  */
 export function runtimeSupports(
   capabilities: readonly string[] | null | undefined,
   capability: RuntimeCapability,
 ): boolean {
-  if (!capabilities?.some((entry) => entry.startsWith('session.'))) return true;
+  if (!capabilities) return capability !== 'session.config';
+  if (!capabilities.some((entry) => entry.startsWith('session.'))) return true;
   return capabilities.includes(capability);
 }
 

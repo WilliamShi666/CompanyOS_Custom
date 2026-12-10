@@ -8,7 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { type HarnessId, SESSION_INITIAL_CONTEXT_MAX_CHARS, SessionCreateInputSchema, validateHarnessOptions } from '@kortix/api-contract';
 import { readCustomProviders } from '../../llm-gateway/custom-providers';
 import { compatibleModelIdsForHarness } from '../../llm-gateway/models/wire-apis';
-import { checkModelCompatibilityWithHarness, parseSessionHarnessCreate } from './session-harness';
+import {
+  checkModelCompatibilityWithHarness,
+  goalAutonomousHarnessDefaults,
+  parseSessionHarnessCreate,
+} from './session-harness';
 import { projectSessionConnectorBindings, projectSessionGrants, projectSessionRuntimeContexts, projectSessions, sessionLifecycleCommands, sessionProviderSecretPools } from '@kortix/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -2409,15 +2413,20 @@ export async function createProjectSession(rawInput: {
   };
 
   if (resolvedHarness) {
+    const goalDefaults = goalAutonomousHarnessDefaults(resolvedHarness, input.metadata);
+    const mergedExplicit: Record<string, unknown> = {
+      ...goalDefaults,
+      ...(resolvedHarnessOptions ?? {}),
+    };
     if (
       parentHarnessSource?.harnessOptions?.subagent_isolation !== undefined &&
-      resolvedHarnessOptions?.subagent_isolation === undefined
+      mergedExplicit.subagent_isolation === undefined
     ) {
-      const isoCheck = validateHarnessOptions(resolvedHarness, {
-        ...(resolvedHarnessOptions ?? {}),
-        subagent_isolation: parentHarnessSource.harnessOptions.subagent_isolation,
-      });
-      if (isoCheck.success) resolvedHarnessOptions = isoCheck.data;
+      mergedExplicit.subagent_isolation = parentHarnessSource.harnessOptions.subagent_isolation;
+    }
+    if (Object.keys(mergedExplicit).length > 0) {
+      const checked = validateHarnessOptions(resolvedHarness, mergedExplicit);
+      if (checked.success) resolvedHarnessOptions = checked.data;
     }
   } else {
     const concreteAgentName =
@@ -2485,9 +2494,11 @@ export async function createProjectSession(rawInput: {
       explicitHarnessOptions && typeof explicitHarnessOptions === 'object' && !Array.isArray(explicitHarnessOptions)
         ? (explicitHarnessOptions as Record<string, unknown>)
         : {};
+    const goalDefaults = goalAutonomousHarnessDefaults(targetHarness, input.metadata);
     const mergedCheck = parseSessionHarnessCreate({
       harness: targetHarness,
       harness_options: {
+        ...goalDefaults,
         ...parentOpts,
         ...agentOpts,
         ...explicitOptsObj,

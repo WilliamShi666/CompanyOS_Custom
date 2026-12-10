@@ -78,8 +78,13 @@ describe('harness-registry', () => {
       validateHarnessOptions('hermes', {
         profile: 'default',
         enabled_toolsets: ['shell', 'files'],
+        approval_policy: 'accept-edits',
       }).success,
     ).toBe(true);
+    for (const policy of ['on-request', 'accept-edits', 'never'] as const) {
+      expect(validateHarnessOptions('hermes', { approval_policy: policy }).success).toBe(true);
+    }
+    expect(validateHarnessOptions('hermes', { approval_policy: 'yolo' }).success).toBe(false);
     expect(validateHarnessOptions('hermes', { profile: '' }).success).toBe(false);
     expect(validateHarnessOptions('hermes', null).success).toBe(false);
   });

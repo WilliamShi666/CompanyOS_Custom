@@ -168,8 +168,33 @@ export function seedConnectionFromReadyStart(
 	serverUrl: string,
 	capabilities?: readonly string[] | null,
 ) {
-	resetForServerSwitch(serverUrl);
-	// The capabilities first: a hook gated on them must never see a healthy runtime without them.
+	// Atomically switch + seed capabilities + connected/healthy so hooks gated
+	// on runtimeCapabilities never observe a transient connected+healthy state
+	// with null capabilities (even when markRuntimeReadyVerified() was set).
+	const switching = !(serverUrl && serverUrl === lastResetServerUrl && !loadRuntimeReadyVerified());
+	if (switching) {
+		lastResetServerUrl = serverUrl || null;
+		clearRuntimeReadyVerified();
+		useSandboxConnectionStore.setState({
+			status: "connected",
+			failCount: 0,
+			initialCheckDone: true,
+			wasConnected: true,
+			reconnectAttempts: 0,
+			disconnectedAt: null,
+			harnessVersion: null,
+			openCodeVersion: null,
+			healthy: true,
+			runtimeError: null,
+			runtimeCapabilities: capabilities ?? null,
+			manualRetryNonce: 0,
+			lastRuntimeEvidenceAt: null,
+			bootingSinceAt: null,
+			parked: false,
+		});
+		saveWasConnected(true);
+		return;
+	}
 	if (capabilities) setRuntimeCapabilities(capabilities);
 	setSandboxStatus("connected");
 	setRuntimeHealth(true);

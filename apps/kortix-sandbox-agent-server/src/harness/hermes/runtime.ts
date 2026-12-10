@@ -41,8 +41,10 @@ import { relayTurnBegin, relayTurnEnd, turnEndAfterBegin } from '../shared/turn-
 import type { HarnessState } from '../contract/lifecycle-contract'
 import type { RuntimePromptInput } from '../contract/turns'
 import {
+  decideHermesPermission,
   HERMES_ADAPTER_VERSION,
   loadHermesEnvironment,
+  pickHermesPermissionOptionId,
   resolveEffectiveHermesToolsets,
   type HermesConfig,
 } from './config'
@@ -232,6 +234,7 @@ export class HermesRuntime implements ExternalRuntimeHandle {
   private reconfigurePromise: Promise<void> | null = null
   private projectedSkills: ProjectedExternalSkill[] = []
   private skillsLoadedAgent: string | null = null
+  private toolGuardCheck: ((input: unknown) => string | null) | null = null
   readonly mcpBridge?: HarnessMcpBridge
   private readonly supervisor: HarnessSupervisor
   private readonly hooks: HermesRuntimeHooks
@@ -282,6 +285,10 @@ export class HermesRuntime implements ExternalRuntimeHandle {
 
   get workspace(): string {
     return this.cfg.projectTarget || this.cfg.workspace || '/workspace'
+  }
+
+  setToolGuardCheck(fn: ((input: unknown) => string | null) | null): void {
+    this.toolGuardCheck = fn
   }
 
   getState(): HarnessState {
@@ -616,6 +623,39 @@ export class HermesRuntime implements ExternalRuntimeHandle {
         (typeof toolCall.title === 'string' && toolCall.title) ||
         (typeof params.permission === 'string' && params.permission) ||
         'tool'
+
+      // Turn guards always take precedence over approval policy.
+      const guardBlock = this.toolGuardCheck?.(params)
+      if (guardBlock) {
+        this.sessionLog.updateAgentActivity({
+          id: this.rootId,
+          attention: null,
+          liveness: 'working',
+          currentTool: toolName,
+          currentAction: `Blocked ${toolName}: ${guardBlock}`,
+          turnActive: true,
+        })
+        await transport.sendResponse(req.id, { outcome: { outcome: 'cancelled' } }).catch(() => {})
+        return
+      }
+
+      const approvalPolicy = this.hermesCfg.hermesHarnessOptions.approval_policy ?? 'on-request'
+      const policyDecision = decideHermesPermission(approvalPolicy, params)
+      if (policyDecision.decision === 'allow') {
+        this.sessionLog.updateAgentActivity({
+          id: this.rootId,
+          attention: null,
+          liveness: 'working',
+          currentTool: toolName,
+          currentAction: `Auto-approved ${toolName} (${approvalPolicy})`,
+          turnActive: true,
+        })
+        await transport
+          .sendResponse(req.id, { outcome: { outcome: 'selected', optionId: policyDecision.optionId } })
+          .catch(() => {})
+        return
+      }
+
       this.sessionLog.updateAgentActivity({
         id: this.rootId,
         attention: 'approval',
@@ -644,7 +684,16 @@ export class HermesRuntime implements ExternalRuntimeHandle {
       const outcome =
         reply === 'reject'
           ? { outcome: { outcome: 'cancelled' } }
-          : { outcome: { outcome: 'selected', optionId: reply === 'always' ? 'allow_always' : 'allow_once' } }
+          : {
+              outcome: {
+                outcome: 'selected',
+                optionId: pickHermesPermissionOptionId(
+                  params,
+                  reply === 'always' ? ['allow_always', 'allow_once'] : ['allow_once', 'allow_always'],
+                  reply === 'always' ? 'allow_always' : 'allow_once',
+                ),
+              },
+            }
       await transport.sendResponse(req.id, outcome).catch(() => {})
       return
     }

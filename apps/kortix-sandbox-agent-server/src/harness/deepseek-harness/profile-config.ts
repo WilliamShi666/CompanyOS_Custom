@@ -302,6 +302,16 @@ export function buildDshCordisPatchEntries(opts: BuildDshProfileConfigOptions): 
     })
   }
 
+  if (config.skillsDir) {
+    entries.push({
+      id: 'skill-filesystem',
+      config: {
+        includeDefaultRoots: false,
+        customSkillDirs: [config.skillsDir],
+      },
+    })
+  }
+
   if (config.disableAutoCompact) {
     entries.push(
       { id: 'compaction-basic', config: { auto: false } },

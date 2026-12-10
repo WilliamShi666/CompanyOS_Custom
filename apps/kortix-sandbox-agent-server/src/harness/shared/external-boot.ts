@@ -19,6 +19,7 @@ import { afterFirstTurn } from './after-first-turn'
 import { agentEnvDirIsTmpfs, writeAgentEnvFile } from './agent-env-file'
 import { createRuntimeAuditRelay, type AuditRelay } from './audit-relay'
 import { relayBootTimelineToApi } from './boot-timeline-relay'
+import { bootExternalConfigRelease } from './external-config-release'
 import { pinEgressFamilies } from './egress-pin-relay'
 import type { ExternalAskBroker } from './external-asks'
 import { parseExternalCompiledConfig, resolveExternalAgentName } from './external-prompt'
@@ -371,6 +372,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
       : Promise.resolve(null)
 
   await gitReady
+  const configRelease = await bootExternalConfigRelease({ cfg, env: process.env, bootMark })
   if (!(await startWithRetries(createdService, bootState, harnessId))) {
     await mcpBridge.stop().catch(() => {})
     return
@@ -393,15 +395,7 @@ export async function runExternalHarnessBoot<S extends HarnessService>(
 
   configureRuntimeTruth({
     reconcileAssets: assetsGate.request,
-    readConfigRelease: () => ({
-      release_id: null,
-      desired_release_id: null,
-      source: 'image-default',
-      mode: null,
-      proven: true,
-      fallback_reason: null,
-      failed_release_id: null,
-    }),
+    readConfigRelease: () => configRelease.report,
     reconcileConfigRelease: async () => {},
   })
   startRuntimeTruthTicker()

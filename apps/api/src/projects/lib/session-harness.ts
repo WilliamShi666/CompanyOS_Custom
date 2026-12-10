@@ -78,6 +78,29 @@ export function checkModelCompatibilityWithHarness(input: {
   return { ok: true };
 }
 
+/**
+ * Default harness options for autonomous background Goal sessions (`unattended` + `goal_id`).
+ *
+ * Interactive sessions keep explicit defaults (returns `{}`). Background Goal sessions on
+ * `hermes` default `approval_policy` to `'accept-edits'` so autonomous owner and verifier
+ * runs do not deadlock on interactive `Approve edit` prompts when writing goal files or
+ * verification evidence, while explicit agent (`kortix.yaml`) or caller `harness_options`
+ * always override this default.
+ */
+export function goalAutonomousHarnessDefaults(
+  harness: HarnessId,
+  metadata: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!metadata) return {};
+  const isUnattended = metadata.unattended === true || metadata.unattended === 'true';
+  const hasGoalId = typeof metadata.goal_id === 'string' && metadata.goal_id.trim().length > 0;
+  if (!isUnattended || !hasGoalId) return {};
+  if (harness === 'hermes') {
+    return { approval_policy: 'accept-edits' };
+  }
+  return {};
+}
+
 export function patchRejectsHarnessMutation(
   body: Record<string, unknown>,
 ): { error: string; code: 'harness_immutable' } | null {

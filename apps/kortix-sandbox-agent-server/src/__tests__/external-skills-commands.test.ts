@@ -413,6 +413,109 @@ describe('external-skills', () => {
     expect(hermesDeveloperInstructions).toContain('<available_skills>')
     expect(hermesDeveloperInstructions).toContain('coder-only')
   })
+
+  test('deepseek-harness discovers workspace custom skills from materialized config-release root and .agents/skills, normalizes frontmatter, and wires skill-filesystem patch', async () => {
+    const managedDir = makeTempDir('dsh-managed-')
+    const emptyWorkspace = makeTempDir('dsh-empty-ws-')
+    const bootConfigRoot = makeTempDir('dsh-boot-cfg-')
+    const releaseId = 'a'.repeat(64)
+    const releaseDir = join(bootConfigRoot, releaseId)
+    const stateRoot = makeTempDir('dsh-state-')
+
+    // Workspace is empty (standard Platinum/E2B boot without git clone); custom skills live in config release.
+    writeSkill(
+      join(releaseDir, 'skills', 'brand-voice'),
+      'brand-voice',
+      'Synthetic workspace brand voice guide',
+      '# Brand Voice\nWrite concise active-voice copy.',
+    )
+    // Also a skill whose SKILL.md lacks frontmatter description (pi accepts it, dsh-skill-filesystem drops without description).
+    const bareSkillDir = join(releaseDir, 'skills', 'bare-guide')
+    mkdirSync(bareSkillDir, { recursive: true })
+    writeFileSync(join(bareSkillDir, 'SKILL.md'), '# Bare Guide\nFollow the bare guide.\n', 'utf8')
+    // Also a skill placed directly in workspace/.agents/skills.
+    writeSkill(
+      join(emptyWorkspace, '.agents', 'skills', 'local-style'),
+      'local-style',
+      'Workspace .agents/skills entry',
+    )
+    writeFileSync(
+      join(bootConfigRoot, 'current.json'),
+      JSON.stringify({
+        release_id: releaseId,
+        source_commit: 'b'.repeat(40),
+        config_dir: null,
+        dir: releaseDir,
+        proven: true,
+      }),
+      'utf8',
+    )
+
+    const compiled: CompiledAgentSet = {
+      default_agent: 'growth',
+      agent: {
+        growth: { mode: 'primary', prompt: 'Growth', permission: { skill: 'allow' } },
+      },
+      skills: {
+        'brand-voice': 'skills/brand-voice',
+        'bare-guide': 'skills/bare-guide',
+      },
+    }
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      KORTIX_WORKSPACE: emptyWorkspace,
+      KORTIX_PROJECT_TARGET: emptyWorkspace,
+      KORTIX_RUNTIME_STATE_DIR: stateRoot,
+      KORTIX_MANAGED_SKILLS_DIR: managedDir,
+      KORTIX_BOOT_CONFIG_ROOT: bootConfigRoot,
+      KORTIX_HARNESS: 'deepseek-harness',
+      KORTIX_DSH_PATH: '/usr/bin/env',
+      [COMPILED_AGENT_CONFIG_ENV]: JSON.stringify(compiled),
+    }
+
+    const dsh = new DeepSeekHarnessRuntime({
+      cfg: loadHostConfig(env),
+      sessionId: 'sess-dsh-release-skills',
+      env,
+      hooks: {
+        onTurnBegin: async () => {},
+        onTurnEnd: async () => true,
+        createTransport: async () => ({
+          pid: 1004,
+          async sendRequest() {
+            return { sessionId: 'dsh-s-rel' }
+          },
+          async sendNotification() {},
+          async sendResponse() {},
+          onEvent() {},
+          onServerRequest() {},
+          onExit() {},
+          async close() {},
+        }),
+      },
+    })
+    cleanups.push(() => dsh.stop())
+    await dsh.start()
+
+    const projectedRoot = join(stateRoot, 'deepseek-harness', 'skills')
+    expect(existsSync(join(projectedRoot, 'brand-voice', 'SKILL.md'))).toBe(true)
+    expect(existsSync(join(projectedRoot, 'bare-guide', 'SKILL.md'))).toBe(true)
+    expect(existsSync(join(projectedRoot, 'local-style', 'SKILL.md'))).toBe(true)
+
+    // Bare skill must have synthesized valid YAML frontmatter (name + description) so dsh-skill-filesystem loads it.
+    const normalizedBare = readFileSync(join(projectedRoot, 'bare-guide', 'SKILL.md'), 'utf8')
+    expect(normalizedBare).toMatch(/^---\n[\s\S]*name:\s*bare-guide[\s\S]*description:\s*.+[\s\S]*\n---/)
+    expect(normalizedBare).toContain('Follow the bare guide.')
+
+    // kortix.patch.yml must register skill-filesystem pointing directly at the projected directory.
+    const dshYaml = readFileSync(join(stateRoot, 'deepseek-harness', 'kortix.patch.yml'), 'utf8')
+    const patches = Bun.YAML.parse(dshYaml) as Array<{ id: string; config?: Record<string, unknown> }>
+    const skillFsPatch = patches.find((p) => p.id === 'skill-filesystem')
+    expect(skillFsPatch?.config).toEqual({
+      includeDefaultRoots: false,
+      customSkillDirs: [projectedRoot],
+    })
+  })
 })
 
 describe('external-commands', () => {

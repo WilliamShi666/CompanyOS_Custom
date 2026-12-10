@@ -461,4 +461,91 @@ describe('kortix.yaml harness flow & ADR-9 parent -> child inheritance', () => {
     expect(Array.isArray(piBad.error?.body.compatible_models)).toBe(true);
     expect(inserted).toBeUndefined();
   });
+
+  test('Goal autonomous hermes sessions default approval_policy to accept-edits while interactive sessions stay default and agent/caller overrides win', async () => {
+    const extracted = extractAgents({
+      path: 'kortix.yaml',
+      raw: {
+        agents: {
+          research: {
+            prompt: 'Evaluate goals.',
+            harness: 'hermes',
+          },
+          strict_research: {
+            prompt: 'Require manual approval even in goals.',
+            harness: 'hermes',
+            harness_options: { approval_policy: 'on-request' },
+          },
+          full_auto_research: {
+            prompt: 'Run fully autonomous in goals.',
+            harness: 'hermes',
+            harness_options: { approval_policy: 'never' },
+          },
+        },
+      },
+    });
+    loadedAgentsState = { ...extracted, builtinAgents: { my_kortix: false } };
+
+    // 1. Interactive hermes session preserves explicit/safe default (no auto-approval).
+    const interactive = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'research' },
+      metadata: { source: 'ui' },
+    });
+    expect(interactive.error).toBeUndefined();
+    expect(inserted?.harness).toBe('hermes');
+    expect(inserted?.harnessOptions).toEqual({});
+
+    // 2. Autonomous Goal owner session on hermes defaults to controlled accept-edits.
+    resetInserted();
+    const goalOwner = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'research' },
+      metadata: { source: 'ui', unattended: 'true', goal_id: 'goal-1', goal: '/me/Goals/sla', goal_role: 'owner' },
+    });
+    expect(goalOwner.error).toBeUndefined();
+    expect(inserted?.harness).toBe('hermes');
+    expect(inserted?.harnessOptions).toEqual({ approval_policy: 'accept-edits' });
+
+    // 3. Autonomous Goal verifier session on hermes also defaults to accept-edits.
+    resetInserted();
+    const goalVerifier = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'research' },
+      metadata: { source: 'ui', unattended: 'true', goal_id: 'goal-1', goal: '/me/Goals/sla', goal_role: 'verifier' },
+    });
+    expect(goalVerifier.error).toBeUndefined();
+    expect(inserted?.harness).toBe('hermes');
+    expect(inserted?.harnessOptions).toEqual({ approval_policy: 'accept-edits' });
+
+    // 4. Agent-level kortix.yaml approval_policy: on-request overrides the Goal default.
+    resetInserted();
+    const strictGoal = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'strict_research' },
+      metadata: { source: 'ui', unattended: 'true', goal_id: 'goal-2', goal: '/me/Goals/strict', goal_role: 'owner' },
+    });
+    expect(strictGoal.error).toBeUndefined();
+    expect(inserted?.harnessOptions).toEqual({ approval_policy: 'on-request' });
+
+    // 5. Agent-level kortix.yaml approval_policy: never overrides the Goal default.
+    resetInserted();
+    const fullAutoGoal = await createProjectSession({
+      project,
+      userId: 'synthetic-user',
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'full_auto_research' },
+      metadata: { source: 'ui', unattended: 'true', goal_id: 'goal-3', goal: '/me/Goals/auto', goal_role: 'owner' },
+    });
+    expect(fullAutoGoal.error).toBeUndefined();
+    expect(inserted?.harnessOptions).toEqual({ approval_policy: 'never' });
+  });
 });

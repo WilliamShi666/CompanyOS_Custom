@@ -20,6 +20,10 @@ export const SUBAGENT_ISOLATION_MODES = ['separate', 'same', 'auto'] as const;
 export const SubagentIsolationSchema = z.enum(SUBAGENT_ISOLATION_MODES);
 export type SubagentIsolation = z.infer<typeof SubagentIsolationSchema>;
 
+export const HERMES_APPROVAL_POLICIES = ['on-request', 'accept-edits', 'never'] as const;
+export const HermesApprovalPolicySchema = z.enum(HERMES_APPROVAL_POLICIES);
+export type HermesApprovalPolicy = z.infer<typeof HermesApprovalPolicySchema>;
+
 export const WireDialectSchema = z.enum([
   'openai-chat',
   'anthropic-messages',
@@ -104,6 +108,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessMetadata> = {
       .object({
         profile: z.string().min(1).max(64).optional(),
         enabled_toolsets: z.array(z.string().min(1)).optional(),
+        approval_policy: HermesApprovalPolicySchema.optional(),
         subagent_isolation: SubagentIsolationSchema.optional(),
       })
       .strict(),

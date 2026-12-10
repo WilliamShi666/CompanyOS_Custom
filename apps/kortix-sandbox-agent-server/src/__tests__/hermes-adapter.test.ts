@@ -678,4 +678,120 @@ describe('hermes adapter', () => {
       await service.lifecycle.stop()
     }
   })
+
+  test('enforces hermes approval_policy: on-request prompts, accept-edits auto-approves file edits while prompting shell, never auto-approves all, and tool guards still block', async () => {
+    const runPermissionProbe = async (
+      approvalPolicy: 'on-request' | 'accept-edits' | 'never' | undefined,
+      requests: Array<{ id: number; params: Record<string, unknown> }>,
+      options: { blockWithGuard?: boolean } = {},
+    ) => {
+      const workspace = makeTempDir('hm-perm-ws-')
+      const stateRoot = makeTempDir('hm-perm-state-')
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        KORTIX_WORKSPACE: workspace,
+        KORTIX_PROJECT_TARGET: workspace,
+        KORTIX_RUNTIME_STATE_DIR: stateRoot,
+        KORTIX_HARNESS: 'hermes',
+        KORTIX_HERMES_PATH: '/usr/bin/env',
+        ...(approvalPolicy ? { KORTIX_HARNESS_OPTIONS: JSON.stringify({ approval_policy: approvalPolicy }) } : {}),
+      }
+      const cfg = loadHostConfig(env)
+      const responses: Array<{ id: number | string; result: unknown }> = []
+      const handlers: { onServerReq?: (req: HermesJsonRpcServerRequest) => void } = {}
+
+      const service = createHermesHarnessService(cfg, undefined, {
+        sessionId: `sess-hm-perm-${approvalPolicy ?? 'default'}`,
+        llmProxyPort: 4425,
+        env,
+        hooks: {
+          onTurnBegin: async () => {},
+          onTurnEnd: async () => true,
+          createTransport: async () => ({
+            pid: 9500,
+            async sendRequest(method) {
+              if (method === 'session/new') return { sessionId: 'hm-perm-sess' }
+              return {}
+            },
+            async sendNotification() {},
+            async sendResponse(id, result) {
+              responses.push({ id, result })
+            },
+            onNotification() {},
+            onServerRequest(h) {
+              handlers.onServerReq = h
+            },
+            onExit() {},
+            async close() {},
+          }),
+        },
+      })
+
+      await service.lifecycle.start()
+      try {
+        if (options.blockWithGuard) {
+          service.runtime()!.setToolGuardCheck(() => 'blocked by turn guard')
+        }
+        for (const req of requests) {
+          handlers.onServerReq?.({ id: req.id, method: 'session/request_permission', params: req.params })
+        }
+        await Bun.sleep(20)
+        return {
+          responses: [...responses],
+          pendingPermissions: service.asks.listPermissions().map((p) => p.permission),
+        }
+      } finally {
+        await service.lifecycle.stop()
+      }
+    }
+
+    const editReq = {
+      id: 1,
+      params: {
+        toolCall: { toolCallId: 'tc-edit-1', title: 'Approve edit', kind: 'edit' },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once' },
+          { optionId: 'allow_always', kind: 'allow_always' },
+          { optionId: 'reject_once', kind: 'reject_once' },
+        ],
+      },
+    }
+    const bashReq = {
+      id: 2,
+      params: {
+        toolCall: { toolCallId: 'tc-bash-1', title: 'terminal', kind: 'execute' },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once' },
+          { optionId: 'allow_always', kind: 'allow_always' },
+        ],
+      },
+    }
+
+    // 1. Default (on-request): edit prompts interactively (safe explicit default).
+    const defaultOutcome = await runPermissionProbe(undefined, [editReq])
+    expect(defaultOutcome.responses).toEqual([])
+    expect(defaultOutcome.pendingPermissions).toEqual(['Approve edit'])
+
+    // 2. accept-edits (autonomous Goal default): edit auto-approves without prompting; shell still asks.
+    const acceptEditsOutcome = await runPermissionProbe('accept-edits', [editReq, bashReq])
+    expect(acceptEditsOutcome.responses).toEqual([
+      { id: 1, result: { outcome: { outcome: 'selected', optionId: 'allow_once' } } },
+    ])
+    expect(acceptEditsOutcome.pendingPermissions).toEqual(['terminal'])
+
+    // 3. never: both edit and shell auto-approve cleanly.
+    const neverOutcome = await runPermissionProbe('never', [editReq, bashReq])
+    expect(neverOutcome.responses).toEqual([
+      { id: 1, result: { outcome: { outcome: 'selected', optionId: 'allow_always' } } },
+      { id: 2, result: { outcome: { outcome: 'selected', optionId: 'allow_always' } } },
+    ])
+    expect(neverOutcome.pendingPermissions).toEqual([])
+
+    // 4. Turn guard still blocks even under never policy.
+    const guardedOutcome = await runPermissionProbe('never', [editReq], { blockWithGuard: true })
+    expect(guardedOutcome.responses).toEqual([
+      { id: 1, result: { outcome: { outcome: 'cancelled' } } },
+    ])
+    expect(guardedOutcome.pendingPermissions).toEqual([])
+  })
 })
