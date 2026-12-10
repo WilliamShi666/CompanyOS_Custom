@@ -45,13 +45,17 @@ export interface SandboxProviderBadgeCopy {
 }
 
 /**
- * Every sandbox runs on Platinum: coverage an older API reports for a removed
- * provider (Daytona) is not shown.
+ * Retired providers (Daytona) are filtered out even if an older API still
+ * reports them; all active supported providers (Platinum, cn-e2b, etc.) show.
  */
+const RETIRED_SANDBOX_PROVIDERS = new Set(['daytona']);
+
 export function availableProviderCoverage(
   coverage: SandboxTemplate['provider_coverage'] | null | undefined,
 ): ProviderCoverageEntry[] {
-  return (coverage ?? []).filter((item) => item.available && item.provider === 'platinum');
+  return (coverage ?? []).filter(
+    (item) => item.available && !RETIRED_SANDBOX_PROVIDERS.has(item.provider),
+  );
 }
 
 function providerCoverageTone(tone: ReturnType<typeof describeProviderCoverage>['tone']): StatusTone {

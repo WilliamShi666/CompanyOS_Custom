@@ -11,6 +11,7 @@
 
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { useTranslations } from '@/i18n/use-translations';
+import { isBillingEnabled } from '@/lib/config';
 import { useContactSales, useSetEnterpriseDemo } from '@kortix/sdk/react';
 
 export function useTalkToSales(accountId: string | undefined) {
@@ -36,7 +37,14 @@ export function useEnterpriseDemo(accountId: string | undefined) {
     setDemo.mutate(
       { accountId, enabled },
       {
-        onSuccess: () => successToast(enabled ? t('demoOnToast') : t('demoOffToast')),
+        onSuccess: () =>
+          successToast(
+            enabled
+              ? isBillingEnabled()
+                ? t('demoOnToast')
+                : t('demoOnSelfHostedToast')
+              : t('demoOffToast'),
+          ),
         onError: (error) => errorToast(t('demoFailed'), { description: error.message }),
       },
     );

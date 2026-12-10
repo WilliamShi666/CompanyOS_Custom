@@ -911,6 +911,13 @@ function EditableAgentPage({
               <AgentModelView
                 oc={editor.oc}
                 setOc={editor.setOc}
+                harness={editor.draft.harness}
+                onHarnessChange={(next) => {
+                  if (editor.draft.harness_options && next !== editor.draft.harness) {
+                    editor.set('harness_options', undefined);
+                  }
+                  editor.set('harness', next);
+                }}
                 footer={<ProjectModelsLink projectId={projectId} />}
                 program={
                   programAgentsOn && typeof editor.draft.run === 'string'
@@ -1093,7 +1100,7 @@ function ReadOnlyAgentPage({
             <EditorSectionStyleProvider value="panel">
               {location.view === 'model' ? (
                 <div className="space-y-3">
-                  <AgentModel projectId={projectId} agentName={agent.name} />
+                  <AgentModel projectId={projectId} agentName={agent.name} harness={block.harness} />
                   <p className="text-muted-foreground text-xs text-pretty">{tI18nComplete.raw('text9dee2a1acfd9')}</p>
                 </div>
               ) : (

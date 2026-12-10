@@ -21,6 +21,7 @@ import { requestConfigWriter } from '../../middleware/config-writer';
 // assertProjectCapability so the agent-grant fold fires.
 
 import { createRoute, z } from '@hono/zod-openapi';
+import { HarnessIdSchema, validateHarnessOptions, type HarnessId } from '@kortix/api-contract';
 import { ignoredAgentSettings } from '@kortix/api-contract/runtime-relay';
 import {
   AGENT_TITLE_MAX_LENGTH,
@@ -98,9 +99,11 @@ const AgentToolsSchema = z.union([
 ]);
 
 // The agent's grants and settings (`block`); its behavior rides in `behavior`.
-const AgentBlockSchema = z
+export const AgentBlockSchema = z
   .object({
     enabled: z.boolean().optional(),
+    harness: HarnessIdSchema.optional(),
+    harness_options: z.record(z.string(), z.unknown()).optional(),
     tools: AgentToolsSchema.optional(),
     // The `environments` entry the agent runs in, or `default` (the Kortix image, open internet).
     environment: z.string().min(1).max(128).regex(SLUG_RE).optional(),
@@ -605,6 +608,27 @@ export function registerAgentConfigRoutes(): void {
       // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
       const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+
+      if (governanceBlock.harness_options !== undefined) {
+        const effectiveHarness = (typeof governanceBlock.harness === 'string' ? governanceBlock.harness : 'pi') as HarnessId;
+        const checkedOptions = validateHarnessOptions(effectiveHarness, governanceBlock.harness_options);
+        if (!checkedOptions.success) {
+          return c.json(
+            {
+              error: checkedOptions.error.issues.map((issue) => issue.message).join('; ') || 'Invalid harness_options',
+              code: 'invalid_config',
+              ...boundedIssues(
+                checkedOptions.error.issues.map((issue) => ({
+                  path: `agents.${agentName}.harness_options${issue.path.length ? `.${issue.path.join('.')}` : ''}`,
+                  message: issue.message,
+                  severity: 'error' as const,
+                })),
+              ),
+            },
+            400,
+          );
+        }
+      }
 
       if (typeof governanceBlock.environment === 'string') {
         const declared = manifest.raw.environments as Record<string, unknown> | undefined;

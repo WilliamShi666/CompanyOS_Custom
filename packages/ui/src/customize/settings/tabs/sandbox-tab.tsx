@@ -5,6 +5,7 @@ import { FactCell } from './fact-cell';
 
 import { type ReactNode, useState } from 'react';
 
+import { SandboxProviderSection } from './sandbox-provider-section';
 import { SandboxTemplateForm } from './sandbox-template-form';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
@@ -475,6 +476,8 @@ export interface SandboxTabViewProps {
    *  comment. */
   isEmpty?: boolean;
   emptyAction?: ReactNode;
+  /** The workspace sandbox-provider switcher slot rendered above the template list. */
+  providerSlot?: ReactNode;
   /** The `<ul>` of `TemplateCard`s, built by the container — see this file's
    *  header comment for why it's a slot. */
   templatesSlot?: ReactNode;
@@ -503,6 +506,7 @@ export function SandboxTabView({
   templatesError = null,
   isEmpty = true,
   emptyAction,
+  providerSlot,
   templatesSlot,
   copy: copyOverride,
 }: SandboxTabViewProps) {
@@ -521,6 +525,7 @@ export function SandboxTabView({
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <div className="space-y-8">
         <SettingsTabHeader tab="sandbox" action={headerAction} />
+        {providerSlot}
         {isLoading ? (
           <div className="space-y-2">
             {TEMPLATE_SKELETON_ROWS.map((row) => (
@@ -653,6 +658,7 @@ export function SandboxTab({ projectId }: { projectId: string }) {
         templatesError={data?.templates_error ?? null}
         isEmpty={templates.length === 0}
         emptyAction={newTemplateAction}
+        providerSlot={<SandboxProviderSection projectId={projectId} />}
         templatesSlot={
           templates.length === 0 ? undefined : (
             <ul className="space-y-2">

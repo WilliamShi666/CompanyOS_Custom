@@ -67,6 +67,33 @@ export function requestMfaStepUp(challengeRequired: boolean, action: () => void)
   window.dispatchEvent(new CustomEvent(MFA_REQUIRED_EVENT));
 }
 
+export type MfaChallengeContext = 'default' | 'adminConsole';
+
+/** Resolve the `mfaStepUp` translation keys for the dialog title and description. */
+export function mfaChallengeCopyKeys({
+  noFactor,
+  dismissible,
+  context = 'default',
+}: {
+  noFactor: boolean;
+  dismissible: boolean;
+  context?: MfaChallengeContext;
+}): { titleKey: string; descriptionKey: string } {
+  if (context === 'adminConsole') {
+    return noFactor
+      ? { titleKey: 'adminNoFactorTitle', descriptionKey: 'adminNoFactorDescription' }
+      : { titleKey: 'adminTitle', descriptionKey: 'adminDescription' };
+  }
+  return {
+    titleKey: noFactor ? 'noFactorTitle' : 'title',
+    descriptionKey: noFactor
+      ? 'noFactorDescription'
+      : dismissible
+        ? 'actionDescription'
+        : 'gateDescription',
+  };
+}
+
 interface MfaChallengeDialogProps {
   open: boolean;
   /**
@@ -75,12 +102,20 @@ interface MfaChallengeDialogProps {
    * cannot reach the app until the code verifies.
    */
   dismissible: boolean;
+  /** Surface-specific copy context (`adminConsole` explains why `/admin/*` requires 2FA). */
+  context?: MfaChallengeContext;
   onDismiss?: () => void;
   /** Called after a successful verification, before the verified event. */
   onVerified?: () => void;
 }
 
-export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }: MfaChallengeDialogProps) {
+export function MfaChallengeDialog({
+  open,
+  dismissible,
+  context = 'default',
+  onDismiss,
+  onVerified,
+}: MfaChallengeDialogProps) {
   const t = useTranslations('mfaStepUp');
   const [code, setCode] = useState('');
   const queryClient = useQueryClient();
@@ -132,6 +167,7 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
   });
   const canVerify = code.length === 6 && !verify.isPending;
   const noFactor = !factorsQuery.isLoading && !factor;
+  const copyKeys = mfaChallengeCopyKeys({ noFactor, dismissible, context });
   return (
     <Dialog
       open={open}
@@ -152,10 +188,10 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
           {/* The mark above the title, as on the (auth) pages. */}
           <KortixLogo variant="icon" size={22} className="text-foreground" />
           <DialogTitle className="mt-6 text-xl font-medium tracking-tight">
-            {noFactor ? t('noFactorTitle') : t('title')}
+            {t(copyKeys.titleKey)}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground mt-3 text-sm text-pretty">
-            {noFactor ? t('noFactorDescription') : dismissible ? t('actionDescription') : t('gateDescription')}
+            {t(copyKeys.descriptionKey)}
           </DialogDescription>
 
           {factorsQuery.isLoading ? (

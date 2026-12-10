@@ -250,7 +250,15 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     accountId,
   ]);
 
-  return { groups, settled, accessCheckFailed: canAdmin?.isError === true, accountId, isAccountMember };
+  return {
+    groups,
+    settled,
+    accessCheckFailed: canAdmin?.isError === true,
+    accountId,
+    isAccountMember,
+    canReadBilling: hub.canReadBilling,
+    canWriteBilling: hub.canWriteBilling,
+  };
 }
 
 /** The published form of the rail: hrefs filled in, the Support group as the footer. */

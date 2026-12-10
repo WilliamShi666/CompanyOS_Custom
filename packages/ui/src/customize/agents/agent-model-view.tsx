@@ -9,7 +9,15 @@
  * page's draft through `setOc`, the same keys `ModelSection` writes.
  */
 
-import { type RuntimeAgentConfig, modelRefToKey } from '@kortix/sdk';
+import {
+  defaultHarnessDisplayName,
+  HARNESS_IDS,
+  HARNESS_REGISTRY,
+  isHarnessId,
+  modelRefToKey,
+  type HarnessId,
+  type RuntimeAgentConfig,
+} from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useRuntimeProviders } from '@kortix/sdk/react';
 import { type ReactNode, useState } from 'react';
 
@@ -31,8 +39,74 @@ type SetRuntime = <K extends keyof RuntimeAgentConfig>(key: K, value: RuntimeAge
 
 /** The select's value for "no variant": the model decides. */
 const AUTO = '__auto__';
+/** The select's value for "no explicit harness": follows the default runtime (`pi`). */
+export const HARNESS_DEFAULT_VALUE = '__default__';
 /** Duration syntax the program timeout field parses (`parseDurationSeconds`), not copy. */
 const TIMEOUT_EXAMPLE = '30m';
+
+/** Canonical harness options derived directly from `@kortix/sdk` (`HARNESS_IDS` / `HARNESS_REGISTRY`). */
+export function agentHarnessOptions(): ReadonlyArray<{ id: HarnessId; displayName: string }> {
+  return HARNESS_IDS.map((id) => ({
+    id,
+    displayName: HARNESS_REGISTRY[id].displayName,
+  }));
+}
+
+/** Normalize an agent's configured harness into a Select value (`__default__` when omitted or unknown). */
+export function resolveAgentHarnessValue(harness: string | undefined): string {
+  return harness && isHarnessId(harness) ? harness : HARNESS_DEFAULT_VALUE;
+}
+
+export function AgentHarnessRow({
+  harness,
+  onChange,
+  disabled = false,
+}: {
+  harness?: HarnessId;
+  onChange?: (next: HarnessId | undefined) => void;
+  disabled?: boolean;
+}) {
+  const t = useI18nTranslations('agentEditor.modelView');
+  const value = resolveAgentHarnessValue(harness);
+  const options = agentHarnessOptions();
+  const activeLabel =
+    harness && isHarnessId(harness)
+      ? defaultHarnessDisplayName(harness)
+      : t('harnessDefault', { name: defaultHarnessDisplayName('pi') });
+
+  return (
+    <SettingRow
+      label={t('harness')}
+      help={harness ? t('harnessPinnedHelp') : t('harnessDefaultHelp')}
+    >
+      {onChange ? (
+        <Select
+          value={value}
+          disabled={disabled}
+          onValueChange={(next) =>
+            onChange(next === HARNESS_DEFAULT_VALUE ? undefined : (next as HarnessId))
+          }
+        >
+          <SelectTrigger aria-label={t('harness')} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={HARNESS_DEFAULT_VALUE}>
+              {t('harnessDefault', { name: defaultHarnessDisplayName('pi') })}
+            </SelectItem>
+            {options.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.displayName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <span className="text-foreground block truncate text-sm sm:text-right">{activeLabel}</span>
+      )}
+    </SettingRow>
+  );
+}
 
 /** A slider that can be unset: `—` and no Reset while it follows the default. */
 function SliderField({
@@ -174,20 +248,45 @@ function ProgramView({ program, footer }: { program: AgentProgram; footer?: Reac
 export function AgentModelView({
   oc,
   setOc,
+  harness,
+  onHarnessChange,
   footer,
   program,
 }: {
   oc: RuntimeAgentConfig;
   setOc: SetRuntime;
+  /** The agent's configured harness (`agents.<name>.harness`). Omitted follows `pi`. */
+  harness?: HarnessId;
+  onHarnessChange?: (next: HarnessId | undefined) => void;
   footer?: ReactNode;
   /** Set for a program agent: the view shows its command instead of the model. */
   program?: AgentProgram;
 }) {
   if (program) return <ProgramView program={program} />;
-  return <ModelView oc={oc} setOc={setOc} footer={footer} />;
+  return (
+    <ModelView
+      oc={oc}
+      setOc={setOc}
+      harness={harness}
+      onHarnessChange={onHarnessChange}
+      footer={footer}
+    />
+  );
 }
 
-function ModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRuntime; footer?: ReactNode }) {
+function ModelView({
+  oc,
+  setOc,
+  harness,
+  onHarnessChange,
+  footer,
+}: {
+  oc: RuntimeAgentConfig;
+  setOc: SetRuntime;
+  harness?: HarnessId;
+  onHarnessChange?: (next: HarnessId | undefined) => void;
+  footer?: ReactNode;
+}) {
   const t = useI18nTranslations('agentEditor.modelView');
   const tTabs = useI18nTranslations('agentEditor.tabs');
   const { data: providers } = useRuntimeProviders();
@@ -264,6 +363,7 @@ function ModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRu
               />
             )}
           </SettingRow>
+          <AgentHarnessRow harness={harness} onChange={onHarnessChange} />
         </EditorSection>
 
         <EditorSection title={t('samplingTitle')}>

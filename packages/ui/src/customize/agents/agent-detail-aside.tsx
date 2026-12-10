@@ -27,6 +27,9 @@ import { useProjectCan } from '../../internal/lib/use-project-can';
 import { cn } from '../../internal/lib/utils';
 import {
   type AgentGrantSet,
+  type HarnessId,
+  defaultHarnessDisplayName,
+  isHarnessId,
   listConnectors,
   listProjectSecrets,
   type ProjectConfigSummary,
@@ -45,8 +48,17 @@ type Agent = ProjectConfigSummary['agents'][number];
  * project → account → platform default. Manager-gated; everyone else sees the
  * read-only resolved model.
  */
-export function AgentModel({ projectId, agentName }: { projectId: string; agentName: string }) {
+export function AgentModel({
+  projectId,
+  agentName,
+  harness,
+}: {
+  projectId: string;
+  agentName: string;
+  harness?: HarnessId;
+}) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tModel = useI18nTranslations('agentEditor.modelView');
   // Pinning an agent's model writes the gateway model defaults, so it is
   // project.model.write — what the route asserts, not "is this a manager".
   const canManage =
@@ -120,6 +132,16 @@ export function AgentModel({ projectId, agentName }: { projectId: string; agentN
             {nameOf(resolved) ?? tI18nComplete.raw('text1f0a5246c481')}
           </span>
         )}
+      </SettingRow>
+      <SettingRow
+        label={tModel('harness')}
+        help={harness ? tModel('harnessPinnedHelp') : tModel('harnessDefaultHelp')}
+      >
+        <span className="text-foreground block truncate text-sm sm:text-right">
+          {harness && isHarnessId(harness)
+            ? defaultHarnessDisplayName(harness)
+            : tModel('harnessDefault', { name: defaultHarnessDisplayName('pi') })}
+        </span>
       </SettingRow>
     </EditorSection>
   );

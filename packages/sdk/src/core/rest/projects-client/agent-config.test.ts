@@ -58,6 +58,21 @@ describe('AgentConfigBlock', () => {
     expect(grouped.space).toBe('engineering');
     expect(cleared.space).toBe('');
   });
+
+  test('accepts canonical harness ids and harness_options', async () => {
+    const block: AgentConfigBlock = {
+      harness: 'deepseek-harness',
+      harness_options: { mode: 'code', subagent_isolation: 'separate' },
+    };
+    nextBody = { ok: true, agent: 'builder', schema_version: 3, block };
+    const updated = await updateAgentConfig('project-1', 'builder', block);
+    expect(calls[0]?.body).toEqual({
+      harness: 'deepseek-harness',
+      harness_options: { mode: 'code', subagent_isolation: 'separate' },
+    });
+    expect(updated.block?.harness).toBe('deepseek-harness');
+    expect(updated.block?.harness_options).toEqual({ mode: 'code', subagent_isolation: 'separate' });
+  });
 });
 
 describe('updateAgentConfig', () => {

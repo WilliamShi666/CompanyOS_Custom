@@ -507,6 +507,8 @@ const BEHAVIOR_KEYS_V3: readonly string[] = [
 /** The governance keys the editor owns: a PUT replaces them. */
 const GOVERNANCE_KEYS_V3: readonly string[] = [
   'enabled',
+  'harness',
+  'harness_options',
   'tools',
   'environment',
   // Deprecated spellings: owned so a write clears them.
@@ -548,6 +550,8 @@ const BLOCK_ORDER_V3: readonly string[] = [
   'subagents',
   'commands',
   'extensions',
+  'harness',
+  'harness_options',
   'codemode',
   'context',
   'connectors',

@@ -968,6 +968,23 @@
           "updated": "Modèle mis à jour — synchronisation du fournisseur lancée",
           "updateFailed": "Impossible de mettre à jour le modèle"
         }
+      },
+      "provider": {
+        "title": "Sandbox provider",
+        "activeLabel": "Active provider",
+        "automaticOption": "Automatic ({provider})",
+        "automaticLabel": "Automatic",
+        "automaticDescription": "Follows deployment default ({provider}).",
+        "pinnedDescription": "Pinned to {provider} for new sessions.",
+        "singleProviderDescription": "Only {provider} is configured on this deployment.",
+        "preparingDescription": "Preparing {target}. New sessions stay on {active} until ready.",
+        "statusPreparing": "Preparing",
+        "statusFailed": "Failed",
+        "failedNotice": "Switch to {target} failed. New sessions continue on {active}.",
+        "switchedToast": "Sandbox provider set to {provider}",
+        "preparingToast": "Preparing {provider} for this workspace",
+        "switchFailedToast": "Failed to switch sandbox provider to {provider}",
+        "switchErrorFallback": "Could not update sandbox provider"
       }
     },
     "snapshots": {
@@ -3197,7 +3214,10 @@
       "offerLicense": "Licence de {license} pour {months, plural, one {# mois} other {# mois}}.",
       "offerAskManager": "Un propriétaire ou un administrateur de l'espace de travail accepte l'offre.",
       "upsellDemoHint": "La démo l'active tout de suite. L'équipe commerciale vous contacte ensuite pour une licence.",
-      "upsellAskManager": "Demandez à un propriétaire ou à un administrateur d'activer la démo Enterprise."
+      "upsellAskManager": "Demandez à un propriétaire ou à un administrateur d'activer la démo Enterprise.",
+      "upsellSelfHostedDemoHint": "Self-hosted: Enterprise demo unlocks this now for evaluation. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+      "upsellSelfHostedAskManager": "Self-hosted: ask a workspace owner or admin to turn on Enterprise demo, or configure an instance Enterprise license.",
+      "demoOnSelfHostedToast": "Enterprise demo on. Enterprise features are unlocked for evaluation."
     },
     "freeGrant": {
       "elsewhere": "Cet espace de travail n’a pas de crédits gratuits. Vos crédits gratuits mensuels sont sur {workspace}.",
@@ -22720,7 +22740,11 @@
     "invalidCode": "Ce code n’a pas fonctionné. Vérifiez votre application d’authentification et réessayez.",
     "noFactorTitle": "Configurer l’authentification à deux facteurs",
     "noFactorDescription": "Cette action nécessite l’authentification à deux facteurs. Ajoutez une application d’authentification dans Paramètres → Sécurité, puis réessayez.",
-    "setUp": "Configurer l’authentificateur"
+    "setUp": "Configurer l’authentificateur",
+    "adminNoFactorTitle": "Two-factor authentication required for Admin console",
+    "adminNoFactorDescription": "Platform admin pages manage instance-wide settings such as the managed GitHub App and require an authenticator app. Set up 2FA in Settings → Security, then return here.",
+    "adminTitle": "Verify two-factor authentication",
+    "adminDescription": "Platform admin pages require a verified 2FA session. Enter the 6-digit code from your authenticator app to continue."
   },
   "connectorPages": {
     "addMcpMenu": "Serveur MCP",
@@ -25956,7 +25980,11 @@
       "noLimit": "Aucune limite",
       "steps": "étapes",
       "jsonNotSet": "JSON · non défini",
-      "jsonSet": "JSON · défini"
+      "jsonSet": "JSON · défini",
+      "harness": "Harness",
+      "harnessDefault": "Default ({name})",
+      "harnessDefaultHelp": "Uses the default agent runtime.",
+      "harnessPinnedHelp": "Pinned runtime for this agent."
     }
   },
   "turnShare": {
@@ -28204,7 +28232,30 @@
         "accessCustomHint": "Uniquement les autorisations choisies. Chacune doit faire partie de ce que le principal de la clé peut faire."
       },
       "searchPlaceholder": "Rechercher dans les paramètres",
-      "searchNoResults": "Aucun paramètre ne correspond"
+      "searchNoResults": "Aucun paramètre ne correspond",
+      "selfHostedPlan": {
+        "title": "Plan & license",
+        "description": "This is a self-hosted Kortix instance.",
+        "deploymentLabel": "Deployment mode",
+        "deploymentDescription": "SaaS subscriptions and Stripe billing are disabled on self-hosted instances.",
+        "deploymentBadge": "Self-hosted",
+        "enterpriseLabel": "Enterprise license",
+        "enterpriseInstanceLicensed": "Instance license is active (ENTERPRISE_LICENSE_AVAILABLE=true).",
+        "enterpriseLicensed": "Enterprise features are licensed for this workspace.",
+        "enterpriseDemo": "Enterprise demo is active. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+        "enterpriseStandard": "Core features are unlocked. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license, or turn on Enterprise demo.",
+        "badgeLicensed": "Licensed",
+        "badgeDemo": "Demo",
+        "badgeStandard": "Standard",
+        "turnOnDemo": "Turn on Enterprise demo",
+        "turnOffDemo": "Turn off demo",
+        "usageLabel": "Usage",
+        "usageDescription": "Track session compute and usage reports for this workspace.",
+        "openUsage": "Open usage",
+        "demoOnToast": "Enterprise demo on. Enterprise features are unlocked for evaluation.",
+        "demoOffToast": "Enterprise demo off.",
+        "demoFailed": "Could not change the Enterprise demo"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Créez un espace de travail pour connecter la CLI",

@@ -472,7 +472,18 @@ export function AgentConfigSections({
       case 'triggers':
         return <>{triggers}</>;
       case 'model':
-        return <ModelSection oc={oc} setOc={setOc} showPrompt={false} />;
+        return (
+          <ModelSection
+            oc={oc}
+            setOc={setOc}
+            harness={draft.harness}
+            onHarnessChange={(next) => {
+              if (draft.harness_options && next !== draft.harness) set('harness_options', undefined);
+              set('harness', next);
+            }}
+            showPrompt={false}
+          />
+        );
       case 'workspace':
         return (
           <WorkspaceSection

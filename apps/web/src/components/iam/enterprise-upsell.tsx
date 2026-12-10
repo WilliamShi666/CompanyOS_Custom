@@ -29,6 +29,7 @@ import { APP_REGISTRY_TRANSLATION_KEYS } from '@kortix/ui/i18n/ui-catalog/app-re
 import { localizeUiCatalog } from '@kortix/ui/i18n';
 import { cn } from '@kortix/ui';
 import { canManageBilling } from '@kortix/sdk';
+import { isBillingEnabled } from '@/lib/config';
 
 type UpsellFeature = 'groups' | 'audit' | 'identity' | 'branding' | 'roles';
 
@@ -115,8 +116,11 @@ export function EnterpriseUpsell({ feature, accountId }: EnterpriseUpsellProps) 
   ];
   // Turning on the demo needs `billing.write` (owners and admins).
   const manager = canManageBilling(useAccountState({ accountId }).data);
+  const billingEnabled = isBillingEnabled();
   const demo = useEnterpriseDemo(accountId);
   const sales = useTalkToSales(accountId);
+  const cloudHint = manager ? t('upsellDemoHint') : t('upsellAskManager');
+  const selfHostedHint = manager ? t('upsellSelfHostedDemoHint') : t('upsellSelfHostedAskManager');
 
   return (
     <section className="bg-popover rounded-md border">
@@ -137,12 +141,14 @@ export function EnterpriseUpsell({ feature, accountId }: EnterpriseUpsellProps) 
       </div>
       <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
         <p className="text-muted-foreground text-xs">
-          {manager ? t('upsellDemoHint') : t('upsellAskManager')}
+          {billingEnabled ? cloudHint : selfHostedHint}
         </p>
         <span className="flex shrink-0 flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={sales.isPending} onClick={sales.talk}>
-            {t('talkToSales')}
-          </Button>
+          {billingEnabled ? (
+            <Button size="sm" variant="outline" disabled={sales.isPending} onClick={sales.talk}>
+              {t('talkToSales')}
+            </Button>
+          ) : null}
           {manager ? (
             <Button
               size="sm"

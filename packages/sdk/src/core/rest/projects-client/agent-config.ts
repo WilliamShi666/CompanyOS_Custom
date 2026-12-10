@@ -1,4 +1,5 @@
 import { backendApi } from '../../http/api-client';
+import type { HarnessId } from '../../harness-registry';
 import type { AgentCapabilityGrant } from './agent-capabilities';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
 import { unwrap } from './shared';
@@ -116,6 +117,10 @@ export interface AgentConfigBlock {
   tools?: AgentCapabilityGrant;
   /** v3: pi's codemode tool. Omitted: `on`. */
   codemode?: 'on' | 'only' | 'off';
+  /** v3: the agent harness runtime id (`pi`, `pi-minimal`, `claude-code`, `codex`, `deepseek-harness`, `hermes`). Omitted: `pi`. */
+  harness?: HarnessId;
+  /** v3: harness-specific runtime options validated against the chosen harness schema. */
+  harness_options?: Record<string, unknown>;
   /** v3: a program agent. The shell command each turn runs in place of a model (flag `program_agents`). */
   run?: string;
   /** v3: a program agent's run limit, a duration such as `30m` (default) up to `6h`. */

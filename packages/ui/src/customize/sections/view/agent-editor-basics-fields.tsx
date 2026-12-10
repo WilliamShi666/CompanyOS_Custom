@@ -33,7 +33,17 @@ import { Switch } from '../../../primitives/switch';
 import { Textarea } from '../../../primitives/textarea';
 import { ModelSelector } from '../../../session/models/model-selector';
 import { ReasoningEffortSelector } from '../../../session/composer/reasoning-effort-selector';
-import { type AgentConfigBlock, isPrimaryAgent, modelRefToKey, type RuntimeAgentConfig } from '@kortix/sdk';
+import {
+  type AgentConfigBlock,
+  type HarnessId,
+  type RuntimeAgentConfig,
+  defaultHarnessDisplayName,
+  HARNESS_IDS,
+  HARNESS_REGISTRY,
+  isHarnessId,
+  isPrimaryAgent,
+  modelRefToKey,
+} from '@kortix/sdk';
 import {
   flattenModels,
   modelKeyToWire,
@@ -141,11 +151,15 @@ export function BasicsSection({
 export function ModelSection({
   oc,
   setOc,
+  harness,
+  onHarnessChange,
   showPrompt = true,
   lead = true,
 }: {
   oc: RuntimeAgentConfig;
   setOc: SetRuntime;
+  harness?: HarnessId;
+  onHarnessChange?: (next: HarnessId | undefined) => void;
   /** The agent page gives the system prompt the whole left column — pass
    *  `false` there so the collapsed copy of it does not sit in this section. */
   showPrompt?: boolean;
@@ -154,6 +168,7 @@ export function ModelSection({
   lead?: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tModel = useI18nTranslations('agentEditor.modelView');
   const { data: providers } = useRuntimeProviders();
   const models = flattenModels(providers, { providerMode: modelProviderMode(providers) });
   const selectedModelKey = oc.model ? modelRefToKey(oc.model) : null;
@@ -237,6 +252,34 @@ export function ModelSection({
             />
           </SettingRow>
         )}
+
+        {onHarnessChange ? (
+          <SettingRow
+            label={tModel('harness')}
+            help={harness ? tModel('harnessPinnedHelp') : tModel('harnessDefaultHelp')}
+          >
+            <Select
+              value={harness && isHarnessId(harness) ? harness : '__default__'}
+              onValueChange={(next) =>
+                onHarnessChange(next === '__default__' ? undefined : (next as HarnessId))
+              }
+            >
+              <SelectTrigger aria-label={tModel('harness')} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__default__">
+                  {tModel('harnessDefault', { name: defaultHarnessDisplayName('pi') })}
+                </SelectItem>
+                {HARNESS_IDS.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {HARNESS_REGISTRY[id].displayName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
+        ) : null}
 
         {/* A wall of text most agents never set — collapsed, like the tool
           permissions at the foot of the editor. */}

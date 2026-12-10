@@ -1148,6 +1148,23 @@
           "updated": "模板已更新 — 提供商同步已开始",
           "updateFailed": "无法更新模板"
         }
+      },
+      "provider": {
+        "title": "沙盒提供方",
+        "activeLabel": "当前提供方",
+        "automaticOption": "自动（{provider}）",
+        "automaticLabel": "自动",
+        "automaticDescription": "跟随部署默认值（{provider}）。",
+        "pinnedDescription": "新会话已固定使用 {provider}。",
+        "singleProviderDescription": "当前部署仅配置了 {provider}。",
+        "preparingDescription": "正在准备 {target}，就绪前新会话将继续使用 {active}。",
+        "statusPreparing": "准备中",
+        "statusFailed": "失败",
+        "failedNotice": "切换至 {target} 失败，新会话将继续使用 {active}。",
+        "switchedToast": "沙盒提供方已切换为 {provider}",
+        "preparingToast": "正在为工作区准备 {provider}",
+        "switchFailedToast": "切换沙盒提供方至 {provider} 失败",
+        "switchErrorFallback": "无法更新沙盒提供方"
       }
     },
     "snapshots": {
@@ -3197,7 +3214,10 @@
       "offerLicense": "{license} 许可证，期限 {months, plural, other {# 个月}}。",
       "offerAskManager": "由工作区所有者或管理员接受此报价。",
       "upsellDemoHint": "演示会立即开启它。之后销售会就许可证与你联系。",
-      "upsellAskManager": "请让所有者或管理员开启企业版演示。"
+      "upsellAskManager": "请让所有者或管理员开启企业版演示。",
+      "upsellSelfHostedDemoHint": "自部署模式：开启企业演示可立即评估这些功能；生产环境请持有企业许可证并配置 ENTERPRISE_LICENSE_AVAILABLE=true。",
+      "upsellSelfHostedAskManager": "自部署模式：请联系工作区所有者或管理员开启企业演示，或配置实例级企业许可证。",
+      "demoOnSelfHostedToast": "已开启企业演示，企业级功能现已解锁供评估。"
     },
     "freeGrant": {
       "elsewhere": "此工作区没有免费积分。你的每月免费积分在 {workspace}。",
@@ -22720,7 +22740,11 @@
     "invalidCode": "该验证码无效。请检查身份验证器应用后重试。",
     "noFactorTitle": "设置双重身份验证",
     "noFactorDescription": "此操作需要双重身份验证。请在“设置 → 安全”中添加身份验证器应用，然后重试。",
-    "setUp": "设置身份验证器"
+    "setUp": "设置身份验证器",
+    "adminNoFactorTitle": "管理后台需要开启两步验证（2FA）",
+    "adminNoFactorDescription": "平台管理页面用于配置实例级设置（如托管 GitHub App），必须先绑定验证器应用。请前往“设置 → 安全”完成 2FA 绑定后返回。",
+    "adminTitle": "验证两步验证码",
+    "adminDescription": "平台管理页面需要已通过 2FA 验证的会话。请输入验证器应用中的 6 位验证码以继续。"
   },
   "connectorPages": {
     "addMcpMenu": "MCP 服务器",
@@ -25956,7 +25980,11 @@
       "noLimit": "无上限",
       "steps": "步",
       "jsonNotSet": "JSON · 未设置",
-      "jsonSet": "JSON · 已设置"
+      "jsonSet": "JSON · 已设置",
+      "harness": "执行引擎 (Harness)",
+      "harnessDefault": "默认（{name}）",
+      "harnessDefaultHelp": "使用工作区默认的 Agent 运行时。",
+      "harnessPinnedHelp": "为该 Agent 固定运行时引擎。"
     }
   },
   "turnShare": {
@@ -28204,7 +28232,30 @@
         "accessCustomHint": "仅限你选择的权限。每项权限都必须在密钥运行身份的权限范围内。"
       },
       "searchPlaceholder": "搜索设置",
-      "searchNoResults": "没有匹配的设置"
+      "searchNoResults": "没有匹配的设置",
+      "selfHostedPlan": {
+        "title": "方案与许可",
+        "description": "当前为自部署 Kortix 实例。",
+        "deploymentLabel": "部署模式",
+        "deploymentDescription": "自部署实例已停用 SaaS 订阅与 Stripe 计费。",
+        "deploymentBadge": "自部署",
+        "enterpriseLabel": "企业许可",
+        "enterpriseInstanceLicensed": "实例级企业许可已生效（ENTERPRISE_LICENSE_AVAILABLE=true）。",
+        "enterpriseLicensed": "此工作区已获得企业级功能许可。",
+        "enterpriseDemo": "企业演示已开启。生产环境请配置 ENTERPRISE_LICENSE_AVAILABLE=true。",
+        "enterpriseStandard": "核心功能已全部开放。配置 ENTERPRISE_LICENSE_AVAILABLE=true 或开启企业演示以评估企业功能。",
+        "badgeLicensed": "已许可",
+        "badgeDemo": "演示中",
+        "badgeStandard": "标准",
+        "turnOnDemo": "开启企业演示",
+        "turnOffDemo": "关闭演示",
+        "usageLabel": "用量统计",
+        "usageDescription": "查看此工作区的会话算力与用量报告。",
+        "openUsage": "查看用量",
+        "demoOnToast": "已开启企业演示，企业级功能现已解锁供评估。",
+        "demoOffToast": "已关闭企业演示。",
+        "demoFailed": "无法切换企业演示状态"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "创建工作区以登录 CLI",

@@ -36,6 +36,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, type Component
 import { useQueryClient } from '@tanstack/react-query';
 
 import type { AccountSection } from '../../internal/account-hub/sections';
+import { platformConfig } from '@kortix/sdk';
 import { invalidatePermissionProbes, qk } from '@kortix/sdk/react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
@@ -68,6 +69,7 @@ import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-s
 import { workspaceSettingsAnchor } from '@kortix/shared/workspace-settings';
 
 import { useSettingsAnchorLanding, useSettingsSearchLanding } from './settings-search-landing';
+import { SelfHostedPlanSection, shouldRenderSelfHostedPlan } from './self-hosted-plan-section';
 import { railFromGroups, useWorkspaceSettingsRailGroups, type RailRow } from './workspace-settings-rail';
 
 import { buildProjectAdminNav } from './project-admin-nav';
@@ -235,10 +237,11 @@ export function ProjectAdminDashboard({
   const queryClient = useQueryClient();
 
   // The rail's rows, by the rule the sidebar's Customize list shares (`workspace-settings-rail.tsx`).
-  const { groups, settled, accessCheckFailed, accountId, isAccountMember } = useWorkspaceSettingsRailGroups(projectId, {
-    account: !!hostSections.account,
-    apps: !!hostSections.apps,
-  });
+  const { groups, settled, accessCheckFailed, accountId, isAccountMember, canReadBilling, canWriteBilling } =
+    useWorkspaceSettingsRailGroups(projectId, {
+      account: !!hostSections.account,
+      apps: !!hostSections.apps,
+    });
   const accountPane = hostSections.account;
 
   // The sections of this page; a link-out row (Capture) is never active.
@@ -250,6 +253,13 @@ export function ProjectAdminDashboard({
   // A legacy `?section=` still names one.
   const named = section ?? searchParams.get('section');
   const requested = parseProjectAdminSection(named);
+  const selfHostedPlan = shouldRenderSelfHostedPlan({
+    requested,
+    billingEnabled: Boolean(platformConfig().billingEnabled),
+    isAccountMember,
+    canReadBilling,
+    canWriteBilling,
+  });
   const active: ProjectAdminSectionKey | undefined =
     (requested && rows.some((r) => r.key === requested) ? requested : undefined) ??
     (rows.some((r) => r.key === DEFAULT_PROJECT_ADMIN_SECTION) ? DEFAULT_PROJECT_ADMIN_SECTION : rows[0]?.key);
@@ -273,6 +283,9 @@ export function ProjectAdminDashboard({
       return;
     }
     if (!settled || !active || content) return;
+    // On self-hosted deployments with billing off, keep `/admin/plan` on screen
+    // with the self-hosted plan/license explainer instead of bouncing silently.
+    if (selfHostedPlan) return;
     if (!legacyQuery && named === active) return;
     const query = new URLSearchParams(searchParams.toString());
     query.delete('section');
@@ -280,7 +293,7 @@ export function ProjectAdminDashboard({
     // General's Sign-in) keeps that part as the link's anchor.
     const anchor = named === active ? null : workspaceSettingsAnchor(named);
     router.replace(`${projectAdminHref(projectId, active, Object.fromEntries(query.entries()))}${anchor ? `#${anchor}` : ''}`);
-  }, [retired, linkOut, settled, active, named, legacyQuery, content, projectId, router, searchParams]);
+  }, [retired, linkOut, settled, active, named, legacyQuery, content, selfHostedPlan, projectId, router, searchParams]);
 
   // A narrow window shows the rail as one horizontal strip. Scroll the
   // selected row into it, so a section opened from a link, the palette or a
@@ -395,7 +408,13 @@ export function ProjectAdminDashboard({
         ) : null}
 
         <main ref={mainRef} className="bg-background flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {settled && active && activeRow && (ProjectPage || AccountPage) ? (
+          {settled && selfHostedPlan && accountId ? (
+            <SelfHostedPlanSection
+              projectId={projectId}
+              accountId={accountId}
+              canManageBilling={canWriteBilling === true}
+            />
+          ) : settled && active && activeRow && (ProjectPage || AccountPage) ? (
             // Every page header in the pane reads its title from the rail row,
             // so the page is named exactly like the row that opened it. A page
             // below a section (a connector) names itself.

@@ -648,6 +648,23 @@ const catalog = {
           "updated": "Template updated — provider sync started",
           "updateFailed": "Failed to update template"
         }
+      },
+      "provider": {
+        "title": "Sandbox provider",
+        "activeLabel": "Active provider",
+        "automaticOption": "Automatic ({provider})",
+        "automaticLabel": "Automatic",
+        "automaticDescription": "Follows deployment default ({provider}).",
+        "pinnedDescription": "Pinned to {provider} for new sessions.",
+        "singleProviderDescription": "Only {provider} is configured on this deployment.",
+        "preparingDescription": "Preparing {target}. New sessions stay on {active} until ready.",
+        "statusPreparing": "Preparing",
+        "statusFailed": "Failed",
+        "failedNotice": "Switch to {target} failed. New sessions continue on {active}.",
+        "switchedToast": "Sandbox provider set to {provider}",
+        "preparingToast": "Preparing {provider} for this workspace",
+        "switchFailedToast": "Failed to switch sandbox provider to {provider}",
+        "switchErrorFallback": "Could not update sandbox provider"
       }
     },
     "snapshots": {
@@ -9269,7 +9286,11 @@ const catalog = {
       "noLimit": "No limit",
       "steps": "steps",
       "jsonNotSet": "JSON · not set",
-      "jsonSet": "JSON · set"
+      "jsonSet": "JSON · set",
+      "harness": "Harness",
+      "harnessDefault": "Default ({name})",
+      "harnessDefaultHelp": "Uses the default agent runtime.",
+      "harnessPinnedHelp": "Pinned runtime for this agent."
     }
   },
   "artifacts": {
@@ -11406,7 +11427,30 @@ const catalog = {
         "accessCustomHint": "Only the permissions you pick. Each one must be something the key's principal may do."
       },
       "searchPlaceholder": "Search settings",
-      "searchNoResults": "No settings match"
+      "searchNoResults": "No settings match",
+      "selfHostedPlan": {
+        "title": "Plan & license",
+        "description": "This is a self-hosted Kortix instance.",
+        "deploymentLabel": "Deployment mode",
+        "deploymentDescription": "SaaS subscriptions and Stripe billing are disabled on self-hosted instances.",
+        "deploymentBadge": "Self-hosted",
+        "enterpriseLabel": "Enterprise license",
+        "enterpriseInstanceLicensed": "Instance license is active (ENTERPRISE_LICENSE_AVAILABLE=true).",
+        "enterpriseLicensed": "Enterprise features are licensed for this workspace.",
+        "enterpriseDemo": "Enterprise demo is active. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+        "enterpriseStandard": "Core features are unlocked. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license, or turn on Enterprise demo.",
+        "badgeLicensed": "Licensed",
+        "badgeDemo": "Demo",
+        "badgeStandard": "Standard",
+        "turnOnDemo": "Turn on Enterprise demo",
+        "turnOffDemo": "Turn off demo",
+        "usageLabel": "Usage",
+        "usageDescription": "Track session compute and usage reports for this workspace.",
+        "openUsage": "Open usage",
+        "demoOnToast": "Enterprise demo on. Enterprise features are unlocked for evaluation.",
+        "demoOffToast": "Enterprise demo off.",
+        "demoFailed": "Could not change the Enterprise demo"
+      }
     },
     "models": {
       "yourDefault": "Workspace default",
@@ -11458,14 +11502,14 @@ const catalog = {
       "title": "Edit access for {name}",
       "description": "Manage account and workspace roles, including custom roles.",
       "roleLabel": "Role",
-      "accountRoleLabel": "Account role",
-      "workspaceRoleLabel": "Workspace role",
-      "workspaceImplicitNote": "Owners and admins automatically have Manager access in this workspace.",
       "cancel": "Cancel",
       "save": "Save",
       "savedToast": "{name} is now {role}",
-      "savedAccessToast": "Updated access for {name}",
-      "saveFailed": "Could not change the role."
+      "saveFailed": "Could not change the role.",
+      "accountRoleLabel": "Account role",
+      "workspaceRoleLabel": "Workspace role",
+      "workspaceImplicitNote": "Owners and admins automatically have Manager access in this workspace.",
+      "savedAccessToast": "Updated access for {name}"
     },
     "splitNotice": {
       "movedTitle": "This is its own workspace now",

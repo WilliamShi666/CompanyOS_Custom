@@ -968,6 +968,23 @@
           "updated": "Plantilla actualizada — sincronización del proveedor iniciada",
           "updateFailed": "No se pudo actualizar la plantilla"
         }
+      },
+      "provider": {
+        "title": "Sandbox provider",
+        "activeLabel": "Active provider",
+        "automaticOption": "Automatic ({provider})",
+        "automaticLabel": "Automatic",
+        "automaticDescription": "Follows deployment default ({provider}).",
+        "pinnedDescription": "Pinned to {provider} for new sessions.",
+        "singleProviderDescription": "Only {provider} is configured on this deployment.",
+        "preparingDescription": "Preparing {target}. New sessions stay on {active} until ready.",
+        "statusPreparing": "Preparing",
+        "statusFailed": "Failed",
+        "failedNotice": "Switch to {target} failed. New sessions continue on {active}.",
+        "switchedToast": "Sandbox provider set to {provider}",
+        "preparingToast": "Preparing {provider} for this workspace",
+        "switchFailedToast": "Failed to switch sandbox provider to {provider}",
+        "switchErrorFallback": "Could not update sandbox provider"
       }
     },
     "snapshots": {
@@ -3197,7 +3214,10 @@
       "offerLicense": "Licencia de {license} durante {months, plural, one {# mes} other {# meses}}.",
       "offerAskManager": "Un propietario o administrador del espacio de trabajo acepta la oferta.",
       "upsellDemoHint": "La demo lo activa ahora. Después, ventas te contacta por una licencia.",
-      "upsellAskManager": "Pide a un propietario o administrador que active la demo de Enterprise."
+      "upsellAskManager": "Pide a un propietario o administrador que active la demo de Enterprise.",
+      "upsellSelfHostedDemoHint": "Self-hosted: Enterprise demo unlocks this now for evaluation. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+      "upsellSelfHostedAskManager": "Self-hosted: ask a workspace owner or admin to turn on Enterprise demo, or configure an instance Enterprise license.",
+      "demoOnSelfHostedToast": "Enterprise demo on. Enterprise features are unlocked for evaluation."
     },
     "freeGrant": {
       "elsewhere": "Este espacio de trabajo no tiene créditos gratuitos. Tus créditos gratuitos mensuales están en {workspace}.",
@@ -22720,7 +22740,11 @@
     "invalidCode": "Ese código no funcionó. Revisa tu app de autenticación e inténtalo de nuevo.",
     "noFactorTitle": "Configura la autenticación de dos factores",
     "noFactorDescription": "Esta acción requiere autenticación de dos factores. Añade una app de autenticación en Ajustes → Seguridad y vuelve a intentarlo.",
-    "setUp": "Configurar autenticador"
+    "setUp": "Configurar autenticador",
+    "adminNoFactorTitle": "Two-factor authentication required for Admin console",
+    "adminNoFactorDescription": "Platform admin pages manage instance-wide settings such as the managed GitHub App and require an authenticator app. Set up 2FA in Settings → Security, then return here.",
+    "adminTitle": "Verify two-factor authentication",
+    "adminDescription": "Platform admin pages require a verified 2FA session. Enter the 6-digit code from your authenticator app to continue."
   },
   "connectorPages": {
     "addMcpMenu": "Servidor MCP",
@@ -25956,7 +25980,11 @@
       "noLimit": "Sin límite",
       "steps": "pasos",
       "jsonNotSet": "JSON · sin definir",
-      "jsonSet": "JSON · definido"
+      "jsonSet": "JSON · definido",
+      "harness": "Harness",
+      "harnessDefault": "Default ({name})",
+      "harnessDefaultHelp": "Uses the default agent runtime.",
+      "harnessPinnedHelp": "Pinned runtime for this agent."
     }
   },
   "turnShare": {
@@ -28204,7 +28232,30 @@
         "accessCustomHint": "Solo los permisos que elijas. Cada uno debe estar entre lo que el principal de la clave puede hacer."
       },
       "searchPlaceholder": "Buscar en la configuración",
-      "searchNoResults": "Ningún ajuste coincide"
+      "searchNoResults": "Ningún ajuste coincide",
+      "selfHostedPlan": {
+        "title": "Plan & license",
+        "description": "This is a self-hosted Kortix instance.",
+        "deploymentLabel": "Deployment mode",
+        "deploymentDescription": "SaaS subscriptions and Stripe billing are disabled on self-hosted instances.",
+        "deploymentBadge": "Self-hosted",
+        "enterpriseLabel": "Enterprise license",
+        "enterpriseInstanceLicensed": "Instance license is active (ENTERPRISE_LICENSE_AVAILABLE=true).",
+        "enterpriseLicensed": "Enterprise features are licensed for this workspace.",
+        "enterpriseDemo": "Enterprise demo is active. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+        "enterpriseStandard": "Core features are unlocked. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license, or turn on Enterprise demo.",
+        "badgeLicensed": "Licensed",
+        "badgeDemo": "Demo",
+        "badgeStandard": "Standard",
+        "turnOnDemo": "Turn on Enterprise demo",
+        "turnOffDemo": "Turn off demo",
+        "usageLabel": "Usage",
+        "usageDescription": "Track session compute and usage reports for this workspace.",
+        "openUsage": "Open usage",
+        "demoOnToast": "Enterprise demo on. Enterprise features are unlocked for evaluation.",
+        "demoOffToast": "Enterprise demo off.",
+        "demoFailed": "Could not change the Enterprise demo"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Crea un espacio de trabajo para iniciar sesión en la CLI",

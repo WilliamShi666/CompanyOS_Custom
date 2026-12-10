@@ -20,6 +20,11 @@ import {
   describeState,
   templateHeaderLabels,
 } from './sandbox-tab';
+import {
+  SandboxProviderView,
+  isTransitionInProgress,
+  resolveSelectableProviders,
+} from './sandbox-provider-section';
 
 /**
  * Carries forward ALL of `sandbox-provider-coverage.test.tsx`'s coverage
@@ -458,5 +463,129 @@ describe('one status vocabulary on the sandbox page', () => {
       showSlug: true,
       showDefaultBadge: false,
     });
+  });
+
+  test('shows both Platinum and cn-e2b coverage when both are available, naming each provider', () => {
+    const html = renderProviderPresentation({
+      coverage: [
+        coverageEntry({ provider: 'platinum', status: 'ready' }),
+        coverageEntry({ provider: 'cn-e2b', status: 'ready' }),
+        coverageEntry({ provider: 'daytona', status: 'ready' }),
+      ],
+    });
+    const text = visibleText(html);
+    expect(text).toContain('Platinum');
+    expect(text).toContain('Domestic Cloud (cn-e2b)');
+    expect(text).not.toContain('Daytona');
+  });
+});
+
+describe('SandboxProviderView (Gap #4b)', () => {
+  test('resolveSelectableProviders keeps active providers, drops daytona, and ranks Platinum first', () => {
+    expect(resolveSelectableProviders(['cn-e2b', 'daytona', 'platinum'])).toEqual([
+      'platinum',
+      'cn-e2b',
+    ]);
+    expect(resolveSelectableProviders([])).toEqual(['platinum']);
+  });
+
+  test('isTransitionInProgress distinguishes in-flight from terminal transition states', () => {
+    expect(isTransitionInProgress('queued')).toBe(true);
+    expect(isTransitionInProgress('preparing')).toBe(true);
+    expect(isTransitionInProgress('verifying')).toBe(true);
+    expect(isTransitionInProgress('activated')).toBe(false);
+    expect(isTransitionInProgress('failed')).toBe(false);
+    expect(isTransitionInProgress('cancelled')).toBe(false);
+    expect(isTransitionInProgress(null)).toBe(false);
+  });
+
+  test('renders enabled switcher when multiple providers are configured for a manager', () => {
+    const html = renderToStaticMarkup(
+      <SandboxProviderView
+        currentPin="cn-e2b"
+        availableProviders={['platinum', 'cn-e2b']}
+        activeProvider="cn-e2b"
+        canManage
+      />,
+    );
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('Domestic Cloud (cn-e2b)');
+    expect(html).not.toMatch(/role="combobox"[^>]*\sdisabled(?:=|\s|>)/);
+
+    const singleHtml = renderToStaticMarkup(
+      <SandboxProviderView
+        currentPin={null}
+        availableProviders={['platinum']}
+        activeProvider="platinum"
+        canManage
+      />,
+    );
+    expect(singleHtml).toMatch(/<button[^>]*role="combobox"[^>]*\sdisabled(?:=|\s|>)|<button[^>]*\sdisabled(?:=|\s|>)[^>]*role="combobox"/);
+    expect(singleHtml).toContain('Only Platinum is configured on this deployment.');
+  });
+
+  test('renders read-only active provider when viewer cannot manage settings', () => {
+    const html = renderToStaticMarkup(
+      <SandboxProviderView
+        currentPin="cn-e2b"
+        availableProviders={['platinum', 'cn-e2b']}
+        activeProvider="cn-e2b"
+        canManage={false}
+      />,
+    );
+    expect(html).not.toContain('role="combobox"');
+    expect(html).toContain('Domestic Cloud (cn-e2b)');
+  });
+
+  test('renders preparing status and failed warning alert for durable transitions', () => {
+    const preparingHtml = renderToStaticMarkup(
+      <SandboxProviderView
+        currentPin="platinum"
+        availableProviders={['platinum', 'cn-e2b']}
+        activeProvider="platinum"
+        canManage
+        transition={{
+          transition_id: 'tr-1',
+          project_id: 'proj-1',
+          status: 'preparing',
+          source_provider: 'platinum',
+          target_provider: 'cn-e2b',
+          generation: 1,
+          label: 'Preparing',
+          error_class: null,
+          requested_at: '2026-12-10T00:00:00Z',
+          ready_at: null,
+          activated_at: null,
+          immediate: false,
+        }}
+      />,
+    );
+    expect(preparingHtml).toContain('animate-spinner-spokes');
+    expect(preparingHtml).toContain('Domestic Cloud (cn-e2b)');
+
+    const failedHtml = renderToStaticMarkup(
+      <SandboxProviderView
+        currentPin="platinum"
+        availableProviders={['platinum', 'cn-e2b']}
+        activeProvider="platinum"
+        canManage
+        transition={{
+          transition_id: 'tr-2',
+          project_id: 'proj-1',
+          status: 'failed',
+          source_provider: 'platinum',
+          target_provider: 'cn-e2b',
+          generation: 2,
+          label: 'Failed',
+          error_class: 'build_failed',
+          requested_at: '2026-12-10T00:00:00Z',
+          ready_at: null,
+          activated_at: null,
+          immediate: false,
+        }}
+      />,
+    );
+    expect(failedHtml).toContain('data-slot="alert"');
+    expect(failedHtml).toContain('Domestic Cloud (cn-e2b)');
   });
 });

@@ -129,7 +129,12 @@ export function AdminShell({
   if (aalQuery.data?.current_level !== 'aal2') {
     return (
       <div className="bg-background min-h-svh w-full">
-        <MfaChallengeDialog open dismissible onDismiss={() => router.push(PROJECT_LANDING_PATH)} />
+        <MfaChallengeDialog
+          open
+          dismissible
+          context="adminConsole"
+          onDismiss={() => router.push(PROJECT_LANDING_PATH)}
+        />
       </div>
     );
   }

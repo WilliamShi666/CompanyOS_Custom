@@ -362,3 +362,48 @@ describe('the editor writes `environment`, never `workspace`', () => {
     expect(agentConfigViewV3(block(applied.raw, 'researcher'), null).governance.environment).toBe('ml');
   });
 });
+
+describe('the editor reads, writes, and clears `harness` and `harness_options`', () => {
+  test('sets every canonical harness, round-trips through agentConfigViewV3, and clears when omitted', () => {
+    const withHarness = applyAgentConfigV3(manifest(), 'researcher', {
+      governance: {
+        harness: 'codex',
+        harness_options: { reasoning_effort: 'high' },
+      },
+    });
+    expect(withHarness.ok).toBe(true);
+    if (!withHarness.ok) return;
+    expect(block(withHarness.raw, 'researcher').harness).toBe('codex');
+    expect(block(withHarness.raw, 'researcher').harness_options).toEqual({ reasoning_effort: 'high' });
+    expect(validateManifest(withHarness.raw).issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+
+    const view = agentConfigViewV3(block(withHarness.raw, 'researcher'), null);
+    expect(view.governance.harness).toBe('codex');
+    expect(view.governance.harness_options).toEqual({ reasoning_effort: 'high' });
+
+    const cleared = applyAgentConfigV3({ ...manifest(), raw: withHarness.raw }, 'researcher', {
+      governance: {},
+    });
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) return;
+    expect(block(cleared.raw, 'researcher')).not.toHaveProperty('harness');
+    expect(block(cleared.raw, 'researcher')).not.toHaveProperty('harness_options');
+  });
+
+  test('rejects unknown harness ids via manifest validation', () => {
+    const bad = applyAgentConfigV3(manifest(), 'researcher', {
+      governance: { harness: 'not-a-harness' },
+    });
+    expect(bad.ok).toBe(false);
+  });
+
+  test('AgentBlockSchema accepts every canonical harness id and rejects unknown ones', async () => {
+    const { HARNESS_IDS } = await import('@kortix/api-contract');
+    const { AgentBlockSchema } = await import('../projects/routes/agent-config');
+    for (const harness of HARNESS_IDS) {
+      const ok = AgentBlockSchema.safeParse({ harness, harness_options: { subagent_isolation: 'auto' } });
+      expect(ok.success).toBe(true);
+    }
+    expect(AgentBlockSchema.safeParse({ harness: 'bogus-harness' }).success).toBe(false);
+  });
+});

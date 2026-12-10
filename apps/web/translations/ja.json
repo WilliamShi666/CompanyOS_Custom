@@ -968,6 +968,23 @@
           "updated": "テンプレートを更新しました — プロバイダー同期を開始しました",
           "updateFailed": "テンプレートを更新できませんでした"
         }
+      },
+      "provider": {
+        "title": "Sandbox provider",
+        "activeLabel": "Active provider",
+        "automaticOption": "Automatic ({provider})",
+        "automaticLabel": "Automatic",
+        "automaticDescription": "Follows deployment default ({provider}).",
+        "pinnedDescription": "Pinned to {provider} for new sessions.",
+        "singleProviderDescription": "Only {provider} is configured on this deployment.",
+        "preparingDescription": "Preparing {target}. New sessions stay on {active} until ready.",
+        "statusPreparing": "Preparing",
+        "statusFailed": "Failed",
+        "failedNotice": "Switch to {target} failed. New sessions continue on {active}.",
+        "switchedToast": "Sandbox provider set to {provider}",
+        "preparingToast": "Preparing {provider} for this workspace",
+        "switchFailedToast": "Failed to switch sandbox provider to {provider}",
+        "switchErrorFallback": "Could not update sandbox provider"
       }
     },
     "snapshots": {
@@ -3197,7 +3214,10 @@
       "offerLicense": "{license} のライセンス、期間は {months, plural, other {# か月}}。",
       "offerAskManager": "ワークスペースのオーナーまたは管理者がオファーを承諾します。",
       "upsellDemoHint": "デモですぐにオンになります。その後、ライセンスについて営業からご連絡します。",
-      "upsellAskManager": "オーナーまたは管理者にエンタープライズのデモをオンにするよう依頼してください。"
+      "upsellAskManager": "オーナーまたは管理者にエンタープライズのデモをオンにするよう依頼してください。",
+      "upsellSelfHostedDemoHint": "Self-hosted: Enterprise demo unlocks this now for evaluation. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+      "upsellSelfHostedAskManager": "Self-hosted: ask a workspace owner or admin to turn on Enterprise demo, or configure an instance Enterprise license.",
+      "demoOnSelfHostedToast": "Enterprise demo on. Enterprise features are unlocked for evaluation."
     },
     "freeGrant": {
       "elsewhere": "このワークスペースには無料クレジットがありません。毎月の無料クレジットは {workspace} にあります。",
@@ -22720,7 +22740,11 @@
     "invalidCode": "このコードは使用できませんでした。認証アプリを確認して、もう一度お試しください。",
     "noFactorTitle": "二要素認証を設定",
     "noFactorDescription": "この操作には二要素認証が必要です。設定 → セキュリティで認証アプリを追加してから、もう一度お試しください。",
-    "setUp": "認証アプリを設定"
+    "setUp": "認証アプリを設定",
+    "adminNoFactorTitle": "Two-factor authentication required for Admin console",
+    "adminNoFactorDescription": "Platform admin pages manage instance-wide settings such as the managed GitHub App and require an authenticator app. Set up 2FA in Settings → Security, then return here.",
+    "adminTitle": "Verify two-factor authentication",
+    "adminDescription": "Platform admin pages require a verified 2FA session. Enter the 6-digit code from your authenticator app to continue."
   },
   "connectorPages": {
     "addMcpMenu": "MCP サーバー",
@@ -25956,7 +25980,11 @@
       "noLimit": "上限なし",
       "steps": "ステップ",
       "jsonNotSet": "JSON · 未設定",
-      "jsonSet": "JSON · 設定済み"
+      "jsonSet": "JSON · 設定済み",
+      "harness": "Harness",
+      "harnessDefault": "Default ({name})",
+      "harnessDefaultHelp": "Uses the default agent runtime.",
+      "harnessPinnedHelp": "Pinned runtime for this agent."
     }
   },
   "turnShare": {
@@ -28204,7 +28232,30 @@
         "accessCustomHint": "選択した権限のみ。各権限は、キーの実行主体が行える操作でなければなりません。"
       },
       "searchPlaceholder": "設定を検索",
-      "searchNoResults": "一致する設定はありません"
+      "searchNoResults": "一致する設定はありません",
+      "selfHostedPlan": {
+        "title": "Plan & license",
+        "description": "This is a self-hosted Kortix instance.",
+        "deploymentLabel": "Deployment mode",
+        "deploymentDescription": "SaaS subscriptions and Stripe billing are disabled on self-hosted instances.",
+        "deploymentBadge": "Self-hosted",
+        "enterpriseLabel": "Enterprise license",
+        "enterpriseInstanceLicensed": "Instance license is active (ENTERPRISE_LICENSE_AVAILABLE=true).",
+        "enterpriseLicensed": "Enterprise features are licensed for this workspace.",
+        "enterpriseDemo": "Enterprise demo is active. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license for production.",
+        "enterpriseStandard": "Core features are unlocked. Set ENTERPRISE_LICENSE_AVAILABLE=true with a license, or turn on Enterprise demo.",
+        "badgeLicensed": "Licensed",
+        "badgeDemo": "Demo",
+        "badgeStandard": "Standard",
+        "turnOnDemo": "Turn on Enterprise demo",
+        "turnOffDemo": "Turn off demo",
+        "usageLabel": "Usage",
+        "usageDescription": "Track session compute and usage reports for this workspace.",
+        "openUsage": "Open usage",
+        "demoOnToast": "Enterprise demo on. Enterprise features are unlocked for evaluation.",
+        "demoOffToast": "Enterprise demo off.",
+        "demoFailed": "Could not change the Enterprise demo"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "CLI にサインインするにはワークスペースを作成してください",
