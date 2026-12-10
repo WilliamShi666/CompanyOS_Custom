@@ -76,6 +76,8 @@ load_local_env() {
   export NEXT_PUBLIC_BACKEND_URL="${NEXT_PUBLIC_BACKEND_URL:-http://localhost:${PORT:-8008}/v1}"
   export KORTIX_PUBLIC_BACKEND_URL="${KORTIX_PUBLIC_BACKEND_URL:-http://localhost:${PORT:-8008}/v1}"
   export BACKEND_URL="${BACKEND_URL:-http://localhost:${PORT:-8008}/v1}"
+  export KORTIX_APPS_LOCAL="${KORTIX_APPS_LOCAL:-true}"
+  export KORTIX_APPS_LOCAL_PORT="${KORTIX_APPS_LOCAL_PORT:-${PORT:-8008}}"
 
   # Route sandbox model calls through the local standalone gateway. Proxy mode
   # (empty BASE_URL): the API reverse-proxies /v1/llm-gateway/* to the gateway.
@@ -376,6 +378,98 @@ ensure_cli_binary() {
     echo "[dev] ✅ kortix CLI (Linux x64) rebuilt — new snapshots will bake it"
   else
     echo "[dev] ⚠️  kortix CLI build failed — new snapshots may lack the CLI"
+  fi
+}
+
+# Build the Go App runtime binaries (kortix-appd-linux-amd64 and
+# caddy-linux-amd64) consumed by App image builds. Auto-builds when Go is on
+# PATH; warns clearly (or fails fast with KORTIX_REQUIRE_APP_RUNTIME=1) when
+# missing so App deployments do not fail mid-deploy with runtime_artifact_missing.
+ensure_app_runtime_binaries() {
+  local dir="$ROOT_DIR/apps/kortix-app-runtime"
+  local default_out="${KORTIX_APP_RUNTIME_OUT_DIR:-$dir/dist}"
+  local appd_bin="${KORTIX_APPD_BIN_PATH:-$default_out/kortix-appd-linux-amd64}"
+  local caddy_bin="${KORTIX_APP_CADDY_BIN_PATH:-$default_out/caddy-linux-amd64}"
+  local using_custom_paths=0
+  if [[ -n "${KORTIX_APPD_BIN_PATH:-}" || -n "${KORTIX_APP_CADDY_BIN_PATH:-}" ]]; then
+    if [[ "$appd_bin" != "$default_out/kortix-appd-linux-amd64" || "$caddy_bin" != "$default_out/caddy-linux-amd64" ]]; then
+      using_custom_paths=1
+    fi
+  fi
+
+  local binaries_present=0
+  if [[ -s "$appd_bin" && -s "$caddy_bin" ]]; then
+    binaries_present=1
+    if [[ "$using_custom_paths" == "1" ]]; then
+      echo "[dev] Kortix App runtime binaries provided via env — skipping build"
+      return 0
+    fi
+    local newer
+    newer="$(find "$dir" -maxdepth 2 \
+      \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -name 'build.sh' \) \
+      -type f \( -newer "$appd_bin" -o -newer "$caddy_bin" \) \
+      -print -quit 2>/dev/null || true)"
+    if [[ -z "$newer" ]]; then
+      echo "[dev] Kortix App runtime binaries up to date — skipping build"
+      return 0
+    fi
+    echo "[dev] Kortix App runtime binaries stale (changed: ${newer#"$ROOT_DIR"/}) — rebuilding…"
+  else
+    local missing=()
+    [[ -s "$appd_bin" ]] || missing+=("kortix-appd-linux-amd64 ($appd_bin)")
+    [[ -s "$caddy_bin" ]] || missing+=("caddy-linux-amd64 ($caddy_bin)")
+    echo "[dev] Kortix App runtime missing: ${missing[*]}"
+  fi
+
+  if ! command -v go >/dev/null 2>&1; then
+    if [[ "$binaries_present" == "1" ]]; then
+      echo "[dev] ⚠️  Go 1.26+ is not installed on PATH — keeping existing App runtime binaries (run 'bash apps/kortix-app-runtime/build.sh' to refresh)." >&2
+      return 0
+    fi
+    echo "[dev] ⚠️  Go 1.26+ is not installed on PATH — cannot build Kortix App runtime binaries (kortix-appd-linux-amd64, caddy-linux-amd64)." >&2
+    echo "[dev]     Install Go 1.26+ and run: bash apps/kortix-app-runtime/build.sh" >&2
+    echo "[dev]     Or set KORTIX_APPD_BIN_PATH and KORTIX_APP_CADDY_BIN_PATH to prebuilt binaries." >&2
+    if [[ "${KORTIX_REQUIRE_APP_RUNTIME:-0}" == "1" ]]; then
+      echo "[dev] ❌ KORTIX_REQUIRE_APP_RUNTIME=1 — aborting startup without App runtime binaries." >&2
+      return 1
+    fi
+    return 0
+  fi
+
+  if KORTIX_APP_RUNTIME_OUT_DIR="$default_out" bash "$dir/build.sh"; then
+    echo "[dev] ✅ Kortix App runtime binaries built (kortix-appd-linux-amd64, caddy-linux-amd64)"
+  else
+    echo "[dev] ⚠️  Kortix App runtime build failed — ensure Go 1.26+ is installed and re-run: bash apps/kortix-app-runtime/build.sh" >&2
+    if [[ "${KORTIX_REQUIRE_APP_RUNTIME:-0}" == "1" ]]; then
+      return 1
+    fi
+  fi
+}
+
+check_local_apps_env() {
+  local kortix_url="${KORTIX_URL:-}"
+  local supabase_url="${SUPABASE_URL:-}"
+  local supabase_public_url="${SUPABASE_PUBLIC_URL:-}"
+  local kortix_is_public=0
+  local supabase_is_local=0
+
+  if [[ -n "$kortix_url" && "$kortix_url" != http://localhost* && "$kortix_url" != http://127.0.0.1* ]]; then
+    kortix_is_public=1
+  fi
+  if [[ "$supabase_url" == http://127.0.0.1* || "$supabase_url" == http://localhost* ]]; then
+    supabase_is_local=1
+  fi
+
+  if [[ "$kortix_is_public" == "1" && "${KORTIX_APPS_LOCAL:-}" != "true" && -z "${KORTIX_APPS_BASE_DOMAIN:-}" ]]; then
+    echo "[dev] ⚠️  KORTIX_APPS_LOCAL is not 'true' and KORTIX_APPS_BASE_DOMAIN is unset while KORTIX_URL=$kortix_url." >&2
+    echo "[dev]     Set KORTIX_APPS_LOCAL=true (or KORTIX_APPS_BASE_DOMAIN) so self-hosted App URLs resolve locally." >&2
+  fi
+
+  if [[ "$supabase_is_local" == "1" && "$kortix_is_public" == "1" ]]; then
+    if [[ -z "$supabase_public_url" || "$supabase_public_url" == http://127.0.0.1* || "$supabase_public_url" == http://localhost* ]]; then
+      echo "[dev] ⚠️  SUPABASE_PUBLIC_URL is unset or loopback while SUPABASE_URL=$supabase_url is local and KORTIX_URL=$kortix_url is public." >&2
+      echo "[dev]     Remote sandboxes uploading App archives cannot reach localhost Supabase. Set SUPABASE_PUBLIC_URL in apps/api/.env.local." >&2
+    fi
   fi
 }
 
@@ -789,7 +883,9 @@ fi
 ensure_deps
 ensure_agent_binary
 ensure_cli_binary
+ensure_app_runtime_binaries
 ensure_dev_tunnel
+check_local_apps_env
 ensure_stripe_listen
 ensure_dev_gateway
 

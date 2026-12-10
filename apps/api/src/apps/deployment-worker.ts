@@ -35,8 +35,15 @@ import {
 import { releaseConfigOf } from './release-config';
 import { chooseReleaseProvider } from './volumes';
 import { AppAccountUnfundedError, AppLimitError, assertAppAccountFunded, assertAppComputeAllowed } from './limits';
-import { appRuntimeArtifactDigest } from './runtime-artifacts';
-import { appDeploymentFailureDisposition } from './deployment-failures';
+import {
+  AppRuntimeArtifactMissingError,
+  appRuntimeArtifactDigest,
+  assertAppRuntimeArtifactsReady,
+} from './runtime-artifacts';
+import {
+  appDeploymentFailureDisposition,
+  formatAppDeploymentFailureMessage,
+} from './deployment-failures';
 import {
   AppImageQuotaExceededError,
   appImageName,
@@ -805,6 +812,19 @@ async function buildDeploymentImage(input: {
     await new Promise((resolve) => setTimeout(resolve, IMAGE_WAIT_POLL_MS));
   }
 
+  try {
+    assertAppRuntimeArtifactsReady({
+      kortixUrl: config.KORTIX_URL,
+      supabaseUrl: config.SUPABASE_URL,
+      supabasePublicUrl: config.SUPABASE_PUBLIC_URL,
+    });
+  } catch (error) {
+    if (error instanceof AppRuntimeArtifactMissingError) {
+      throw new PermanentAppDeploymentError(error.message, error.code);
+    }
+    throw error;
+  }
+
   await event(claimed.deploymentId, 'build_started', `Building ${snapshotName}`, {
     data: { provider, image: snapshotName },
   });
@@ -949,12 +969,17 @@ async function recordDeploymentFailure(input: {
   const reason = error instanceof Error ? error.message : String(error);
   const disposition = appDeploymentFailureDisposition(reason);
   // Classified on the readiness error alone: app output in a diagnosis must not change the code.
-  const diagnosis = diagnosisOf(error);
-  const message = diagnosis ? `${reason} ${diagnosis}` : reason;
   const permanent = error instanceof PermanentAppDeploymentError || disposition.permanent;
   const errorCode = error instanceof PermanentAppDeploymentError
     ? error.code
     : disposition.code;
+  const formattedReason = formatAppDeploymentFailureMessage(errorCode, reason, {
+    kortixUrl: config.KORTIX_URL,
+    supabaseUrl: config.SUPABASE_URL,
+    supabasePublicUrl: config.SUPABASE_PUBLIC_URL,
+  });
+  const diagnosis = diagnosisOf(error);
+  const message = diagnosis ? `${formattedReason} ${diagnosis}` : formattedReason;
   const attempt = claimed.attemptCount;
   // Each cleanup step is independent; a failed one must not hide the next,
   // but it must be visible: an open compute window keeps billing, and a row

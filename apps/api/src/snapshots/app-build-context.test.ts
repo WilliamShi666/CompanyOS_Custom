@@ -69,4 +69,28 @@ describe('stageAppBuildContext', () => {
       }),
     ).rejects.toThrow('reserved path');
   });
+
+  test('fails with accurate apps/kortix-app-runtime/build.sh guidance when binaries are missing', async () => {
+    const fixture = await mkdtemp(join(tmpdir(), 'kortix-app-context-missing-'));
+    cleanup.push(fixture);
+    process.env.KORTIX_APPD_BIN_PATH = join(fixture, 'kortix-appd-linux-amd64');
+    process.env.KORTIX_APP_CADDY_BIN_PATH = join(fixture, 'caddy-linux-amd64');
+
+    let caught: unknown;
+    try {
+      await stageAppBuildContext('kortix-app-test', 'FROM scratch', {
+        runtimeSpec: { static_root: '/srv' },
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    const message = (caught as Error).message;
+    expect(message).toContain('apps/kortix-app-runtime/build.sh');
+    expect(message).toContain('kortix-appd-linux-amd64');
+    expect(message).toContain('caddy-linux-amd64');
+    expect(message).not.toContain('apps/kortix-sandbox-agent-server');
+    expect(message).not.toContain('bun run build');
+  });
 });

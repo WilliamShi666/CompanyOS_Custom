@@ -33,7 +33,7 @@ import { createGzip } from 'node:zlib';
 import { AGENT_BROWSER_VERSION } from '@kortix/shared';
 import { buildMyKortixSandboxDockerfile } from '@kortix/shared/sandbox';
 import { managedSkillOverlayFiles } from '../runtime-assets/managed-skills';
-import { appCaddyBinaryPath, appdBinaryPath } from '../apps/runtime-artifacts';
+import { assertAppRuntimeArtifactsReady } from '../apps/runtime-artifacts';
 import { buildStarterFiles, DEFAULT_STARTER_TEMPLATE_ID } from '../projects/starter';
 import { assertCliArtifactAttested } from './cli-artifact-attestation';
 import { buildLayeredDockerfile } from './dockerfile-layer';
@@ -106,10 +106,7 @@ export async function stageAppBuildContext(
   userDockerfile: string,
   appContext: { sourceDir?: string; runtimeSpec: Record<string, unknown> },
 ): Promise<StagedContext> {
-  const appdPath = appdBinaryPath();
-  const caddyPath = appCaddyBinaryPath();
-  await assertExists(appdPath, 'KORTIX_APPD_BIN_PATH');
-  await assertExists(caddyPath, 'KORTIX_APP_CADDY_BIN_PATH');
+  const { appdPath, caddyPath } = assertAppRuntimeArtifactsReady();
 
   const contextDir = await mkdtemp(join(tmpdir(), 'kortix-app-snap-'));
   try {

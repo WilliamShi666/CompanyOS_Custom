@@ -35,12 +35,19 @@ function stub(dir, name, body) {
   chmodSync(path, 0o755);
 }
 
+function pathWithoutGo(rawPath) {
+  return (rawPath ?? '')
+    .split(':')
+    .filter((entry) => entry && !existsSync(join(entry, 'go')))
+    .join(':');
+}
+
 // Build one isolated run: a temp state dir, the stub PATH, and a copy of the
 // real script with only the sandbox-mode guard forced off (that guard is an
 // environment property of the box, not the code under test — the laptop flow
 // is). The copy sits directly in scripts/ so the script's ROOT_DIR
 // (dirname/..) still resolves to this checkout.
-function runDevLocal(caseEnv) {
+function runDevLocal(caseEnv, options = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'dev-local-stubs-'));
   const state = join(bin, 'state');
   mkdirSync(state);
@@ -55,10 +62,17 @@ function runDevLocal(caseEnv) {
   assert.ok(!/^load_local_env$/m.test(harness), 'harness rewrite failed');
   writeFileSync(scriptCopy, harness);
 
+  const defaultAppd = join(state, 'kortix-appd-linux-amd64');
+  const defaultCaddy = join(state, 'caddy-linux-amd64');
+  writeFileSync(defaultAppd, 'stub-appd');
+  writeFileSync(defaultCaddy, 'stub-caddy');
+
   stub(bin, 'docker', '#!/bin/sh\nexit 0\n');
+  stub(bin, 'supabase', '#!/bin/sh\nif [ "$1" = "status" ]; then\n  [ "$2" = "-o" ] && echo "JWT_SECRET=test-jwt"\n  exit 0\nfi\nexit 0\n');
   stub(bin, 'lsof', '#!/bin/sh\nexit 1\n');
   stub(bin, 'sleep', '#!/bin/sh\nexec /bin/sleep 0.05\n');
   stub(bin, 'bun', '#!/bin/sh\nexit 0\n');
+  if (options.goStub) stub(bin, 'go', options.goStub);
   stub(bin, 'pnpm', `#!/bin/sh
 printf '%s|KORTIX_URL=%s\\n' "$*" "\${KORTIX_URL-<unset>}" >> "$PNPM_LOG"
 case "$*" in *kortix-api*dev*) exec /bin/sleep 2 ;; esac
@@ -95,17 +109,23 @@ exec /bin/sleep 120
 `);
 
   const pnpmLog = join(state, 'pnpm.log');
+  const goLog = join(state, 'go.log');
+  const basePath = options.hideGo ? pathWithoutGo(process.env.PATH) : process.env.PATH;
   const env = {
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${bin}:${basePath}`,
     HOME: process.env.HOME ?? '/tmp',
     LANG: 'C.UTF-8',
     STUB_STATE: state,
     PNPM_LOG: pnpmLog,
+    GO_LOG: goLog,
     PORT: API_PORT,
     WEB_PORT: '3000',
     ALLOWED_SANDBOX_PROVIDERS: 'platinum',
     KORTIX_DEV_GATEWAY: '0',
     KORTIX_STRIPE_LISTEN: '0',
+    KORTIX_APPS_LOCAL: 'true',
+    KORTIX_APPD_BIN_PATH: defaultAppd,
+    KORTIX_APP_CADDY_BIN_PATH: defaultCaddy,
     SUPABASE_URL: 'https://supabase.example.test',
     DATABASE_URL: 'postgresql://db.example.test:5432/db',
     ...caseEnv,
@@ -117,12 +137,14 @@ exec /bin/sleep 120
     timeout: 60_000,
   });
   let pnpmCalls = [];
+  let goCalls = [];
   // The stub pnpm creates the log on its first call. A subject that exits
   // before any pnpm call (a real regression in the script) must surface as an
   // assertion failure with the script's real output, not as a harness ENOENT
   // that hides the cause (2026-10-14: the lane's parallel wave starved the
   // tunnel wait past its poll cap; the ENOENT then masked the actual branch).
   if (existsSync(pnpmLog)) pnpmCalls = readFileSync(pnpmLog, 'utf8').trim().split('\n').filter(Boolean);
+  if (existsSync(goLog)) goCalls = readFileSync(goLog, 'utf8').trim().split('\n').filter(Boolean);
   rmSync(scriptCopy, { force: true });
   rmSync(bin, { recursive: true, force: true });
   return {
@@ -130,6 +152,7 @@ exec /bin/sleep 120
     stdout: r.stdout ?? '',
     stderr: r.stderr ?? '',
     pnpmCalls,
+    goCalls,
   };
 }
 
@@ -196,4 +219,107 @@ test('started quick tunnel: the watchdog still rotates a dead tunnel and bounces
     'https://stub-tunnel-1.trycloudflare.com',
     'https://stub-tunnel-2.trycloudflare.com',
   ]);
+});
+
+test('apps/kortix-app-runtime/build.sh fails with actionable Go 1.26+ guidance when go is absent', () => {
+  const buildScript = join(ROOT, 'apps', 'kortix-app-runtime', 'build.sh');
+  const r = spawnSync('bash', [buildScript], {
+    cwd: ROOT,
+    env: {
+      PATH: pathWithoutGo(process.env.PATH),
+      HOME: process.env.HOME ?? '/tmp',
+      LANG: 'C.UTF-8',
+    },
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  const output = (r.stdout ?? '') + (r.stderr ?? '');
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(output, /go: command not found/);
+  assert.match(output, /Go 1\.26\+/);
+  assert.match(output, /kortix-appd-linux-amd64/);
+  assert.match(output, /caddy-linux-amd64/);
+  assert.match(output, /apps\/kortix-app-runtime\/build\.sh/);
+});
+
+test('App runtime preflight: warns with actionable build.sh guidance when binaries and go are missing', () => {
+  const r = runDevLocal(
+    {
+      KORTIX_DEV_TUNNEL: '0',
+      KORTIX_APPD_BIN_PATH: join(tmpdir(), 'missing-kortix-appd-linux-amd64'),
+      KORTIX_APP_CADDY_BIN_PATH: join(tmpdir(), 'missing-caddy-linux-amd64'),
+    },
+    { hideGo: true },
+  );
+  const output = r.stdout + r.stderr;
+  assert.equal(r.status, 0, output);
+  assert.match(output, /apps\/kortix-app-runtime\/build\.sh/);
+  assert.match(output, /kortix-appd-linux-amd64/);
+  assert.match(output, /caddy-linux-amd64/);
+  assert.match(output, /Go 1\.26\+/);
+});
+
+test('App runtime preflight: fails fast when KORTIX_REQUIRE_APP_RUNTIME=1 and go is missing', () => {
+  const r = runDevLocal(
+    {
+      KORTIX_DEV_TUNNEL: '0',
+      KORTIX_REQUIRE_APP_RUNTIME: '1',
+      KORTIX_APPD_BIN_PATH: join(tmpdir(), 'missing-kortix-appd-linux-amd64'),
+      KORTIX_APP_CADDY_BIN_PATH: join(tmpdir(), 'missing-caddy-linux-amd64'),
+    },
+    { hideGo: true },
+  );
+  const output = r.stdout + r.stderr;
+  assert.notEqual(r.status, 0);
+  assert.match(output, /apps\/kortix-app-runtime\/build\.sh/);
+  assert.match(output, /Go 1\.26\+/);
+  assert.equal(apiStarts(r).length, 0);
+});
+
+test('App runtime preflight: auto-builds kortix-appd and caddy when missing and go is present', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'dev-local-app-rt-'));
+  const r = runDevLocal(
+    {
+      KORTIX_DEV_TUNNEL: '0',
+      KORTIX_APP_RUNTIME_OUT_DIR: outDir,
+      KORTIX_APPD_BIN_PATH: join(outDir, 'kortix-appd-linux-amd64'),
+      KORTIX_APP_CADDY_BIN_PATH: join(outDir, 'caddy-linux-amd64'),
+    },
+    {
+      goStub: `#!/bin/sh
+echo "go $*" >> "$GO_LOG"
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-o" ]; then
+    mkdir -p "$(dirname "$arg")"
+    printf 'stub-binary' > "$arg"
+    break
+  fi
+  prev="$arg"
+done
+exit 0
+`,
+    },
+  );
+  const output = r.stdout + r.stderr;
+  const builtAppd = existsSync(join(outDir, 'kortix-appd-linux-amd64'));
+  const builtCaddy = existsSync(join(outDir, 'caddy-linux-amd64'));
+  rmSync(outDir, { recursive: true, force: true });
+  assert.equal(r.status, 0, output);
+  assert.equal(r.goCalls.length, 2, `expected 2 go build invocations, got: ${r.goCalls.join('\n')}`);
+  assert.equal(builtAppd, true, 'expected kortix-appd-linux-amd64 to be built');
+  assert.equal(builtCaddy, true, 'expected caddy-linux-amd64 to be built');
+});
+
+test('App runtime preflight: prints SUPABASE_PUBLIC_URL and KORTIX_APPS_LOCAL=true hints for local self-host tunnel', () => {
+  const r = runDevLocal({
+    KORTIX_URL: 'https://demo.trycloudflare.com',
+    KORTIX_APPS_LOCAL: '',
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_PUBLIC_URL: '',
+  });
+  const output = r.stdout + r.stderr;
+  assert.equal(r.status, 0, output);
+  assert.match(output, /SUPABASE_PUBLIC_URL/);
+  assert.match(output, /KORTIX_APPS_LOCAL=true/);
 });
