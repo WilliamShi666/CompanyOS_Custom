@@ -1,11 +1,19 @@
 'use client';
 
 import type { AgentMount, DriveEntry, FolderLevel } from '@kortix/sdk';
-import { useAgentMounts, useProjectMounts } from '@kortix/sdk/react';
+import { agentMountsQueryOptions, useAgentMounts } from '@kortix/sdk/react';
 import { CaretRightIcon, FolderSimpleIcon, HardDrivesIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 
-import { useDriveFolder, useFolderAccess, useProjectDrive, useShareFolder, useUnshareFolder } from '../../files/drives/use-drives';
+import {
+  useDriveFolder,
+  useFolderAccess,
+  useFolderPrincipals,
+  useProjectDrive,
+  useShareFolder,
+  useUnshareFolder,
+} from '../../files/drives/use-drives';
 import { useTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { uiRoutes } from '../../lib/routes';
@@ -22,48 +30,90 @@ import { errorToast } from '../../primitives/toast';
 import { ManageButton } from '../sections/view/agent-editor-access-fields';
 import { EditorList } from '../sections/view/agent-editor-primitives';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
+import {
+  ALL_MOUNT_AGENTS,
+  type WorkspaceMountRow,
+  buildMountShareRequests,
+  collectWorkspaceMounts,
+  defaultMountTarget,
+  isPathMountedForTargets,
+  resolveMountTargetAgents,
+  uniqueMountAgents,
+} from './agent-drives-mounts';
 
 /**
- * Drives as mounts, ONE component in two modes (Marko, 2026-10-27: "folder
- * mount based, exactly", "one component, agent-based or project-wide"):
+ * Drives as mounts, ONE component in two modes:
  *
- *  - **Project** (Project admin → Drives): the folders EVERY new session
- *    mounts, the ones shared with everyone in the project.
- *  - **Agent** (Access → Drives): what a new session of this agent mounts,
- *    its own folders plus the project's.
- *
- * Each row is one folder a new session mounts: where
- * it appears (`/drives/...`), which Files folder it is, who it comes through
- * (this agent, or everyone in the project) and whether it is read-only. The
- * list is the server's own plan (`GET /drives/:id/agents/:name/mounts`, the
- * functions a session boot runs), so it never guesses.
+ *  - **Workspace** (Workspace admin → Drives, `agentName` absent): every
+ *    agent's shared folder mounts across the workspace. Mounting targets
+ *    either all workspace agents or one selected agent — always as explicit
+ *    `principalType: 'agent'` grants (matching `PUT /v1/drives/:driveId/access`).
+ *  - **Agent** (Agent → Access → Drives, `agentName` set): what a new session
+ *    of this agent mounts, isolated to this agent.
  *
  * Mounting, changing the level and unmounting share or unshare the folder
- * with the agent at once, the same grant Files > Share makes; they do not
- * wait for the page's Save. A folder that comes through the project is
- * changed in Files, where its sharing lives.
+ * with the target agent(s) at once, the same grant Files > Share makes; they
+ * do not wait for the page's Save.
  */
 export function AgentDrivesSection({
   projectId,
   agentName,
 }: {
   projectId: string;
-  /** Absent: the project's mounts (Project admin). */
+  /** Absent: workspace-level Drives admin (manages mounts per agent or across all agents). */
   agentName?: string;
 }) {
   const t = useTranslations('agentMounts');
   const drive = useProjectDrive(projectId);
   const driveId = drive.data?.driveId ?? null;
-  const agentPlan = useAgentMounts(agentName ? driveId : null, agentName ?? '');
-  const projectPlan = useProjectMounts(agentName ? null : driveId);
-  const plan = agentName ? agentPlan : projectPlan;
+  const isWorkspaceMode = !agentName;
+
+  const agentPlan = useAgentMounts(agentName ? driveId : null, agentName ?? '', !isWorkspaceMode);
+  const principals = useFolderPrincipals(isWorkspaceMode ? driveId : null, isWorkspaceMode);
+  const availableAgents = useMemo(
+    () => (agentName ? [agentName] : uniqueMountAgents((principals.data?.agents ?? []).map((a) => a.id))),
+    [agentName, principals.data?.agents],
+  );
+  const workspacePlans = useQueries({
+    queries: isWorkspaceMode
+      ? availableAgents.map((name) => agentMountsQueryOptions(driveId, name, isWorkspaceMode))
+      : [],
+  });
+
   const root = useFolderAccess(driveId, '/');
   // Mounting needs `manage` on the folder; someone who holds it at the top holds it below.
   const canMount = root.data?.access === 'manage';
   const [picking, setPicking] = useState(false);
 
+  const workspaceView = useMemo(
+    () => collectWorkspaceMounts(availableAgents.map((name, i) => ({ agentName: name, plan: workspacePlans[i]?.data }))),
+    [availableAgents, workspacePlans],
+  );
+
+  const rows: WorkspaceMountRow[] = isWorkspaceMode
+    ? workspaceView.rows
+    : (agentPlan.data?.mounts ?? []).map((mount) => ({ agentName: agentName!, mount }));
+  const skipped = isWorkspaceMode ? workspaceView.skipped : (agentPlan.data?.skipped ?? []);
+  const slots = isWorkspaceMode ? workspaceView.slots : (agentPlan.data?.slots ?? 0);
+
+  const isLoading = isWorkspaceMode
+    ? drive.isLoading || principals.isLoading || workspacePlans.some((q) => q.isLoading)
+    : drive.isLoading || agentPlan.isLoading;
+  const isError = isWorkspaceMode
+    ? drive.isError || principals.isError || workspacePlans.some((q) => q.isError) || !driveId
+    : drive.isError || agentPlan.isError || !driveId || !agentPlan.data;
+
+  const retry = () => {
+    if (isWorkspaceMode) {
+      void principals.refetch();
+      for (const q of workspacePlans) void q.refetch();
+    } else {
+      void agentPlan.refetch();
+    }
+  };
+
   let body;
-  if (drive.isLoading || plan.isLoading) {
+  if (isLoading) {
     body = (
       <EditorList>
         {[0, 1].map((i) => (
@@ -73,33 +123,43 @@ export function AgentDrivesSection({
         ))}
       </EditorList>
     );
-  } else if (drive.isError || plan.isError || !driveId || !plan.data) {
+  } else if (isError) {
     body = (
       <ErrorState
         size="sm"
         title={agentName ? t('loadError') : t('projectLoadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void plan.refetch()}>
+          <Button variant="outline" size="sm" onClick={retry}>
             {t('retry')}
           </Button>
         }
       />
     );
-  } else if (plan.data.mounts.length === 0) {
+  } else if (rows.length === 0) {
     body = (
-      <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
+      <EmptyState
+        media={<EmptyArt icon={HardDrivesIcon} />}
+        title={t('emptyTitle')}
+        description={agentName ? t('emptyDescription') : t('projectEmptyDescription')}
+      />
     );
   } else {
     body = (
       <div className="space-y-3">
         <EditorList>
-          {plan.data.mounts.map((mount) => (
-            <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />
+          {rows.map((row) => (
+            <MountRow
+              key={`${row.agentName}:${row.mount.path}`}
+              driveId={driveId!}
+              agentName={row.agentName}
+              showAgent={isWorkspaceMode}
+              mount={row.mount}
+            />
           ))}
         </EditorList>
-        {plan.data.skipped.length > 0 ? (
+        {skipped.length > 0 ? (
           <p className="text-muted-foreground text-xs text-pretty">
-            {t('skipped', { slots: plan.data.slots, list: plan.data.skipped.join(', ') })}
+            {t('skipped', { slots, list: skipped.join(', ') })}
           </p>
         ) : null}
       </div>
@@ -129,7 +189,8 @@ export function AgentDrivesSection({
           onOpenChange={setPicking}
           driveId={driveId}
           agentName={agentName}
-          mounted={new Set(plan.data?.mounts.map((m) => m.path))}
+          availableAgents={availableAgents}
+          rows={rows}
         />
       ) : null}
     </CapabilityPageShell>
@@ -139,11 +200,20 @@ export function AgentDrivesSection({
 /** The level a mount gives: read only, or read and write. `manage` mounts read and write. */
 const levelValue = (level: FolderLevel): 'read' | 'write' => (level === 'read' ? 'read' : 'write');
 
-/** Who a mount is shared with: the agent, or everyone in the project. */
-const principalOf = (agentName: string | undefined) =>
-  agentName ? ({ principalType: 'agent', principalId: agentName } as const) : ({ principalType: 'project' } as const);
+const toastError = (err: unknown, fallback: string) =>
+  errorToast(err instanceof Error && err.message ? err.message : fallback);
 
-function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: string; mount: AgentMount }) {
+function MountRow({
+  driveId,
+  agentName,
+  showAgent,
+  mount,
+}: {
+  driveId: string;
+  agentName: string;
+  showAgent?: boolean;
+  mount: AgentMount;
+}) {
   const t = useTranslations('agentMounts');
   const share = useShareFolder();
   const unshare = useUnshareFolder();
@@ -154,21 +224,21 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
 
   const setLevel = async (level: FolderLevel) => {
     try {
-      await share.mutateAsync({ driveId, path: mount.path, ...principalOf(agentName), level });
-    } catch {
-      errorToast(t('changeFailed'));
+      await share.mutateAsync({ driveId, path: mount.path, principalType: 'agent', principalId: agentName, level });
+    } catch (err) {
+      toastError(err, t('changeFailed'));
     }
   };
   const unmount = async () => {
     try {
       await unshare.mutateAsync({ driveId, grantId: mount.grantId! });
       setConfirming(false);
-    } catch {
-      errorToast(t('changeFailed'));
+    } catch (err) {
+      toastError(err, t('changeFailed'));
     }
   };
 
-  const who = mount.via === 'agent' ? t('viaAgent') : t('viaProject');
+  const who = showAgent ? agentDisplayName(agentName) : mount.via === 'agent' ? t('viaAgent') : t('viaProject');
   return (
     <li className="flex min-h-12 items-center gap-3 px-4 py-2">
       <span className="min-w-0 flex-1">
@@ -201,7 +271,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
             open={confirming}
             onOpenChange={setConfirming}
             title={t('unmountTitle', { path: mount.mountPath })}
-            description={agentName ? t('unmountDescription', { agent: agentDisplayName(agentName) }) : t('unmountProjectDescription')}
+            description={t('unmountDescription', { agent: agentDisplayName(agentName) })}
             confirmLabel={t('unmount')}
             confirmVariant="destructive"
             isPending={unshare.isPending}
@@ -215,25 +285,38 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
   );
 }
 
-/** Pick a folder in Files and the level, then mount it for the agent. */
+/** Pick a folder in Files, the target agent(s) in workspace mode, and the level, then mount it. */
 function FolderPicker({
   open,
   onOpenChange,
   driveId,
   agentName,
-  mounted,
+  availableAgents,
+  rows,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   driveId: string;
   agentName?: string;
-  mounted: ReadonlySet<string>;
+  availableAgents: readonly string[];
+  rows: readonly WorkspaceMountRow[];
 }) {
   const t = useTranslations('agentMounts');
+  const tAgent = useTranslations('agentEditor');
   const [path, setPath] = useState('/');
   const [level, setLevel] = useState<'read' | 'write'>('read');
+  const [pickedTarget, setPickedTarget] = useState<string | null>(null);
+  const [mounting, setMounting] = useState(false);
   const folder = useDriveFolder(open ? driveId : null, path);
   const share = useShareFolder();
+
+  const targetAgent = pickedTarget ?? defaultMountTarget(availableAgents);
+  const targetAgents = useMemo(
+    () => resolveMountTargetAgents({ agentName, targetAgent, availableAgents }),
+    [agentName, targetAgent, availableAgents],
+  );
+  const busy = mounting || share.isPending;
+
   // Personal folders under /Users are their owners' to share, never a mount to pick here.
   const dirs = (folder.data?.entries ?? []).filter(
     (e: DriveEntry) => e.type === 'dir' && !(path === '/' && /^\/?Users$/.test(e.path)),
@@ -241,16 +324,35 @@ function FolderPicker({
   const crumbs = path.split('/').filter(Boolean);
 
   const close = (next: boolean) => {
-    if (share.isPending) return;
-    if (!next) setPath('/');
+    if (busy) return;
+    if (!next) {
+      setPath('/');
+      setPickedTarget(null);
+    }
     onOpenChange(next);
   };
   const mount = async () => {
+    const requests = buildMountShareRequests({
+      driveId,
+      path,
+      level,
+      agentName,
+      targetAgent,
+      availableAgents,
+    });
+    if (requests.length === 0) return;
+    setMounting(true);
     try {
-      await share.mutateAsync({ driveId, path, ...principalOf(agentName), level });
-      close(false);
-    } catch {
-      errorToast(t('changeFailed'));
+      for (const req of requests) {
+        await share.mutateAsync(req);
+      }
+      setPath('/');
+      setPickedTarget(null);
+      onOpenChange(false);
+    } catch (err) {
+      toastError(err, t('changeFailed'));
+    } finally {
+      setMounting(false);
     }
   };
 
@@ -259,9 +361,28 @@ function FolderPicker({
       <ModalContent className="lg:max-w-lg">
         <ModalHeader>
           <ModalTitle>{t('pickerTitle')}</ModalTitle>
-          <ModalDescription>{agentName ? t('pickerDescription', { agent: agentDisplayName(agentName) }) : t('pickerProjectDescription')}</ModalDescription>
+          <ModalDescription>
+            {agentName ? t('pickerDescription', { agent: agentDisplayName(agentName) }) : t('pickerProjectDescription')}
+          </ModalDescription>
         </ModalHeader>
         <ModalBody className="space-y-3">
+          {!agentName && availableAgents.length > 0 ? (
+            <Select value={targetAgent} onValueChange={(v) => setPickedTarget(v)} disabled={busy}>
+              <SelectTrigger size="sm" className="w-full" aria-label={tAgent('page.kindPrimary')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {availableAgents.length > 1 ? (
+                  <SelectItem value={ALL_MOUNT_AGENTS}>{tAgent('tabs.allAgents')}</SelectItem>
+                ) : null}
+                {availableAgents.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {agentDisplayName(name)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
           <nav aria-label={t('pickerPath')} className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
             <button type="button" className="text-muted-foreground hover:text-foreground rounded-sm" onClick={() => setPath('/')}>
               {t('pickerRoot')}
@@ -298,7 +419,9 @@ function FolderPicker({
                     >
                       <FolderSimpleIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
                       <span className="text-foreground min-w-0 flex-1 truncate">{entry.name}</span>
-                      {mounted.has(next) ? <span className="text-muted-foreground text-xs">{t('alreadyMounted')}</span> : null}
+                      {isPathMountedForTargets(rows, next, targetAgents) ? (
+                        <span className="text-muted-foreground text-xs">{t('alreadyMounted')}</span>
+                      ) : null}
                       <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
                     </button>
                   </li>
@@ -308,7 +431,7 @@ function FolderPicker({
           </EditorList>
         </ModalBody>
         <ModalFooter className="flex items-center justify-between gap-2">
-          <Select value={level} onValueChange={(v) => setLevel(v as 'read' | 'write')}>
+          <Select value={level} onValueChange={(v) => setLevel(v as 'read' | 'write')} disabled={busy}>
             <SelectTrigger size="sm" className="w-36 shrink-0" aria-label={t('levelFor', { path })}>
               <SelectValue />
             </SelectTrigger>
@@ -317,7 +440,7 @@ function FolderPicker({
               <SelectItem value="write">{t('readWrite')}</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={() => void mount()} disabled={path === '/' || share.isPending} aria-busy={share.isPending}>
+          <Button onClick={() => void mount()} disabled={path === '/' || targetAgents.length === 0 || busy} aria-busy={busy}>
             {path === '/' ? t('pickerChoose') : t('pickerMount', { path })}
           </Button>
         </ModalFooter>

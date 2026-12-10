@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { act, create } from 'react-test-renderer';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { configureKortix } from '../core/http/config';
 import { qk } from './query-keys';
 import {
   driveConflictsQueryOptions,
@@ -8,6 +12,7 @@ import {
   folderPrincipalsQueryOptions,
   workspaceDriveQueryOptions,
   sessionDrivesQueryOptions,
+  useShareFolder,
 } from './use-project-files';
 
 const D = '11111111-2222-4333-8444-555555555555';
@@ -49,4 +54,62 @@ test('folder listings continue polling after a failed refresh', () => {
   const options = driveFolderQueryOptions(D, '/Company');
   const interval = options.refetchInterval as number | ((query: { state: { status: string } }) => number | false);
   expect(typeof interval === 'function' ? interval({ state: { status: 'error' } }) : interval).toBe(10_000);
+});
+
+test('useShareFolder sends only the ShareBody fields without leaking driveId into the PUT body', async () => {
+  const prevAct = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const sent: Array<{ url: string; method: string; body: unknown }> = [];
+  configureKortix({
+    backendUrl: 'http://test.local',
+    getToken: async () => 'synthetic-token',
+    fetch: (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      sent.push({
+        url: String(input instanceof Request ? input.url : input),
+        method: init.method ?? 'GET',
+        body: JSON.parse(String(init.body ?? '{}')),
+      });
+      return Response.json({ grantId: 'grant-1' });
+    }) as typeof fetch,
+  });
+  let mutateAsync!: ReturnType<typeof useShareFolder>['mutateAsync'];
+  function Probe() {
+    mutateAsync = useShareFolder().mutateAsync;
+    return null;
+  }
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  let tree!: ReturnType<typeof create>;
+  try {
+    await act(async () => {
+      tree = create(createElement(QueryClientProvider, { client }, createElement(Probe)));
+    });
+    await act(async () => {
+      await mutateAsync({
+        driveId: D,
+        path: '/01-Company-Handbook',
+        principalType: 'agent',
+        principalId: 'eng-builder',
+        level: 'read',
+      });
+    });
+    expect(sent).toEqual([
+      {
+        url: `http://test.local/drives/${D}/access`,
+        method: 'PUT',
+        body: {
+          path: '/01-Company-Handbook',
+          principalType: 'agent',
+          principalId: 'eng-builder',
+          level: 'read',
+        },
+      },
+    ]);
+  } finally {
+    await act(async () => {
+      tree?.unmount();
+    });
+    client.clear();
+    configureKortix({ backendUrl: '', getToken: async () => null });
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = prevAct;
+  }
 });

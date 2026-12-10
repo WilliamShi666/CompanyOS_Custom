@@ -2,7 +2,7 @@
 // that follow a move, the names a grant shows, who a folder can be shared
 // with, and conflict notices. Routes call these; they hold no queries.
 
-import { accountGroups, accountMembers, driveConflicts, projectSessions, roleAssignments, serviceAccounts } from '@kortix/db';
+import { accountGroups, accountMembers, driveConflicts, roleAssignments, serviceAccounts } from '@kortix/db';
 import { and, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import type { DriveRow } from './service';
@@ -73,10 +73,9 @@ export async function shareablePrincipals(drive: DriveRow): Promise<{
   teams: Array<{ id: string; name: string }>;
   agentNames: string[];
 }> {
-  const [members, teams, sessionAgents, serviceAgents] = await Promise.all([
+  const [members, teams, serviceAgents] = await Promise.all([
     db.select({ userId: accountMembers.userId }).from(accountMembers).where(eq(accountMembers.accountId, drive.accountId)),
     db.select({ id: accountGroups.groupId, name: accountGroups.name }).from(accountGroups).where(eq(accountGroups.accountId, drive.accountId)),
-    db.selectDistinct({ name: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.projectId, drive.projectId!)),
     db
       .select({ name: serviceAccounts.agentName })
       .from(serviceAccounts)
@@ -85,7 +84,9 @@ export async function shareablePrincipals(drive: DriveRow): Promise<{
   return {
     members: members.map((m) => m.userId),
     teams,
-    agentNames: [...sessionAgents.map((a) => a.name), ...serviceAgents.map((a) => a.name ?? '')].filter(Boolean),
+    // Only agents backed by a service account join declared agents: PUT /access
+    // rejects any agent that is neither declared nor has a service account (404).
+    agentNames: serviceAgents.map((a) => a.name ?? '').filter(Boolean),
   };
 }
 

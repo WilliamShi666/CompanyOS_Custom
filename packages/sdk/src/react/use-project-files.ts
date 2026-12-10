@@ -239,13 +239,19 @@ export function useInvalidateDrives() {
 export function useShareFolder() {
   const invalidate = useInvalidateDrives();
   return useMutation({
-    mutationFn: (input: {
+    mutationFn: ({
+      driveId,
+      path,
+      principalType,
+      principalId,
+      level,
+    }: {
       driveId: string;
       path: string;
       principalType: FolderPrincipalType;
       principalId?: string;
       level: FolderLevel;
-    }) => shareFolder(input.driveId, input),
+    }) => shareFolder(driveId, { path, principalType, ...(principalId !== undefined ? { principalId } : {}), level }),
     onSettled: invalidate,
     // The caller reports the outcome itself; a change already applied is not retried.
     retry: false,
