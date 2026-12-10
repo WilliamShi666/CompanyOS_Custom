@@ -41,7 +41,7 @@ Run six agent harnesses side by side inside the same cloud-native CompanyOS work
 
 | Harness | Role & Strengths | Key Parity Capabilities |
 | --- | --- | --- |
-| **`PI` (Roys Alpha)** | Full built-in Kortix cloud harness and default My Kortix orchestrator | Native tool loop, skills, loops, outcomes, and multi-agent swarms |
+| **`PI`** | Full built-in Kortix cloud harness and default My Kortix orchestrator | Native tool loop, skills, loops, outcomes, and multi-agent swarms |
 | **`PI Minimal`** | Lightweight in-process PI runtime for streamlined tasks | Full session, file output, and tool parity with lower overhead |
 | **`Claude Code`** | Anthropic's coding harness inside isolated cloud sandboxes | Managed skills projection, external commands, and turn guards |
 | **`Codex`** | OpenAI's coding harness inside isolated cloud sandboxes | Unified external prompt, workspace file outputs, and turn streams |
@@ -73,10 +73,6 @@ Choose the compute and storage stack that fits each deployment or project — or
 - **Protocol & authentication extensions**: **MCP Legacy SSE** transport support alongside Streamable HTTP, declarative `token_exchange`, vendor-specific **OAuth2 dialects**, and dual-mode shared/BYOK connector credentials.
 - **Curated China enterprise MCP suites**: Dedicated China Ecosystem catalog section with guided setup modals, `instance_url` private-deployment support, and curated MCP suites spanning R&D, ERP, finance, CRM, contracts, HR, and e-commerce.
 
-### 4. Full Upstream Commit History
-
-- Preserves the complete **24,945+ commit history** synchronized with upstream `kortix-ai/CompanyOS` `dev` (latest upstream merge base `0caa3c1a93`).
-- Every architectural phase, security hardening fix, and upstream sync merge commit stays transparently inspectable in git history for code reviewers and downstream adopters.
 
 ---
 
