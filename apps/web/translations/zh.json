@@ -28273,13 +28273,17 @@
       "sendFailed": "无法发送邀请。"
     },
     "roleDialog": {
-      "title": "更改 {name} 的角色",
-      "description": "此工作区中每人一个角色。",
+      "title": "编辑 {name} 的访问权限",
+      "description": "管理账户角色和工作区角色（包括自定义角色）。",
       "roleLabel": "角色",
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "accountRoleLabel": "账户角色",
+      "workspaceRoleLabel": "工作区角色",
+      "workspaceImplicitNote": "所有者和管理员自动拥有此工作区的管理者权限。",
+      "savedAccessToast": "已更新 {name} 的访问权限"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",

@@ -28273,13 +28273,17 @@
       "sendFailed": "No se pudo enviar la invitación."
     },
     "roleDialog": {
-      "title": "Cambiar el rol de {name}",
-      "description": "Un rol por persona en este espacio de trabajo.",
+      "title": "Editar acceso de {name}",
+      "description": "Gestiona los roles de cuenta y de espacio de trabajo, incluidos los roles personalizados.",
       "roleLabel": "Rol",
       "cancel": "Cancelar",
       "save": "Guardar",
       "savedToast": "{name} ahora es {role}",
-      "saveFailed": "No se pudo cambiar el rol."
+      "saveFailed": "No se pudo cambiar el rol.",
+      "accountRoleLabel": "Rol de cuenta",
+      "workspaceRoleLabel": "Rol de espacio de trabajo",
+      "workspaceImplicitNote": "Los propietarios y administradores tienen acceso de gestor automáticamente en este espacio de trabajo.",
+      "savedAccessToast": "Acceso actualizado para {name}"
     },
     "splitNotice": {
       "movedTitle": "Ahora es un espacio de trabajo propio",

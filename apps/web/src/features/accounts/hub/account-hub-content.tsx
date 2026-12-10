@@ -103,7 +103,10 @@ import {
 } from '@kortix/ui/access/access/index';
 import { AccessDialog } from '@kortix/ui/access';
 import { InvitePeopleDialog } from '@kortix/ui/access/access/invite-people-dialog';
-import { WorkspaceRoleDialog } from '@kortix/ui/access/access/workspace-role-dialog';
+import {
+  WorkspaceRoleDialog,
+  type WorkspaceRoleDialogTarget,
+} from '@kortix/ui/access/access/workspace-role-dialog';
 import { memberWorkspaceRole } from '@kortix/ui/workspace/settings/use-leave-workspace';
 import { useAccountState } from '@kortix/ui/internal/billing/index';
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
@@ -444,6 +447,7 @@ export function AccountHubContent({
                 key={selectedAccessMemberId}
                 accountId={account.account_id}
                 accountName={account.name}
+                workspaceId={workspaceId ?? account.workspace_id ?? undefined}
                 memberUserId={selectedAccessMemberId}
                 currentUserId={user.id}
                 canUpdateRole={canUpdateMember}
@@ -471,7 +475,7 @@ export function AccountHubContent({
                 </div>
               ) : null}
               <MembersCard
-                workspaceId={account.project_count <= 1 ? workspaceId : undefined}
+                workspaceId={workspaceId ?? account.workspace_id ?? undefined}
                 account={account}
                 members={members}
                 isLoading={membersQuery.isLoading}
@@ -889,6 +893,51 @@ function roleTone(value: RoleValue): RoleTone {
   if (value.role === 'owner' || value.role === 'admin') return ROLE_TONE[value.role];
   return ROLE_TONE.member;
 }
+
+/** Direct project role fallback for a member on one workspace when no custom policy is bound. */
+export function memberFallbackProjectRole(
+  member: Pick<AccountMember, 'role' | 'account_role' | 'projects'>,
+  workspaceId: string,
+): 'member' | 'manager' {
+  const direct = member.projects?.find((p) => p.project_id === workspaceId);
+  if (direct?.role === 'manager') return 'manager';
+  return memberWorkspaceRole(member) === 'manager' ? 'manager' : 'member';
+}
+
+/** Combine a member's Account role and Workspace role into one table cell label + tone. */
+export function memberRowRoleDisplay(input: {
+  accountRole: RoleValue;
+  workspaceRole: RoleValue | null;
+  ladderRole: WorkspaceRole;
+  accountLabel: (role: RoleValue) => string;
+  workspaceLabel: (role: RoleValue) => string;
+  ladderLabel: (role: WorkspaceRole) => string;
+}): { label: string; tone: RoleTone } {
+  const { accountRole, workspaceRole, ladderRole } = input;
+  if (accountRole.kind === 'builtin' && (accountRole.role === 'owner' || accountRole.role === 'admin')) {
+    return { label: input.ladderLabel(accountRole.role), tone: ROLE_TONE[accountRole.role] };
+  }
+  if (!workspaceRole) {
+    return { label: input.accountLabel(accountRole), tone: roleTone(accountRole) };
+  }
+  const hasCustomAccount = accountRole.kind === 'custom';
+  const hasCustomWorkspace = workspaceRole.kind === 'custom';
+  const hasManagerWorkspace = workspaceRole.kind === 'builtin' && workspaceRole.role === 'manager';
+
+  if (hasCustomAccount && (hasCustomWorkspace || hasManagerWorkspace)) {
+    return {
+      label: `${input.accountLabel(accountRole)} · ${input.workspaceLabel(workspaceRole)}`,
+      tone: ROLE_TONE.custom,
+    };
+  }
+  if (hasCustomAccount) {
+    return { label: input.accountLabel(accountRole), tone: ROLE_TONE.custom };
+  }
+  if (hasCustomWorkspace) {
+    return { label: input.workspaceLabel(workspaceRole), tone: ROLE_TONE.custom };
+  }
+  return { label: input.ladderLabel(ladderRole), tone: ROLE_TONE[ladderRole] };
+}
 //
 // The members table (`MemberTableHead` / `MemberTableRow` below): flat
 // rows, a checkbox gutter that appears on hover and stays once anything is
@@ -1013,10 +1062,18 @@ function MembersCard({
   });
   const roleValueFor = (member: AccountMember): RoleValue =>
     roleEditor.roleValueFor(member.user_id, member.account_role);
+  const workspaceRoleValueFor = (member: AccountMember): RoleValue | null =>
+    workspaceId
+      ? roleEditor.workspaceRoleValueFor(
+          member.user_id,
+          workspaceId,
+          memberFallbackProjectRole(member, workspaceId),
+        )
+      : null;
   // The one ladder role (owner > admin > manager > member) the API serves on
   // every member row. A custom role keeps its name.
   const ladderRole = (member: AccountMember) => memberWorkspaceRole(member);
-  const [roleTarget, setRoleTarget] = useState<{ userId: string; label: string; role: WorkspaceRole } | null>(null);
+  const [roleTarget, setRoleTarget] = useState<WorkspaceRoleDialogTarget | null>(null);
   const viewerIsOwner = members.some((m) => m.user_id === currentUserId && m.account_role === 'owner');
 
   const sorted = useMemo(() => {
@@ -1221,6 +1278,10 @@ function MembersCard({
     value.kind === 'builtin' && value.role in ACCOUNT_ROLE_KEY
       ? tI18nComplete.raw(ACCOUNT_ROLE_KEY[value.role as AccountRole])
       : roleValueLabel('account', value, rolesQuery.data, tI18nComplete);
+  const shortWorkspaceRoleLabel = (value: RoleValue) =>
+    value.kind === 'builtin'
+      ? tWorkspaceRoles(`${value.role}.label`)
+      : roleValueLabel('project', value, rolesQuery.data, tI18nComplete);
   const filterLabel: Record<MemberFilter, string> = {
     all: tI18nComplete.raw('texta52ace420f21'),
     owner: tI18nComplete.raw(ACCOUNT_ROLE_KEY.owner),
@@ -1233,6 +1294,7 @@ function MembersCard({
     <div className="space-y-3">
       {workspaceId ? (
         <WorkspaceRoleDialog
+          accountId={account.account_id}
           workspaceId={workspaceId}
           target={roleTarget}
           onOpenChange={(open) => {
@@ -1240,6 +1302,8 @@ function MembersCard({
           }}
           viewerIsOwner={viewerIsOwner}
           canGrantAdmin={canUpdateRole}
+          rbacEnabled={rbacEnabled}
+          canManageRoles={canManageRoles}
           onDone={() => invalidateMembers()}
         />
       ) : null}
@@ -1379,14 +1443,35 @@ function MembersCard({
                   const isLastOwner = member.account_role === 'owner' && ownerCount === 1;
                   const label = principalLabel(member);
 
+                  const accountRoleVal = roleValueFor(member);
+                  const workspaceRoleVal = workspaceRoleValueFor(member);
+                  const roleDisplay = memberRowRoleDisplay({
+                    accountRole: accountRoleVal,
+                    workspaceRole: workspaceRoleVal,
+                    ladderRole: ladderRole(member),
+                    accountLabel: shortRoleLabel,
+                    workspaceLabel: shortWorkspaceRoleLabel,
+                    ladderLabel: (r) => tWorkspaceRoles(`${r}.label`),
+                  });
+
                   const kebab: KebabItem[] = [];
                   if (canUpdateRole && !isSelf) {
                     kebab.push({
                       label: tI18nComplete.raw('texta514a684676a'),
                       icon: <PencilSimple className="size-3.5" />,
                       onSelect: () =>
-                        workspaceId && roleValueFor(member).kind === 'builtin'
-                          ? setRoleTarget({ userId: member.user_id, label, role: ladderRole(member) })
+                        workspaceId && workspaceRoleVal
+                          ? setRoleTarget({
+                              userId: member.user_id,
+                              label,
+                              accountRole: accountRoleVal,
+                              workspaceRole: workspaceRoleVal,
+                              accountAssignmentId: roleEditor.accountAssignmentIdFor(member.user_id),
+                              workspaceAssignmentId: roleEditor.workspaceAssignmentIdFor(
+                                member.user_id,
+                                workspaceId,
+                              ),
+                            })
                           : roleEditor.openEdit({
                               userId: member.user_id,
                               label,
@@ -1466,16 +1551,8 @@ function MembersCard({
                           ) : null}
                         </>
                       }
-                      role={
-                        workspaceId && roleValueFor(member).kind === 'builtin'
-                          ? tWorkspaceRoles(`${ladderRole(member)}.label`)
-                          : shortRoleLabel(roleValueFor(member))
-                      }
-                      roleTone={
-                        workspaceId && roleValueFor(member).kind === 'builtin'
-                          ? ROLE_TONE[ladderRole(member)]
-                          : roleTone(roleValueFor(member))
-                      }
+                      role={roleDisplay.label}
+                      roleTone={roleDisplay.tone}
                       kebab={kebab}
                       kebabLabel={tI18nComplete('text33da220b1a34', { value0: label })}
                     />

@@ -28273,13 +28273,17 @@
       "sendFailed": "Impossibile inviare l'invito."
     },
     "roleDialog": {
-      "title": "Cambia il ruolo di {name}",
-      "description": "Un ruolo per persona in questo workspace.",
+      "title": "Modifica accesso per {name}",
+      "description": "Gestisci i ruoli di account e workspace, inclusi i ruoli personalizzati.",
       "roleLabel": "Ruolo",
       "cancel": "Annulla",
       "save": "Salva",
       "savedToast": "{name} ora è {role}",
-      "saveFailed": "Impossibile cambiare il ruolo."
+      "saveFailed": "Impossibile cambiare il ruolo.",
+      "accountRoleLabel": "Ruolo account",
+      "workspaceRoleLabel": "Ruolo workspace",
+      "workspaceImplicitNote": "Proprietari e amministratori hanno automaticamente accesso Manager in questo workspace.",
+      "savedAccessToast": "Accesso aggiornato per {name}"
     },
     "splitNotice": {
       "movedTitle": "Ora è un workspace a sé",

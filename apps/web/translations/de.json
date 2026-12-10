@@ -28273,13 +28273,17 @@
       "sendFailed": "Die Einladung konnte nicht gesendet werden."
     },
     "roleDialog": {
-      "title": "Rolle für {name} ändern",
-      "description": "Eine Rolle pro Person in diesem Workspace.",
+      "title": "Zugriff für {name} bearbeiten",
+      "description": "Konto- und Workspace-Rollen einschließlich benutzerdefinierter Rollen verwalten.",
       "roleLabel": "Rolle",
       "cancel": "Abbrechen",
       "save": "Speichern",
       "savedToast": "{name} ist jetzt {role}",
-      "saveFailed": "Die Rolle konnte nicht geändert werden."
+      "saveFailed": "Die Rolle konnte nicht geändert werden.",
+      "accountRoleLabel": "Kontorolle",
+      "workspaceRoleLabel": "Workspace-Rolle",
+      "workspaceImplicitNote": "Eigentümer und Administratoren haben automatisch Manager-Zugriff in diesem Workspace.",
+      "savedAccessToast": "Zugriff für {name} aktualisiert"
     },
     "splitNotice": {
       "movedTitle": "Das ist jetzt ein eigener Workspace",

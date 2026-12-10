@@ -28273,13 +28273,17 @@
       "sendFailed": "Não foi possível enviar o convite."
     },
     "roleDialog": {
-      "title": "Alterar a função de {name}",
-      "description": "Uma função por pessoa neste espaço de trabalho.",
+      "title": "Editar acesso de {name}",
+      "description": "Gerencie funções da conta e do workspace, incluindo funções personalizadas.",
       "roleLabel": "Função",
       "cancel": "Cancelar",
       "save": "Salvar",
       "savedToast": "{name} agora é {role}",
-      "saveFailed": "Não foi possível alterar a função."
+      "saveFailed": "Não foi possível alterar a função.",
+      "accountRoleLabel": "Função da conta",
+      "workspaceRoleLabel": "Função do workspace",
+      "workspaceImplicitNote": "Proprietários e administradores têm acesso de Gerente automaticamente neste workspace.",
+      "savedAccessToast": "Acesso atualizado para {name}"
     },
     "splitNotice": {
       "movedTitle": "Agora é um espaço de trabalho próprio",

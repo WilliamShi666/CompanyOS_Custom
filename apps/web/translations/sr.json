@@ -28273,13 +28273,17 @@
       "sendFailed": "Позив није могао да се пошаље."
     },
     "roleDialog": {
-      "title": "Промени улогу за {name}",
-      "description": "Једна улога по особи у овом радном простору.",
+      "title": "Izmeni pristup za {name}",
+      "description": "Upravljaj ulogama naloga i radnog prostora, uključujući prilagođene uloge.",
       "roleLabel": "Улога",
       "cancel": "Откажи",
       "save": "Сачувај",
       "savedToast": "{name} је сада {role}",
-      "saveFailed": "Улога није могла да се промени."
+      "saveFailed": "Улога није могла да се промени.",
+      "accountRoleLabel": "Uloga naloga",
+      "workspaceRoleLabel": "Uloga radnog prostora",
+      "workspaceImplicitNote": "Vlasnici i administratori automatski imaju pristup menadžera u ovom radnom prostoru.",
+      "savedAccessToast": "Ažuriran pristup za {name}"
     },
     "splitNotice": {
       "movedTitle": "Ово је сада засебан радни простор",

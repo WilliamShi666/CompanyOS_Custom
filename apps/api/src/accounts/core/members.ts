@@ -19,9 +19,12 @@ import {
   auditAssignmentRevoked,
   deleteProjectScopeAssignments,
   listAssignments,
+  revokeAssignment,
   SYSTEM_ACTOR,
   type Writer,
 } from '../../iam/assignments';
+import { accountCustomRoles } from '../../iam/role-read';
+import { requireEntitlement } from '../iam/http-helpers';
 import { db } from '../../shared/db';
 import { registerInviteRoutes, registerMemberInviteRoute } from './invites';
 import { grantAccountRole } from './member-role-write';
@@ -113,6 +116,52 @@ async function projectManagerAssignment(accountId: string, userId: string, proje
     scopeId: projectId,
   });
   return rows.find((row) => row.roleIsSystem && row.objectType === null && row.roleKey === 'manager') ?? null;
+}
+
+/** Live account-scope custom role assignments for one member (excluding object grants). */
+async function accountCustomAssignments(accountId: string, userId: string) {
+  const rows = await listAssignments({
+    accountId,
+    principal: { type: 'user', id: userId },
+    scopeType: 'account',
+  });
+  return rows.filter((row) => !row.roleIsSystem && row.objectType === null);
+}
+
+/**
+ * Resolve a non-built-in `role` value against this account's custom roles.
+ * Accepts active account-scoped custom role keys; rejects project-scoped or
+ * unknown keys with a clear 400 reason.
+ */
+async function resolveAccountCustomRoleByKey(
+  accountId: string,
+  raw: unknown,
+): Promise<
+  | { ok: true; role: { roleId: string; key: string; scopeType: string } }
+  | { ok: false; error: string }
+> {
+  const key = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!key) {
+    return {
+      ok: false,
+      error: 'role must be one of owner|admin|manager|member or an active account custom role key',
+    };
+  }
+  const roles = await accountCustomRoles(accountId);
+  const match = roles.find((r) => !r.isBuiltin && r.key.toLowerCase() === key);
+  if (!match) {
+    return {
+      ok: false,
+      error: 'role must be one of owner|admin|manager|member or an active account custom role key',
+    };
+  }
+  if (match.scopeType !== 'account') {
+    return {
+      ok: false,
+      error: `role "${match.key}" is ${match.scopeType}-scoped and cannot be assigned as an account role`,
+    };
+  }
+  return { ok: true, role: match };
 }
 
 // Routes are registered via this function (called by the orchestrator in the
@@ -401,15 +450,17 @@ export function registerMemberRoutes(): void {
         200: json(
           z.object({
             user_id: z.string(),
-            /** The workspace ladder role: owner | admin | manager | member. */
+            /** The workspace ladder role (owner | admin | manager | member) or an account custom role key. */
             role: z.string(),
             /** Deprecated: the stored account-scope role. */
             account_role: z.string(),
+            /** Set when an account custom role was assigned. */
+            role_id: z.string().optional(),
             unchanged: z.boolean().optional(),
           }),
           'The updated member role',
         ),
-        ...errors(400, 401, 403, 404, 409),
+        ...errors(400, 401, 402, 403, 404, 409),
       },
     }),
     async (c) => {
@@ -422,10 +473,79 @@ export function registerMemberRoutes(): void {
       await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.MEMBER_UPDATE);
 
       const body = await readJsonObject(c);
-      // The one ladder (design.md §3.2 C3). `manager` = account member +
-      // project manager on the workspace's one project.
+      // The one ladder (design.md §3.2 C3): `owner|admin|manager|member`, OR an
+      // active account-scoped custom role key for this account.
       const newRole = parseWorkspaceRole(body.role);
-      if (!newRole) return c.json({ error: 'role must be one of owner|admin|manager|member' }, 400);
+      if (!newRole) {
+        const resolved = await resolveAccountCustomRoleByKey(accountId, body.role);
+        if (!resolved.ok) return c.json({ error: resolved.error }, 400);
+        const customRole = resolved.role;
+
+        const targetMembership = await getMembership(targetUserId, accountId);
+        if (!targetMembership) return c.json({ error: 'Member not found' }, 404);
+
+        if (
+          targetMembership.accountRole === 'owner' &&
+          !(await authorize(await actorOf(c, accountId), ACCOUNT_ACTIONS.MEMBER_SUPER_ADMIN_GRANT))
+            .allowed
+        ) {
+          return c.json({ error: 'Only an owner can assign or change the owner role' }, 403);
+        }
+        if (targetMembership.accountRole === 'owner') {
+          const owners = await countOwners(accountId);
+          if (owners <= 1) {
+            return c.json({ error: 'Cannot demote the last owner' }, 409);
+          }
+        }
+
+        const denied = await requireEntitlement(c, accountId, 'rbac');
+        if (denied) return denied as never;
+
+        const existingCustom = await accountCustomAssignments(accountId, targetUserId);
+        if (
+          targetMembership.accountRole === 'member' &&
+          existingCustom.length === 1 &&
+          existingCustom[0]!.roleId === customRole.roleId
+        ) {
+          return c.json({
+            user_id: targetUserId,
+            role: customRole.key,
+            account_role: 'member',
+            role_id: customRole.roleId,
+            unchanged: true,
+          });
+        }
+
+        const writer = await actorOf(c, accountId);
+        // Assign the custom role first so policy.create and delegability
+        // ceilings are enforced before revoking or demoting anything.
+        await assignRole(writer, accountId, {
+          principal: { type: 'user', id: targetUserId },
+          roleId: customRole.roleId,
+          scope: { type: 'account' },
+          source: 'manual',
+        });
+        for (const row of existingCustom) {
+          if (row.roleId !== customRole.roleId) {
+            await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
+          }
+        }
+        if (targetMembership.accountRole !== 'member') {
+          await auditAccountRoleRevoked(writer, accountId, targetUserId, 'member');
+          await grantAccountRole(writer, accountId, targetUserId, 'member');
+          await import('../../drives/service').then(({ enforceDriveMounts }) =>
+            enforceDriveMounts({ accountId }),
+          );
+        }
+        invalidateIamCacheForUser(targetUserId);
+
+        return c.json({
+          user_id: targetUserId,
+          role: customRole.key,
+          account_role: 'member',
+          role_id: customRole.roleId,
+        });
+      }
       const newAccountRole = accountRoleForWorkspaceRole(newRole);
 
       const targetMembership = await getMembership(targetUserId, accountId);
@@ -447,11 +567,14 @@ export function registerMemberRoutes(): void {
           400,
         );
       }
-      const managerRow = soleProjectId ? await projectManagerAssignment(accountId, targetUserId, soleProjectId) : null;
+      const [managerRow, existingAccountCustom] = await Promise.all([
+        soleProjectId ? projectManagerAssignment(accountId, targetUserId, soleProjectId) : Promise.resolve(null),
+        newRole === 'manager' ? Promise.resolve([]) : accountCustomAssignments(accountId, targetUserId),
+      ]);
       const currentRole =
         workspaceRoleFromRows(targetMembership.accountRole, managerRow ? 'manager' : null) ?? 'member';
 
-      if (currentRole === newRole) {
+      if (currentRole === newRole && existingAccountCustom.length === 0) {
         return c.json({
           user_id: targetUserId,
           role: newRole,
@@ -475,6 +598,9 @@ export function registerMemberRoutes(): void {
       }
 
       const writer = await actorOf(c, accountId);
+      for (const row of existingAccountCustom) {
+        await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
+      }
       if (targetMembership.accountRole !== newAccountRole) {
         await auditAccountRoleRevoked(writer, accountId, targetUserId, newAccountRole);
         // Demoting an owner also clears the super-admin bypass the owner held

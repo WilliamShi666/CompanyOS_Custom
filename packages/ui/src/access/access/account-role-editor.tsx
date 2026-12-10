@@ -52,6 +52,16 @@ export interface UseAccountRoleEditorOptions {
 export interface AccountRoleEditor {
   /** The person's current account role, custom role included once resolved. */
   roleValueFor: (userId: string, accountRole: AccountRole) => RoleValue;
+  /** The person's current account custom-role assignment id, if any. */
+  accountAssignmentIdFor: (userId: string) => string | undefined;
+  /** The person's current workspace/project role on one workspace, custom role included. */
+  workspaceRoleValueFor: (
+    userId: string,
+    workspaceId: string,
+    fallbackProjectRole: 'member' | 'manager',
+  ) => RoleValue;
+  /** The person's current workspace custom-role assignment id on one workspace, if any. */
+  workspaceAssignmentIdFor: (userId: string, workspaceId: string) => string | undefined;
   /** Opens the edit dialog for one person. */
   openEdit: (target: AccountRoleEditTarget) => void;
   /** Render once, anywhere in the surface's tree. */
@@ -84,12 +94,45 @@ export function useAccountRoleEditor({
     return map;
   }, [policiesQuery.data]);
 
+  const workspacePolicyByUserAndProject = useMemo(() => {
+    const map = new Map<string, IamPolicy>();
+    for (const policy of policiesQuery.data ?? []) {
+      if (policy.principal_type === 'member' && policy.scope_type === 'project' && policy.scope_id) {
+        map.set(`${policy.principal_id}:${policy.scope_id}`, policy);
+      }
+    }
+    return map;
+  }, [policiesQuery.data]);
+
   const roleValueFor = useCallback(
     (userId: string, accountRole: AccountRole): RoleValue => {
       const policy = accountPolicyByUser.get(userId);
       return policy ? customRole(policy.role_id) : builtinRole(accountRole);
     },
     [accountPolicyByUser],
+  );
+
+  const accountAssignmentIdFor = useCallback(
+    (userId: string): string | undefined => accountPolicyByUser.get(userId)?.policy_id,
+    [accountPolicyByUser],
+  );
+
+  const workspaceRoleValueFor = useCallback(
+    (
+      userId: string,
+      workspaceId: string,
+      fallbackProjectRole: 'member' | 'manager',
+    ): RoleValue => {
+      const policy = workspacePolicyByUserAndProject.get(`${userId}:${workspaceId}`);
+      return policy ? customRole(policy.role_id) : builtinRole(fallbackProjectRole);
+    },
+    [workspacePolicyByUserAndProject],
+  );
+
+  const workspaceAssignmentIdFor = useCallback(
+    (userId: string, workspaceId: string): string | undefined =>
+      workspacePolicyByUserAndProject.get(`${userId}:${workspaceId}`)?.policy_id,
+    [workspacePolicyByUserAndProject],
   );
 
   const dialog = target ? (
@@ -115,5 +158,12 @@ export function useAccountRoleEditor({
     />
   ) : null;
 
-  return { roleValueFor, openEdit: setTarget, dialog };
+  return {
+    roleValueFor,
+    accountAssignmentIdFor,
+    workspaceRoleValueFor,
+    workspaceAssignmentIdFor,
+    openEdit: setTarget,
+    dialog,
+  };
 }

@@ -28273,13 +28273,17 @@
       "sendFailed": "Impossible d'envoyer l'invitation."
     },
     "roleDialog": {
-      "title": "Modifier le rôle de {name}",
-      "description": "Un rôle par personne dans cet espace de travail.",
+      "title": "Modifier l’accès de {name}",
+      "description": "Gérez les rôles de compte et d’espace de travail, y compris les rôles personnalisés.",
       "roleLabel": "Rôle",
       "cancel": "Annuler",
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
-      "saveFailed": "Impossible de modifier le rôle."
+      "saveFailed": "Impossible de modifier le rôle.",
+      "accountRoleLabel": "Rôle de compte",
+      "workspaceRoleLabel": "Rôle d’espace de travail",
+      "workspaceImplicitNote": "Les propriétaires et administrateurs disposent automatiquement d’un accès Gestionnaire dans cet espace de travail.",
+      "savedAccessToast": "Accès mis à jour pour {name}"
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",

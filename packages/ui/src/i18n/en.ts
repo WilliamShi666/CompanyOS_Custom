@@ -11455,12 +11455,16 @@ const catalog = {
       "sendFailed": "Could not send the invite."
     },
     "roleDialog": {
-      "title": "Change role for {name}",
-      "description": "One role per person in this workspace.",
+      "title": "Edit access for {name}",
+      "description": "Manage account and workspace roles, including custom roles.",
       "roleLabel": "Role",
+      "accountRoleLabel": "Account role",
+      "workspaceRoleLabel": "Workspace role",
+      "workspaceImplicitNote": "Owners and admins automatically have Manager access in this workspace.",
       "cancel": "Cancel",
       "save": "Save",
       "savedToast": "{name} is now {role}",
+      "savedAccessToast": "Updated access for {name}",
       "saveFailed": "Could not change the role."
     },
     "splitNotice": {

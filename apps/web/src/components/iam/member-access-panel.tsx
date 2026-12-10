@@ -80,6 +80,7 @@ import {
   type RoleValue,
 } from '@kortix/ui/access/access/index';
 import { AccessDialog } from '@kortix/ui/access';
+import { WorkspaceRoleDialog } from '@kortix/ui/access/access/workspace-role-dialog';
 import {
   listMemberGroups,
   listMemberProjectAccess,
@@ -144,6 +145,8 @@ function directPolicy(policies: CustomRolePolicy[] | undefined): CustomRolePolic
 export interface MemberAccessPanelProps {
   accountId: string;
   accountName: string;
+  /** Active workspace id when rendered inside a workspace admin pane. */
+  workspaceId?: string;
   memberUserId: string;
   /** The signed-in user — drives the "You" badge and hides self-destructive
    *  kebab items. */
@@ -176,6 +179,7 @@ export interface MemberAccessPanelProps {
 export function MemberAccessPanel({
   accountId,
   accountName,
+  workspaceId,
   memberUserId,
   currentUserId,
   canUpdateRole,
@@ -240,6 +244,15 @@ export function MemberAccessPanel({
     () => (policiesQuery.data ?? []).find((p) => p.scope_type === 'account'),
     [policiesQuery.data],
   );
+  const workspacePolicy: IamPolicy | undefined = useMemo(
+    () =>
+      workspaceId
+        ? (policiesQuery.data ?? []).find(
+            (p) => p.scope_type === 'project' && p.scope_id === workspaceId,
+          )
+        : undefined,
+    [policiesQuery.data, workspaceId],
+  );
 
   const setSuperAdminMutation = useMutation({
     mutationFn: (next: boolean) => setMemberSuperAdmin(accountId, memberUserId, next),
@@ -292,15 +305,32 @@ export function MemberAccessPanel({
   const isLastOwner =
     member?.account_role === 'owner' &&
     (membersQuery.data ?? []).filter((m) => m.account_role === 'owner').length === 1;
+  const viewerIsOwner = (membersQuery.data ?? []).some(
+    (m) => m.user_id === currentUserId && m.account_role === 'owner',
+  );
   const accountRoleValue: RoleValue | null = member
     ? accountPolicy
       ? customRole(accountPolicy.role_id)
       : builtinRole(member.account_role)
     : null;
+  const workspaceRoleValue: RoleValue | null =
+    member && workspaceId
+      ? workspacePolicy
+        ? customRole(workspacePolicy.role_id)
+        : builtinRole(
+            member.projects?.find((p) => p.project_id === workspaceId)?.role === 'manager' ||
+              member.role === 'manager'
+              ? 'manager'
+              : 'member',
+          )
+      : null;
 
   function invalidateMember() {
     queryClient.invalidateQueries({ queryKey: ['account-members', accountId] });
     queryClient.invalidateQueries({ queryKey: ['iam-policies', accountId] });
+    queryClient.invalidateQueries({
+      queryKey: ['iam-member-project-access', accountId, memberUserId],
+    });
   }
 
   return (
@@ -490,21 +520,46 @@ export function MemberAccessPanel({
       ) : null}
 
       {member && accountRoleValue ? (
-        <AccessDialog
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          accountId={accountId}
-          accountName={accountName}
-          scope={{ kind: 'account' }}
-          mode={{
-            kind: 'edit',
-            principal: { type: 'member', id: member.user_id, label: memberLabel },
-            current: { role: accountRoleValue },
-          }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          onDone={invalidateMember}
-        />
+        workspaceId && workspaceRoleValue ? (
+          <WorkspaceRoleDialog
+            accountId={accountId}
+            workspaceId={workspaceId}
+            target={
+              editOpen
+                ? {
+                    userId: member.user_id,
+                    label: memberLabel,
+                    accountRole: accountRoleValue,
+                    workspaceRole: workspaceRoleValue,
+                    accountAssignmentId: accountPolicy?.policy_id,
+                    workspaceAssignmentId: workspacePolicy?.policy_id,
+                  }
+                : null
+            }
+            onOpenChange={setEditOpen}
+            viewerIsOwner={viewerIsOwner}
+            canGrantAdmin={canUpdateRole}
+            rbacEnabled={rbacEnabled}
+            canManageRoles={canManageRoles}
+            onDone={invalidateMember}
+          />
+        ) : (
+          <AccessDialog
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            accountId={accountId}
+            accountName={accountName}
+            scope={{ kind: 'account' }}
+            mode={{
+              kind: 'edit',
+              principal: { type: 'member', id: member.user_id, label: memberLabel },
+              current: { role: accountRoleValue },
+            }}
+            rbacEnabled={rbacEnabled}
+            canManageRoles={canManageRoles}
+            onDone={invalidateMember}
+          />
+        )
       ) : null}
 
       <ConfirmDialog

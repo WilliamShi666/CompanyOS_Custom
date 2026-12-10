@@ -28273,13 +28273,17 @@
       "sendFailed": "招待を送信できませんでした。"
     },
     "roleDialog": {
-      "title": "{name} のロールを変更",
-      "description": "このワークスペースでは 1 人に 1 つのロールです。",
+      "title": "{name} のアクセス権を編集",
+      "description": "カスタムロールを含むアカウントロールとワークスペースロールを管理します。",
       "roleLabel": "ロール",
       "cancel": "キャンセル",
       "save": "保存",
       "savedToast": "{name} は {role} になりました",
-      "saveFailed": "ロールを変更できませんでした。"
+      "saveFailed": "ロールを変更できませんでした。",
+      "accountRoleLabel": "アカウントロール",
+      "workspaceRoleLabel": "ワークスペースロール",
+      "workspaceImplicitNote": "オーナーと管理者は、このワークスペースで自動的にマネージャー権限を持ちます。",
+      "savedAccessToast": "{name} のアクセス権を更新しました"
     },
     "splitNotice": {
       "movedTitle": "独立したワークスペースになりました",
