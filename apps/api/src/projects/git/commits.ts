@@ -242,7 +242,7 @@ export async function ensureDiffBlobs(
  */
 async function ensureHistoryTrees(repoPath: string, ref: string): Promise<void> {
   if (historyTreesTooLarge.has(repoPath)) return;
-  const listed = await runGit(['log', '--format=%T', ref, '--'], repoPath, false).catch(() => null);
+  const listed = await runGit(['rev-list', '--format=%T', '--no-commit-header', ref, '--'], repoPath, false).catch(() => null);
   if (!listed) return;
   const trees = listed.stdout.split('\n').map((line) => line.trim()).filter((id) => /^[0-9a-f]{40}$/.test(id));
   try {

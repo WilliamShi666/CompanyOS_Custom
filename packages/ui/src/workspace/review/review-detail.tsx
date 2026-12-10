@@ -74,6 +74,9 @@ export interface ReviewActions {
   /** Start a real session from the blocked Change Request head branch. */
   recoverChange?: (item: Extract<ReviewItem, { kind: 'change' }>, conflicts: string[]) => void;
   recoveringCrId?: string | null;
+  /** Sync an open Change Request branch with the latest base branch tip. */
+  updateBranch?: (item: Extract<ReviewItem, { kind: 'change' }>) => void;
+  updatingBranchCrId?: string | null;
   /** Whether this viewer may give `verdict` on `item` (KRTX-1720): the inbox's
    *  `reviewVerdictAllowed` over the viewer's leaves. A control for a verdict
    *  it refuses does not render. */
@@ -97,11 +100,13 @@ function ChangeBody({
   actions,
   onClose,
   conflicts,
+  conflictingKeys = [],
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
   onClose: () => void;
   conflicts: string[];
+  conflictingKeys?: string[];
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const d = item.detail;
@@ -109,6 +114,7 @@ function ChangeBody({
   const verification = d.verification ?? [];
   const requested = d.requestedChanges ?? [];
   const recovering = actions.recoveringCrId === d.crId;
+  const updatingBranch = Boolean(d.crId && actions.updatingBranchCrId === d.crId);
   return (
     <>
       {requested.length > 0 && (
@@ -190,13 +196,37 @@ function ChangeBody({
               {conflicts.length === 1 ? 'file' : 'files'}
             </ItemTitle>
             <ItemDescription>{tI18nComplete.raw('text0ffc4db692f7')}</ItemDescription>
+            <ul className="mt-1 space-y-0.5">
+              {conflicts.map((path) => (
+                <li key={path} className="font-mono text-xs break-all">
+                  {path}
+                </li>
+              ))}
+            </ul>
+            {conflictingKeys.length > 0 && (
+              <p className="text-muted-foreground mt-1 text-xs">
+                Conflicting config keys:{' '}
+                <span className="font-mono">{conflictingKeys.join(', ')}</span>
+              </p>
+            )}
           </ItemContent>
           {/* The fix stands in for Ship it, so it follows the merge verdict. */}
           {actions.allows(item, 'approve') ? (
-            <ItemActions>
+            <ItemActions className="flex flex-wrap items-center gap-1.5">
+              {actions.updateBranch && d.crId ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={updatingBranch || recovering}
+                  onClick={() => actions.updateBranch?.(item)}
+                >
+                  {updatingBranch ? <Loading className="size-3.5 shrink-0" /> : null}
+                  {updatingBranch ? 'Updating branch…' : 'Update branch'}
+                </Button>
+              ) : null}
               <Button
                 size="sm"
-                disabled={recovering}
+                disabled={recovering || updatingBranch}
                 onClick={() => {
                   if (actions.recoverChange) {
                     actions.recoverChange(item, conflicts);
@@ -698,6 +728,7 @@ function ActionBar({
   actions,
   onBack,
   conflicts,
+  behindBase,
   checkingConflicts,
   composing,
   setComposing,
@@ -707,6 +738,7 @@ function ActionBar({
   actions: ReviewActions;
   onBack: () => void;
   conflicts: string[];
+  behindBase: boolean;
   checkingConflicts: boolean;
   composing: boolean;
   setComposing: (v: boolean) => void;
@@ -751,6 +783,14 @@ function ActionBar({
   const secondaryLabel = item.secondaryAction;
   const hasConflicts = item.kind === 'change' && conflicts.length > 0;
   const showPrimary = actions.allows(item, 'approve');
+  const updatingBranch =
+    item.kind === 'change' && Boolean(item.detail.crId && actions.updatingBranchCrId === item.detail.crId);
+  const showUpdateBranch =
+    item.kind === 'change' &&
+    Boolean(item.detail.crId && actions.updateBranch) &&
+    showPrimary &&
+    !checkingConflicts &&
+    (behindBase || hasConflicts);
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -760,10 +800,21 @@ function ActionBar({
           {secondaryLabel}
         </Button>
       )}
+      {showUpdateBranch && item.kind === 'change' ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={updatingBranch || actions.recoveringCrId === item.detail.crId}
+          onClick={() => actions.updateBranch?.(item)}
+        >
+          {updatingBranch ? <Loading className="size-3.5 shrink-0" /> : null}
+          {updatingBranch ? 'Updating branch…' : 'Update branch'}
+        </Button>
+      ) : null}
       {!showPrimary ? null : hasConflicts && item.kind === 'change' ? (
         <Button
           size="sm"
-          disabled={actions.recoveringCrId === item.detail.crId}
+          disabled={actions.recoveringCrId === item.detail.crId || updatingBranch}
           onClick={() => {
             if (actions.recoverChange) {
               actions.recoverChange(item, conflicts);
@@ -785,7 +836,7 @@ function ActionBar({
           size="sm"
           // Ready to ship reads as success. Only high risk keeps the brake.
           variant={item.risk === 'high' ? 'danger' : checkingConflicts ? 'warning' : 'success'}
-          disabled={checkingConflicts}
+          disabled={checkingConflicts || updatingBranch}
           onClick={() => {
             actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
             onBack();
@@ -848,15 +899,25 @@ function KindBody({
   actions,
   onClose,
   conflicts,
+  conflictingKeys,
 }: {
   item: ReviewItem;
   actions: ReviewActions;
   onClose: () => void;
   conflicts: string[];
+  conflictingKeys: string[];
 }) {
   switch (item.kind) {
     case 'change':
-      return <ChangeBody item={item} actions={actions} onClose={onClose} conflicts={conflicts} />;
+      return (
+        <ChangeBody
+          item={item}
+          actions={actions}
+          onClose={onClose}
+          conflicts={conflicts}
+          conflictingKeys={conflictingKeys}
+        />
+      );
     case 'approval':
       return <ApprovalBody item={item} actions={actions} onResolved={onClose} />;
     case 'output':
@@ -970,6 +1031,9 @@ export function ReviewDetail({
   const previewHasConflicts = Boolean(
     mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_merge,
   );
+  const behindBase = Boolean(
+    mergePreview.data && !mergePreview.data.is_up_to_date && !mergePreview.data.can_fast_forward,
+  );
   const conflicts =
     item.kind === 'change'
       ? crId
@@ -977,6 +1041,10 @@ export function ReviewDetail({
           ? (mergePreview.data?.conflicts ?? [])
           : []
         : (item.detail.conflicts ?? [])
+      : [];
+  const conflictingKeys =
+    item.kind === 'change' && previewHasConflicts
+      ? ((mergePreview.data as { conflicting_keys?: string[] } | undefined)?.conflicting_keys ?? [])
       : [];
   const tile = ROW_TILE[item.kind];
   const number = item.kind === 'change' ? item.detail.number : undefined;
@@ -1039,6 +1107,7 @@ export function ReviewDetail({
             actions={actions}
             onBack={onResolved}
             conflicts={conflicts}
+            behindBase={behindBase}
             checkingConflicts={Boolean(crId) && mergePreview.isLoading}
             composing={composing}
             setComposing={setComposing}
@@ -1076,7 +1145,13 @@ export function ReviewDetail({
             </h2>
             <div className="space-y-4">
               {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
-              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+              <KindBody
+                item={item}
+                actions={actions}
+                onClose={onResolved}
+                conflicts={conflicts}
+                conflictingKeys={conflictingKeys}
+              />
             </div>
           </section>
 

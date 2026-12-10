@@ -87,6 +87,7 @@ export {
   HeadMovedError,
   MergeConflictError,
   mergeBranches,
+  updateBranchFromBase,
   headRefsLandedIn,
   resolveBranchAheadState,
   resolveLiveBranchTips,

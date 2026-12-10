@@ -70,6 +70,7 @@ import {
   useCloseChangeRequest,
   useMergeChangeRequest,
   useReopenChangeRequest,
+  useUpdateChangeRequestBranch,
 } from '../hooks/use-change-requests';
 
 /**
@@ -110,6 +111,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   // and reopen (project.write). An unresolved probe offers none of them.
   const controls = changeRequestControlsFrom(useProjectCans(projectId, REVIEW_CONTROL_ACTIONS));
   const mergeMutation = useMergeChangeRequest();
+  const updateBranchMutation = useUpdateChangeRequestBranch();
   const closeMutation = useCloseChangeRequest();
   const reopenMutation = useReopenChangeRequest();
   const { startRecovery, startingCrId } = useChangeRequestRecovery();
@@ -137,7 +139,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   // from a previously-viewed change (the dialog is reused, not remounted) never
   // bleeds onto the current one.
   const mergeError = mergeMutation.error as
-    (Error & { code?: string; data?: { issues?: ManifestIssue[]; conflicts?: string[] } }) | null;
+    (Error & { code?: string; data?: { issues?: ManifestIssue[]; conflicts?: string[]; conflicting_keys?: string[] } }) | null;
   const isCurrentError = mergeMutation.variables === crId;
   const manifestIssues =
     mergeError?.code === 'MANIFEST_INVALID' && isCurrentError
@@ -151,7 +153,15 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   const previewHasConflicts = Boolean(
     cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_merge,
   );
+  const behindBase = Boolean(
+    cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_fast_forward,
+  );
   const conflictPaths = previewHasConflicts ? (preview?.conflicts ?? []) : mergeErrorConflicts;
+  const conflictingKeys = previewHasConflicts
+    ? ((preview as { conflicting_keys?: string[] } | undefined)?.conflicting_keys ?? [])
+    : mergeError?.code === 'MERGE_CONFLICT' && isCurrentError
+      ? (mergeError.data?.conflicting_keys ?? [])
+      : [];
   const alreadyApplied = Boolean(cr?.status === 'open' && preview?.is_up_to_date);
 
   const recoveryBlocker: ChangeRequestRecoveryBlocker | null =
@@ -195,6 +205,22 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
     );
   };
 
+  const handleUpdateBranch = () => {
+    if (!crId) return;
+    updateBranchMutation.mutate(crId, {
+      onSuccess: (res) =>
+        successToast(
+          res.update.up_to_date
+            ? 'Branch is already up to date with base'
+            : 'Branch updated with latest base changes',
+        ),
+      onError: (err) => {
+        const code = (err as { code?: string })?.code;
+        if (code !== 'MERGE_CONFLICT') errorToast(err.message);
+      },
+    });
+  };
+
   const handleDismiss = () => {
     if (!crId) return;
     closeMutation.mutate(crId, {
@@ -212,6 +238,9 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   };
 
   const blocked = recoveryBlocker !== null;
+  const showUpdateBranch = Boolean(
+    cr?.status === 'open' && controls.canMerge && (behindBase || conflictPaths !== null) && !manifestIssues,
+  );
   // An open change offers Dismiss and the apply; a closed one offers Reopen;
   // a merged one, not yet reverted, offers Revert to a viewer who may merge.
   const hasDecision =
@@ -341,6 +370,12 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                     </li>
                   ))}
                 </ul>
+                {conflictingKeys.length > 0 && (
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    Conflicting config keys:{' '}
+                    <span className="font-mono">{conflictingKeys.join(', ')}</span>
+                  </p>
+                )}
               </BannerAlertDescription></BannerAlert>
             )}
 
@@ -444,6 +479,17 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                     {tI18nComplete.raw('text48845bff334a')}
                   </Button>
                 ) : null}
+                {showUpdateBranch ? (
+                  <Button
+                    variant="outline"
+                    onClick={handleUpdateBranch}
+                    disabled={updateBranchMutation.isPending || mergeMutation.isPending || isStartingRecovery}
+                    className="ml-auto active:scale-[0.96]"
+                  >
+                    {updateBranchMutation.isPending ? <Loading className="size-4 shrink-0" /> : null}
+                    {updateBranchMutation.isPending ? 'Updating branch…' : 'Update branch'}
+                  </Button>
+                ) : null}
                 {/* When something blocks the apply, the primary button IS the
                     way out of it. A disabled "Apply changes" beside a banner
                     carrying its own button gave the reader a dead control and a
@@ -452,8 +498,12 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                 {!controls.canMerge ? null : blocked ? (
                   <Button
                     onClick={handleFixWithAgent}
-                    disabled={isStartingRecovery}
-                    className="ml-auto min-w-36 active:scale-[0.96]"
+                    disabled={isStartingRecovery || updateBranchMutation.isPending}
+                    className={
+                      showUpdateBranch
+                        ? 'min-w-36 active:scale-[0.96]'
+                        : 'ml-auto min-w-36 active:scale-[0.96]'
+                    }
                   >
                     {isStartingRecovery ? (
                       <Loading className="size-4 shrink-0" />
@@ -467,8 +517,10 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                 ) : (
                   <Button
                     onClick={handleApply}
-                    disabled={mergeMutation.isPending || alreadyApplied}
-                    className="ml-auto min-w-36 active:scale-[0.96]"
+                    disabled={mergeMutation.isPending || updateBranchMutation.isPending || alreadyApplied}
+                    className={
+                      showUpdateBranch ? 'min-w-36 active:scale-[0.96]' : 'ml-auto min-w-36 active:scale-[0.96]'
+                    }
                   >
                     {mergeMutation.isPending ? (
                       <Loading className="size-4 shrink-0" />

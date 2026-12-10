@@ -18,9 +18,11 @@ import { errorToast, infoToast, successToast } from '../../../primitives/toast';
 import { useProjectContext } from '../../../files/project/context';
 import { useChangeRequestRecovery } from '../../../files/project/hooks/use-change-request-recovery';
 import {
+  changeRequestKeys,
   useCloseChangeRequest,
   useMergeChangeRequest,
   useRequestChangesOnChangeRequest,
+  useUpdateChangeRequestBranch,
 } from '../../../files/project/hooks/use-change-requests';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
 import { useSettingsPanelStore } from '../../../internal/stores/settings-panel-store';
@@ -123,9 +125,11 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const bulk = useBulkActReviewItems();
   const resolve = useResolveReviewApproval();
   const merge = useMergeChangeRequest();
+  const updateBranchMutation = useUpdateChangeRequestBranch();
   const close = useCloseChangeRequest();
   const requestChanges = useRequestChangesOnChangeRequest();
   const { startRecovery, startingCrId } = useChangeRequestRecovery();
+  const [updatingBranchCrId, setUpdatingBranchCrId] = useState<string | null>(null);
 
   // Session names for the per-session filter + group headers (sessionId → label).
   // Also names the originating session in each approval's description.
@@ -182,6 +186,46 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   }, [warmKey, router]);
 
   const refreshInbox = () => invalidateReviewInbox(qc, projectId);
+
+  function updateChangeBranch(
+    item: Extract<(typeof items)[number], { kind: 'change' }>,
+  ) {
+    const crId = item.detail.crId;
+    if (!crId || updatingBranchCrId) return;
+    setUpdatingBranchCrId(crId);
+    updateBranchMutation
+      .mutateAsync(crId)
+      .then(
+        (res) => {
+          successToast(
+            res.update.up_to_date
+              ? 'Branch is already up to date with base'
+              : 'Branch updated with latest base changes',
+          );
+          refreshInbox();
+        },
+        (e: Error) => {
+          const code = (e as { code?: string }).code;
+          if (code === 'MERGE_CONFLICT') {
+            const conflicts = (e as { data?: { conflicts?: string[] } }).data?.conflicts ?? [];
+            refreshInbox();
+            errorToast(tI18nComplete.raw('text3923e8556e27'), {
+              description: tI18nComplete.raw('text3d33bdd92001'),
+              duration: CONFLICT_TOAST_MS,
+              actions: [
+                {
+                  label: tI18nComplete.raw('texte8a1fa10c8d2'),
+                  onClick: () => recoverChange(item, conflicts),
+                },
+              ],
+            });
+            return;
+          }
+          errorToast(e.message);
+        },
+      )
+      .finally(() => setUpdatingBranchCrId((curr) => (curr === crId ? null : curr)));
+  }
 
   function recoverChange(
     item: Extract<(typeof items)[number], { kind: 'change' }>,
@@ -261,6 +305,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
             if ((e as { code?: string }).code === 'MERGE_CONFLICT') {
               const item = items.find((candidate) => candidate.id === id);
               const conflicts = (e as { data?: { conflicts?: string[] } }).data?.conflicts ?? [];
+              qc.invalidateQueries({ queryKey: changeRequestKeys.preview(projectId, crId) });
               refreshInbox();
               if (item?.kind === 'change') {
                 errorToast(tI18nComplete.raw('text3923e8556e27'), {
@@ -398,6 +443,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onRefresh={() => void refetch()}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
+      updatingBranchCrId={updatingBranchCrId}
+      onUpdateBranch={updateChangeBranch}
       onOpenSession={openSession}
     />
   );

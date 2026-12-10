@@ -22,6 +22,7 @@ import {
   performReopen,
   performRequestChanges,
   performRevert,
+  performUpdateBranch,
   type ChangeRequest,
   type ChangeRequestDetailResponse,
   type ChangeRequestDiffResponse,
@@ -29,6 +30,7 @@ import {
   type ChangeRequestMergeResponse,
   type ChangeRequestRevertResponse,
   type ChangeRequestStatus,
+  type ChangeRequestUpdateBranchResponse,
   type VersionDiffPreview,
 } from '../api/change-requests';
 import { useProjectContext } from '../context';
@@ -428,6 +430,21 @@ export function useMergeChangeRequest() {
   return useMutation<ChangeRequestMergeResponse, Error, string>({
     mutationFn: (crId) => performMerge(projectId, crId),
     onSuccess: invalidate,
+  });
+}
+
+export function useUpdateChangeRequestBranch() {
+  const ctx = useProjectContext();
+  const qc = useQueryClient();
+  const projectId = ctx?.projectId ?? '';
+  return useMutation<ChangeRequestUpdateBranchResponse, Error, string>({
+    mutationFn: (crId) => performUpdateBranch(projectId, crId),
+    onSuccess: () => invalidateAfterChangeRequestWrite(qc, projectId),
+    onError: (_err, crId) => {
+      if (projectId && crId) {
+        qc.invalidateQueries({ queryKey: changeRequestKeys.preview(projectId, crId) });
+      }
+    },
   });
 }
 

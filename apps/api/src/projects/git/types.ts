@@ -194,6 +194,8 @@ export interface MergePreview {
   can_fast_forward: boolean;
   can_merge: boolean;
   conflicts: string[];
+  /** Dotted manifest key paths that genuinely collided when a manifest file conflicted. */
+  conflicting_keys?: string[];
   is_up_to_date: boolean;
 }
 
@@ -208,6 +210,17 @@ export interface MergeOptions {
   expectedHeadSha?: string;
   /** The base commit the caller checked; a base that moved throws `HeadMovedError` too. */
   expectedBaseSha?: string;
+  /**
+   * Caller already refreshed both refs in this process right before merging
+   * (e.g. `classifyMerge` -> `mergeBranches`). Skips redundant remote fetch
+   * before push; `--force-with-lease` still enforces base tip atomically.
+   */
+  alreadyRefreshed?: boolean;
+  /**
+   * Tree SHA already computed for `(expectedBaseSha, expectedHeadSha)` during
+   * governance classification (`resolveMergeTree`), avoiding a duplicate 3-way merge.
+   */
+  precomputedTreeSha?: string | null;
   /** The longest the push of the base may take, all attempts (`moveBaseBranch`). */
   pushBudgetMs?: number;
   /**
@@ -222,4 +235,13 @@ export interface MergeResult {
   fast_forward: boolean;
   base_sha_before: string;
   base_sha_after: string;
+}
+
+export interface UpdateBranchResult {
+  updated: boolean;
+  up_to_date: boolean;
+  base_sha: string;
+  head_sha_before: string;
+  head_sha_after: string;
+  auto_merged_paths: string[];
 }

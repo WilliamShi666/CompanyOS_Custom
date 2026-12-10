@@ -63,7 +63,7 @@ import {
   readManifestFromRepo,
 } from './git';
 import { pushKnownNotLanded } from './git/merge';
-import type { MergeResult } from './git/types';
+import type { GitBackedProject, MergeResult } from './git/types';
 import {
   existingProjectMirrorPath,
   GIT_MIRROR_RETRY_AFTER_S,
@@ -233,7 +233,7 @@ function denialRefusal(error: HTTPException, code: string, action: string | null
  * run it too.
  */
 export async function manifestRefusal(
-  project: Awaited<ReturnType<typeof withProjectGitAuth>>,
+  project: GitBackedProject,
   change: Pick<MergeClassification, 'manifestRef'>,
   operation: 'merge' | 'revert' = 'merge',
 ): Promise<MergeRefusal | null> {
@@ -452,6 +452,43 @@ export async function checkChange(
 }
 
 /**
+ * In-process per-`(projectId, baseRef)` serialization queue for `landMerge`.
+ * Concurrent `Ship it` clicks on the same base branch would otherwise race
+ * against each other on the remote lease, multiplying remote git calls across
+ * `HeadMovedError` retries. Bounded by `CR_MERGE_RETRY_WINDOW_MS` so a stalled
+ * merge never blocks another request past its retry window.
+ */
+const baseMergeQueues = new Map<string, Promise<unknown>>();
+
+async function withBaseMergeQueue<T>(
+  projectId: string,
+  baseRef: string,
+  startedAt: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const key = `${projectId}\0${baseRef}`;
+  const previous = baseMergeQueues.get(key);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = (previous ?? Promise.resolve()).catch(() => {}).then(() => gate);
+  baseMergeQueues.set(key, tail);
+  try {
+    if (previous) {
+      const waitBudget = Math.max(0, startedAt + CR_MERGE_RETRY_WINDOW_MS - Date.now());
+      if (waitBudget > 0) {
+        await Promise.race([previous.catch(() => {}), Bun.sleep(waitBudget)]);
+      }
+    }
+    return await fn();
+  } finally {
+    release();
+    if (baseMergeQueues.get(key) === tail) baseMergeQueues.delete(key);
+  }
+}
+
+/**
  * The checks and the merge, again while only the base moves: agents push to
  * the base all the time, so a moved base runs the whole check against the new
  * tip, while the request deadline leaves room (pull request #13386). A head
@@ -463,107 +500,119 @@ async function landMerge(
 ): Promise<LandedMerge | MergeRefusal> {
   const { cr } = input;
   const startedAt = Date.now();
-  for (let attempt = 1; ; attempt += 1) {
-    const checked = await checkAttempt(input, projectForGit);
-    if (!('change' in checked)) return checked;
-    const { change } = checked;
-    let secrets: Record<string, unknown> | undefined;
-    /** The attempt id of the move this attempt stored before its push. */
-    let stored: string | null = null;
-    try {
-      const result = await mergeBranches(projectForGit, cr.baseRef, cr.headRef, {
-        message: input.message ?? `Merge CR #${cr.number}: ${cr.title}`,
-        authorName: 'Kortix',
-        authorEmail: 'noreply@kortix.ai',
-        expectedHeadSha: change.headSha,
-        expectedBaseSha: change.baseSha,
-        pushBudgetMs: landPushBudgetMs(startedAt),
-        // Stored before the push: a push that lands while the route cannot
-        // tell is recorded by the next merge of the request (`landedPendingMerge`).
-        beforeMove: async (move) => {
-          secrets = secretMetadata(input, change, new Date().toISOString());
-          const id = crypto.randomUUID();
-          await recordMergePending(cr.crId, {
-            attempt: id,
-            commit_sha: move.commitSha,
-            base_sha_before: move.baseShaBefore,
-            head_sha: move.headSha,
-            fast_forward: move.fastForward,
-            merged_by: input.mergedBy,
-            ...(secrets ? { secrets } : {}),
-          });
-          stored = id;
-        },
-      });
-      return { headSha: change.headSha, secrets, result };
-    } catch (error) {
-      // This attempt clears its own stored move only when git knows its push
-      // did not land and cannot land later (`pushKnownNotLanded`): a later
-      // direct push of the same commit is then no merge of this request.
-      // Another merge's move stays. Any other failure may hide a push the
-      // remote took or will still take: the move stays for the next merge,
-      // the answer is the retryable 503 below, and `moveBaseBranch` throws no
-      // `HeadMovedError` for it, so this loop never merges the head again.
-      if (stored && pushKnownNotLanded(error)) {
-        await clearMergePending(cr.crId, stored).catch((clearError: unknown) =>
-          logger.warn('[cr-merge] could not clear the stored move of a push that did not land', {
-            cr: cr.number,
-            error: clearError instanceof Error ? clearError.name : typeof clearError,
-          }),
-        );
-      }
-      if (stored && !pushKnownNotLanded(error)) {
-        // Not a failed merge: git cannot tell whether the push landed. The
-        // retry records the stored move when it landed, and merges when it
-        // did not. Auto-merge checks again (change-request-automerge.ts).
-        logger.warn('[cr-merge] the push of a merge has an unknown outcome; its stored move stays', {
-          cr: cr.number,
-          error: error instanceof Error ? error.name : typeof error,
+  return withBaseMergeQueue(input.project.projectId, cr.baseRef, startedAt, async () => {
+    for (let attempt = 1; ; attempt += 1) {
+      const checked = await checkAttempt(input, projectForGit);
+      if (!('change' in checked)) return checked;
+      const { change } = checked;
+      let secrets: Record<string, unknown> | undefined;
+      /** The attempt id of the move this attempt stored before its push. */
+      let stored: string | null = null;
+      try {
+        const result = await mergeBranches(projectForGit, cr.baseRef, cr.headRef, {
+          message: input.message ?? `Merge CR #${cr.number}: ${cr.title}`,
+          authorName: 'Kortix',
+          authorEmail: 'noreply@kortix.ai',
+          expectedHeadSha: change.headSha,
+          expectedBaseSha: change.baseSha,
+          alreadyRefreshed: true,
+          precomputedTreeSha: change.mergeTreeSha,
+          pushBudgetMs: landPushBudgetMs(startedAt),
+          // Stored before the push: a push that lands while the route cannot
+          // tell is recorded by the next merge of the request (`landedPendingMerge`).
+          beforeMove: async (move) => {
+            secrets = secretMetadata(input, change, new Date().toISOString());
+            const id = crypto.randomUUID();
+            await recordMergePending(cr.crId, {
+              attempt: id,
+              commit_sha: move.commitSha,
+              base_sha_before: move.baseShaBefore,
+              head_sha: move.headSha,
+              fast_forward: move.fastForward,
+              merged_by: input.mergedBy,
+              ...(secrets ? { secrets } : {}),
+            });
+            stored = id;
+          },
         });
-        return {
-          ...refuse(503, GIT_MIRROR_UNAVAILABLE_CODE, { ...GIT_MIRROR_UNAVAILABLE_BODY }),
-          headers: { 'Retry-After': GIT_MIRROR_RETRY_AFTER_S },
-          headSha: change.headSha,
-        };
-      }
-      if (error instanceof HeadMovedError) {
-        if (error.expected === change.baseSha && attempt < CR_MERGE_ATTEMPTS && Date.now() - startedAt < CR_MERGE_RETRY_WINDOW_MS) {
-          // The base can have moved by an earlier merge of this request: a
-          // push the remote committed after this call read the stored moves.
-          // That merge is recorded; the head is never merged again on top of
-          // it (a second, empty merge commit).
-          const late = await landedPendingMerge(input, projectForGit);
-          if (late) return late;
-          logger.info('[cr-merge] the base branch moved during the check; checking again', { cr: cr.number, attempt });
-          continue;
+        return { headSha: change.headSha, secrets, result };
+      } catch (error) {
+        // This attempt clears its own stored move only when git knows its push
+        // did not land and cannot land later (`pushKnownNotLanded`): a later
+        // direct push of the same commit is then no merge of this request.
+        // Another merge's move stays. Any other failure may hide a push the
+        // remote took or will still take: the move stays for the next merge,
+        // the answer is the retryable 503 below, and `moveBaseBranch` throws no
+        // `HeadMovedError` for it, so this loop never merges the head again.
+        if (stored && pushKnownNotLanded(error)) {
+          await clearMergePending(cr.crId, stored).catch((clearError: unknown) =>
+            logger.warn('[cr-merge] could not clear the stored move of a push that did not land', {
+              cr: cr.number,
+              error: clearError instanceof Error ? clearError.name : typeof clearError,
+            }),
+          );
         }
-        return { ...refuse(409, error.code, { error: error.message, code: error.code }), headSha: change.headSha };
+        if (stored && !pushKnownNotLanded(error)) {
+          // Not a failed merge: git cannot tell whether the push landed. The
+          // retry records the stored move when it landed, and merges when it
+          // did not. Auto-merge checks again (change-request-automerge.ts).
+          logger.warn('[cr-merge] the push of a merge has an unknown outcome; its stored move stays', {
+            cr: cr.number,
+            error: error instanceof Error ? error.name : typeof error,
+          });
+          return {
+            ...refuse(503, GIT_MIRROR_UNAVAILABLE_CODE, { ...GIT_MIRROR_UNAVAILABLE_BODY }),
+            headers: { 'Retry-After': GIT_MIRROR_RETRY_AFTER_S },
+            headSha: change.headSha,
+          };
+        }
+        if (error instanceof HeadMovedError) {
+          if (error.expected === change.baseSha && attempt < CR_MERGE_ATTEMPTS && Date.now() - startedAt < CR_MERGE_RETRY_WINDOW_MS) {
+            // The base can have moved by an earlier merge of this request: a
+            // push the remote committed after this call read the stored moves.
+            // That merge is recorded; the head is never merged again on top of
+            // it (a second, empty merge commit).
+            const late = await landedPendingMerge(input, projectForGit);
+            if (late) return late;
+            logger.info('[cr-merge] the base branch moved during the check; checking again', { cr: cr.number, attempt });
+            continue;
+          }
+          return { ...refuse(409, error.code, { error: error.message, code: error.code }), headSha: change.headSha };
+        }
+        if (error instanceof ConfigServedFromVolumeError) {
+          // The first five refused paths, as the message names them.
+          return {
+            ...refuse(409, error.code, { error: error.message, code: error.code, paths: error.paths.slice(0, 5) }),
+            headSha: change.headSha,
+          };
+        }
+        if (error instanceof MergeConflictError) {
+          return {
+            ...refuse(409, error.code, {
+              error: error.message,
+              code: error.code,
+              conflicts: error.conflicts,
+              ...(error.conflictingKeys?.length ? { conflicting_keys: error.conflictingKeys } : {}),
+            }),
+            headSha: change.headSha,
+          };
+        }
+        rethrowDatabaseError(error);
+        // A person's merge that failed in git for a transient reason and did not
+        // land (before the push, or a push known not to have landed): the global
+        // error handler answers the retryable 503 `git_mirror_unavailable`, as
+        // the revert does. Nothing is recorded.
+        if (input.mode === 'manual' && isTransientGitMirrorError(error)) throw error;
+        if (input.mode === 'auto') {
+          // A git failure's message can name the remote URL: an automatic
+          // merge stores a fixed sentence and logs the error's name only.
+          logger.warn('[cr-merge] an automatic merge failed in git', { cr: cr.number, error: error instanceof Error ? error.name : typeof error });
+          return { ...refuse(409, 'CR_MERGE_FAILED', { error: 'The merge failed in git.', code: 'CR_MERGE_FAILED' }), headSha: change.headSha };
+        }
+        return refuse(409, 'CR_MERGE_FAILED', { error: error instanceof Error ? error.message : 'Merge failed' });
       }
-      if (error instanceof ConfigServedFromVolumeError) {
-        // The first five refused paths, as the message names them.
-        return {
-          ...refuse(409, error.code, { error: error.message, code: error.code, paths: error.paths.slice(0, 5) }),
-          headSha: change.headSha,
-        };
-      }
-      if (error instanceof MergeConflictError) {
-        return { ...refuse(409, error.code, { error: error.message, code: error.code, conflicts: error.conflicts }), headSha: change.headSha };
-      }
-      rethrowDatabaseError(error);
-      // A person's merge that failed in git for a transient reason and did not
-      // land (before the push, or a push known not to have landed): the global
-      // error handler answers the retryable 503 `git_mirror_unavailable`, as
-      // the revert does. Nothing is recorded.
-      if (input.mode === 'manual' && isTransientGitMirrorError(error)) throw error;
-      if (input.mode === 'auto') {
-        // A git failure's message can name the remote URL: an automatic
-        // merge stores a fixed sentence and logs the error's name only.
-        logger.warn('[cr-merge] an automatic merge failed in git', { cr: cr.number, error: error instanceof Error ? error.name : typeof error });
-        return { ...refuse(409, 'CR_MERGE_FAILED', { error: 'The merge failed in git.', code: 'CR_MERGE_FAILED' }), headSha: change.headSha };
-      }
-      return refuse(409, 'CR_MERGE_FAILED', { error: error instanceof Error ? error.message : 'Merge failed' });
     }
-  }
+  });
 }
 
 /** What lets a merge past the secret check, recorded on the row. Never a value. */

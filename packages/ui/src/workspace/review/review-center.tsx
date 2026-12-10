@@ -688,6 +688,8 @@ export function ReviewCenter({
   onOpenSession,
   onRecoverChange,
   recoveringCrId,
+  onUpdateBranch,
+  updatingBranchCrId,
   onRefresh,
   isLoading,
   isFetching,
@@ -746,6 +748,9 @@ export function ReviewCenter({
   /** Connected mode: start a recovery session for a conflicted change. */
   onRecoverChange?: (item: Extract<ReviewItem, { kind: 'change' }>, conflicts: string[]) => void;
   recoveringCrId?: string | null;
+  /** Connected mode: sync an open change request branch with its latest base branch tip. */
+  onUpdateBranch?: (item: Extract<ReviewItem, { kind: 'change' }>) => void;
+  updatingBranchCrId?: string | null;
   /** Connected mode: force an immediate poll instead of waiting for the
    *  interval — the "Live" indicator doubles as this refresh affordance. */
   onRefresh?: () => void;
@@ -1169,6 +1174,8 @@ export function ReviewCenter({
     openSession: onOpenSession,
     recoverChange: onRecoverChange,
     recoveringCrId,
+    updateBranch: onUpdateBranch,
+    updatingBranchCrId,
     allows: verdictAllowed,
     connected,
     pendingId,

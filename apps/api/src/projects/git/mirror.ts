@@ -147,6 +147,11 @@ function tipProven(projectId: string, ref: string, since = 0): boolean {
   return at >= since && Date.now() - at < refreshIntervalMs();
 }
 
+/** Whether `ref` already has a valid in-process tip proof inside the refresh interval. */
+export function isBranchTipProven(projectId: string, ref: string): boolean {
+  return tipProven(projectId, ref);
+}
+
 function recordTipProof(projectId: string, ref: string, at: number): void {
   const proofs = tipProvenAt.get(projectId) ?? new Map<string, number>();
   if ((proofs.get(ref) ?? 0) < at) tipProvenAt.set(projectId, proofs.set(ref, at));
@@ -936,11 +941,17 @@ export async function ensureStoreObjects(
 
 /**
  * The root tree ids of `revs` (commits, branches, `HEAD~2`), read from the
- * commit objects alone: `rev-parse <rev>^{tree}` needs the tree itself.
+ * commit objects alone: `rev-parse <rev>^{tree}` and `git log --format=%T`
+ * both try to load each commit's tree on a `tree:0` promisor store, faulting
+ * one tree per round-trip instead of batching. `rev-list --no-walk=unsorted
+ * --format=%T --no-commit-header` reads commit headers only (0 tree faults).
  */
 async function rootTreeIds(repoPath: string, revs: readonly string[]): Promise<string[]> {
   if (revs.length === 0) return [];
-  const listed = await runGitCapture(['log', '--no-walk=unsorted', '--format=%T', '--end-of-options', ...revs, '--'], repoPath);
+  const listed = await runGitCapture(
+    ['rev-list', '--no-walk=unsorted', '--format=%T', '--no-commit-header', '--end-of-options', ...revs, '--'],
+    repoPath,
+  );
   if (listed.exitCode !== 0) return [];
   return listed.stdout.split('\n').map((line) => line.trim()).filter((id) => /^[0-9a-f]{40}$/.test(id));
 }
@@ -951,8 +962,19 @@ async function rootTreeIds(repoPath: string, revs: readonly string[]): Promise<s
  * An unresolvable rev is skipped; the read that follows reports it.
  */
 export async function ensureCommitTrees(repoPath: string, revs: readonly string[]): Promise<void> {
-  if (!storeOwners.has(repoPath)) return;
-  await ensureStoreObjects(repoPath, await rootTreeIds(repoPath, revs));
+  if (!storeOwners.has(repoPath) || revs.length === 0) return;
+  const known = treesPresent.get(repoPath);
+  const unchecked = known
+    ? revs.filter((rev) => !(/^[0-9a-f]{40}$/.test(rev) && known.has(rev)))
+    : [...revs];
+  if (unchecked.length === 0) return;
+  await ensureStoreObjects(repoPath, await rootTreeIds(repoPath, unchecked));
+  const shas = unchecked.filter((rev) => /^[0-9a-f]{40}$/.test(rev));
+  if (shas.length === 0) return;
+  const set = known ?? new Set<string>();
+  if (set.size + shas.length >= MAX_TREES_PRESENT_PER_STORE) set.clear();
+  for (const sha of shas) set.add(sha);
+  treesPresent.set(repoPath, set);
 }
 
 /**
@@ -1127,35 +1149,43 @@ export function existingProjectMirrorPath(project: GitBackedProject): string | n
   return looksLikeBareMirror(repoPath) ? repoPath : null;
 }
 
+/** repoPath -> last configured origin URL so warm refreshes skip redundant `remote set-url` + `config` spawns. */
+const configuredOriginUrls = new Map<string, string>();
+const MAX_CONFIGURED_MIRRORS = 5_000;
+
+function recordConfiguredOrigin(repoPath: string, url: string): void {
+  configuredOriginUrls.delete(repoPath);
+  configuredOriginUrls.set(repoPath, url);
+  if (configuredOriginUrls.size > MAX_CONFIGURED_MIRRORS) {
+    configuredOriginUrls.delete(configuredOriginUrls.keys().next().value!);
+  }
+}
+
 /**
- * Bring ONE branch of the mirror to the remote's tip, and nothing else.
- *
- * `git fetch origin +refs/heads/<b>:refs/heads/<b>` sends that ref as its
- * protocol v2 `ref-prefix`, so the host lists one ref and sends a pack only
- * when the branch moved. A whole-mirror `git fetch --prune` answers the same
- * question by transferring everything that moved, on EVERY prompt, because the
- * per-prompt manifest read forces a refresh to stay fresh (see
- * `remintGrantForAgentSwitch`). This used to be `git ls-remote --heads origin
- * <b>`, which sends no prefix (its patterns tail-match), so the host listed
- * every branch: 20,872 refs and 1.1–1.5 s per prompt on a project that keeps
- * one branch per session (2026-10-30), against 0.8 s for this fetch.
+ * Bring ONE or MORE branches of the mirror to the remote's tips in a single
+ * protocol-v2 `git fetch` call, and nothing else.
  *
  * Answers false on anything unexpected — a sha instead of a branch, a branch
  * the remote does not have, any git failure — so the caller falls back to the
- * full fetch it would have done anyway. True means the branch is at the tip the
- * remote answered during this call.
+ * full fetch it would have done anyway. True means every listed branch is at
+ * the tip the remote answered during this call.
  */
-async function fetchBranchTip(
+async function fetchBranchTips(
   repoPath: string,
   access: ResolvedMirrorAccess,
   authHost: string | undefined,
-  ref: string,
+  refs: readonly string[],
 ): Promise<boolean> {
-  // Branch names only: a sha or a tag is not a `refs/heads/` ref.
-  if (/^[0-9a-f]{7,40}$/i.test(ref) || !/^[\w.\-\/]+$/.test(ref)) return false;
+  const unique = [...new Set(refs)];
+  if (unique.length === 0) return false;
+  for (const ref of unique) {
+    // Branch names only: a sha or a tag is not a `refs/heads/` ref.
+    if (/^[0-9a-f]{7,40}$/i.test(ref) || !/^[\w.\-\/]+$/.test(ref)) return false;
+  }
+  const refspecs = unique.map((ref) => `+refs/heads/${ref}:refs/heads/${ref}`);
   try {
     await runGit(
-      ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${ref}:refs/heads/${ref}`],
+      ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', ...refspecs],
       repoPath,
       true,
       access.token,
@@ -1198,6 +1228,7 @@ async function doRefreshMirror(
   force: MirrorRefresh = false,
   freshRef?: string,
   branchOnly = false,
+  freshRefs?: readonly string[],
 ) {
   const epoch = invalidations.get(project.projectId) ?? 0;
   const unmoved = () => (invalidations.get(project.projectId) ?? 0) === epoch;
@@ -1208,6 +1239,7 @@ async function doRefreshMirror(
   if (existsSync(join(repoPath, 'shallow'))) {
     await rm(repoPath, { recursive: true, force: true });
     treesPresent.delete(repoPath);
+    configuredOriginUrls.delete(repoPath);
   }
   let needsClone = !existsSync(repoPath);
   if (!needsClone && !looksLikeBareMirror(repoPath)) {
@@ -1219,6 +1251,7 @@ async function doRefreshMirror(
     lastRefreshAt.delete(project.projectId);
     baseRefsProvenAt.delete(project.projectId);
     treesPresent.delete(repoPath);
+    configuredOriginUrls.delete(repoPath);
     needsClone = true;
   }
   if (!needsClone && force === 'tip-proof' && freshRef) {
@@ -1239,6 +1272,7 @@ async function doRefreshMirror(
     lastRefreshAt.delete(project.projectId);
     baseRefsProvenAt.delete(project.projectId);
     treesPresent.delete(repoPath);
+    configuredOriginUrls.delete(repoPath);
     needsClone = true;
   }
 
@@ -1281,33 +1315,43 @@ async function doRefreshMirror(
         runGit([...cloneArgs], undefined, true, access.token, undefined, authHost, BARE_CLONE_TIMEOUT_MS, access.headers),
       cleanup: () => {
         treesPresent.delete(repoPath);
+        configuredOriginUrls.delete(repoPath);
         return rm(repoPath, { recursive: true, force: true });
       },
     });
+    recordConfiguredOrigin(repoPath, access.repoUrl);
     if (unmoved()) {
       recordFullFetch(project.projectId, noSessionPush());
-      publishTipProof(project.projectId, repoPath, freshRef ?? project.defaultBranch, askedAt);
+      publishTipProof(project.projectId, repoPath, freshRef ?? freshRefs?.[0] ?? project.defaultBranch, askedAt);
     }
     return repoPath;
   }
 
-  await runGit(['remote', 'set-url', 'origin', access.repoUrl], repoPath);
-  // Heal any legacy single-branch clones by widening the refspec.
-  await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/heads/*'], repoPath, false);
-  // A caller that forced this refresh to read ONE branch fetches that branch
-  // alone. `lastRefreshAt` is deliberately NOT bumped: only that branch was
+  if (configuredOriginUrls.get(repoPath) !== access.repoUrl) {
+    await runGit(['remote', 'set-url', 'origin', access.repoUrl], repoPath);
+    // Heal any legacy single-branch clones by widening the refspec.
+    await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/heads/*'], repoPath, false);
+    recordConfiguredOrigin(repoPath, access.repoUrl);
+  }
+  // A caller that forced this refresh to read ONE or MORE specific branches
+  // fetches only those branches in a single `git fetch` round-trip.
+  // `lastRefreshAt` is deliberately NOT bumped: only those branches were
   // fetched, so the next interval-driven refresh must still fetch the rest.
-  if (force && freshRef) {
+  const targetRefs = freshRefs && freshRefs.length > 0 ? freshRefs : freshRef ? [freshRef] : [];
+  if (force && targetRefs.length > 0) {
     const askedAt = Date.now();
-    if (await fetchBranchTip(repoPath, access, authHost, freshRef)) {
+    if (await fetchBranchTips(repoPath, access, authHost, targetRefs)) {
       if (unmoved()) {
-        recordTipProof(project.projectId, freshRef, Date.now());
-        publishTipProof(project.projectId, repoPath, freshRef, askedAt);
+        const provenAt = Date.now();
+        for (const ref of targetRefs) {
+          recordTipProof(project.projectId, ref, provenAt);
+          publishTipProof(project.projectId, repoPath, ref, askedAt);
+        }
       }
       return repoPath;
     }
     // The remote has no such branch (or the fetch failed): the caller asked
-    // about this branch only, so the rest of the mirror is not fetched.
+    // about these branches only, so the rest of the mirror is not fetched.
     if (branchOnly) return repoPath;
   }
   // A warm fetch hits the SAME transient upstream class as a cold clone (see
@@ -1320,7 +1364,7 @@ async function doRefreshMirror(
   });
   if (unmoved()) {
     recordFullFetch(project.projectId, noSessionPush());
-    publishTipProof(project.projectId, repoPath, freshRef ?? project.defaultBranch, askedAt);
+    publishTipProof(project.projectId, repoPath, freshRef ?? freshRefs?.[0] ?? project.defaultBranch, askedAt);
   }
   return repoPath;
 }
@@ -1390,9 +1434,13 @@ type RefreshOptions = {
    *  Unforced, a full commit SHA the mirror already holds skips the fetch:
    *  nothing at a commit can change. */
   freshRef?: string;
-  /** Forced with `freshRef`: when that branch cannot be fetched, stop there
+  /** Freshness is needed for THESE branch refs (fetched together in ONE `git fetch`). */
+  freshRefs?: readonly string[];
+  /** Forced with `freshRef`/`freshRefs`: when fetching fails, stop there
    *  instead of fetching the whole mirror. */
   branchOnly?: boolean;
+  /** Skip per-call `ensureRefTrees` when the caller batches commit-tree fetches itself. */
+  skipEnsureTrees?: boolean;
 };
 
 /**
@@ -1408,7 +1456,9 @@ export async function refreshMirror(
 ) {
   recordStoreOwner(repoCachePath(project), project);
   const repoPath = await refreshStore(project, force, opts, epochRetries);
-  await ensureRefTrees(repoPath, opts?.freshRef ?? project.defaultBranch);
+  if (!opts?.skipEnsureTrees) {
+    await ensureRefTrees(repoPath, opts?.freshRef ?? opts?.freshRefs?.[0] ?? project.defaultBranch);
+  }
   return repoPath;
 }
 
@@ -1495,13 +1545,13 @@ async function provenWithoutFetch(project: GitBackedProject, ref: string): Promi
 async function lockedRefreshMirror(
   project: GitBackedProject,
   force: MirrorRefresh,
-  opts?: { freshRef?: string; branchOnly?: boolean },
+  opts?: { freshRef?: string; freshRefs?: readonly string[]; branchOnly?: boolean },
   epochRetries = 0,
 ): Promise<string> {
   // A ref-scoped refresh may skip the fetch, so it must not satisfy a caller
   // that forced a full one: it registers as unforced, and such a caller waits
   // for it and then runs its own real fetch.
-  const lockForced = !!force && !opts?.freshRef;
+  const lockForced = !!force && !opts?.freshRef && !(opts?.freshRefs && opts.freshRefs.length > 0);
   const current = refreshLocks.get(project.projectId);
   // A tip-proof read whose proof stands answers now, not after another
   // caller's fetch. Dev 2026-11-03: a session create spent 5.1 s outside every
@@ -1529,7 +1579,7 @@ async function lockedRefreshMirror(
     return refreshMirror(project, force, opts, epochRetries);
   }
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const next = doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly)
+  const next = doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly, opts?.freshRefs)
     .then(async (repoPath) => {
       // Bump the mirror dir's mtime on EVERY access (warm hits included) — the
       // size-budget reaper below uses it as the LRU signal, and a warm read
@@ -1621,6 +1671,7 @@ export async function reapGitCacheOverBudget(
     try {
       await rm(mirror.path, { recursive: true, force: true });
       treesPresent.delete(mirror.path);
+      configuredOriginUrls.delete(mirror.path);
       totalBytes -= mirror.bytes;
       freedBytes += mirror.bytes;
       deleted++;

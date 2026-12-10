@@ -16,7 +16,12 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
 import { changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { withProjectGitAuth } from '../lib/git';
+import { recordServerBranchMove } from '../lib/session-foreign-push';
 import { normalizeString } from '../lib/serializers';
+import { HeadMovedError, MergeConflictError, updateBranchFromBase } from '../git/merge';
+import { isTransientGitMirrorError, noteSessionBranchPushed } from '../git/mirror';
+import { rethrowDatabaseError } from '../../shared/database-errors';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -154,6 +159,94 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json(merged.body, merged.status, merged.headers);
       }
       return c.json(merged.body);
+    },
+  );
+
+  // POST /v1/projects/:projectId/change-requests/:crId/update-branch
+  // Syncs an open CR's head branch with the latest base branch tip (including
+  // structural 3-way YAML merge for non-overlapping `kortix.yaml` additions).
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/change-requests/{crId}/update-branch',
+      operationId: 'change_requests.update_branch',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+      'x-kortix-exposure': 'agent',
+      tags: ['change-requests'],
+      summary: 'Update a change request branch from its base branch',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string(), crId: z.string() }),
+      },
+      responses: {
+        200: json(z.any(), '`{change_request, update: {updated, up_to_date, base_sha, head_sha_before, head_sha_after, auto_merged_paths}}`'),
+        ...errors(403, 404, 409, 503),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const crId = c.req.param('crId');
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+
+      await assertProjectCapability(
+        c,
+        loaded.userId,
+        loaded.row.accountId,
+        projectId,
+        PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+      );
+
+      const cr = await readableCr(c, loaded, crId);
+      if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      annotateAuditEvent({ metadata: { change_request: { cr_id: cr.crId, number: cr.number } } });
+      if (cr.status !== 'open') {
+        return c.json({ error: `Change request is ${cr.status}` }, 409);
+      }
+      if (isHeldChangeRequest(cr)) {
+        return c.json(
+          { error: `Change request #${cr.number} is a held config change without a git branch to update.`, code: 'CR_HELD_NO_BRANCH' },
+          409,
+        );
+      }
+
+      try {
+        const projectForGit = await withProjectGitAuth(loaded.row);
+        const update = await updateBranchFromBase(projectForGit, cr.baseRef, cr.headRef);
+        if (update.updated) {
+          noteSessionBranchPushed(projectId);
+          await recordServerBranchMove({
+            project: loaded.row,
+            branch: cr.headRef,
+            moverSessionId: callerKortixSessionId(c),
+            oldSha: update.head_sha_before,
+            newSha: update.head_sha_after,
+          }).catch(() => {});
+        }
+        return c.json({ change_request: serializeChangeRequest(cr), update });
+      } catch (error) {
+        if (error instanceof MergeConflictError) {
+          return c.json(
+            {
+              error: error.message,
+              code: error.code,
+              conflicts: error.conflicts,
+              ...(error.conflictingKeys?.length ? { conflicting_keys: error.conflictingKeys } : {}),
+            },
+            409,
+          );
+        }
+        if (error instanceof HeadMovedError) {
+          return c.json({ error: error.message, code: error.code }, 409);
+        }
+        rethrowDatabaseError(error);
+        if (isTransientGitMirrorError(error)) throw error;
+        return c.json(
+          { error: error instanceof Error ? error.message : 'Failed to update branch', code: 'CR_UPDATE_BRANCH_FAILED' },
+          409,
+        );
+      }
     },
   );
 

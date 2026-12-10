@@ -5,6 +5,7 @@
  */
 
 import {
+  backendApi,
   closeChangeRequest,
   commitSessionChanges,
   getChangeRequest,
@@ -75,8 +76,33 @@ export async function createChangeRequest(
   return openChangeRequest(projectId, input);
 }
 
+export interface ChangeRequestUpdateBranchResponse {
+  change_request: ChangeRequest;
+  update: {
+    updated: boolean;
+    up_to_date: boolean;
+    base_sha: string;
+    head_sha_before: string;
+    head_sha_after: string;
+    auto_merged_paths: string[];
+  };
+}
+
 export async function performMerge(projectId: string, crId: string) {
   return mergeChangeRequest(projectId, crId);
+}
+
+/** Sync an open CR's head branch with the latest base branch tip. */
+export async function performUpdateBranch(projectId: string, crId: string) {
+  const response = await backendApi.post<ChangeRequestUpdateBranchResponse>(
+    `/workspaces/${projectId}/change-requests/${crId}/update-branch`,
+    {},
+    { showErrors: false },
+  );
+  if (!response.success || response.data === undefined) {
+    throw response.error ?? new Error('Failed to update branch');
+  }
+  return response.data;
 }
 
 export async function performClose(projectId: string, crId: string) {
