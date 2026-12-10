@@ -21,6 +21,7 @@
  */
 
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import Animated, {
   Easing,
@@ -152,10 +153,19 @@ function PatchFileRow({
   isOpen: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { openFile } = useToolNavigation();
   const row = patchRow(file);
   const typeMeta = PATCH_TYPE_STYLE[row.typeKey] ?? PATCH_TYPE_STYLE.update;
+  const patchLabelKey =
+    row.typeKey === 'add'
+      ? 'session.tool.patch.add'
+      : row.typeKey === 'delete'
+        ? 'session.tool.patch.delete'
+        : row.typeKey === 'move'
+          ? 'session.tool.patch.move'
+          : 'session.tool.patch.edit';
 
   return (
     <View>
@@ -180,7 +190,7 @@ function PatchFileRow({
         ) : (
           <View style={{ width: TURN_SPACE.caret, flexShrink: 0 }} />
         )}
-        <ToneBadge tone={typeMeta.tone}>{typeMeta.label}</ToneBadge>
+        <ToneBadge tone={typeMeta.tone}>{t(patchLabelKey, { defaultValue: typeMeta.label })}</ToneBadge>
         <Text
           variant="muted"
           numberOfLines={1}
@@ -226,11 +236,12 @@ function PatchFileRow({
 }
 
 function PreparingTrigger() {
+  const { t } = useTranslation();
   const { chain } = useToolRowVariant();
   return (
     <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
       <TextShimmer duration={1} spread={2} style={chain ? TURN_TYPE.rowSm : TURN_TYPE.sm} numberOfLines={1}>
-        {PATCH_TEXT.preparingChanges}
+        {t('session.tool.preparingChanges', { defaultValue: PATCH_TEXT.preparingChanges })}
       </TextShimmer>
     </View>
   );

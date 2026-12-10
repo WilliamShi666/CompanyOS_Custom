@@ -95,8 +95,43 @@ export const SESSION_ORDER_MODES: Array<{ value: SessionOrderMode; label: string
   { value: 'name', label: 'Name' },
 ];
 
+const SESSION_GROUPING_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  ...PRODUCT_CATALOG_TRANSLATION_KEYS,
+  Discord: 'text053bc65874ad',
+  Feishu: 'textb129c975c342',
+  DingTalk: 'text02bd6f0992ef',
+  WeCom: 'textbdaaeb53f318',
+  Teams: 'text1e1a1c078af2',
+  Phone: 'text63dceb8800b2',
+  'Connector event': 'textca395c4d19b2',
+  Manual: 'textb0b9fe24ffa9',
+  Owner: 'text4b1b8aa3608a',
+};
+
+function safeUiTranslator(tI18nComplete: UiTranslator): UiTranslator {
+  if (typeof tI18nComplete.has !== 'function') return tI18nComplete;
+  return Object.assign(
+    ((key: string, values?: Record<string, unknown>) =>
+      tI18nComplete.has(key as never) ? tI18nComplete(key as never, values as never) : key) as UiTranslator,
+    tI18nComplete,
+    {
+      raw: ((key: string) => {
+        if (!tI18nComplete.has(key as never)) {
+          const entry = Object.entries(SESSION_GROUPING_TRANSLATION_KEYS).find(([, k]) => k === key);
+          return entry ? entry[0] : key;
+        }
+        return tI18nComplete.raw(key as never);
+      }) as UiTranslator['raw'],
+    },
+  );
+}
+
 export function localizedSessionGroupModes(tI18nComplete: UiTranslator) {
-  return localizeUiCatalog(SESSION_GROUP_MODES, tI18nComplete, PRODUCT_CATALOG_TRANSLATION_KEYS);
+  return localizeUiCatalog(
+    SESSION_GROUP_MODES,
+    safeUiTranslator(tI18nComplete),
+    SESSION_GROUPING_TRANSLATION_KEYS,
+  );
 }
 
 export function localizedSessionOrderModes(tI18nComplete: UiTranslator) {
@@ -237,8 +272,8 @@ export function groupSessions(
   const hidden = new Set(hiddenSections ?? []);
   const sectionCopy = localizeUiCatalog(
     SESSION_SECTIONS,
-    tI18nComplete,
-    PRODUCT_CATALOG_TRANSLATION_KEYS,
+    safeUiTranslator(tI18nComplete),
+    SESSION_GROUPING_TRANSLATION_KEYS,
   );
 
   // Precompute last-activity once per session (decorate-sort-undecorate):

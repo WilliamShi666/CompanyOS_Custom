@@ -3,7 +3,7 @@
 import { KortixUiProvider } from '@/components/kortix-ui-provider';
 import { useAuth } from '@/features/providers/auth-provider';
 import { loadClientCatalog, type MessageTree } from '@/i18n/client-catalog';
-import { defaultLocale, locales, type Locale } from '@/i18n/config';
+import { getDefaultLocale, locales, type Locale } from '@/i18n/config';
 import { getUserLocale, LOCALE_CHANGE_EVENT } from '@/i18n/locale';
 import { serverMessagesRegistry } from '@/i18n/server-registry';
 import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
@@ -49,7 +49,7 @@ function serverCatalog(locale: Locale): MessageTree {
 
 export function I18nProvider({
   children,
-  initialLocale = defaultLocale,
+  initialLocale = getDefaultLocale(),
 }: {
   children: ReactNode;
   initialLocale?: Locale;

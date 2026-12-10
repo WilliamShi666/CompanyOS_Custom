@@ -79,6 +79,7 @@ import type { FeishuFrameMeta } from './gateway';
 import { loadFeishuCredentials, loadFeishuInstall } from './installs';
 import {
   type FeishuCard,
+  type FeishuCardLocale,
   type FeishuCommandButton,
   buildFeishuCommandMenuCard,
   buildFeishuQuestionCard,
@@ -225,34 +226,73 @@ async function sendFeishuCard(
 
 // ─── Question & Command Card Rendering ──────────────────────────────────────
 
-export function feishuQuestionFooter(footer: QuestionFooter | QuestionTapReply): string {
+export function feishuQuestionFooter(
+  footer: QuestionFooter | QuestionTapReply,
+  locale: FeishuCardLocale = 'zh',
+): string {
+  if (locale === 'en') {
+    switch (footer.kind) {
+      case 'ask':
+        return footer.buttons
+          ? 'Tap an option, or reply in this chat with your own answer.'
+          : `Reply in this chat with your answer${footer.numbered ? ', each question by its number' : ''}.`;
+      case 'step':
+        return `${footer.many ? 'Tap each option you want, then Done' : 'Tap an option'}${footer.typed ? ', or type your own answer' : ''}.`;
+      case 'already_answered':
+        return 'This question was already answered.';
+      case 'none_ticked':
+        return 'Tap at least one option first.';
+      case 'answered':
+        return `Answered: ${footer.label}`;
+      case 'answered_in_chat':
+        return 'Answered in the chat.';
+      case 'new_conversation':
+        return 'A new conversation started.';
+      case 'earlier':
+        return 'This question is from an earlier conversation. Send your answer as a message.';
+    }
+  }
+
   switch (footer.kind) {
     case 'ask':
       return footer.buttons
-        ? 'Tap an option, or reply in this chat with your own answer.'
-        : `Reply in this chat with your answer${footer.numbered ? ', each question by its number' : ''}.`;
+        ? '请选择一个选项，或直接在此对话中回复您的答案。'
+        : footer.numbered
+          ? '请直接在此对话中按题号回复您的答案。'
+          : '请直接在此对话中回复您的答案。';
     case 'step':
-      return `${footer.many ? 'Tap each option you want, then Done' : 'Tap an option'}${footer.typed ? ', or type your own answer' : ''}.`;
+      if (footer.many) {
+        return footer.typed
+          ? '请点击您要选择的选项后点击「完成」，或直接输入您的答案。'
+          : '请点击您要选择的选项后点击「完成」。';
+      }
+      return footer.typed
+        ? '请选择一个选项，或直接输入您的答案。'
+        : '请选择一个选项。';
     case 'already_answered':
-      return 'This question was already answered.';
+      return '此问题已回答。';
     case 'none_ticked':
-      return 'Tap at least one option first.';
+      return '请先至少选择一个选项。';
     case 'answered':
-      return `Answered: ${footer.label}`;
+      return `已回答：${footer.label}`;
     case 'answered_in_chat':
-      return 'Answered in the chat.';
+      return '已在对话中回答。';
     case 'new_conversation':
-      return 'A new conversation started.';
+      return '已开始新对话。';
     case 'earlier':
-      return 'This question is from an earlier conversation. Send your answer as a message.';
+      return '此问题来自更早的对话，请直接发送消息回复您的答案。';
   }
 }
 
-function renderFeishuQuestionCard(m: QuestionMessage): FeishuCard {
+function renderFeishuQuestionCard(
+  m: QuestionMessage,
+  locale: FeishuCardLocale = 'zh',
+): FeishuCard {
   const q = m.questions[0];
   if (!q) {
     return buildFeishuQuestionCard({
-      question: feishuQuestionFooter(m.footer),
+      question: feishuQuestionFooter(m.footer, locale),
+      locale,
     });
   }
   const combinedQuestion =
@@ -277,11 +317,15 @@ function renderFeishuQuestionCard(m: QuestionMessage): FeishuCard {
     ...(m.back ? { back: m.back } : {}),
     ...(m.more ? { more: m.more } : {}),
     ...(m.done ? { done: m.done } : {}),
-    footer: feishuQuestionFooter(m.footer),
+    footer: feishuQuestionFooter(m.footer, locale),
+    locale,
   });
 }
 
-function renderFeishuCommandCard(reply: CommandReply): { card: FeishuCard; hasButtons: boolean } {
+function renderFeishuCommandCard(
+  reply: CommandReply,
+  locale: FeishuCardLocale = 'zh',
+): { card: FeishuCard; hasButtons: boolean } {
   const buttons: FeishuCommandButton[] = [];
   let title = 'Kortix';
   let body = '';
@@ -298,7 +342,13 @@ function renderFeishuCommandCard(reply: CommandReply): { card: FeishuCard; hasBu
       body = reply.rows.map((r) => `**${r.label}**: ${r.value}`).join('\n');
       break;
     case 'choices':
-      title = `${reply.title}${reply.pages > 1 ? ` (page ${reply.page + 1} of ${reply.pages})` : ''}`;
+      title = `${reply.title}${
+        reply.pages > 1
+          ? locale === 'en'
+            ? ` (page ${reply.page + 1} of ${reply.pages})`
+            : `（第 ${reply.page + 1} / ${reply.pages} 页）`
+          : ''
+      }`;
       body = reply.usage;
       for (const opt of reply.options) {
         buttons.push({ label: opt.label, data: pressData(opt.press), current: opt.current });
@@ -307,7 +357,7 @@ function renderFeishuCommandCard(reply: CommandReply): { card: FeishuCard; hasBu
       if (reply.more) more = pressData(reply.more);
       break;
     case 'help':
-      title = 'Kortix Commands';
+      title = locale === 'en' ? 'Kortix Commands' : 'Kortix 指令';
       body = [
         reply.intro,
         '',
@@ -331,6 +381,7 @@ function renderFeishuCommandCard(reply: CommandReply): { card: FeishuCard; hasBu
     more,
     url,
     footer: reply.note,
+    locale,
   });
 
   return { card, hasButtons: buttons.length > 0 || Boolean(back || more) };
@@ -395,7 +446,7 @@ const feishuQuestions: QuestionPort = {
     if (!creds) return;
     const card = m
       ? renderFeishuQuestionCard(m)
-      : buildFeishuQuestionCard({ question: 'This question is closed.' });
+      : buildFeishuQuestionCard({ question: '此问题已关闭。' });
     await feishuPatchMessage(creds, { messageId: ref, content: card });
   },
   async answerTap(_tap, _reply) {
@@ -405,35 +456,72 @@ const feishuQuestions: QuestionPort = {
     feishuThreadOfSession(sessionId, tap.target.workspaceId, parseThreadParts(tap.target.threadId).chatId),
 };
 
-export function feishuNotice(target: ChannelTarget, notice: ChannelNotice): string | null {
+export function feishuNotice(
+  target: ChannelTarget,
+  notice: ChannelNotice,
+  locale: FeishuCardLocale = 'zh',
+): string | null {
+  if (locale === 'en') {
+    switch (notice.kind) {
+      case 'create_pending':
+        return 'Kortix is still starting a session for this chat. The agent replies here when it is ready.';
+      case 'create_in_flight':
+        return 'Kortix is still starting a session for this chat. Send your message again in a minute.';
+      case 'create_failed':
+        return startErrorMessage(notice.error.status, notice.error.body, FEISHU_START_ERROR_COMMANDS);
+      case 'follow_up_failed':
+        return "This chat's Kortix session cannot take new messages. Send /new to start a new conversation, then send your message again.";
+      case 'run_failed': {
+        const { title, aborted } = classifyTurnError(notice.error);
+        if (aborted) return null;
+        return [
+          `Kortix could not finish this run: ${title}.`,
+          runErrorAdvice(title, FEISHU_START_ERROR_COMMANDS),
+          `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        ].join('\n');
+      }
+      case 'start_retrying':
+        return [
+          `Kortix could not start this chat's session yet. ${notice.reason}`,
+          'Kortix tries again automatically for a few minutes. If the agent does not reply, send /new, then send your message again.',
+        ].join('\n');
+      case 'start_failed':
+        return [
+          `Kortix could not start this chat's session, so the agent did not run.${notice.reason ? ` ${notice.reason}` : ''}`,
+          'Send /new, then send your message again. If it fails again, a workspace admin can check the session in Kortix.',
+          `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        ].join('\n');
+    }
+  }
+
   switch (notice.kind) {
     case 'create_pending':
-      return 'Kortix is still starting a session for this chat. The agent replies here when it is ready.';
+      return 'Kortix 正在为此对话启动会话，智能体就绪后会在此回复。';
     case 'create_in_flight':
-      return 'Kortix is still starting a session for this chat. Send your message again in a minute.';
+      return 'Kortix 正在为此对话启动会话，请稍后再发送消息。';
     case 'create_failed':
       return startErrorMessage(notice.error.status, notice.error.body, FEISHU_START_ERROR_COMMANDS);
     case 'follow_up_failed':
-      return "This chat's Kortix session cannot take new messages. Send /new to start a new conversation, then send your message again.";
+      return '此对话的 Kortix 会话暂时无法接收新消息。请发送 /new 开启新对话后重试。';
     case 'run_failed': {
       const { title, aborted } = classifyTurnError(notice.error);
       if (aborted) return null;
       return [
-        `Kortix could not finish this run: ${title}.`,
+        `Kortix 未能完成此次运行：${title}。`,
         runErrorAdvice(title, FEISHU_START_ERROR_COMMANDS),
-        `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        `详情：${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
       ].join('\n');
     }
     case 'start_retrying':
       return [
-        `Kortix could not start this chat's session yet. ${notice.reason}`,
-        'Kortix tries again automatically for a few minutes. If the agent does not reply, send /new, then send your message again.',
+        `Kortix 暂未能启动此对话的会话。${notice.reason}`,
+        'Kortix 会在几分钟内自动重试。如果智能体仍未回复，请发送 /new 后重新发送消息。',
       ].join('\n');
     case 'start_failed':
       return [
-        `Kortix could not start this chat's session, so the agent did not run.${notice.reason ? ` ${notice.reason}` : ''}`,
-        'Send /new, then send your message again. If it fails again, a workspace admin can check the session in Kortix.',
-        `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        `Kortix 无法启动此对话的会话，智能体未能运行。${notice.reason ? ` ${notice.reason}` : ''}`,
+        '请发送 /new 后重新发送消息。如果再次失败，工作区管理员可在 Kortix 中查看会话详情。',
+        `详情：${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
       ].join('\n');
   }
 }
@@ -639,7 +727,7 @@ export async function handleFeishuMessageEvent(
     await sendFeishuText(
       creds,
       target,
-      'Send me what you need, or /help to list available commands.',
+      '请发送您的需求，或发送 /help 查看可用指令。',
     );
     return;
   }
@@ -715,7 +803,7 @@ export async function handleFeishuMessageEvent(
             await sendFeishuText(
               creds,
               target,
-              `Kortix did not send your message: this chat's model ${model} is not available any more. Pick another with /model, then send your message again.`,
+              `Kortix 未发送您的消息：当前对话的模型 ${model} 已不可用。请使用 /model 选择其他模型后重试。`,
             );
           },
         }),
@@ -863,7 +951,7 @@ export async function handleFeishuInboundCardAction(
   const cardPayload = payload as FeishuCardActionPayload;
   const install = await loadFeishuInstall(projectId);
   if (!install || install.appId !== meta.appId) {
-    return { toast: { type: 'error', content: 'Feishu is not connected to this workspace.' } };
+    return { toast: { type: 'error', content: '此工作区尚未连接飞书。' } };
   }
 
   const parsed = parseFeishuCardActionValue(cardPayload.event?.action?.value);
@@ -902,7 +990,7 @@ export async function handleFeishuInboundCardAction(
     },
   });
 
-  return { toast: { type: 'info', content: 'Updated.' } };
+  return { toast: { type: 'info', content: '已更新。' } };
 }
 
 registerEventConsumer('feishu.', (event, run) =>

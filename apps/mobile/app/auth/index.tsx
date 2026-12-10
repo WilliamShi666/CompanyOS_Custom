@@ -16,6 +16,7 @@
 import * as React from 'react';
 import { View, Platform, useWindowDimensions } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -39,6 +40,7 @@ import { BuildingsIcon } from '@/lib/icons';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
 export default function AuthScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
@@ -140,7 +142,11 @@ export default function AuthScreen() {
               {googleEnabled && (
                 <PlatformFullWidthButton
                   size="xl"
-                  label={oauthPending === 'google' ? 'Opening Google…' : 'Continue with Google'}
+                  label={
+                    oauthPending === 'google'
+                      ? t('auth.openingGoogle', 'Opening Google…')
+                      : t('auth.continueWithGoogle', 'Continue with Google')
+                  }
                   // Pending is an inline disabled state: the label says it,
                   // the icon stays (KRTX-244).
                   leading={<GoogleIcon size={18} />}
@@ -153,7 +159,11 @@ export default function AuthScreen() {
               {appleEnabled && Platform.OS === 'ios' && (
                 <PlatformFullWidthButton
                   size="xl"
-                  label={oauthPending === 'apple' ? 'Opening Apple…' : 'Continue with Apple'}
+                  label={
+                    oauthPending === 'apple'
+                      ? t('auth.openingApple', 'Opening Apple…')
+                      : t('auth.continueWithApple', 'Continue with Apple')
+                  }
                   leading={<AppleIcon size={18} color={onPrimary} />}
                   disabled={!!oauthPending}
                   onPress={() => void signInWith('apple')}
@@ -164,7 +174,7 @@ export default function AuthScreen() {
               <PlatformFullWidthButton
                 size="xl"
                 variant="outline"
-                label="Continue with email"
+                label={t('auth.continueWithEmailLower', 'Continue with email')}
                 disabled={!!oauthPending}
                 onPress={() => router.push('/auth/email')}
               />
@@ -174,7 +184,7 @@ export default function AuthScreen() {
                 <PlatformFullWidthButton
                   size="xl"
                   variant="outline"
-                  label="Continue with SSO"
+                  label={t('auth.continueWithSso', 'Continue with SSO')}
                   leading={<Icon as={BuildingsIcon} size={18} className="text-foreground" />}
                   disabled={!!oauthPending}
                   onPress={() => router.push('/auth/email?method=sso')}
@@ -186,7 +196,11 @@ export default function AuthScreen() {
               <PlatformFullWidthButton
                 size="xl"
                 variant="outline"
-                label={activeDeployment ? new URL(activeDeployment.origin).host : 'Self-hosted'}
+                label={
+                  activeDeployment
+                    ? new URL(activeDeployment.origin).host
+                    : t('auth.selfHosted', 'Self-hosted')
+                }
                 disabled={!!oauthPending}
                 onPress={() => deploymentSheetRef.current?.open()}
               />

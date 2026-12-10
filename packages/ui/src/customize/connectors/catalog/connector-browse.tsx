@@ -75,6 +75,7 @@ function CatalogAffordance({
   install: CatalogInstall;
 }) {
   const t = useTranslations('connectorPages');
+  const tCnCatalog = useTranslations('cnConnectors.catalog' as never);
   if (connected) {
     return (
       <Badge variant="success" size="sm" data-testid="catalog-connected">
@@ -85,7 +86,7 @@ function CatalogAffordance({
   if (disabledByPolicy) {
     return (
       <Badge variant="muted" size="xs" data-testid="catalog-policy-disabled">
-        Disabled
+        {tCnCatalog('disabled' as never)}
       </Badge>
     );
   }
@@ -138,6 +139,7 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
   const locale = useLocale();
   const displayName = formatConnectorDisplayName(entry, locale);
   const t = useTranslations('connectorPages');
+  const tCnCatalog = useTranslations('cnConnectors.catalog' as never);
   const href = hrefFor(entry);
   const connected = isCatalogEntryConnected(entry, connectedKeys);
   const sourceTrust = entry.sourceTrust ?? entry.connector.sourceTrust;
@@ -152,7 +154,7 @@ const CatalogEntryCard = memo(function CatalogEntryCard({
         <SourceTrustBadge sourceTrust={sourceTrust} />
         {disabledByPolicy ? (
           <span className="text-muted-foreground text-xs" data-testid="managed-plaza-disabled">
-            Disabled by workspace policy
+            {tCnCatalog('disabledByPolicy' as never)}
           </span>
         ) : null}
       </>
@@ -282,6 +284,7 @@ export function ConnectorBrowse({
   /** Workspace policy gate for `managed_plaza` connectors (default `true`). */
   allowManagedPlazaConnectors?: boolean;
 }) {
+  const tCnCatalog = useTranslations('cnConnectors.catalog' as never);
   const managedPlazaAllowed =
     allowManagedPlazaConnectors ?? install.allowManagedPlazaConnectors ?? true;
   const { activeQuery, entries, total } = state;
@@ -396,7 +399,9 @@ export function ConnectorBrowse({
                 data-testid="china-ecosystem-toggle"
               >
                 {chinaSection.isLoading ? <Loading className="size-3 shrink-0" /> : null}
-                {chinaSection.expanded ? 'Show less' : `View all (${chinaSection.total})`}
+                {chinaSection.expanded
+                  ? tCnCatalog('showLess' as never)
+                  : tCnCatalog('viewAll' as never, { count: chinaSection.total } as never)}
               </Button>
             ) : null}
           </div>
@@ -421,7 +426,9 @@ export function ConnectorBrowse({
       {remainingEntries.length > 0 || state.isLoadingMore ? (
         <div className="space-y-3">
           {showChinaSection ? (
-            <h3 className="text-muted-foreground text-xs font-medium">Global catalog</h3>
+            <h3 className="text-muted-foreground text-xs font-medium">
+              {tCnCatalog('globalCatalog' as never)}
+            </h3>
           ) : null}
           <div className={DENSE_GRID_CONTAINER_CLASSNAME}>
             <div className={DENSE_GRID_CLASSNAME}>

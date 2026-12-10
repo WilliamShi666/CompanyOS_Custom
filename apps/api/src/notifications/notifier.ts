@@ -23,6 +23,8 @@ import {
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import type { SupportedLocale } from '../shared/locale';
+import { lookupUserLocales } from '../shared/user-locale';
 import { pushDeviceTokenStore, type PushDeviceTokenRow } from './device-tokens';
 import { isNotificationEmailAvailable, sendImmediateNotificationEmail, type ImmediateEmailInput } from './email-delivery';
 import { sendExpoPushMessages, type ExpoPushMessage } from './expo-push';
@@ -80,6 +82,8 @@ export interface NotifierDeps {
   logger: Pick<Console, 'warn'>;
   /** An account nobody is notified about: a workspace made for one eval trial. */
   silentAccount?(accountId: string): Promise<boolean>;
+  /** Batch-read recipients' `user_metadata.locale` for localized push/email. */
+  userLocales?(userIds: readonly string[]): Promise<Map<string, SupportedLocale | null>>;
 }
 
 export interface DeliveryRecord {
@@ -107,6 +111,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
       input.emailDefault === undefined ? undefined : { [input.kind]: { email: input.emailDefault } },
     );
     const presence = input.sessionId ? await deps.presence(input.sessionId, recipients) : new Map<string, PresenceState>();
+    const userLocales = deps.userLocales ? await deps.userLocales(recipients).catch(() => new Map<string, SupportedLocale | null>()) : new Map<string, SupportedLocale | null>();
     const pushAllowed = input.pushAllowed !== false;
     const expoMessages: ExpoPushMessage[] = [];
     const sideEffects: Promise<unknown>[] = [];
@@ -144,6 +149,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
       }
 
       if (!pushAllowed) continue;
+      const recipientLocale = userLocales.get(userId) ?? null;
       const content = buildPushContent({
         notificationId,
         kind: input.kind,
@@ -154,6 +160,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
         triggerSlug: input.triggerSlug ?? null,
         accountId: input.accountId,
         answerButtons: input.answerButtons ?? null,
+        locale: recipientLocale,
       });
 
       // The kill switch stops pushes only; email has its own availability check.
@@ -176,6 +183,7 @@ export async function deliver(input: DeliverInput, deps: NotifierDeps = liveNoti
             title: content.title,
             body: input.body ?? '',
             url: content.payload.url,
+            locale: recipientLocale,
           }).then(async (outcome) => {
             record.email = outcome;
             if (outcome !== 'failed') await deps.inbox.markEmailed([notificationId]);
@@ -249,6 +257,7 @@ export function liveNotifierDeps(overrides: Partial<NotifierDeps> = {}): Notifie
     now: () => new Date(),
     logger,
     silentAccount: isEvalTrialAccount,
+    userLocales: lookupUserLocales,
     ...overrides,
   };
 }

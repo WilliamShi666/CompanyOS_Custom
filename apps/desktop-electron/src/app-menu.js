@@ -9,10 +9,13 @@
 // Split out of main.js so a test can assert every platform's shape without
 // the Electron runtime.
 
+const { createTranslator } = require('./i18n');
+
 /**
  * @param {{
  *   platform: NodeJS.Platform,
  *   appName: string,
+ *   locale?: 'en' | 'zh',
  *   shortcuts: { back: string, forward: string, home: string },
  *   frontendMenu: object,
  *   quickEntry: {
@@ -35,18 +38,20 @@
  * }} opts
  * @returns {object[]} an Electron menu template
  */
-function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quickEntry, on }) {
+function buildAppMenuTemplate({ platform, appName, locale = 'en', shortcuts, frontendMenu, quickEntry, on }) {
   const isMac = platform === 'darwin';
+  const isZh = locale === 'zh';
+  const t = createTranslator(locale);
 
   const settings = {
     id: 'kx-app-settings',
-    label: 'Settings…',
+    label: t('menu.app.settings'),
     accelerator: 'CommandOrControl+,',
     click: () => on.command('open-settings'),
   };
   const checkForUpdates = {
     id: 'kx-app-check-updates',
-    label: 'Check for Updates…',
+    label: t('menu.app.checkUpdates'),
     click: () => on.checkForUpdates(),
   };
 
@@ -54,44 +59,44 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
     ? {
         label: appName,
         submenu: [
-          { role: 'about' },
+          { role: 'about', ...(isZh ? { label: t('menu.app.about', { appName }) } : {}) },
           settings,
           checkForUpdates,
           { type: 'separator' },
           frontendMenu,
           { type: 'separator' },
-          { role: 'services' },
+          { role: 'services', ...(isZh ? { label: t('menu.mac.services') } : {}) },
           { type: 'separator' },
-          { role: 'hide' },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
+          { role: 'hide', ...(isZh ? { label: t('menu.mac.hide', { appName }) } : {}) },
+          { role: 'hideOthers', ...(isZh ? { label: t('menu.mac.hideOthers') } : {}) },
+          { role: 'unhide', ...(isZh ? { label: t('menu.mac.showAll') } : {}) },
           { type: 'separator' },
-          { role: 'quit' },
+          { role: 'quit', ...(isZh ? { label: t('menu.app.quit', { appName }) } : {}) },
         ],
       }
     : {
         id: 'kx-app-menu',
         label: appName,
         submenu: [
-          { id: 'kx-app-about', label: `About ${appName}`, click: () => on.about() },
+          { id: 'kx-app-about', label: t('menu.app.about', { appName }), click: () => on.about() },
           { type: 'separator' },
           settings,
           checkForUpdates,
           { type: 'separator' },
           frontendMenu,
           { type: 'separator' },
-          { id: 'kx-app-quit', role: 'quit', label: `Quit ${appName}`, accelerator: 'Control+Q' },
+          { id: 'kx-app-quit', role: 'quit', label: t('menu.app.quit', { appName }), accelerator: 'Control+Q' },
         ],
       };
 
   return [
     appMenu,
     {
-      label: 'File',
+      label: t('menu.file'),
       submenu: [
         {
           id: 'kx-file-new-session',
-          label: 'New Session',
+          label: t('menu.file.newSession'),
           accelerator: 'CommandOrControl+N',
           enabled: false,
           click: () => on.command('new-session'),
@@ -103,7 +108,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
           // Off until the page reports its tab strip (menu-state.js TAB_MENU_IDS).
           enabled: false,
           visible: false,
-          label: 'New Tab',
+          label: t('menu.file.newTab'),
           accelerator: 'CommandOrControl+T',
           click: () => on.command('new-tab'),
         },
@@ -112,31 +117,32 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
           // Off until the page reports its tab strip (menu-state.js TAB_MENU_IDS).
           enabled: false,
           visible: false,
-          label: 'Reopen Closed Tab',
+          label: t('menu.file.reopenTab'),
           accelerator: 'CommandOrControl+Shift+T',
           click: () => on.command('reopen-tab'),
         },
         {
           // The accelerator is the global shortcut; the menu only displays it.
           id: 'kx-file-quick-entry',
-          label: 'Open Quick Entry',
+          label: t('menu.file.openQuickEntry'),
           ...(quickEntry.accelerator ? { accelerator: quickEntry.accelerator, registerAccelerator: false } : {}),
           click: () => on.showQuickEntry(),
         },
         {
-          label: 'Quick Entry Shortcut',
+          label: t('menu.file.quickEntryShortcut'),
           submenu: [
             ...quickEntry.choices.map(({ accelerator, label }) => ({
               type: 'radio',
-              label: `${label}${
-                accelerator === quickEntry.accelerator && quickEntry.registered === false ? ' (in use)' : ''
-              }`,
+              label:
+                accelerator === quickEntry.accelerator && quickEntry.registered === false
+                  ? t('menu.file.quickEntryShortcutInUse', { label })
+                  : label,
               checked: accelerator === quickEntry.accelerator,
               click: () => on.chooseQuickEntryShortcut(accelerator),
             })),
             {
               type: 'radio',
-              label: 'Off',
+              label: t('menu.file.quickEntryOff'),
               checked: quickEntry.accelerator === null,
               click: () => on.chooseQuickEntryShortcut(null),
             },
@@ -145,71 +151,71 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
         { type: 'separator' },
         {
           id: 'kx-file-close-tab',
-          label: 'Close Tab',
+          label: t('menu.file.closeTab'),
           accelerator: 'CommandOrControl+W',
           enabled: false,
           click: () => on.command('close-tab'),
         },
         {
           id: 'kx-file-close-window',
-          label: 'Close Window',
+          label: t('menu.file.closeWindow'),
           accelerator: 'CommandOrControl+Shift+W',
           click: () => on.closeWindow(),
         },
       ],
     },
-    { role: 'editMenu' },
+    { role: 'editMenu', ...(isZh ? { label: t('menu.edit') } : {}) },
     {
-      label: 'View',
+      label: t('menu.view'),
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
-        { role: 'toggleDevTools' },
+        { role: 'reload', ...(isZh ? { label: t('menu.view.reload') } : {}) },
+        { role: 'forceReload', ...(isZh ? { label: t('menu.view.forceReload') } : {}) },
+        { role: 'toggleDevTools', ...(isZh ? { label: t('menu.view.toggleDevTools') } : {}) },
         { type: 'separator' },
         {
           id: 'kx-view-actual-size',
-          label: 'Actual Size',
+          label: t('menu.view.actualSize'),
           accelerator: 'CommandOrControl+0',
           click: () => on.command('zoom-reset'),
         },
         {
           id: 'kx-view-zoom-in',
-          label: 'Zoom In',
+          label: t('menu.view.zoomIn'),
           accelerator: 'CommandOrControl+Plus',
           click: () => on.command('zoom-in'),
         },
         {
           id: 'kx-view-zoom-out',
-          label: 'Zoom Out',
+          label: t('menu.view.zoomOut'),
           accelerator: 'CommandOrControl+-',
           click: () => on.command('zoom-out'),
         },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        { role: 'togglefullscreen', ...(isZh ? { label: t('menu.view.toggleFullscreen') } : {}) },
       ],
     },
     {
       // Browser-standard history, so no page can strand the user. The
       // accelerators are native menu accelerators, so they work on any page,
       // including one the web app did not render.
-      label: 'Go',
+      label: t('menu.go'),
       submenu: [
-        { id: 'kx-go-back', label: 'Back', accelerator: shortcuts.back, click: () => on.back() },
+        { id: 'kx-go-back', label: t('menu.go.back'), accelerator: shortcuts.back, click: () => on.back() },
         {
           id: 'kx-go-forward',
-          label: 'Forward',
+          label: t('menu.go.forward'),
           accelerator: shortcuts.forward,
           enabled: false,
           click: () => on.forward(),
         },
         { type: 'separator' },
-        { id: 'kx-go-home', label: 'Home', accelerator: shortcuts.home, click: () => on.home() },
+        { id: 'kx-go-home', label: t('menu.go.home'), accelerator: shortcuts.home, click: () => on.home() },
         { type: 'separator' },
         {
           // The shell has no address bar, so a session link is otherwise
           // unshareable. Enabled state follows refreshNavigationMenu (main.js).
           id: 'kx-go-copy-url',
-          label: 'Copy Current URL',
+          label: t('menu.go.copyUrl'),
           accelerator: 'CommandOrControl+L',
           enabled: false,
           click: () => on.copyUrl(),
@@ -220,7 +226,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
           // Off until the page reports its tab strip (menu-state.js TAB_MENU_IDS).
           enabled: false,
           visible: false,
-          label: 'Show Next Tab',
+          label: t('menu.go.nextTab'),
           accelerator: 'Control+Tab',
           click: () => on.command('next-tab'),
         },
@@ -229,7 +235,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
           // Off until the page reports its tab strip (menu-state.js TAB_MENU_IDS).
           enabled: false,
           visible: false,
-          label: 'Show Previous Tab',
+          label: t('menu.go.prevTab'),
           accelerator: 'Control+Shift+Tab',
           click: () => on.command('prev-tab'),
         },
@@ -238,7 +244,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
         ...Array.from({ length: 9 }, (_, index) => ({
           id: `kx-go-tab-${index + 1}`,
           // Electron rejects an item with no label, role or type (hidden or not).
-          label: index === 8 ? 'Show Last Tab' : `Show Tab ${index + 1}`,
+          label: index === 8 ? t('menu.go.showLastTab') : t('menu.go.showTab', { n: index + 1 }),
           accelerator: `CommandOrControl+${index + 1}`,
           enabled: false,
           visible: false,
@@ -247,7 +253,7 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
         })),
       ],
     },
-    { role: 'windowMenu' },
+    { role: 'windowMenu', ...(isZh ? { label: t('menu.window') } : {}) },
   ];
 }
 

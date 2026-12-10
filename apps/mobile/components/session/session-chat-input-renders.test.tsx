@@ -42,6 +42,20 @@ const toast = { error() {} };
 const moduleMocks: Record<string, Record<string, any>> = {
   'react-native': { View: ({ children }: any) => children ?? null, Pressable: ({ children }: any) => children ?? null, TextInput: Empty, StyleSheet: { create: (s: any) => s, hairlineWidth: 1 } },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
+  'react-i18next': {
+    useTranslation: (() => {
+      const t = (key: string, defOrOpts?: any, maybeOpts?: any) => {
+        const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+        const raw =
+          typeof defOrOpts === 'string'
+            ? defOrOpts
+            : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+        return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+      };
+      const result = { t };
+      return () => result;
+    })(),
+  },
   '@/components/kortix/composer': { Composer: (props: any) => { composer = props; return null; }, COMPOSER_CONTROL_HIT_SLOP: 4 },
   './MentionSuggestions': { MentionSuggestions: (props: typeof suggestions) => { suggestions = props; return null; } },
   './AttachSheet': { AttachSheet: memoSheet('AttachSheet') },

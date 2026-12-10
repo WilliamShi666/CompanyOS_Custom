@@ -31,7 +31,14 @@ const fakes: Record<string, Record<string, unknown>> = {
     useWindowDimensions: () => ({ width: 400, height: 800 }),
   },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
-  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, opt?: string | { defaultValue?: string; [k: string]: unknown }) =>
+        typeof opt === 'string'
+          ? opt
+          : (opt?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k) => String(opt?.[k] ?? '')),
+    }),
+  },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
   '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries() {} }) },
   '@kortix/sdk/react': {

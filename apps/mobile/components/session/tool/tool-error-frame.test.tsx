@@ -130,6 +130,15 @@ await mockGraph(
       disclosureKey: (kind: string, id: string) => `${kind}:${id}`,
       useDisclosureState: () => ({ open: false, toggle: () => {} }),
     },
+    'react-i18next': {
+      useTranslation: () => ({
+        t: (key: string, opts?: string | Record<string, unknown>) => {
+          if (typeof opts === 'string') return opts;
+          const tpl = typeof opts?.defaultValue === 'string' ? opts.defaultValue : key;
+          return tpl.replace(/\{\{(\w+)\}\}/g, (_: string, name: string) => String(opts?.[name] ?? `{{${name}}}`));
+        },
+      }),
+    },
   },
 );
 

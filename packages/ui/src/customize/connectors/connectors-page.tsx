@@ -222,18 +222,6 @@ const SCOPE_LABEL = {
   channels: 'scopeChannels',
 } as const satisfies Record<ConnectorScope, string>;
 
-/**
- * The heading follows the scope. "Give agents access to outside tools and
- * data" is false on the Channels scope — nothing under it grants an agent
- * access to anything; it makes the agent reachable. One page can hold both,
- * but not under one sentence that describes only half of it.
- */
-const SCOPE_DESCRIPTION: Record<ConnectorScope, string> = {
-  all: 'Give agents access to outside tools and data.',
-  connected: 'Give agents access to outside tools and data.',
-  channels: 'Talk to your agents from the apps your team uses, and let them work on your computer.',
-};
-
 /** `?scope=` is user-editable text; anything that is not a scope is All. */
 function parseScope(value: string | null): ConnectorScope | null {
   return SCOPES.find((scope) => scope === value) ?? null;
@@ -300,6 +288,7 @@ export function ConnectorsPage({
   rowControl?: (slug: string) => ReactNode | undefined;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const tCnCatalog = useI18nTranslations('cnConnectors.catalog' as never);
   const connectorDisplayName = useConnectorDisplayName();
   const tAgentScope = useI18nTranslations('agentScope');
   const tTabs = useI18nTranslations('agentEditor.tabs');
@@ -556,12 +545,14 @@ export function ConnectorsPage({
     );
   };
 
+  const chinaLabel = tCnCatalog('chinaEcosystem' as never);
+  const allCategoriesLabel = tCnCatalog('allCategories' as never);
   const categoryLabel =
     categoryFilter === 'china-ecosystem'
-      ? '中国生态 (China Ecosystem)'
+      ? chinaLabel
       : categoryFilter
         ? (catalog.sections.find((section) => section.key === categoryFilter)?.label ?? categoryFilter)
-        : 'All categories';
+        : allCategoriesLabel;
 
   // Quiet on purpose: a filter, not a second tab strip.
   const catalogFilters = (
@@ -576,7 +567,7 @@ export function ConnectorsPage({
         }
         data-testid="filter-china-ecosystem"
       >
-        中国生态
+        {chinaLabel}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -585,7 +576,7 @@ export function ConnectorsPage({
             variant="text"
             size="sm"
             className={cn('gap-1 px-0 transition-colors', categoryFilter !== null && 'text-foreground')}
-            aria-label="Category filter"
+            aria-label={tCnCatalog('categoryFilter' as never)}
           >
             {categoryLabel}
             <CaretDownIcon className="size-3 shrink-0" />
@@ -600,9 +591,9 @@ export function ConnectorsPage({
             value={categoryFilter ?? ''}
             onValueChange={(next) => setCategoryFilter(next || null)}
           >
-            <DropdownMenuRadioItem value="">All categories</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="">{allCategoriesLabel}</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="china-ecosystem">
-              中国生态 (China Ecosystem)
+              {chinaLabel}
             </DropdownMenuRadioItem>
             {catalog.sections
               .filter((section) => section.key !== 'china-ecosystem' && section.key !== 'popular')
@@ -797,7 +788,11 @@ export function ConnectorsPage({
         <CapabilityPageShell
           title={tI18nComplete.raw('textc3d2e79ebdd0')}
           description={
-            agentScoped ? tAgentScope('connectorsDescription') : SCOPE_DESCRIPTION[scope]
+            agentScoped
+              ? tAgentScope('connectorsDescription')
+              : scope === 'channels'
+                ? tCnCatalog('scopeChannels' as never)
+                : tCnCatalog('scopeAll' as never)
           }
           search={
             channelsActive ? undefined : (

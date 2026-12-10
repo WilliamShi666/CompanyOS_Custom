@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import type React from 'react';
 import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /**
  * The project-home send flow (the dashboard send), lifted out of ProjectScreen:
@@ -55,6 +56,7 @@ export function useProjectHomeSend(
   const createProjectSession = useCreateProjectSession(projectId);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { t } = useTranslation();
 
   const handleDashboardSend = useCallback(
     async ({
@@ -133,7 +135,7 @@ export function useProjectHomeSend(
       } catch (err: any) {
         if (showUpgradeForError(err)) return false;
         log.error('❌ [Project] Home send failed:', err?.message || err);
-        toast.error(err?.message || 'Failed to start session');
+        toast.error(err?.message || t('session.homeSend.failedToStart', 'Failed to start session'));
         return false;
       } finally {
         setIsDashboardSending(false);
@@ -148,6 +150,7 @@ export function useProjectHomeSend(
       showUpgradeForError,
       toast,
       refreshSessionLists,
+      t,
     ],
   );
 

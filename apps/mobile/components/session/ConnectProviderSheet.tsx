@@ -33,6 +33,7 @@
  * after the browser closes means the trip connected a provider.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import * as WebBrowser from 'expo-web-browser';
 
 import { KORTIX_WEB_URL } from '@/lib/kortix-web';
@@ -55,6 +56,7 @@ export interface ConnectProviderSheetProps {
 
 export const ConnectProviderSheet = React.forwardRef<SheetRef, ConnectProviderSheetProps>(
   ({ projectId, onRefetchModels }, ref) => {
+    const { t } = useTranslation();
     const toast = useToast();
     const sheetRef = React.useRef<SheetRef>(null);
 
@@ -74,7 +76,7 @@ export const ConnectProviderSheet = React.forwardRef<SheetRef, ConnectProviderSh
         // changed (e.g. the provider was added another way).
       }
       const count = await onRefetchModels();
-      if (count > 0) toast.success('Provider connected');
+      if (count > 0) toast.success(t('session.connectProvider.connectedToast', 'Provider connected'));
     });
 
     React.useImperativeHandle(ref, () => ({
@@ -92,9 +94,9 @@ export const ConnectProviderSheet = React.forwardRef<SheetRef, ConnectProviderSh
         <HandoffSheetBody
           name=""
           iconUrl={null}
-          title="Connect a model provider"
-          body="Add a provider on kortix.com. You come back here when you're done."
-          action="Continue to kortix.com"
+          title={t('session.connectProvider.title', 'Connect a model provider')}
+          body={t('session.connectProvider.body', "Add a provider on kortix.com. You come back here when you're done.")}
+          action={t('session.connectProvider.action', 'Continue to kortix.com')}
           onContinue={handleContinue}
           onClose={() => sheetRef.current?.close()}
         />

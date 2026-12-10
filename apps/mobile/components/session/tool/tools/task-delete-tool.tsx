@@ -8,6 +8,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { TrashIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -24,6 +25,7 @@ import { TURN_SPACE, TURN_TYPE, useTurnPalette } from '../shared/styles';
 import type { ToolProps } from '../shared/types';
 
 export function TaskDeleteTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const output = partOutput(call);
   const status = partStatus(call);
@@ -34,7 +36,10 @@ export function TaskDeleteTool({ call, defaultOpen, forceOpen }: ToolProps) {
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={TrashIcon}
-      trigger={{ title: 'Delete task', subtitle: isError ? 'failed' : undefined }}
+      trigger={{
+        title: t('session.tool.deleteTask', { defaultValue: 'Delete task' }),
+        subtitle: isError ? t('session.tool.failed', { defaultValue: 'failed' }) : undefined,
+      }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
     >
@@ -48,7 +53,7 @@ export function TaskDeleteTool({ call, defaultOpen, forceOpen }: ToolProps) {
             { paddingHorizontal: TURN_SPACE.cardPad, paddingVertical: webSpace(2), color: palette.mutedForeground },
           ]}
         >
-          Task removed
+          {t('session.tool.taskRemoved', { defaultValue: 'Task removed' })}
         </Text>
       )}
     </BasicTool>

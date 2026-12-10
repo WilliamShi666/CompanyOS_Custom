@@ -303,6 +303,7 @@ export function GatewayBudgetSection({
 
   return (
     <CostSection
+      searchId="models-budget"
       title={tI18nComplete.raw('text1c6225ec7092')}
       description={tI18nComplete.raw('textbf9a0f6614bb')}
       action={

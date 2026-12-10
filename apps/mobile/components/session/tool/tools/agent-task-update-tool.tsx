@@ -6,6 +6,7 @@
  * `AgentMessageTool`.
  */
 
+import { useTranslation } from 'react-i18next';
 import { CheckIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
 import { agentTaskUpdateRoute, shortAgentId } from '@/lib/session/tools/agents-status';
@@ -21,6 +22,7 @@ import { TaskDoneTool } from './task-done-tool';
 const APPROVED_ARGS = ['approved'];
 
 export function AgentTaskUpdateTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   switch (agentTaskUpdateRoute(input)) {
@@ -34,7 +36,7 @@ export function AgentTaskUpdateTool({ call, defaultOpen, forceOpen }: ToolProps)
           disclosureId={disclosureKey('tool', call.id)}
           icon={<CheckIcon size={TURN_SPACE.icon} color={palette.success} />}
           trigger={{
-            title: 'Update task',
+            title: t('session.tool.updateTask', 'Update task'),
             subtitle: shortAgentId((input.id as string) || ''),
             args: APPROVED_ARGS,
           }}

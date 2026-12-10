@@ -13,6 +13,7 @@ import {
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
 import { useIsDark } from '../hooks/use-is-dark';
+import { useUiStrings } from '../providers/ui-provider';
 import { useCallback, useMemo, useRef } from 'react';
 
 // Register all community modules once
@@ -66,6 +67,7 @@ export function DataGrid({
   autoSizeColumns = true,
   suppressContextMenu = false,
 }: DataGridProps) {
+  const strings = useUiStrings();
   const gridRef = useRef<AgGridReact>(null);
   const isDark = useIsDark();
 
@@ -100,7 +102,7 @@ export function DataGrid({
         const v = params.value;
         if (v == null || v === '') return '';
         if (typeof v === 'number') return v.toLocaleString();
-        if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+        if (typeof v === 'boolean') return v ? strings.yes : strings.no;
         return String(v);
       },
       cellClass: (params: { value: unknown }) => {
@@ -108,7 +110,7 @@ export function DataGrid({
         return '';
       },
     }),
-    [readOnly, columnDefs.length],
+    [readOnly, columnDefs.length, strings.yes, strings.no],
   );
 
   // ── Auto-size columns on first data render ───────────────────────────
@@ -149,7 +151,7 @@ export function DataGrid({
           className,
         )}
       >
-        No data
+        {strings.dataGridNoData}
       </div>
     );
   }
@@ -181,8 +183,17 @@ export function DataGrid({
         onGridReady={handleGridReady}
         onFirstDataRendered={handleFirstDataRendered}
         // No rows overlay
-        overlayNoRowsTemplate='<span class="text-muted-foreground text-sm">No matching rows</span>'
+        overlayNoRowsTemplate={`<span class="text-muted-foreground text-sm">${escapeHtml(strings.dataGridNoMatchingRows)}</span>`}
       />
     </div>
   );
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }

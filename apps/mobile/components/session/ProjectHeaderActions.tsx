@@ -22,6 +22,7 @@
  * older iOS keep the plain ghost button.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
@@ -38,6 +39,7 @@ interface ProjectHeaderActionsProps {
 }
 
 export function ProjectHeaderActions({ onOpenMore, children }: ProjectHeaderActionsProps) {
+  const { t } = useTranslation();
   return (
     <View className="shrink flex-row items-center">
       {children}
@@ -51,7 +53,7 @@ export function ProjectHeaderActions({ onOpenMore, children }: ProjectHeaderActi
               Keyboard.dismiss();
               onOpenMore();
             }}
-            accessibilityLabel="Session actions"
+            accessibilityLabel={t('session.header.sessionActions', 'Session actions')}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Icon as={DotsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
           </Button>

@@ -1946,7 +1946,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "Labels",
-      "members": "Mitglieder"
+      "members": "Mitglieder",
+      "harness": "Harness"
     },
     "loadingMore": "Wird geladen …",
     "loadMoreSessions": "Weitere Sitzungen laden",
@@ -3704,7 +3705,8 @@
         "openNewTab": "In neuem Tab öffnen",
         "model": "Modell",
         "runsAs": "Läuft als",
-        "inline": "Lief in dieser Sitzung und hat keine eigene Sitzung zum Öffnen."
+        "inline": "Lief in dieser Sitzung und hat keine eigene Sitzung zum Öffnen.",
+        "harness": "Harness"
       },
       "notStarted": "Nicht gestartet",
       "notStartedSentence": "Kortix konnte diesen Kollegen nicht starten. Es lief nichts.",
@@ -21867,7 +21869,20 @@
       "triggerDueNow": "Jetzt fällig",
       "textdc20b3d5d2cd": "Bibliothek",
       "text2b938243440a": "Workspace · AVV",
-      "connectorEventsTab": "Ereignisse"
+      "connectorEventsTab": "Ereignisse",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22148,7 +22163,10 @@
     "themesHeading": "Designs",
     "wallpapersHeading": "Hintergründe",
     "appearanceSettings": "Darstellungseinstellungen",
-    "searchWallpapers": "Hintergründe suchen..."
+    "searchWallpapers": "Hintergründe suchen...",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "Schließen",
@@ -23297,7 +23315,11 @@
     "browserAccountsSettingsDescription": "Änderungen gelten beim nächsten Öffnen des Browsers dieses Kontos.",
     "browserAccountsIdentityWarning": "{site} fragt eventuell erneut nach einer Anmeldung: Ein neues Land, Betriebssystem oder Netzwerk gibt diesem Konto eine andere Adresse oder ein anderes Gerät.",
     "browserAccountsSave": "Speichern",
-    "browserAccountsSettingsSaved": "Einstellungen gespeichert. Sie gelten beim nächsten Öffnen des Browsers."
+    "browserAccountsSettingsSaved": "Einstellungen gespeichert. Sie gelten beim nächsten Öffnen des Browsers.",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "Durch Arbeitsbereichsrichtlinie deaktiviert"
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -23331,6 +23353,10 @@
       "email": "Deine E-Mail-Adresse ansehen",
       "kortix": "In deinen Kortix-Workspaces in deinem Namen handeln: Sessions, Dateien und alles, was deine Rolle erlaubt",
       "machinesRead": "Die Sandboxes deiner Sessions ansehen"
+    },
+    "errors": {
+      "sessionExpired": "Sitzung abgelaufen. Bitte melden Sie sich erneut an.",
+      "networkError": "Netzwerkfehler. Bitte versuchen Sie es erneut."
     }
   },
   "reminders": {
@@ -27652,7 +27678,8 @@
       },
       "runFallback": "Workflow",
       "openRun": "Lauf öffnen",
-      "runNoAgents": "Noch keine Agenten"
+      "runNoAgents": "Noch keine Agenten",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "Agent",
@@ -29783,5 +29810,937 @@
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
     "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste."
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "emoji avatar arbeitsbereich symbol bild"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "stoppen deaktivieren zeitplaene schleifen webhooks automatisierungen"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api kennung kopieren"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "verlassen beenden mich entfernen"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp authentifikator zweifaktor"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "anmeldung ablauf abmelden sitzungsdauer"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "inaktiv abmelden sitzung zeitlimit"
+    },
+    "security-oversight": {
+      "label": "Admins können private Sitzungen, Kanäle und Ordner öffnen",
+      "keywords": "aufsicht admin sitzungen kanaele dateien ordner laufwerk anmeldungen chatgpt claude datenschutz audit"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "geraete angemeldet anmeldungen widerrufen"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api schluessel richtlinie ablauf enddatum ungenutzte schluessel"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "dsgvo europa datenresidenz region datenstandort compliance"
+    },
+    "general-dpa": {
+      "label": "Auftragsverarbeitungsvertrag (DPA)",
+      "keywords": "dpa dsgvo vertrag unterschreiben documenso recht compliance"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "nutzungsbedingungen datenschutz unterauftragsverarbeiter impressum sicherheit soc 2 rechtlich"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "white label app name umbenennen"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "logo symbol favicon white label"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth client id geheimnis weiterleitung integration anwendung"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "api schluessel token pat persoenlicher zugriff erstellen"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "denken schlussfolgerung aufwand automatisch hoch niedrig"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "anbieter openai anthropic google openrouter api schluessel verbinden llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "modellliste aktivieren deaktivieren standardmodell"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "benutzerdefiniert gateway anbieter endpunkt basis url openai kompatibel selbst gehostet"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "gateway schluessel modelle ueberall nutzen llm gateway zugriff"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "gateway api schluessel token"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "fallback route failover modell routing reihenfolge"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "kosten ausgaben geld preis uebersicht hoechste ausgaben top sitzungen"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "ausgabenlimit obergrenze monatliches budget"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "fehler modellfehler ratenlimit"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "anfragen aufrufe protokoll verlauf llm protokolle"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex abonnement nutzung limits woechentliches kontingent code review"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic abonnement nutzung limits woechentliches kontingent opus sonnet extra"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "verbundene apps integrationen installiert"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram e-mail telefon sms text anruf kanal"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "richtlinien genehmigung berechtigungen erlauben blockieren regeln"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron zeitplan wiederkehrend timer"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "ereignis ausloeser integration ereignis"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http endpunkt eingehend"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu arbeitsspeicher prozessor speicher maschinengroesse vorlage"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "schnappschuss abbild build protokolle"
+    },
+    "git-client": {
+      "label": "Eigenen Git-Client verwenden",
+      "keywords": "klonen git remote push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "Lokal daran arbeiten",
+      "keywords": "lokal klonen cli checkout"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github app installation konto verbinden"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "exportieren commit pausieren fortsetzen konfiguration volume"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "verlauf versionen wiederherstellen rueckgaengig konfiguration aenderung"
+    },
+    "versions-held": {
+      "label": "Warten auf eine Person",
+      "keywords": "zurueckgehalten aenderung genehmigen agent pruefung"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "einladen mitglied teamkollege e-mail beitreten"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml anmeldung single sign on okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt domain bestaetigen"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim verzeichnis bereitstellung synchronisieren benutzer gruppen"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit bereitstellung gruppen sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem exportieren stream ereignisse webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "aufladen guthaben kaufen saldo"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "rechnungen zahlungsmethode karte belege"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "transaktionen guthaben verlauf hauptbuch"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "kosten pro sitzung ausgaben explorer"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "Geteilten Arbeitsbereichsschlüssel verwenden",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "Eigenen API-Schlüssel verwenden",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "Verwendet Ihren vorhandenen persönlichen Schlüssel erneut oder geben Sie einen neuen ein, um ihn zu ersetzen.",
+      "byoFreshHint": "Wird nur für Ihre Aufrufe verwendet. Beeinflusst keine anderen Mitglieder des Arbeitsbereichs.",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "Leer lassen, um den gespeicherten Schlüssel zu behalten"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "App-Anmeldeinformationen der DingTalk Open Platform. Zugriffstoken werden automatisch aktualisiert.",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "Unternehmens-App-Anmeldeinformationen aus WeCom Admin. Zugriffstoken werden automatisch aktualisiert.",
+      "wecomAllowlistTitle": "Vertrauenswürdige IP-Zulassungsliste erforderlich",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Bailian-, ModelScope-, DingTalk- oder Cursor-JSON einfügen. Geheimnisse werden verschlüsselt gespeichert.",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "Konsole öffnen, um die Instanz-URL zu kopieren",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "Durch Arbeitsbereichsrichtlinie deaktiviert",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "Geben Sie Agenten Zugriff auf externe Tools und Daten.",
+      "scopeChannels": "Chatten Sie mit Ihren Agenten über die Apps Ihres Teams und lassen Sie sie auf Ihrem Computer arbeiten."
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "Wählen Sie die Anbieter und Modelle aus, die dieser Arbeitsbereich verwenden kann."
+  },
+  "harnessSelector": {
+    "lockedTooltip": "Neue Sitzung starten, um die Laufzeit zu wechseln",
+    "startNewWith": "Neue Sitzung starten mit",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "Full-Stack-Cloud-Agent mit Tools",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic-Coding-CLI für Agenten",
+      "codex": "OpenAI-Reasoning- und Sandbox-CLI",
+      "deepseek-harness": "DeepSeek-Chat- und Reasoning-Schleife",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "Zum Ändern der Größe ziehen — Doppelklick zum Zurücksetzen",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "Zurück zu den voreingestellten Farben",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "Diagramm konnte nicht gerendert werden",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "Nicht unterstützter Diagrammtyp (in Mermaid 11.x nicht verfügbar)",
+    "mermaidRenderFailed": "Mermaid-Diagramm konnte nicht gerendert werden",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "Das Zahlungssystem lädt zu lange. Bitte laden Sie die Seite neu.",
+      "missingSession": "Keine Checkout-Sitzung angegeben. Bitte starten Sie den Checkout erneut.",
+      "loadFailed": "Checkout konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "Diese Freigabe ist nicht mehr verfügbar",
+      "unavailable": "Share link unavailable"
+    }
+  },
+  "publicNav": {
+    "aria": {
+      "home": "Kortix Startseite",
+      "footer": "Fußzeile"
+    },
+    "menu": {
+      "product": "Produkt",
+      "theCompanyOs": "Das CompanyOS",
+      "multiplayerAi": "Multiplayer-KI",
+      "companyAsCode": "Unternehmen als Code",
+      "sovereignAndOpen": "Souverän und offen",
+      "outcomes247": "Ergebnisse rund um die Uhr",
+      "buildingBlocks": "Bausteine",
+      "agents": "Agenten",
+      "skills": "Skills",
+      "apps": "Apps",
+      "drive": "Drive",
+      "connectors": "Konnektoren",
+      "automations": "Automatisierungen",
+      "computers": "Computer",
+      "models": "Modelle",
+      "useItFrom": "Nutzen über",
+      "desktop": "Desktop",
+      "mobile": "Mobil",
+      "slack": "Slack",
+      "microsoftTeams": "Microsoft Teams",
+      "runIt": "Betreiben",
+      "security": "Sicherheit",
+      "selfHosted": "Selbstgehostet",
+      "enterprise": "Enterprise",
+      "compliance": "Compliance",
+      "resources": "Ressourcen",
+      "learn": "Lernen",
+      "guide": "Leitfaden",
+      "useCases": "Anwendungsfälle",
+      "caseStudies": "Fallstudien",
+      "blog": "Blog",
+      "changelog": "Änderungsprotokoll",
+      "getKortix": "Kortix holen",
+      "download": "Herunterladen",
+      "company": "Unternehmen",
+      "about": "Über uns",
+      "careers": "Karriere",
+      "contact": "Kontakt",
+      "legal": "Rechtliches"
+    },
+    "footer": {
+      "developers": "Entwickler",
+      "cli": "CLI",
+      "services": "Services",
+      "pricing": "Preise",
+      "useCasesTitle": "Anwendungsfälle",
+      "brand": "Marke",
+      "connect": "Verbinden",
+      "x": "X",
+      "linkedIn": "LinkedIn",
+      "discord": "Discord",
+      "status": "Status",
+      "terms": "Bedingungen",
+      "privacy": "Datenschutz"
+    },
+    "openSourceCard": {
+      "title": "Kortix ist Open Source",
+      "cta": "Auf GitHub ansehen"
+    }
+  },
+  "homeLanding": {
+    "cta": {
+      "title": "Besitzen Sie die KI Ihres Unternehmens.",
+      "subtitle": "Starten Sie noch heute – in unserer Cloud oder Ihrer.",
+      "trust": "Open Source · SOC 2 Type I · SAML SSO und SCIM · Jedes Modell, Ihre Schlüssel"
+    },
+    "hero": {
+      "title": "Das CompanyOS",
+      "subtitle": "Das Betriebssystem für das KI-native Unternehmen. Verbinden Sie jede Datenquelle, orchestrieren Sie Agenten und behalten Sie ihre Skills, ihren Speicher und ihre Konnektoren in einem eigenen Git-Repo. Open Source, jedes Modell, in unserer oder Ihrer Cloud.",
+      "talkToSales": "Mit Vertrieb sprechen",
+      "startForFree": "Kostenlos starten",
+      "bandCaption": "Ein Arbeitsbereich und eine Kommandozentrale für Menschen. Darunter ein Backend-Framework für Agenten.",
+      "bandCaptionMuted": "Derselbe Arbeitsbereich, als Dateien in einem eigenen Git-Repository."
+    },
+    "agentSetup": {
+      "cta": "Mit Ihrem Coding-Agenten einrichten",
+      "modalTitle": "Mit Ihrem Coding-Agenten einrichten",
+      "modalDescription": "Ihr Coding-Agent richtet gemeinsam mit Ihnen einen Kortix-Arbeitsbereich für Ihr Projekt ein.",
+      "step1": "Öffnen Sie <claude></claude> oder <codex></codex> im Ordner Ihres Projekts auf Ihrem Computer.",
+      "step2": "Fügen Sie den Prompt ein. Ihr Agent liest den Leitfaden, prüft das Projekt und stellt seine Fragen in einer Nachricht.",
+      "step3": "Bestätigen Sie jede Anmeldung im Browser, wenn er fragt. Er wartet dort auf Sie und meldet sich nie selbst an.",
+      "guideLabel": "Der Leitfaden, dem Ihr Agent folgt:",
+      "copyPrompt": "Prompt kopieren",
+      "promptCopied": "Prompt kopiert"
+    },
+    "walkthrough": {
+      "stepsAriaLabel": "{mode}-Schritte",
+      "play": "Abspielen",
+      "pause": "Pause"
+    },
+    "sessionChat": {
+      "draft0": "Finde die HubSpot-Deals, die diese Woche still geworden sind, und entwirf ein Follow-up für jeden Zuständigen.",
+      "draft2": "Führe dies jeden Werktag um 08:00 Uhr aus.",
+      "loadedSkill": "Skill geladen",
+      "read": "Gelesen",
+      "searched": "Gesucht",
+      "searching": "Suche läuft",
+      "followUpTemplates": "Follow-up-Vorlagen",
+      "results3": "3 Ergebnisse",
+      "searchedDeals": "Deals durchsucht",
+      "deals7": "7 Deals",
+      "createdTasks": "Aufgaben erstellt",
+      "tasks7": "7 Aufgaben",
+      "createdTrigger": "Trigger erstellt",
+      "creatingTrigger": "Trigger wird erstellt",
+      "deals4": "4 Deals",
+      "tasks4": "4 Aufgaben",
+      "updatedDeals": "Deals aktualisiert",
+      "deals2": "2 Deals",
+      "stepSingular": "Schritt",
+      "stepPlural": "Schritte",
+      "lookingUpDeals": "Deals werden gesucht",
+      "foundDeals": "Deals gefunden"
+    },
+    "sessionWindow": {
+      "newSession": "Neue Sitzung",
+      "customize": "Anpassen",
+      "drive": "Drive",
+      "apps": "Apps",
+      "sessions": "Sitzungen",
+      "today": "Heute",
+      "thisWeek": "Diese Woche",
+      "composerPlaceholder": "Tippe / für Skills, Befehle und Dateien",
+      "effortAuto": "Auto",
+      "sendMessage": "Nachricht senden",
+      "attachFiles": "Dateien anhängen",
+      "share": "Teilen",
+      "toolTerminal": "Terminal",
+      "toolBrowser": "Browser",
+      "toolFiles": "Dateien",
+      "sessionAria": "Sitzung",
+      "showMore": "Mehr anzeigen",
+      "workedFor": "Bearbeitet für {time}",
+      "workingFor": "Arbeitet seit {time}",
+      "todayMondayRevenue": "Montags-Umsatzbericht",
+      "todayTriageTickets": "Support-Tickets sichten",
+      "todayReviewCr": "Änderungsantrag prüfen",
+      "todayQ4Deck": "Q4-Vorstandspräsentation",
+      "weekRenewalEmails": "Verlängerungs-E-Mails",
+      "weekOnboardHire": "Neueinstellung einarbeiten",
+      "weekPipelineSummary": "Wöchentliche Pipeline-Übersicht",
+      "weekCleanVendorList": "Lieferantenliste bereinigen",
+      "weekFixOnboardingDocs": "Onboarding-Doku korrigieren",
+      "promptMain": "Erstelle ein Umsatz-Dashboard für Arcadia aus den Warehouse-Daten der letzten fünf Monate.",
+      "promptMore": "Verfolge Umsatz, neue Konten, Abwanderung und Verlängerungen pro Monat mit Diagrammen und Top-Konten.",
+      "step1": "Finanzschema gelesen",
+      "step2": "Sechs Monatszeiträume abgefragt",
+      "step3": "Dashboard erstellt und Summen geprüft",
+      "statRevenue": "Umsatz",
+      "statNewAccounts": "Neue Konten",
+      "statChurned": "Abgewandert",
+      "statRenewalRate": "Verlängerungsrate",
+      "dashboardTitle": "Arcadia Umsatz-Dashboard",
+      "dashboardDesc": "Geprüfte Warehouse-Daten vom 1. Mai bis 16. Oktober 2026, fünf Monate über sechs Monatszeiträume. Unten zwischen Umsatz, Konten, Abwanderung und Verlängerungen wechseln.",
+      "dashboardCoverage": "Abdeckung: Umsätze stammen aus dem Finanzschema inklusive Erstattungen. Dies ist ein abgerufener Snapshot, kein Live-Dashboard.",
+      "section1": "1. Umsatzübersicht",
+      "section1Body": "Der Nettoumsatz stieg um 4,1 % zur Vorwoche. Mai und Oktober sind Teilmonate und sollten nicht direkt mit Vollmonaten verglichen werden.",
+      "section2": "2. Monatliche Leistung"
+    },
+    "worksWith": {
+      "heading": "Modelle und Apps, mit denen Kortix arbeitet"
+    },
+    "caseStudies": {
+      "titleMuted": "Was auf CompanyOS läuft.",
+      "research": "Forschung",
+      "telecommunications": "Telekommunikation",
+      "professionalServices": "Beratungsdienste",
+      "cloudCost": "Cloud-Kosten",
+      "retail": "Einzelhandel",
+      "facts": {
+        "hk1": "Literatursuche mit Quellenangaben",
+        "hk2": "Ein Agent für Proteindesign",
+        "hk3": "Ein Agent für Materialwissenschaft",
+        "hk4": "Von Eigenschaftsvorhersage bis Versuchsdesign",
+        "tel1": "Glasfaserrouten aus GIS und Bilddaten geplant",
+        "tel2": "Stücklisten aus GIS-Ebenen",
+        "tel3": "Selbstgehostet in der eigenen Cloud",
+        "plat1": "Engineering-Agenten liefern aus Linear-Issues",
+        "plat2": "QA-Agenten testen jeden Ablauf auf Video",
+        "plat3": "Agenten arbeiten parallel",
+        "plat4": "Menschen genehmigen jede Auslieferung",
+        "es1": "Agenten zur Kandidatenrecherche",
+        "es2": "Ein Profil für jeden Kandidaten",
+        "es3": "Recherche für jede Suche",
+        "es4": "Berater wählen die Shortlist",
+        "wr1": "Guthabenprogramme je Kunde gefunden",
+        "wr2": "Anträge von Agenten vorbereitet",
+        "wr3": "Ein Mensch genehmigt jede Einreichung",
+        "wr4": "Läuft als ein Kortix-Arbeitsbereich",
+        "ret1": "Rechnungen mit Bestellungen und Belegen abgeglichen",
+        "ret2": "Abweichungen mit Lieferanten geklärt",
+        "ret3": "Jeder Abgleich samt Belegen",
+        "ret4": "Freigabe ab festgelegtem Limit",
+        "am1": "Jeder Deal anhand des Mandats geprüft",
+        "am2": "Berichte und Marktdaten ausgewertet",
+        "am3": "These und Abwärtsrisiko stresstestet",
+        "am4": "Ein Investment-Memo für jeden Deal"
+      }
+    },
+    "pillars": {
+      "titleMuted": "Das CompanyOS, das Ihnen gehört.",
+      "multiplayer": {
+        "name": "Multiplayer-KI",
+        "line": "Eine KI für das ganze Team.",
+        "fact0": "Geteilte Agenten, Skills und Speicher",
+        "fact1": "Slack und Microsoft Teams",
+        "fact2": "Rollen, Gruppen und Rechte pro Ressource",
+        "fact3": "Ein Mensch genehmigt Änderungen an main"
+      },
+      "code": {
+        "line": "Durch und durch erweiterbar.",
+        "fact0": "Jeder Agent und Skill eine Datei in Git",
+        "fact1": "Eigene pi-Agenten und pi-Erweiterungen",
+        "fact2": "Über 3.000 Apps plus MCP, OpenAPI und HTTP",
+        "fact3": "Eine CLI und ein TypeScript SDK"
+      },
+      "sovereign": {
+        "name": "Souverän und offen",
+        "line": "Behalten Sie Ihre Daten und Infrastruktur.",
+        "fact0": "Open Source: lesen, forken, prüfen",
+        "fact1": "Selbst hosten in Ihrer VPC oder On-Prem",
+        "fact2": "Jeder Modellanbieter, Ihre eigenen Schlüssel",
+        "fact3": "Geheimnisse pro Arbeitsbereich verschlüsselt"
+      }
+    },
+    "howItWorks": {
+      "title": "So funktioniert Kortix.",
+      "titleMuted": "Ein Repo, jedes Tool, jedes Modell, ein Computer pro Agent.",
+      "tablistAriaLabel": "Funktionsweise von Kortix",
+      "tabs": {
+        "sourceTitle": "Eine zentrale Quelle der Wahrheit",
+        "sourceDesc": "Agenten, Skills, Speicher und Trigger liegen in einem eigenen Repo.",
+        "contextTitle": "Mit allem verbinden",
+        "contextDesc": "Über 3.000 Apps, MCP-Server und jede API, je Agent abgegrenzt.",
+        "modelsTitle": "Jedes Modell nutzen",
+        "modelsDesc": "Modell pro Agent oder Sitzung wählen, mit Ihrem oder unserem Schlüssel.",
+        "computerTitle": "Jeder Agent erhält einen Computer",
+        "computerDesc": "Jede Sitzung läuft auf einem eigenen Computer samt Browser.",
+        "appsTitle": "App anfordern, sofort erhalten",
+        "appsDesc": "Fordern Sie ein Dashboard an, und ein Agent liefert es als App."
+      }
+    },
+    "stepSourceOfTruth": {
+      "caption": "Jede Änderung landet in",
+      "ages": {
+        "now": "jetzt",
+        "m2": "2 Min.",
+        "h1": "1 Std.",
+        "h3": "3 Std."
+      },
+      "changes": {
+        "skillTitle": "Neuer Skill: Wochenbericht",
+        "skillLabel": "Skills",
+        "ruleTitle": "Finanzen darf Abrechnung lesen",
+        "ruleLabel": "Regeln",
+        "triggerTitle": "Läuft montags um 9:00 Uhr",
+        "triggerLabel": "Trigger",
+        "agentTitle": "Support-Agent hinzugefügt",
+        "agentLabel": "Agenten",
+        "memoryTitle": "Drei Notizen aus Erstattungs-Thread",
+        "memoryLabel": "Speicher",
+        "connectorTitle": "Linear verbunden",
+        "connectorLabel": "Konnektoren",
+        "machineTitle": "Maschinen-Image aktualisiert",
+        "machineLabel": "Maschine"
+      }
+    },
+    "stepConnectors": {
+      "lead": "Ihre Agenten arbeiten in",
+      "and": "und",
+      "keysTitle": "Konnektor-Schlüssel bleiben am Server",
+      "keysBody": "Die Sitzungsmaschine sieht sie nie.",
+      "rulesTitle": "Erlauben, fragen oder blockieren",
+      "rulesBody": "Pro Aufruf bis auf Argumente genau."
+    },
+    "stepModels": {
+      "provider": "Anbieter",
+      "models": "Modelle",
+      "mode": "Modus",
+      "auto": "Auto",
+      "everyModel": "Jedes Modell",
+      "openModels": "Offene Modelle",
+      "yourEndpoint": "Ihr Endpunkt",
+      "openaiCompatible": "alles OpenAI-Kompatible"
+    },
+    "stepComputer": {
+      "editedOneFile": "1 Datei bearbeitet",
+      "results8": "8 Ergebnisse",
+      "noMatches": "Keine Treffer",
+      "webhookPrompt": "Behebe den Billing-Webhook-Retry und beweise es mit einem Test",
+      "webhookDesc1": "Fehler reproduzieren",
+      "webhookDesc2": "Billing-Tests ausführen",
+      "webhookMd1": "Gefunden. `deliver()` wiederholt jede Nicht-2xx-Antwort, sodass ein `404` alle fünf Versuche verbraucht. Ein 4xx liegt beim Aufrufer; nur 5xx oder Timeouts sollten wiederholt werden.",
+      "webhookMd2": "Auf der Maschine dieser Sitzung behoben und bewiesen – nichts lief auf Ihrem Laptop.\n\n- Ein `4xx` kehrt sofort ohne Wiederholung zurück.\n- Ein `5xx` wiederholt weiterhin mit exponentiellem Backoff.\n- Die Suite besteht: **3 bestanden, 0 fehlgeschlagen**.\n\nDie Änderung in `webhook-retry.ts`:",
+      "releasePrompt": "Schreibe die Release Notes für alles, was wir diese Woche gemergt haben",
+      "releaseDesc": "Merges dieser Woche auflisten",
+      "releaseMd": "14 Merges diese Woche ohne Breaking Changes. Hier ein Entwurf fürs Changelog:\n\n**Neu**\n\n- **Schnellerer Sitzungsstart.** Eine vorgewärmte Maschine ist in unter 2 Sekunden bereit.\n- **Eingegrenzte Konnektoren.** Wählen Sie je Konnektor, welche Agenten ihn nutzen dürfen.\n\n**Korrekturen**\n\n- Webhooks wiederholen keine `4xx`-Antworten mehr.\n- Der Composer behält Ihren Entwurf beim Tab-Wechsel.\n- 10 kleinere Korrekturen in Web-App und CLI.\n\nSoll ich einen Pull Request für `CHANGELOG.md` öffnen?",
+      "ratePrompt": "Füge der öffentlichen API ein Rate-Limit von 100 Anfragen pro Minute und Schlüssel hinzu",
+      "rateMd1": "Alle öffentlichen Routen hängen an einem Router, daher gehört das Limit dorthin. Ich schlüssele es nach API-Key statt IP, damit ein Client hinter demselben Proxy andere nicht blockiert.",
+      "rateDesc": "Router-Tests ausführen",
+      "rateMd2": "Erledigt. Jeder API-Schlüssel hat jetzt **100 Anfragen pro Minute**. Anfrage 101 antwortet mit `429 Too Many Requests` samt `Retry-After`-Header. Zwei Tests am Limit und darüber wurden ergänzt.",
+      "vectorPrompt": "Vergleiche die drei ausgewählten Vektordatenbanken und wähle eine aus",
+      "vectorDesc": "Alle drei mit eigenen Daten testen",
+      "vectorMd": "Ich habe alle drei auf 2 Millionen unserer Dokumente getestet.\n\n- **Qdrant** ist am schnellsten (21 ms p95), erfordert aber einen weiteren Dienst.\n- **Weaviate** liegt im Mittelfeld und ist im Hosting am teuersten.\n- **pgvector** liegt 2 Punkte beim Recall zurück, läuft aber direkt in unserem Postgres.\n\n**Empfehlung: pgvector.** 38 ms liegen deutlich im 100-ms-Budget ohne neuen Dienst.",
+      "flakyPrompt": "Der Checkout-Test schlägt etwa bei jedem zehnten Lauf fehl. Finde heraus, warum",
+      "flakyDesc1": "Test 50-mal ausführen",
+      "flakyMd1": "Drei Fehler in 50 Läufen bei „wendet heute ablaufenden Gutschein an“. Die Fixture setzt den Ablauf auf das Ende der aktuellen Sekunde; bei einem Sekundenwechsel ist er abgelaufen.",
+      "flakyDesc2": "200-mal ausführen",
+      "flakyMd2": "Behoben: Der Test friert nun die Uhr ein. **200 Läufe, 0 Fehler.** Der Produktcode war korrekt; nur der Test lief gegen die Uhr."
+    },
+    "stepApps": {
+      "owner1": "Inhaber 1",
+      "owner2": "Inhaber 2",
+      "owner3": "Inhaber 3",
+      "owner4": "Inhaber 4",
+      "stageSigned": "Unterzeichnet",
+      "stageWaitingLegal": "Wartet auf Rechtsabteilung",
+      "stageDraft": "Entwurf",
+      "stageSent": "Gesendet",
+      "p1": "Acme-Verlängerung",
+      "p2": "Globex-Erweiterung",
+      "p3": "Initech-Pilot",
+      "p4": "Umbrella-Onboarding",
+      "p5": "Hooli-Migration"
+    },
+    "framework": {
+      "titleMuted": "Darunter ein Framework.",
+      "body0": "Menschen arbeiten im Kortix-Arbeitsbereich. Darunter ist Kortix ein **Backend-Framework für Agenten**: Ein Arbeitsbereich ist ein Git-Repository, und **kortix.yaml** deklariert Agenten, Skills, Tools und Trigger.",
+      "body1": "Jeder Agent ist ein **eigener pi-Agent**: der **Open-Source-pi-Coding-Agent** plus Prompt, Skills und **pi-Erweiterungen** in der Cloud. Jede Sitzung läuft auf einem eigenen Computer. Trigger laufen **24/7**. Mit **@kortix/sdk** und **@kortix/ui** bauen Sie eigene Oberflächen.",
+      "cellYaml": "Agenten, Zugriffe, Tools und Trigger in einer versionierten Datei.",
+      "cellPi": "Der Open-Source-Harness für jeden Agenten, erweiterbar mit pi-Erweiterungen.",
+      "cellSdk": "Ein typisierter Client für Arbeitsbereiche, Sitzungen und Live-Ereignisse.",
+      "cellUi": "Die React-Komponenten, aus denen der Kortix-Arbeitsbereich besteht."
+    },
+    "useCasesSection": {
+      "eyebrow": "Ergebnisse",
+      "title": "Geben Sie ein Ziel vor. Agenten erledigen es 24/7.",
+      "titleMuted": "Durchgängig für jedes Team.",
+      "teams": {
+        "sales": {
+          "label": "Vertrieb",
+          "headline": "Outbound-Pipeline durchgängig aufgebaut und bearbeitet.",
+          "prompt": "Ziehe die Leads dieser Woche aus Apollo, reichere sie an und erstelle für jeden eine Sequenz.",
+          "result": "Outbound entworfen, Versand wartet auf Freigabe"
+        },
+        "marketing": {
+          "label": "Marketing",
+          "headline": "Ein SEO- und GEO-Programm, das sich selbst betreibt.",
+          "body": "Es verfolgt wichtige Suchanfragen in Suche und KI-Antworten, findet schwächere Seiten und überarbeitet sie wöchentlich anhand der Ergebnisse.",
+          "prompt": "Führe unseren SEO- und GEO-Loop aus: Prüfe Such- und KI-Anfragen und überarbeite abfallende Seiten.",
+          "result": "Durchlauf beendet, nächster Lauf am Montag",
+          "detail": "5 Seiten überarbeitet · 2 jetzt in KI-Antworten zitiert"
+        },
+        "finance": {
+          "label": "Finanzen",
+          "headline": "Bücher abgestimmt, nicht nur zusammengefasst.",
+          "prompt": "Stimme den Juni gegen die Bank ab und fordere fehlende Belege an.",
+          "result": "Monat abgeschlossen, Abweichung erklärt",
+          "detail": "9 Belege angefordert und angehängt · 1 Kostenstelle über Plan"
+        },
+        "engineering": {
+          "label": "Technik",
+          "headline": "Produktionsfehler bis morgens behoben und zur Prüfung bereit.",
+          "prompt": "Prüfe die heutigen Fehler, behebe den schwersten und öffne einen Änderungsantrag.",
+          "result": "Änderungsantrag gegen main geöffnet"
+        },
+        "support": {
+          "label": "Support",
+          "headline": "Jedes Ticket beantwortet, heikle Fälle für Sie zurückgehalten.",
+          "body": "Es sichtet jedes eingehende Ticket, löst Fragen anhand von Doku und Code, eskaliert gezielt und erstellt Hilfeartikel aus wiederkehrenden Fragen.",
+          "prompt": "Sichte die Support-Warteschlange und leite alles weiter, was bald das SLA verletzt.",
+          "result": "Warteschlange gesichtet, Eskalationen zugewiesen",
+          "detail": "38 Threads · 31 gelöst · 3 mit Kontext eskaliert"
+        },
+        "cs": {
+          "label": "Customer Success",
+          "headline": "Abwanderungsrisiko vor dem Verlängerungsgespräch erkannt.",
+          "body": "Es bewertet jedes Konto anhand von Nutzungs-, Support- und Abrechnungssignalen, markiert Risiken mit Begründung und entwirft QBR- und Verlängerungsunterlagen.",
+          "prompt": "Bewerte unsere Konten auf Abwanderungsrisiko und entwirf Ansprachen für die fünf gefährdetsten.",
+          "result": "Risikoliste in #cs gepostet",
+          "detail": "41 Konten bewertet · 5 mit nächstem Schritt markiert"
+        },
+        "people": {
+          "label": "Personal",
+          "headline": "Jede Woche eine geprüfte Kandidaten-Pipeline.",
+          "prompt": "Finde Staff-Infra-Engineers, die unsere Kriterien erfüllen, und entwirf eine Erstnachricht an jeden.",
+          "result": "Shortlist bewertet und angesprochen"
+        },
+        "operations": {
+          "label": "Betrieb",
+          "headline": "Routineaufgaben pünktlich erledigt, ganz ohne Erinnerungen.",
+          "body": "Es arbeitet neue Mitarbeiter und Lieferanten ein, postet das Standup und übernimmt jede Aufgabe aus Slack über alle verbundenen Tools hinweg.",
+          "prompt": "Richte unseren neuen Designer ein: Konten, Gruppen und Checkliste für die erste Woche.",
+          "result": "Konten bereit, warten auf Ihre Freigabe",
+          "detail": "6 Konten · 4 Gruppen · Checkliste abgelegt"
+        },
+        "legal": {
+          "label": "Recht",
+          "headline": "NDAs in Minuten statt Tagen geprüft.",
+          "body": "Es prüft eingehende Verträge anhand Ihres Leitfadens, markiert Abweichungen und verfolgt Fristen. Die Rechtsabteilung unterschreibt.",
+          "prompt": "Prüfe diese Geheimhaltungsvereinbarung gegen unseren Leitfaden und markiere Abweichungen.",
+          "result": "Änderungsmarkierungen für Rechtsabteilung bereit",
+          "detail": "3 Klauseln markiert · Zusammenfassung in #legal gepostet"
+        },
+        "data": {
+          "label": "Daten",
+          "headline": "Montagszahlen schon vor Montag bereit.",
+          "prompt": "Ziehe die Win-Rate von Montag, vergleiche sie mit letzter Woche und poste sie in #revenue.",
+          "result": "Bericht in #revenue gepostet"
+        },
+        "product": {
+          "label": "Produkt",
+          "headline": "Kundenfeedback wird zu ausgelieferten Änderungen.",
+          "prompt": "Gruppiere das Feedback dieser Woche nach Themen und behebe das wichtigste.",
+          "result": "Themen gruppiert, wichtigster Fix in Prüfung"
+        }
+      }
+    },
+    "trust": {
+      "title": "Alles, was Ihre IT für ein Ja braucht.",
+      "titleMuted": "Agenten für das ganze Team, ohne die Kontrolle abzugeben.",
+      "cells": {
+        "accessK": "Zugriffskontrolle",
+        "accessV": "Ressourcenbezogene Rechte für Menschen und Agenten mit Rollen und Gruppen.",
+        "guardrailsK": "Leitplanken",
+        "guardrailsV": "Erlauben, Fragen oder Blockieren pro Tool. Agenten warten dort, wo Sie es festlegen.",
+        "auditK": "Vollständiger Audit-Trail",
+        "auditV": "Jede Aktion von Agenten und Menschen wird protokolliert.",
+        "isolatedK": "Isolierte Maschinen",
+        "isolatedV": "Jede Sitzung auf eigener Maschine. Geheimnisse pro Arbeitsbereich verschlüsselt; Konnektor-Daten bleiben am Server.",
+        "ssoK": "Single Sign-On",
+        "ssoV": "SAML 2.0 Single Sign-On und SCIM 2.0 Verzeichnissynchronisation.",
+        "lockInK": "Kein Lock-in",
+        "lockInV": "Jedes Modell mit eigenen Schlüsseln, in der Kortix Cloud, Ihrer VPC oder On-Prem."
+      },
+      "sealNote": "Verifiziert",
+      "soc2Title": "SOC 2 Type I verifiziert",
+      "soc2Subtitle": "Nach DSGVO betrieben. Open Source, damit Ihr Team jede Zeile prüfen kann.",
+      "cta": "Sicherheit bei Kortix"
+    },
+    "faq": {
+      "title": "Die Fragen, die man stellt.",
+      "titleMuted": "Klar beantwortet.",
+      "anythingElse": "Noch Fragen? <link>Schreiben Sie dem Team</link>."
+    }
   }
 }

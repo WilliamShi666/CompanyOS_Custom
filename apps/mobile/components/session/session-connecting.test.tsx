@@ -9,7 +9,18 @@ const Empty = () => null;
 mock.module('react-native', () => ({ View: Pass, ScrollView: Pass }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+mock.module('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+      const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+      const raw =
+        typeof defOrOpts === 'string'
+          ? defOrOpts
+          : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+      return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+    },
+  }),
+}));
 mock.module('@kortix/sdk/react', () => ({ useNow: () => 0 }));
 mock.module('@/lib/icons', () => ({ ArrowCounterClockwiseIcon: Empty }));
 mock.module('@/components/ui/text', () => ({ Text: Pass }));

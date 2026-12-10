@@ -15,6 +15,27 @@ const path = require('node:path');
 const { checkInstanceChoice, describeDefaultInstance, hostOf } = require('./instance-rules');
 const { frontendMenuLabel } = require('./frontend-menu');
 const { resolveChannel } = require('./update-channel');
+const { getLocale, pickMessages, t } = require('./i18n');
+
+const INSTANCE_HTML_KEYS = [
+  'instance.legend',
+  'instance.selfHostedTitle',
+  'instance.selfHostedDetail',
+  'instance.selfHostedAria',
+  'instance.setupTitle',
+  'instance.setupSubtitle',
+  'instance.setupHint',
+  'instance.changeTitle',
+  'instance.changeSubtitle',
+  'instance.unreachableTitle',
+  'instance.unreachableSubtitle',
+  'instance.checking',
+  'instance.continueAnyway',
+  'instance.tryAgain',
+  'instance.continue',
+  'instance.quit',
+  'instance.cancel',
+];
 
 const WIDTH = 460;
 const CHANNEL = {
@@ -99,13 +120,15 @@ function openInstanceChooser({ mode, error = null, parent, store }) {
 
     ipcMain.handle(CHANNEL.submit, async (event, submission) => {
       if (!fromThisWindow(event)) throw new Error('Unauthorized IPC sender');
+      const locale = getLocale();
       const checked = await checkInstanceChoice(submission, {
         fetch: (url, init) => net.fetch(url, init),
+        locale,
       });
       // Closed during the reachability check: save nothing.
       if (settled || !checked.ok) return checked;
       const saveError = store.save(checked.choice);
-      if (saveError) return { ok: false, error: `Kortix could not save the URL: ${saveError}` };
+      if (saveError) return { ok: false, error: t('instance.saveError', { error: saveError }, locale) };
       finish(true);
       return { ok: true };
     });
@@ -141,14 +164,19 @@ function openInstanceChooser({ mode, error = null, parent, store }) {
 
     win.webContents.once('did-finish-load', () => {
       const override = store.override();
+      const locale = getLocale();
+      const viewMenuLabel = t('menu.view', undefined, locale);
       win.webContents.send(CHANNEL.init, {
         mode,
         error,
+        locale,
+        strings: pickMessages(locale, INSTANCE_HTML_KEYS),
         host: hostOf(store.appUrl()),
-        defaultInstance: describeDefaultInstance(store.baseUrl()),
+        defaultInstance: describeDefaultInstance(store.baseUrl(), locale),
         current: override ? { kind: 'custom', url: override } : { kind: 'default', url: '' },
-        menuPath: `${process.platform === 'darwin' ? app.name : 'View'} → ${frontendMenuLabel(
+        menuPath: `${process.platform === 'darwin' ? app.name : viewMenuLabel} → ${frontendMenuLabel(
           resolveChannel(require('../package.json')),
+          locale,
         )}`,
       });
       setTimeout(reveal, 1_500); // never stay hidden if the page reports nothing

@@ -4,6 +4,7 @@ import { useRequestDemo } from '@/features/contact/request-demo-provider';
 import { AgentSetupCta } from '@/features/marketing/agent-setup/agent-setup-cta';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { DitherField } from '@/features/marketing/kit/dither-field';
+import { useTranslations } from '@/i18n/use-translations';
 import Link from 'next/link';
 
 import { WorkspaceFramework } from './workspace-framework';
@@ -18,6 +19,7 @@ import { WorkspaceFramework } from './workspace-framework';
  */
 export function SandBandHero() {
   const openDemo = useRequestDemo();
+  const t = useTranslations('homeLanding.hero');
 
   return (
     <section id="hero" className="relative">
@@ -25,12 +27,10 @@ export function SandBandHero() {
         {/* The title and one sentence on what it is. */}
         <div className="flex flex-col gap-4 lg:gap-5">
           <h1 className="text-foreground text-3xl font-medium tracking-tight sm:text-4xl lg:text-[44px] lg:leading-13">
-            The CompanyOS
+            {t('title')}
           </h1>
           <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
-            The operating system for the AI-native company. Connect every data source, orchestrate
-            agents, and keep their skills, memory and connectors in one git repo you own. Open
-            source, any model, in our cloud or yours.
+            {t('subtitle')}
           </p>
         </div>
 
@@ -41,10 +41,10 @@ export function SandBandHero() {
             className="hit-area-y-1"
             onClick={() => openDemo({ source: 'landing-hero' })}
           >
-            Talk to sales
+            {t('talkToSales')}
           </MarketingButton>
           <MarketingButton variant="primary" size="md" className="hit-area-y-1" asChild>
-            <Link href="/auth">Start for free</Link>
+            <Link href="/auth">{t('startForFree')}</Link>
           </MarketingButton>
           {/* The second way in (KRTX-5433): a prompt for the coding agent the visitor already uses. */}
           <span className="basis-full sm:basis-auto sm:pl-2.5">
@@ -68,9 +68,9 @@ export function SandBandHero() {
           </div>
           {/* What the two views show, in one line. */}
           <p className="text-foreground px-4 text-center text-base font-medium text-balance">
-            A workspace and command center for people. A backend framework for agents underneath.{' '}
+            {t('bandCaption')}{' '}
             <span className="text-muted-foreground">
-              The same project, as files in a git repo you own.
+              {t('bandCaptionMuted')}
             </span>
           </p>
         </div>

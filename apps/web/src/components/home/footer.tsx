@@ -1,9 +1,9 @@
 'use client';
 
+import { LanguageSwitcher } from '@/components/language-switcher';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
 import { CtaSection, type CtaContent } from '@/features/marketing/landing/cta-section';
-import { FOOTER_TRANSLATION_KEYS } from '@/i18n/footer-translation-keys.generated';
 import { useTranslations } from '@/i18n/use-translations';
 import { showsMarketingLink } from '@/lib/config';
 import { cn } from '@kortix/ui';
@@ -70,6 +70,36 @@ const FOOTER_SECTIONS: FooterSection[] = [
   },
 ];
 
+const FOOTER_NAV_KEYS: Readonly<Record<string, string>> = {
+  Product: 'menu.product',
+  Security: 'menu.security',
+  'Self-hosted': 'menu.selfHosted',
+  Enterprise: 'menu.enterprise',
+  Compliance: 'menu.compliance',
+  Pricing: 'footer.pricing',
+  Download: 'menu.download',
+  Mobile: 'menu.mobile',
+  Developers: 'footer.developers',
+  Guide: 'menu.guide',
+  CLI: 'footer.cli',
+  Company: 'menu.company',
+  Services: 'footer.services',
+  About: 'menu.about',
+  Careers: 'menu.careers',
+  Blog: 'menu.blog',
+  Changelog: 'menu.changelog',
+  'Use Cases': 'footer.useCasesTitle',
+  Brand: 'footer.brand',
+  Connect: 'footer.connect',
+  X: 'footer.x',
+  LinkedIn: 'footer.linkedIn',
+  Discord: 'footer.discord',
+  Status: 'footer.status',
+  Contact: 'menu.contact',
+  Terms: 'footer.terms',
+  Privacy: 'footer.privacy',
+};
+
 function FooterLink({ label, href, external }: FooterLinkItem) {
   const className = cn(
     'text-foreground hover:text-muted-foreground flex w-full min-w-0 items-baseline py-1 text-sm whitespace-nowrap transition-colors duration-normal ease-out',
@@ -99,8 +129,8 @@ function FooterLink({ label, href, external }: FooterLinkItem) {
  */
 const Footer = ({ cta, linkOrigin = '', themeToggle = true, footerContent }: { cta?: CtaContent; linkOrigin?: string; themeToggle?: boolean; footerContent?: ReactNode } = {}) => {
   const tI18nHardcoded = useTranslations('hardcodedUi');
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const footerSections = localizeUiCatalog(FOOTER_SECTIONS, tI18nComplete, FOOTER_TRANSLATION_KEYS);
+  const tPublicNav = useTranslations('publicNav');
+  const footerSections = localizeUiCatalog(FOOTER_SECTIONS, tPublicNav, FOOTER_NAV_KEYS);
   const currentYear = new Date().getFullYear();
 
   return (
@@ -115,22 +145,23 @@ const Footer = ({ cta, linkOrigin = '', themeToggle = true, footerContent }: { c
           <div className="flex flex-col justify-between gap-12 lg:col-span-5">
             <Link
               href={linkOrigin || '/'}
-              aria-label="Kortix home"
+              aria-label={tPublicNav('aria.home')}
               className="text-foreground outline-ring w-fit rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               <KortixLogo size={22} variant="logomark" />
             </Link>
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <small className="text-muted-foreground text-sm">
                 {tI18nHardcoded.raw('autoComponentsHomeFooterJsxTextCopye99743e8')}
                 {currentYear} {tI18nHardcoded.raw('i18nComplete.textab54cf5e1d9d')}
               </small>
               {themeToggle ? <ThemeToggle variant="compact" systemTheme={false} /> : null}
+              <LanguageSwitcher align="start" />
             </div>
           </div>
 
-          <nav aria-label="Footer" className="lg:col-span-7">
+          <nav aria-label={tPublicNav('aria.footer')} className="lg:col-span-7">
             <div className="grid grid-cols-2 gap-x-6 gap-y-12 md:grid-cols-4">
               {footerSections.map((section) => (
                 <div key={section.title} className="min-w-0">
@@ -140,7 +171,7 @@ const Footer = ({ cta, linkOrigin = '', themeToggle = true, footerContent }: { c
                       (process.env.NEXT_PUBLIC_USE_CASES_ENABLED === 'false' &&
                         link.href === '/use-cases') ||
                       !showsMarketingLink(link.href) ? null : (
-                        <li key={link.label}>
+                        <li key={link.href}>
                           <FooterLink {...link} href={link.external ? link.href : `${linkOrigin}${link.href}`} />
                         </li>
                       ),

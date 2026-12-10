@@ -1,6 +1,6 @@
 'use client';
 
-import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
+import { useTranslations } from '@/i18n/use-translations';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
 import { BookOpenIcon, CpuIcon, LightningIcon, PlugIcon, ShieldIcon, SparkleIcon } from '@phosphor-icons/react';
 import { AnimatePresence, m, useInView, useReducedMotion, type Transition } from 'motion/react';
@@ -37,22 +37,21 @@ const ICONS: Record<Exclude<Kind, 'agents'>, ComponentType<{ className?: string 
   machine: CpuIcon,
 };
 
-/** The feed, newest first. Rows past the fourth arrive one by one. */
-const CHANGES: { id: string; kind: Kind; title: string; label: string }[] = [
-  { id: 'skill', kind: 'skills', title: 'New skill: weekly report', label: 'Skills' },
-  { id: 'rule', kind: 'rules', title: 'Finance can read billing', label: 'Rules' },
-  { id: 'trigger', kind: 'triggers', title: 'Runs every Monday at 9:00', label: 'Triggers' },
-  { id: 'agent', kind: 'agents', title: 'Support agent added', label: 'Agents' },
-  { id: 'memory', kind: 'memory', title: 'Three notes from a refund thread', label: 'Memory' },
-  { id: 'connector', kind: 'connectors', title: 'Linear connected', label: 'Connectors' },
-  { id: 'machine', kind: 'machine', title: 'Machine image updated', label: 'Machine' },
+const CHANGE_DEFS: { id: string; kind: Kind; titleKey: string; labelKey: string }[] = [
+  { id: 'skill', kind: 'skills', titleKey: 'changes.skillTitle', labelKey: 'changes.skillLabel' },
+  { id: 'rule', kind: 'rules', titleKey: 'changes.ruleTitle', labelKey: 'changes.ruleLabel' },
+  { id: 'trigger', kind: 'triggers', titleKey: 'changes.triggerTitle', labelKey: 'changes.triggerLabel' },
+  { id: 'agent', kind: 'agents', titleKey: 'changes.agentTitle', labelKey: 'changes.agentLabel' },
+  { id: 'memory', kind: 'memory', titleKey: 'changes.memoryTitle', labelKey: 'changes.memoryLabel' },
+  { id: 'connector', kind: 'connectors', titleKey: 'changes.connectorTitle', labelKey: 'changes.connectorLabel' },
+  { id: 'machine', kind: 'machine', titleKey: 'changes.machineTitle', labelKey: 'changes.machineLabel' },
 ];
 
-const COPY = { caption: 'Every change lands in', repo: 'acme-co' };
+const REPO_NAME = 'acme-co';
 
 const VISIBLE = 4;
 /** Relative time per slot, newest first. */
-const AGES = ['now', '2m', '1h', '3h'];
+const AGE_KEYS = ['ages.now', 'ages.m2', 'ages.h1', 'ages.h3'] as const;
 /** Each slot down the stack: fainter, and a little narrower. */
 const OPACITY = [1, 0.8, 0.6, 0.4];
 const WIDTH = ['max-w-98', 'max-w-92', 'max-w-87', 'max-w-81'];
@@ -63,8 +62,12 @@ const EASE_OUT: Transition['ease'] = [0.22, 1, 0.36, 1];
 const MOVE: Transition = { duration: 0.4, ease: EASE_OUT };
 
 export function StepSourceOfTruth(): ReactNode {
-  const changes = useLocalizedUiCatalog(CHANGES);
-  const copy = useLocalizedUiCatalog(COPY);
+  const t = useTranslations('homeLanding.stepSourceOfTruth');
+  const changes = CHANGE_DEFS.map((item) => ({
+    ...item,
+    title: t(item.titleKey),
+    label: t(item.labelKey),
+  }));
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
   const entered = useInView(rootRef, { once: true, amount: 0.35 });
@@ -80,7 +83,7 @@ export function StepSourceOfTruth(): ReactNode {
     const id = window.setInterval(
       () => {
         setTicked(true);
-        setHead((h) => (h - 1 + CHANGES.length) % CHANGES.length);
+        setHead((h) => (h - 1 + CHANGE_DEFS.length) % CHANGE_DEFS.length);
       },
       TICK_MS,
     );
@@ -117,7 +120,7 @@ export function StepSourceOfTruth(): ReactNode {
                   <span className="text-foreground truncate text-sm font-medium">{change.title}</span>
                   <span className="text-muted-foreground text-xs">{change.label}</span>
                 </span>
-                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{AGES[slot]}</span>
+                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{t(AGE_KEYS[slot])}</span>
               </m.li>
             );
           })}
@@ -130,7 +133,7 @@ export function StepSourceOfTruth(): ReactNode {
         transition={{ ...MOVE, delay: reduced ? 0 : 0.3 }}
         className="text-muted-foreground pt-3 text-sm"
       >
-        {copy.caption} <span className="text-foreground font-mono">{copy.repo}</span>
+        {t('caption')} <span className="text-foreground font-mono">{REPO_NAME}</span>
       </m.p>
     </div>
   );

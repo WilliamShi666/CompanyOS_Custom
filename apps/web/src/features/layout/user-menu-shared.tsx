@@ -35,11 +35,16 @@ import {
 } from '@kortix/ui/dropdown-menu';
 
 import Loading from '@kortix/ui/loading';
+import { ORDERED_LOCALES } from '@/components/language-switcher';
+import { useLanguage } from '@/hooks/use-language';
+import { localeNames, type Locale } from '@/i18n/config';
+import { normalizeLocale } from '@/i18n/locale';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isInterfaceThemeId } from '@/lib/interface-themes';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 import {
   BookOpenIcon,
+  GlobeIcon,
   LifebuoyIcon,
   Moon,
   PaintBrushIcon,
@@ -144,6 +149,42 @@ export function ThemeSubmenu() {
             <PaintBrushIcon />
             {t('moreThemes')}
           </DropdownMenuItem>
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * Language as a submenu, mirroring `ThemeSubmenu` so signed-in menus offer
+ * quick switching across `中文`, `English`, and all supported locales.
+ */
+export function LanguageSubmenu() {
+  const tPrefs = useTranslations('settings.preferences');
+  const { locale, setLanguage } = useLanguage();
+
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <GlobeIcon />
+        <span className="min-w-0 flex-1 truncate">{tPrefs('languageTitle')}</span>
+        <span className="text-muted-foreground text-xs">{localeNames[locale] ?? locale}</span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent className="space-y-0.5" sideOffset={6}>
+          <DropdownMenuRadioGroup
+            value={locale}
+            onValueChange={(value) => {
+              const next = normalizeLocale(value);
+              if (next) void setLanguage(next);
+            }}
+          >
+            {ORDERED_LOCALES.map((itemLocale: Locale) => (
+              <DropdownMenuRadioItem key={itemLocale} value={itemLocale}>
+                {localeNames[itemLocale] ?? itemLocale}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>

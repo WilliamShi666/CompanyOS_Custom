@@ -20,6 +20,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 
 import { Button } from '@/components/ui/button';
@@ -91,6 +92,7 @@ interface ConnectorConnectRowProps {
 }
 
 export function ConnectorConnectRow({ slug, label, fallbackConnectUrl }: ConnectorConnectRowProps) {
+  const { t } = useTranslation();
   const handoff = React.useContext(ConnectorHandoffContext);
   const { data: connectors, isLoading } = useConnectors(handoff?.projectId ?? null);
 
@@ -125,12 +127,16 @@ export function ConnectorConnectRow({ slug, label, fallbackConnectUrl }: Connect
         />
       }
       title={label}
-      status={connected ? 'Connected' : 'Needs connecting'}
+      status={
+        connected
+          ? t('session.turn.connected', 'Connected')
+          : t('session.tool.needsConnecting', 'Needs connecting')
+      }
       statusTone={connected ? 'success' : 'muted'}
       action={
         connected ? null : (
           <Button size="sm" onPress={connect}>
-            <Text>Connect</Text>
+            <Text>{t('session.turn.connect', 'Connect')}</Text>
           </Button>
         )
       }

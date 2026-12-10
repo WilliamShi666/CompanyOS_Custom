@@ -34,20 +34,141 @@ export interface UiI18nHost {
 /**
  * Every string @kortix/ui renders by itself. Components that render copy
  * without a caller-supplied label read it from here, so a host translates
- * them once through `<UiProvider strings>`. Copy not listed here is English
- * only (MermaidRenderer's controls).
+ * them once through `<UiProvider strings>`.
  */
 export interface UiStrings {
   /** ConfirmDialog confirm button. */
   confirm: string;
   /** ConfirmDialog and TypeToConfirmDialog cancel button. */
   cancel: string;
-  /** Screen-reader label of the Dialog and Sheet close button. */
+  /** Screen-reader label of the Dialog, Sheet, and Mermaid fullscreen close button. */
   close: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
   commandPaletteDescription: string;
+  /** Generic clear button aria-label (InputGroupSearchClear). */
+  clear: string;
+  /** Affirmative boolean display value (DataGrid). */
+  yes: string;
+  /** Negative boolean display value (DataGrid). */
+  no: string;
+  /** Copied confirmation tooltip (MermaidRenderer). */
+  copied: string;
+  /** Dismiss button aria-label (Card). */
+  dismiss: string;
+  /** Default placeholder for PageSearchBar. */
+  searchPlaceholder: string;
+  /** Clear search button aria-label (PageSearchBar). */
+  clearSearch: string;
+  /** Default heading above consequences in TypeToConfirmDialog. */
+  typeToConfirmConsequencesTitle: string;
+  /** Prompt template in TypeToConfirmDialog; `{phrase}` marks the confirmation phrase span. */
+  typeToConfirmPrompt: string;
+  /** Live-region announcement once typed phrase matches; `{label}` is confirmLabel. */
+  typeToConfirmArmed: string;
+  /** Live-region hint before typed phrase matches; `{label}` is confirmLabel. */
+  typeToConfirmHint: string;
+  /** Screen-reader title of the mobile Sidebar sheet. */
+  sidebarTitle: string;
+  /** Screen-reader description of the mobile Sidebar sheet. */
+  sidebarDescription: string;
+  /** Screen-reader label of SidebarTrigger. */
+  sidebarToggle: string;
+  /** Aria-label of SidebarRail resize handle. */
+  sidebarResize: string;
+  /** Title tooltip of SidebarRail resize handle. */
+  sidebarResizeHint: string;
+  /** Aria-label of EmojiPicker search input. */
+  emojiSearchLabel: string;
+  /** Placeholder of EmojiPicker search input. */
+  emojiSearchPlaceholder: string;
+  /** Empty-state template in EmojiPicker; `{query}` is the search query. */
+  emojiEmpty: string;
+  /** Aria-label of EmojiPicker emoji list. */
+  emojiListLabel: string;
+  /** Prompt in EmojiPicker footer when no emoji is hovered/focused. */
+  emojiPickPrompt: string;
+  /** Tooltip of EmojiPicker skin-tone selector. */
+  emojiSkinTone: string;
+  /** Fallback group label in GlyphPicker when brand has no custom app_name. */
+  glyphYourBrand: string;
+  /** Aria-label template for preset color swatches in GlyphPicker; `{color}` is the preset name. */
+  glyphColorLabel: string;
+  /** Aria-label of custom color button in GlyphPicker. */
+  glyphCustomColor: string;
+  /** Aria-label of GlyphPicker search input. */
+  glyphSearchLabel: string;
+  /** Placeholder of GlyphPicker search input. */
+  glyphSearchPlaceholder: string;
+  /** Empty-state template in GlyphPicker; `{query}` is the search query. */
+  glyphEmpty: string;
+  /** Aria-label of hex color input in GlyphPicker. */
+  glyphHexColor: string;
+  /** Aria-label of back-to-presets button in GlyphPicker custom color editor. */
+  glyphBackToPresets: string;
+  /** Aria-label of saturation/brightness slider in GlyphPicker. */
+  glyphSaturationBrightness: string;
+  /** Aria-label of hue slider in GlyphPicker. */
+  glyphHue: string;
+  /** Fallback error message when Mermaid rendering throws a non-Error value. */
+  mermaidRenderErrorFallback: string;
+  /** Loading label while Mermaid diagram renders. */
+  mermaidRendering: string;
+  /** Error message for unsupported Mermaid diagram types. */
+  mermaidUnsupported: string;
+  /** Error heading when Mermaid diagram fails to render. */
+  mermaidRenderFailed: string;
+  /** Summary label to reveal raw Mermaid source on error. */
+  mermaidShowSource: string;
+  /** Tooltip for copying Mermaid diagram source. */
+  mermaidCopySource: string;
+  /** Aria-label for copying Mermaid diagram source. */
+  mermaidCopySourceLabel: string;
+  /** Tooltip for opening Mermaid diagram fullscreen. */
+  mermaidFullscreen: string;
+  /** Aria-label for opening Mermaid diagram fullscreen. */
+  mermaidFullscreenLabel: string;
+  /** Tooltip and aria-label for zooming into Mermaid diagram. */
+  mermaidZoomIn: string;
+  /** Tooltip and aria-label for zooming out of Mermaid diagram. */
+  mermaidZoomOut: string;
+  /** Tooltip for rotating Mermaid diagram. */
+  mermaidRotate: string;
+  /** Aria-label for rotating Mermaid diagram. */
+  mermaidRotateLabel: string;
+  /** Screen-reader title of Mermaid fullscreen modal. */
+  mermaidDiagramTitle: string;
+  /** Placeholder of PhoneInput country search input. */
+  phoneSearchCountry: string;
+  /** Empty state of PhoneInput country search list. */
+  phoneNoCountry: string;
+  /** Screen-reader title and fallback alt text of PreviewImage. */
+  imagePreviewTitle: string;
+  /** Aria-label of PreviewImage close button. */
+  imagePreviewClose: string;
+  /** Default aria-label and title for remove button in ProjectIconPicker. */
+  iconPickerRemove: string;
+  /** Tab label for Icons in ProjectIconPicker. */
+  iconPickerIconsTab: string;
+  /** Tab label for Emojis in ProjectIconPicker. */
+  iconPickerEmojisTab: string;
+  /** Aria-label of Breadcrumb nav. */
+  breadcrumbLabel: string;
+  /** Screen-reader label of BreadcrumbEllipsis. */
+  breadcrumbMore: string;
+  /** Aria-label of CommandListCore listbox. */
+  commandSuggestions: string;
+  /** Empty state text of DataGrid when rowData is empty. */
+  dataGridNoData: string;
+  /** Empty overlay text of DataGrid when filter matches zero rows. */
+  dataGridNoMatchingRows: string;
+  /** Aria-label of ToastClose button. */
+  toastClose: string;
+  /** Default success message of loadingToast when options.success is omitted. */
+  toastCompleted: string;
+  /** Fallback error message of loadingToast when error is not an Error/string. */
+  toastErrorFallback: string;
 }
 
 export const defaultUiStrings: UiStrings = {
@@ -56,7 +177,75 @@ export const defaultUiStrings: UiStrings = {
   close: 'Close',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
+  clear: 'Clear',
+  yes: 'Yes',
+  no: 'No',
+  copied: 'Copied',
+  dismiss: 'Dismiss',
+  searchPlaceholder: 'Search...',
+  clearSearch: 'Clear search',
+  typeToConfirmConsequencesTitle: 'This removes:',
+  typeToConfirmPrompt: 'Type {phrase} to confirm',
+  typeToConfirmArmed: 'Confirmed. {label} is now enabled.',
+  typeToConfirmHint: 'Type the exact name to enable {label}.',
+  sidebarTitle: 'Sidebar',
+  sidebarDescription: 'Displays the mobile sidebar.',
+  sidebarToggle: 'Toggle Sidebar',
+  sidebarResize: 'Resize sidebar',
+  sidebarResizeHint: 'Drag to resize — double-click to reset',
+  emojiSearchLabel: 'Search emoji',
+  emojiSearchPlaceholder: 'Search emoji…',
+  emojiEmpty: 'No emoji for “{query}”',
+  emojiListLabel: 'Emoji',
+  emojiPickPrompt: 'Pick an emoji',
+  emojiSkinTone: 'Change skin tone',
+  glyphYourBrand: 'Your brand',
+  glyphColorLabel: 'Colour: {color}',
+  glyphCustomColor: 'Custom colour',
+  glyphSearchLabel: 'Search icons',
+  glyphSearchPlaceholder: 'Search icons…',
+  glyphEmpty: 'No icons for “{query}”',
+  glyphHexColor: 'Hex colour',
+  glyphBackToPresets: 'Back to preset colours',
+  glyphSaturationBrightness: 'Saturation and brightness',
+  glyphHue: 'Hue',
+  mermaidRenderErrorFallback: 'Failed to render diagram',
+  mermaidRendering: 'Rendering Mermaid diagram...',
+  mermaidUnsupported: 'Unsupported diagram type (not available in Mermaid 11.x)',
+  mermaidRenderFailed: 'Failed to render Mermaid diagram',
+  mermaidShowSource: 'Show diagram source',
+  mermaidCopySource: 'Copy source',
+  mermaidCopySourceLabel: 'Copy diagram source',
+  mermaidFullscreen: 'Fullscreen',
+  mermaidFullscreenLabel: 'Open diagram fullscreen',
+  mermaidZoomIn: 'Zoom in',
+  mermaidZoomOut: 'Zoom out',
+  mermaidRotate: 'Rotate',
+  mermaidRotateLabel: 'Rotate diagram',
+  mermaidDiagramTitle: 'Diagram',
+  phoneSearchCountry: 'Search country...',
+  phoneNoCountry: 'No country found.',
+  imagePreviewTitle: 'Image preview',
+  imagePreviewClose: 'Close image preview',
+  iconPickerRemove: 'Remove icon',
+  iconPickerIconsTab: 'Icons',
+  iconPickerEmojisTab: 'Emojis',
+  breadcrumbLabel: 'breadcrumb',
+  breadcrumbMore: 'More',
+  commandSuggestions: 'Suggestions',
+  dataGridNoData: 'No data',
+  dataGridNoMatchingRows: 'No matching rows',
+  toastClose: 'Close notification',
+  toastCompleted: 'Completed',
+  toastErrorFallback: 'An error occurred',
 };
+
+let activeUiStrings: UiStrings = defaultUiStrings;
+
+/** Latest client-mounted UiStrings snapshot, for imperative helpers like loadingToast. */
+export function getUiStrings(): UiStrings {
+  return activeUiStrings;
+}
 
 /** What a host passes as `strings`: any subset. */
 export type UiStringsInput = Partial<UiStrings>;
@@ -534,9 +723,19 @@ export function UiProvider({
   resolvePreviewUrl?: UiPreviewUrlResolver;
   children: React.ReactNode;
 }) {
+  const mergedStrings = React.useMemo<UiStrings>(
+    () => ({ ...defaultUiStrings, ...strings }),
+    [strings],
+  );
+  React.useEffect(() => {
+    activeUiStrings = mergedStrings;
+    return () => {
+      activeUiStrings = defaultUiStrings;
+    };
+  }, [mergedStrings]);
   const value = React.useMemo<UiContextValue>(
     () => ({
-      strings: { ...defaultUiStrings, ...strings },
+      strings: mergedStrings,
       link: link ?? DefaultLink,
       image: image ?? DefaultImage,
       useBrand: useBrand ?? useNoBrand,
@@ -550,7 +749,7 @@ export function UiProvider({
       resolvePreviewUrl,
     }),
     [
-      strings,
+      mergedStrings,
       link,
       image,
       useBrand,

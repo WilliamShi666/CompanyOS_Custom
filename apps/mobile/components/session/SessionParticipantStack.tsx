@@ -11,11 +11,12 @@
  * its label.
  */
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { SessionParticipants } from '@kortix/sdk';
 
 import { ParticipantAvatar, PARTICIPANT_AVATAR_SIZE } from '@/components/session/ParticipantAvatar';
 import { Text } from '@/components/ui/text';
-import { participantStack } from '@/lib/session/participants';
+import { participantName, participantStack } from '@/lib/session/participants';
 import { webSpace } from '@/lib/session/user-message';
 
 /** Faces shown before the rest collapse into a count. */
@@ -36,8 +37,21 @@ interface SessionParticipantStackProps {
 }
 
 export function SessionParticipantStack({ participants, onPress }: SessionParticipantStackProps) {
+  const { t } = useTranslation();
   const stack = participantStack(participants, STACK_LIMIT);
   if (!stack) return null;
+  const names = stack.shown.map(participantName).filter(Boolean).join(', ');
+  const accessibilityLabel =
+    stack.more > 0
+      ? t('session.participants.stackLabelMore', {
+          defaultValue: 'People in this session: {{names}} and {{more}} more',
+          names,
+          more: stack.more,
+        })
+      : t('session.participants.stackLabel', {
+          defaultValue: 'People in this session: {{names}}',
+          names,
+        });
 
   const faces = [
     ...stack.shown.map((person) => (
@@ -67,8 +81,8 @@ export function SessionParticipantStack({ participants, onPress }: SessionPartic
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole="button"
-      accessibilityLabel={stack.label}
-      accessibilityHint="Shows who can open this session"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={t('session.participants.hint', 'Shows who can open this session')}
       // 32pt pill + 6pt slop each side = a 44pt target, as `ProjectHeaderActions`.
       hitSlop={6}
       className="flex-row items-center rounded-full bg-background active:opacity-70"

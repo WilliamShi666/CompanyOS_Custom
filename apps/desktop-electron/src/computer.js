@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createTranslator } = require('./i18n');
 
 const REPO_AGENT_DIR = path.join(__dirname, '..', '..', '..', 'packages', 'agent-tunnel');
 
@@ -123,7 +124,8 @@ function isLoopbackHost(host) {
  * X6: the backend URL from the instance's own `/api/runtime-config` script,
  * fetched by the main process. The page never chooses the relay.
  */
-function backendFromRuntimeConfig(script, appOrigin) {
+function backendFromRuntimeConfig(script, appOrigin, locale = 'en') {
+  const t = createTranslator(locale);
   const match = /__KORTIX_RUNTIME_CONFIG=(\{.*?\});/s.exec(String(script || ''));
   let raw;
   try {
@@ -131,24 +133,25 @@ function backendFromRuntimeConfig(script, appOrigin) {
   } catch {
     raw = null;
   }
-  if (typeof raw !== 'string' || !raw) return { ok: false, error: 'The Kortix instance does not publish its backend URL.' };
+  if (typeof raw !== 'string' || !raw) return { ok: false, error: t('computer.backend.missing') };
   let api;
   try {
     api = new URL(raw, appOrigin);
   } catch {
-    return { ok: false, error: 'The Kortix instance publishes an invalid backend URL.' };
+    return { ok: false, error: t('computer.backend.invalid') };
   }
   if (api.username || api.password || api.search || api.hash) {
-    return { ok: false, error: 'The backend URL must not carry credentials, a query, or a fragment.' };
+    return { ok: false, error: t('computer.backend.credentials') };
   }
   if (api.protocol !== 'https:' && !(api.protocol === 'http:' && isLoopbackHost(api.hostname))) {
-    return { ok: false, error: 'The backend URL must use https (http only on localhost).' };
+    return { ok: false, error: t('computer.backend.https') };
   }
   return { ok: true, url: `${api.origin}${api.pathname.replace(/\/+$/, '')}` };
 }
 
 /** A page may still pass `apiUrl` (older web builds): it must name exactly the derived backend. */
-function checkPageApiUrl(given, backendUrl) {
+function checkPageApiUrl(given, backendUrl, locale = 'en') {
+  const t = createTranslator(locale);
   if (given === undefined || given === null || given === '') return null;
   try {
     const page = new URL(String(given));
@@ -157,7 +160,7 @@ function checkPageApiUrl(given, backendUrl) {
   } catch {
     /* fall through */
   }
-  return `apiUrl is not the backend of this Kortix instance (${backendUrl})`;
+  return t('computer.backend.mismatch', { backendUrl });
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -225,7 +228,11 @@ function requestToPrompt(access) {
   return access.mode === 'ask' && !access.grantedUntil && !access.deniedUntil ? request : null;
 }
 
-const CAPABILITY_WORDS = { filesystem: 'files', shell: 'the shell', desktop: 'the screen and keyboard' };
+const CAPABILITY_KEYS = {
+  filesystem: 'computer.capability.files',
+  shell: 'computer.capability.shell',
+  desktop: 'computer.capability.desktop',
+};
 
 /**
  * A4: the native prompt. Button index 0 = 24 h, 1 = 1 h (default), 2 = deny.
@@ -233,35 +240,44 @@ const CAPABILITY_WORDS = { filesystem: 'files', shell: 'the shell', desktop: 'th
  * that can reach it, so the prompt says so, and the shorter grant is the
  * default. ponytail: per-capability grants replace this if owners need them.
  */
-function accessPrompt(request, machineName) {
-  const title = `Allow Kortix to use ${machineName}?`;
+function accessPrompt(request, machineName, locale = 'en') {
+  const t = createTranslator(locale);
+  const title = t('computer.accessPrompt.title', { machineName });
+  const capability = t(CAPABILITY_KEYS[request.capability] || 'computer.capability.default');
   return {
     type: 'question',
     title,
     message: title,
-    detail:
-      `An agent wants to use ${CAPABILITY_WORDS[request.capability] || 'this computer'}. ` +
-      'Allowing lets any Kortix agent that can reach this computer use its files, the shell, and the screen and keyboard until the time runs out. ' +
-      'You can revoke access at any time from the menu bar.',
-    buttons: ['Allow for 24 hours', 'Allow for 1 hour', 'Deny'],
+    detail: t('computer.accessPrompt.detail', { capability }),
+    buttons: [
+      t('computer.accessPrompt.allow24h'),
+      t('computer.accessPrompt.allow1h'),
+      t('computer.accessPrompt.deny'),
+    ],
     defaultId: 1,
     cancelId: 2,
   };
 }
 
 /** The owner's confirmation of a wider access asked for through Kortix (a relayed change). */
-function widenPrompt(change, machineName) {
+function widenPrompt(change, machineName, locale = 'en') {
+  const t = createTranslator(locale);
   const minutes = change.grantMinutes;
   const what =
     change.mode === 'always'
-      ? 'every agent call without asking you first'
-      : `every agent call for the next ${minutes >= 60 ? `${Math.round(minutes / 60)} hour${minutes >= 120 ? 's' : ''}` : `${minutes} minutes`} without asking you first`;
+      ? t('computer.widenPrompt.always')
+      : minutes >= 60
+        ? t(Math.round(minutes / 60) === 1 ? 'computer.widenPrompt.forHours' : 'computer.widenPrompt.forHoursPlural', {
+            count: Math.round(minutes / 60),
+          })
+        : t('computer.widenPrompt.forMinutes', { count: minutes });
+  const title = t('computer.accessPrompt.title', { machineName });
   return {
     type: 'warning',
-    title: `Allow Kortix to use ${machineName}?`,
-    message: `Allow Kortix to use ${machineName}?`,
-    detail: `Someone signed in to Kortix as you asked to allow ${what}: files, the shell, and the screen and keyboard. Allow it only if that was you. You can revoke access at any time from the menu bar.`,
-    buttons: ['Allow', 'Cancel'],
+    title,
+    message: title,
+    detail: t('computer.widenPrompt.detail', { what }),
+    buttons: [t('computer.widenPrompt.allow'), t('computer.widenPrompt.cancel')],
     defaultId: 1,
     cancelId: 1,
   };
@@ -404,66 +420,72 @@ function connectComputer({ cli, home, apiUrl, projectId, reauth, onChallenge, on
 }
 
 /** Tray status line. */
-function statusLabel(status) {
-  if (!status?.paired) return 'Computer not connected';
-  if (status.paused) return 'Computer access paused';
-  if (status.state === 'online') return 'Computer connected';
-  if (!status.serviceActive) return 'Computer service stopped';
-  if (status.state === 'connecting') return 'Computer connecting…';
-  if (status.state === 'rejected') return 'Computer needs to reconnect';
-  if (status.state === 'standby') return 'Computer in use by another Kortix app or terminal';
-  return 'Computer offline';
+function statusLabel(status, locale = 'en') {
+  const t = createTranslator(locale);
+  if (!status?.paired) return t('computer.status.notConnected');
+  if (status.paused) return t('computer.status.paused');
+  if (status.state === 'online') return t('computer.status.connected');
+  if (!status.serviceActive) return t('computer.status.serviceStopped');
+  if (status.state === 'connecting') return t('computer.status.connecting');
+  if (status.state === 'rejected') return t('computer.status.rejected');
+  if (status.state === 'standby') return t('computer.status.standby');
+  return t('computer.status.offline');
 }
 
-function clock(iso) {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function clock(iso, locale = 'en') {
+  return new Date(iso).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : [], { hour: '2-digit', minute: '2-digit' });
 }
 
 /**
  * Tray menu (A5). `actions` are the click handlers; this stays a plain
  * template so the item list is tested without Electron.
  */
-function trayMenuTemplate(status, { openAtLogin, loginItemSupported, now = Date.now() }, actions) {
+function trayMenuTemplate(status, { openAtLogin, loginItemSupported, now = Date.now(), locale = 'en' }, actions) {
+  const t = createTranslator(locale);
   const access = status?.access ?? { mode: 'always', grantedUntil: null, keepAwake: false, keepAwakeSupported: false };
   const canKeepAwake = access.keepAwakeSupported === true;
   const paused = Boolean(status?.paired && status.paused);
   const granted = access.mode === 'ask' && access.grantedUntil && Date.parse(access.grantedUntil) > now;
   const mode = (id, label) => ({ label, type: 'radio', checked: access.mode === id, click: () => actions.setMode(id) });
   return [
-    { id: 'status', label: statusLabel(status), enabled: false },
+    { id: 'status', label: statusLabel(status, locale), enabled: false },
     { type: 'separator' },
-    { id: 'open', label: 'Open Kortix', click: actions.open },
+    { id: 'open', label: t('computer.tray.open'), click: actions.open },
     { type: 'separator' },
     {
       id: 'access',
-      label: 'Access',
-      submenu: [mode('ask', 'Ask each time'), mode('always', 'Always allowed'), mode('off', 'Off')],
+      label: t('computer.tray.access'),
+      submenu: [
+        mode('ask', t('computer.tray.modeAsk')),
+        mode('always', t('computer.tray.modeAlways')),
+        mode('off', t('computer.tray.modeOff')),
+      ],
     },
     ...(granted
       ? [
-          { id: 'grant', label: `Allowed until ${clock(access.grantedUntil)}`, enabled: false },
-          { id: 'revoke', label: 'Revoke now', click: actions.revoke },
+          { id: 'grant', label: t('computer.tray.allowedUntil', { time: clock(access.grantedUntil, locale) }), enabled: false },
+          { id: 'revoke', label: t('computer.tray.revoke'), click: actions.revoke },
         ]
       : []),
     canKeepAwake
-      ? { id: 'keepAwake', label: 'Keep this computer awake while plugged in', type: 'checkbox', checked: access.keepAwake, click: actions.toggleKeepAwake }
-      : { id: 'keepAwake', label: 'Keep awake: not available on Windows yet', enabled: false },
+      ? { id: 'keepAwake', label: t('computer.tray.keepAwake'), type: 'checkbox', checked: access.keepAwake, click: actions.toggleKeepAwake }
+      : { id: 'keepAwake', label: t('computer.tray.keepAwakeWinUnavailable'), enabled: false },
     {
       id: 'pause',
-      label: paused ? 'Resume computer access' : 'Pause computer access',
+      label: paused ? t('computer.tray.resume') : t('computer.tray.pause'),
       enabled: Boolean(status?.paired),
       click: paused ? actions.resume : actions.pause,
     },
-    { id: 'logs', label: 'Show logs', click: actions.logs },
+    { id: 'logs', label: t('computer.tray.logs'), click: actions.logs },
     { type: 'separator' },
     ...(loginItemSupported
-      ? [{ id: 'login', label: 'Open at login', type: 'checkbox', checked: openAtLogin, click: actions.toggleLogin }]
+      ? [{ id: 'login', label: t('computer.tray.openAtLogin'), type: 'checkbox', checked: openAtLogin, click: actions.toggleLogin }]
       : []),
-    { id: 'disconnect', label: 'Disconnect this computer…', enabled: Boolean(status?.paired), click: actions.disconnect },
+    { id: 'disconnect', label: t('computer.tray.disconnect'), enabled: Boolean(status?.paired), click: actions.disconnect },
     { type: 'separator' },
     {
       id: 'quit',
-      label: status?.paired && !paused ? 'Quit Kortix (your computer stays connected)' : 'Quit Kortix',
+      label: status?.paired && !paused ? t('computer.tray.quitConnected') : t('computer.tray.quit'),
       click: actions.quit,
     },
   ];

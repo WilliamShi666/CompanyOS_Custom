@@ -4,6 +4,7 @@
 import { config } from '../config';
 import { renderEmail, renderText, actionButton, S } from '../lib/email/template';
 import { escapeHtml } from '../shared/html';
+import { resolveUserLocale } from '../shared/locale';
 import { isEmailConfigured, sendEmail, type EmailSendResult } from '../lib/email/transport';
 
 export type EmailDeliveryResult = EmailSendResult;
@@ -56,7 +57,23 @@ type InviteEmailInput = {
   // The workspace's name when it is not the account's (the older
   // /access/invite flow passes the project's name).
   projectName?: string | null;
+  locale?: string | null;
+  inviterLocale?: string | null;
 };
+
+const ROLE_LABELS_ZH: Record<string, string> = {
+  owner: '所有者',
+  admin: '管理员',
+  manager: '经理',
+  member: '成员',
+};
+
+function formatRoleLabel(role: string | undefined, isZh: boolean): string | null {
+  if (!role) return null;
+  const lower = role.toLowerCase();
+  if (isZh) return ROLE_LABELS_ZH[lower] ?? role;
+  return role.charAt(0).toUpperCase() + role.slice(1).toLowerCase();
+}
 
 export async function sendAccountInviteEmail(opts: InviteEmailInput): Promise<EmailDeliveryResult> {
   return send({ to: opts.email, ...renderAccountInviteEmail(opts), category: 'account-invite' });
@@ -65,12 +82,12 @@ export async function sendAccountInviteEmail(opts: InviteEmailInput): Promise<Em
 /** The invite email without sending it. */
 export function renderAccountInviteEmail(opts: InviteEmailInput): { subject: string; html: string; text: string } {
   const url = buildInviteUrl(opts.inviteId);
+  const locale = resolveUserLocale({ explicitLocale: opts.locale, inviterLocale: opts.inviterLocale });
+  const isZh = locale === 'zh';
   // Brand voice 5.5: name the inviter. A request without a user email (a
   // service token) names the account that sent it instead.
   const inviter = opts.inviterEmail || opts.accountName;
-  const inviterLine = `<span style="${S.strong}">${escapeHtml(inviter)}</span> invited you`;
-  // Sentence case, never uppercase (brand voice 5.5).
-  const role = opts.role ? opts.role.charAt(0).toUpperCase() + opts.role.slice(1).toLowerCase() : null;
+  const role = formatRoleLabel(opts.role, isZh);
 
   const roleChip = role
     ? `<div style="${S.chipWrap}"><span style="${S.chip}">${escapeHtml(role)}</span></div>`
@@ -79,6 +96,34 @@ export function renderAccountInviteEmail(opts: InviteEmailInput): { subject: str
   // One container: the workspace. `projectName` is the workspace's name when
   // the invite came from its access screen; otherwise the account's name is.
   const workspaceName = opts.projectName || opts.accountName;
+
+  if (isZh) {
+    const note = `此邀请发送至 ${opts.email}。请使用该邮箱登录；如果你还没有 Kortix 账号，请使用该邮箱注册，加入后该工作区将显示在你的工作区列表中。如果你并不期待此邀请，可以忽略此邮件。`;
+    const title = `加入 Kortix 上的 ${workspaceName}`;
+    const body = `
+      <p style="${S.p}">
+        <span style="${S.strong}">${escapeHtml(inviter)}</span> 邀请你加入 Kortix 上的 <span style="${S.strong}">${escapeHtml(workspaceName)}</span> 工作区。
+      </p>
+      ${roleChip}
+      ${actionButton(url, '查看邀请')}
+      <p style="${S.smallNote}">${escapeHtml(note)}</p>
+    `;
+    return {
+      subject: `你受邀加入 Kortix 上的「${workspaceName}」`,
+      html: renderEmail({ title, body }),
+      text: renderText({
+        title,
+        paragraphs: [
+          `${inviter} 邀请你加入 Kortix 上的 ${workspaceName} 工作区。`,
+          ...(role ? [`角色：${role}`] : []),
+        ],
+        cta: { url, label: '查看邀请' },
+        note,
+      }),
+    };
+  }
+
+  const inviterLine = `<span style="${S.strong}">${escapeHtml(inviter)}</span> invited you`;
   const target = `the <span style="${S.strong}">${escapeHtml(workspaceName)}</span> workspace`;
 
   // Accepting requires the invited address (email_matches_caller), so say which
@@ -124,6 +169,7 @@ type ProjectAddedEmailInput = {
   projectName: string;
   inviterEmail: string | null;
   role: string;
+  locale?: string | null;
 };
 
 export async function sendProjectAddedEmail(opts: ProjectAddedEmailInput): Promise<EmailDeliveryResult> {
@@ -133,6 +179,23 @@ export async function sendProjectAddedEmail(opts: ProjectAddedEmailInput): Promi
 export function renderProjectAddedEmail(opts: ProjectAddedEmailInput): { subject: string; html: string; text: string } {
   const base = (config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
   const url = `${base}/workspaces/${encodeURIComponent(opts.projectId)}`;
+  const isZh = resolveUserLocale({ explicitLocale: opts.locale }) === 'zh';
+
+  if (isZh) {
+    const title = `在 Kortix 上打开 ${opts.projectName}`;
+    const roleLabel = formatRoleLabel(opts.role, true) ?? opts.role;
+    const lead = `${opts.inviterEmail || '工作区管理员'} 已将你作为${roleLabel}加入 ${opts.projectName} 工作区。`;
+    const note = `此访问权限面向 ${opts.email}。请使用该邮箱登录以打开工作区。你已拥有访问权限，无需接受邀请。如果你并不期待此权限，请联系工作区管理员。`;
+    return {
+      subject: `在 Kortix 上打开「${opts.projectName}」`,
+      html: renderEmail({
+        title,
+        body: `<p style="${S.p}">${escapeHtml(lead)}</p>${actionButton(url, '打开工作区')}<p style="${S.smallNote}">${escapeHtml(note)}</p>`,
+      }),
+      text: renderText({ title, paragraphs: [lead], cta: { url, label: '打开工作区' }, note }),
+    };
+  }
+
   const title = `Open ${opts.projectName} on Kortix`;
   const lead = `${opts.inviterEmail || 'A workspace manager'} added you to the ${opts.projectName} workspace as ${opts.role}.`;
   const note = `This access is for ${opts.email}. Sign in with that address to open the workspace. You already have access; no invitation acceptance is required. If you were not expecting this access, contact a workspace admin.`;
@@ -152,6 +215,7 @@ type AccessRequestEmailInput = {
   requesterEmail: string;
   reviewUrl: string;
   message?: string | null;
+  locale?: string | null;
 };
 
 export async function sendProjectAccessRequestEmail(opts: AccessRequestEmailInput): Promise<EmailDeliveryResult> {
@@ -159,8 +223,41 @@ export async function sendProjectAccessRequestEmail(opts: AccessRequestEmailInpu
 }
 
 export function renderProjectAccessRequestEmail(opts: AccessRequestEmailInput): { subject: string; html: string; text: string } {
-  const projectName = opts.projectName?.trim() || 'a Kortix workspace';
+  const isZh = resolveUserLocale({ explicitLocale: opts.locale }) === 'zh';
+  const projectName = opts.projectName?.trim() || (isZh ? 'Kortix 工作区' : 'a Kortix workspace');
   const message = opts.message?.trim();
+
+  if (isZh) {
+    const messageBlock = message
+      ? `<p style="${S.p}"><span style="${S.strong}">附言：</span><br />${escapeHtml(message)}</p>`
+      : '';
+    const note = '工作区管理员和经理可在「工作区设置 → 成员」中批准或拒绝此请求。';
+    const body = `
+      <p style="${S.p}">
+        <span style="${S.strong}">${escapeHtml(opts.requesterEmail)}</span>
+        申请访问 <span style="${S.strong}">${escapeHtml(projectName)}</span>。
+      </p>
+      ${messageBlock}
+      ${actionButton(opts.reviewUrl, '审核请求')}
+      <p style="${S.smallNote}">
+        ${escapeHtml(note)}
+      </p>
+    `;
+    return {
+      subject: `${opts.requesterEmail} 申请访问 ${projectName}`,
+      html: renderEmail({ title: '审核工作区访问请求', body }),
+      text: renderText({
+        title: '审核工作区访问请求',
+        paragraphs: [
+          `${opts.requesterEmail} 申请访问 ${projectName}。`,
+          ...(message ? [`附言：${message}`] : []),
+        ],
+        cta: { url: opts.reviewUrl, label: '审核请求' },
+        note,
+      }),
+    };
+  }
+
   const messageBlock = message
     ? `<p style="${S.p}"><span style="${S.strong}">Message:</span><br />${escapeHtml(message)}</p>`
     : '';

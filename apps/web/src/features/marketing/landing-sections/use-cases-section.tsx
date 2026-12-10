@@ -3,13 +3,13 @@
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
 import { DitherField } from '@/features/marketing/kit/dither-field';
+import { useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
-import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { ArrowUpRightIcon } from '@phosphor-icons/react';
 import { m, useReducedMotion, type Transition } from 'motion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
-import { TEAMS, type TeamId } from './use-case-teams';
+import { getLocalizedUseCaseTeams, type TeamId } from './use-case-teams';
 
 /** One library use case, as the server hands it over. */
 export type UseCaseItem = { slug: string; url: string; title: string; team: TeamId };
@@ -23,13 +23,6 @@ export type UseCaseItem = { slug: string; url: string; title: string; team: Team
  * column on the ruler. Under each team's promise, its real use cases — the
  * titles — link through to the write-ups.
  */
-
-const COPY = {
-  eyebrow: 'Outcomes',
-  title: 'Give it an outcome. Agents run it 24/7.',
-  titleMuted: 'End to end, for every team.',
-  you: 'You',
-};
 
 /** Teams the ruler shows at once: seven from lg, three on narrow screens. */
 const VISIBLE_LG = 7;
@@ -67,8 +60,15 @@ function shortTitle(title: string): string {
 }
 
 export function UseCasesSection({ items, linkable }: { items: UseCaseItem[]; linkable: boolean }) {
-  const copy = useLocalizedUiCatalog(COPY);
-  const allTeams = useLocalizedUiCatalog(TEAMS);
+  const t = useTranslations('homeLanding.useCasesSection');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const copy = {
+    eyebrow: t('eyebrow'),
+    title: t('title'),
+    titleMuted: t('titleMuted'),
+    you: tI18nComplete('text08b041935798'),
+  };
+  const allTeams = getLocalizedUseCaseTeams(t, tI18nComplete);
   const reduced = useReducedMotion();
 
   // A team with nothing in the library has nothing to show.

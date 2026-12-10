@@ -6,6 +6,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { ChatCircleIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -18,6 +19,7 @@ import { TURN_SPACE } from '../shared/styles';
 import type { ToolProps } from '../shared/types';
 
 export function SessionMessageTool({ call, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const input = partInput(call);
   const status = partStatus(call);
   const sessionId = (input.session_id as string) || '';
@@ -28,13 +30,13 @@ export function SessionMessageTool({ call, forceOpen }: ToolProps) {
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={ChatCircleIcon}
-      trigger={{ title: 'Messaged a session', subtitle: shortSessionId(sessionId), args }}
+      trigger={{ title: t('session.tool.messagedSession', { defaultValue: 'Messaged a session' }), subtitle: shortSessionId(sessionId), args }}
       defaultOpen={false}
       forceOpen={forceOpen}
     >
       {message ? (
         <View style={{ paddingHorizontal: TURN_SPACE.cardPad, paddingVertical: webSpace(2) }}>
-          <ToolSection label="Message">
+          <ToolSection label={t('session.turn.messageTitle', { defaultValue: 'Message' })}>
             <OutputBlock text={message.slice(0, 500)} />
           </ToolSection>
         </View>

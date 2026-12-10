@@ -5,7 +5,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 import { GLYPH_SEARCH, glyphComponent } from './glyph-registry';
 import { brandIconSources } from './kortix-glyphs';
-import { useUiBrand } from '../providers/ui-provider';
+import { useUiBrand, useUiStrings } from '../providers/ui-provider';
 import { glyphForeground, glyphHoverWash, glyphStyle } from './glyph-tint';
 import { cn } from '../lib/utils';
 import {
@@ -97,11 +97,12 @@ export function GlyphPicker({
 
   // The Brand group (the account's own icon) shows only when the account has
   // a branding image, and takes the brand's name as its heading.
+  const strings = useUiStrings();
   const brand = useUiBrand();
   const hasBrandIcon = brandIconSources(brand) !== null;
   const groups = PROJECT_GLYPH_GROUPS.filter((group) => group.label !== 'Brand' || hasBrandIcon)
     .map((group) => ({
-      label: group.label === 'Brand' ? (brand?.app_name?.trim() || 'Your brand') : group.label,
+      label: group.label === 'Brand' ? (brand?.app_name?.trim() || strings.glyphYourBrand) : group.label,
       names: (group.names as readonly string[]).filter((name) => matchesSearch(name, query)),
     }))
     .filter((group) => group.names.length > 0);
@@ -127,7 +128,7 @@ export function GlyphPicker({
                 type="button"
                 data-swatch={preset}
                 aria-pressed={selected}
-                aria-label={`Colour: ${preset}`}
+                aria-label={strings.glyphColorLabel.replace('{color}', preset)}
                 onClick={() => onColorChange(preset)}
                 style={selected ? { '--glyph': `var(--glyph-solid-${preset})` } as never : undefined}
                 className={cn(COLOR_DOT, SWATCH[preset], selected && DOT_SELECTED)}
@@ -141,7 +142,7 @@ export function GlyphPicker({
             type="button"
             data-swatch="custom"
             aria-pressed={isCustom}
-            aria-label="Custom colour"
+            aria-label={strings.glyphCustomColor}
             onClick={() => setCustomOpen(true)}
             className={cn(COLOR_DOT, COLOR_DOT_RAINBOW, isCustom && 'ring-foreground ring-offset-popover ring-[1.5px] ring-offset-2')}
           />
@@ -151,8 +152,8 @@ export function GlyphPicker({
       <div className="border-border flex h-11 shrink-0 items-center border-b px-4">
         <input
           type="search"
-          aria-label="Search icons"
-          placeholder="Search icons…"
+          aria-label={strings.glyphSearchLabel}
+          placeholder={strings.glyphSearchPlaceholder}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           className="text-foreground placeholder:text-muted-foreground h-full w-full bg-transparent text-sm outline-none [&::-webkit-search-cancel-button]:appearance-none"
@@ -196,7 +197,7 @@ export function GlyphPicker({
           ))
         ) : (
           <p className="text-muted-foreground absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-balance">
-            No icons for &ldquo;{search}&rdquo;
+            {strings.glyphEmpty.replace('{query}', search)}
           </p>
         )}
       </div>
@@ -284,6 +285,7 @@ export function CustomColor({
   onChange: (color: string) => void;
   onClose: () => void;
 }) {
+  const strings = useUiStrings();
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(color));
   const [draft, setDraft] = useState(color.slice(1).toUpperCase());
   const hex = hsvToHex(hsv);
@@ -306,7 +308,7 @@ export function CustomColor({
           <span className="text-muted-foreground">HEX</span>
           <span className="text-foreground">#</span>
           <input
-            aria-label="Hex colour"
+            aria-label={strings.glyphHexColor}
             value={draft}
             maxLength={6}
             spellCheck={false}
@@ -324,7 +326,7 @@ export function CustomColor({
         </label>
         <button
           type="button"
-          aria-label="Back to preset colours"
+          aria-label={strings.glyphBackToPresets}
           onClick={onClose}
           className={cn(COLOR_DOT, COLOR_DOT_RAINBOW, 'ring-foreground ring-offset-popover ring-[1.5px] ring-offset-2')}
         />
@@ -334,7 +336,7 @@ export function CustomColor({
         <div
           {...square}
           role="slider"
-          aria-label="Saturation and brightness"
+          aria-label={strings.glyphSaturationBrightness}
           aria-valuenow={Math.round(hsv.s * 100)}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -353,7 +355,7 @@ export function CustomColor({
         <div
           {...rail}
           role="slider"
-          aria-label="Hue"
+          aria-label={strings.glyphHue}
           aria-valuenow={Math.round(hsv.h)}
           aria-valuemin={0}
           aria-valuemax={360}

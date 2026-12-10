@@ -1946,7 +1946,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "Oznake",
-      "members": "Чланови"
+      "members": "Чланови",
+      "harness": "Harness"
     },
     "loadingMore": "Учитавање…",
     "loadMoreSessions": "Учитајте још сесија",
@@ -3704,7 +3705,8 @@
         "openNewTab": "Otvori u novoj kartici",
         "model": "Model",
         "runsAs": "Radi kao",
-        "inline": "Radio je u ovoj sesiji, pa nema svoju sesiju za otvaranje."
+        "inline": "Radio je u ovoj sesiji, pa nema svoju sesiju za otvaranje.",
+        "harness": "Harness"
       },
       "notStarted": "Nije pokrenut",
       "notStartedSentence": "Kortix nije mogao da pokrene ovog kolegu. Ništa nije pokrenuto.",
@@ -21867,7 +21869,20 @@
       "triggerDueNow": "Na redu sada",
       "textdc20b3d5d2cd": "Библиотека",
       "text2b938243440a": "Радни простор · DPA",
-      "connectorEventsTab": "Događaji"
+      "connectorEventsTab": "Događaji",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22148,7 +22163,10 @@
     "themesHeading": "Теме",
     "wallpapersHeading": "Позадине",
     "appearanceSettings": "Подешавања изгледа",
-    "searchWallpapers": "Претражи позадине..."
+    "searchWallpapers": "Претражи позадине...",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "Затвори",
@@ -23297,7 +23315,11 @@
     "browserAccountsSettingsDescription": "Izmene važe kada se pregledač ovog naloga sledeći put otvori.",
     "browserAccountsIdentityWarning": "{site} može ponovo da traži prijavu: nova zemlja, operativni sistem ili mreža daju ovom nalogu drugu adresu ili drugi računar.",
     "browserAccountsSave": "Sačuvaj",
-    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori."
+    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori.",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "Онемогућено политиком радног простора"
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -23331,6 +23353,10 @@
       "email": "Преглед твоје адресе е-поште",
       "kortix": "Делује у твоје име у твојим Kortix радним просторима: сесије, фајлови и све што твоја улога дозвољава",
       "machinesRead": "Преглед sandbox окружења твојих сесија"
+    },
+    "errors": {
+      "sessionExpired": "Сесија је истекла. Пријавите се поново.",
+      "networkError": "Мрежна грешка. Покушајте поново."
     }
   },
   "reminders": {
@@ -27652,7 +27678,8 @@
       },
       "runFallback": "Ток рада",
       "openRun": "Отвори покретање",
-      "runNoAgents": "Још нема агената"
+      "runNoAgents": "Још нема агената",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "Агент",
@@ -29783,5 +29810,937 @@
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
     "onboardingFailed": "Нисмо могли да отворимо твој први разговор. Покрени га из бочне траке."
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "emoji avatar radni prostor ikona slika"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "zaustavi onemoguci rasporedi petlje webhook automatizacije"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api identifikator kopiraj"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "napusti izadji ukloni me"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp autentifikator dvofaktorska"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "prijava istek odjava trajanje sesije"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "neaktivan odjava sesija istek vremena"
+    },
+    "security-oversight": {
+      "label": "Администратори могу да отворе приватне сесије, канале и фасцикле",
+      "keywords": "nadzor admin pregled sesije kanali fajlovi fascikle disk prijave chatgpt claude privatnost revizija"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "uredjaji prijavljeni prijave opozovi"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api kljuc pravila istek krajnji datum neiskorisceni kljucevi"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "gdpr evropa rezidentnost podataka region lokacija uskladjenost"
+    },
+    "general-dpa": {
+      "label": "Анекс о обради података (DPA)",
+      "keywords": "dpa gdpr ugovor potpis documenso pravno uskladjenost"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "uslovi koriscenja politika privatnosti podizvodjaci pravno bezbednost soc 2"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "white label naziv aplikacije preimenuj"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "logo ikona favikona white label"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth klijent id tajna preusmeravanje integracija aplikacija"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "napravi api kljuc token pat licni pristup"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "razmisljanje zakljucivanje napor automatski visok nizak"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "provajder openai anthropic google openrouter api kljuc povezi llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "lista modela omoguci onemoguci podrazumevani model"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "prilagodjeno gateway provajder krajnja tacka bazni url openai kompatibilno"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "gateway kljucevi koristi modele svuda pristup llm gateway"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "gateway api kljuc token"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "rezervna ruta prebacivanje rutiranje modela redosled"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "trosak potrosnja novac cena pregled najvisa potrosnja vrh sesije"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "ogranicenje potrosnje limit mesecni budzet"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "greske padovi modela ogranicenje brzine"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "zahtevi pozivi evidencija istorija llm zapisi"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex pretplata upotreba limiti nedeljna kvota pregled koda"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic pretplata upotreba limiti nedeljna kvota opus sonnet dodatno"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "povezane aplikacije integracije instalirane"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram e-posta telefon sms poziv kanal"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "politike odobrenje dozvole dozvoli blokiraj pravila"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron raspored ponavljajuci tajmer"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "dogadjaj okidac integracija dogadjaj"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http krajnja tacka dolazni"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu memorija procesor skladiste velicina masine sablon"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "snimak slika evidencija gradnje"
+    },
+    "git-client": {
+      "label": "Користите сопствени Git клијент",
+      "keywords": "kloniraj git udaljeni push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "Радите на овоме локално",
+      "keywords": "lokalno kloniraj cli checkout"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github aplikacija instalacija povezi nalog"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "izvezi commit pauziraj nastavi konfiguracija volumen"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "istorija verzije vrati ponisti promena konfiguracije"
+    },
+    "versions-held": {
+      "label": "Чека се особа",
+      "keywords": "zadrzano promena odobri agent pregled"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "pozovi dodaj clana kolega e-posta pridruzi se"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml jedinstvena prijava okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt potvrdi domen"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim direktorijum obezbedjivanje sinhronizuj korisnike grupe"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit obezbedjivanje grupe sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem izvoz tok dogadjaji webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "dopuna kupi kredite stanje"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "fakture nacin placanja kartica racuni"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "transakcije krediti istorija knjiga"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "trosak po sesiji istrazivac potrosnje"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "Користи дељени кључ радног простора",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "Користи сопствени API кључ",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "Поново користи постојећи лични кључ или унесите нови да га замените.",
+      "byoFreshHint": "Користи се само за ваше позиве. Не утиче на друге чланове радног простора.",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "Оставите празно да сачувате постојећи кључ"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "Акредитиви сопствене апликације са DingTalk Open Platform. Приступни токени се аутоматски освежавају.",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "Акредитиви пословне апликације из WeCom Admin-а. Приступни токени се аутоматски освежавају.",
+      "wecomAllowlistTitle": "Потребна је листа дозвољених поузданих IP адреса",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Налепите Bailian, ModelScope, DingTalk или Cursor JSON. Тајне се чувају шифровано.",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "Отворите конзолу да копирате URL инстанце",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "Онемогућено политиком радног простора",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "Дајте агентима приступ спољним алатима и подацима.",
+      "scopeChannels": "Разговарајте са агентима из апликација које ваш тим користи и пустите их да раде на вашем рачунару."
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "Изаберите провајдере и моделе које овај радни простор може да користи."
+  },
+  "harnessSelector": {
+    "lockedTooltip": "Покрените нову сесију да промените окружење",
+    "startNewWith": "Покрени нову сесију са",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "Потпуни облачни агент са алатима",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic агентски CLI за програмирање",
+      "codex": "OpenAI CLI за закључивање и sandbox",
+      "deepseek-harness": "DeepSeek петља за ћаскање и закључивање",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "Приказује мобилну бочну траку.",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "Превуците за промену величине — двоклик за враћање",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "Назад на унапред подешене боје",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "Неуспешно приказивање дијаграма",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "Неподржан тип дијаграма (није доступно у Mermaid 11.x)",
+    "mermaidRenderFailed": "Неуспешно приказивање Mermaid дијаграма",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "Систем плаћања се предуго учитава. Освежите страницу.",
+      "missingSession": "Није наведена сесија плаћања. Покрените поступак плаћања поново.",
+      "loadFailed": "Неуспешно учитавање плаћања. Покушајте поново."
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "Ово дељење више није доступно",
+      "unavailable": "Share link unavailable"
+    }
+  },
+  "publicNav": {
+    "aria": {
+      "home": "Kortix почетна",
+      "footer": "Подножје"
+    },
+    "menu": {
+      "product": "Производ",
+      "theCompanyOs": "CompanyOS",
+      "multiplayerAi": "Вишекорисничка АИ",
+      "companyAsCode": "Компанија као код",
+      "sovereignAndOpen": "Суверен и отворен",
+      "outcomes247": "Резултати 24/7",
+      "buildingBlocks": "Основни блокови",
+      "agents": "Агенти",
+      "skills": "Вештине",
+      "apps": "Апликације",
+      "drive": "Диск",
+      "connectors": "Конектори",
+      "automations": "Аутоматизације",
+      "computers": "Рачунари",
+      "models": "Модели",
+      "useItFrom": "Користите са",
+      "desktop": "Десктоп",
+      "mobile": "Мобилни",
+      "slack": "Slack",
+      "microsoftTeams": "Microsoft Teams",
+      "runIt": "Покретање",
+      "security": "Безбедност",
+      "selfHosted": "Самостални хостинг",
+      "enterprise": "Ентерпрајз",
+      "compliance": "Усклађеност",
+      "resources": "Ресурси",
+      "learn": "Научите",
+      "guide": "Водич",
+      "useCases": "Случајеви употребе",
+      "caseStudies": "Студије случаја",
+      "blog": "Блог",
+      "changelog": "Дневник промена",
+      "getKortix": "Преузмите Kortix",
+      "download": "Преузми",
+      "company": "Компанија",
+      "about": "О нама",
+      "careers": "Каријере",
+      "contact": "Контакт",
+      "legal": "Правне информације"
+    },
+    "footer": {
+      "developers": "Програмери",
+      "cli": "CLI",
+      "services": "Услуге",
+      "pricing": "Цене",
+      "useCasesTitle": "Случајеви употребе",
+      "brand": "Бренд",
+      "connect": "Повежите се",
+      "x": "X",
+      "linkedIn": "LinkedIn",
+      "discord": "Discord",
+      "status": "Статус",
+      "terms": "Услови",
+      "privacy": "Приватност"
+    },
+    "openSourceCard": {
+      "title": "Kortix је отвореног кода",
+      "cta": "Погледај на GitHub-у"
+    }
+  },
+  "homeLanding": {
+    "cta": {
+      "title": "Поседујте АИ своје компаније.",
+      "subtitle": "Почните данас, у нашем или вашем облаку.",
+      "trust": "Отворени код · SOC 2 Type I · SAML SSO и SCIM · Било који модел, ваши кључеви"
+    },
+    "hero": {
+      "title": "CompanyOS",
+      "subtitle": "Оперативни систем за АИ-оријентисану компанију. Повежите све изворе података, оркестрирајте агенте и чувајте њихове вештине, меморију и конекторе у једном свом Git репозиторијуму. Отворени код, било који модел, у нашем или вашем облаку.",
+      "talkToSales": "Разговарајте са продајом",
+      "startForFree": "Почните бесплатно",
+      "bandCaption": "Радни простор и командни центар за људе. Испод тога, позадински радни оквир за агенте.",
+      "bandCaptionMuted": "Исти радни простор, као датотеке у вашем Git репозиторијуму."
+    },
+    "agentSetup": {
+      "cta": "Подесите са вашим агентом за кодирање",
+      "modalTitle": "Подесите са вашим агентом за кодирање",
+      "modalDescription": "Ваш агент за кодирање заједно са вама подешава Kortix радни простор за ваш пројекат.",
+      "step1": "Отворите <claude></claude> или <codex></codex> у фасцикли вашег пројекта на рачунару.",
+      "step2": "Налепите упит. Ваш агент чита водич, прегледа пројекат и поставља питања у једној поруци.",
+      "step3": "Одобрите сваку пријаву у прегледачу када затражи. Чека вас и никада се не пријављује уместо вас.",
+      "guideLabel": "Водич који ваш агент прати:",
+      "copyPrompt": "Копирај упит",
+      "promptCopied": "Упит је копиран"
+    },
+    "walkthrough": {
+      "stepsAriaLabel": "{mode} кораци",
+      "play": "Пусти",
+      "pause": "Паузирај"
+    },
+    "sessionChat": {
+      "draft0": "Пронађите HubSpot послове који су утихнули ове недеље и саставите пратећу поруку за сваког власника.",
+      "draft2": "Радите ово сваког радног дана у 08:00.",
+      "loadedSkill": "Учитана вештина",
+      "read": "Прочитано",
+      "searched": "Претражено",
+      "searching": "Претрага",
+      "followUpTemplates": "шаблони за праћење",
+      "results3": "3 резултата",
+      "searchedDeals": "Претражени послови",
+      "deals7": "7 послова",
+      "createdTasks": "Креирани задаци",
+      "tasks7": "7 задатака",
+      "createdTrigger": "Креиран окидач",
+      "creatingTrigger": "Креирање окидача",
+      "deals4": "4 посла",
+      "tasks4": "4 задатка",
+      "updatedDeals": "Ажурирани послови",
+      "deals2": "2 посла",
+      "stepSingular": "корак",
+      "stepPlural": "корака",
+      "lookingUpDeals": "Претрага послова",
+      "foundDeals": "Пронађени послови"
+    },
+    "sessionWindow": {
+      "newSession": "Нова сесија",
+      "customize": "Прилагоди",
+      "drive": "Диск",
+      "apps": "Апликације",
+      "sessions": "Сесије",
+      "today": "Данас",
+      "thisWeek": "Ове недеље",
+      "composerPlaceholder": "Унесите / за вештине, команде и датотеке",
+      "effortAuto": "Ауто",
+      "sendMessage": "Пошаљи поруку",
+      "attachFiles": "Приложи датотеке",
+      "share": "Подели",
+      "toolTerminal": "Терминал",
+      "toolBrowser": "Прегледач",
+      "toolFiles": "Датотеке",
+      "sessionAria": "Сесија",
+      "showMore": "Прикажи више",
+      "workedFor": "Радио {time}",
+      "workingFor": "Ради већ {time}",
+      "todayMondayRevenue": "Понедељни извештај о приходима",
+      "todayTriageTickets": "Тријажа тикета подршке",
+      "todayReviewCr": "Преглед захтева за измену",
+      "todayQ4Deck": "К4 презентација за одбор",
+      "weekRenewalEmails": "Мејлови за обнову",
+      "weekOnboardHire": "Увођење новог запосленог",
+      "weekPipelineSummary": "Недељни преглед продајног тока",
+      "weekCleanVendorList": "Среди листу добављача",
+      "weekFixOnboardingDocs": "Поправи документацију за увођење",
+      "promptMain": "Направите контролну таблу прихода за Arcadia из података складишта за последњих пет месеци.",
+      "promptMore": "Пратите приходе, нове налоге, одлив и обнове по месецима уз графиконе и табелу кључних налога.",
+      "step1": "Прочитана финансијска шема",
+      "step2": "Испитано шест месечних периода",
+      "step3": "Контролна табла направљена и укупни износи проверени",
+      "statRevenue": "Приход",
+      "statNewAccounts": "Нови налози",
+      "statChurned": "Одлив",
+      "statRenewalRate": "Стопа обнове",
+      "dashboardTitle": "Arcadia контролна табла прихода",
+      "dashboardDesc": "Проверени подаци из складишта од 1. маја до 16. октобра 2026. Пребацујте картице испод за приходе, налоге, одлив и обнове.",
+      "dashboardCoverage": "Обухват: приходи потичу из финансијске шеме укључујући повраћаје. Ово је преузети снимак, а не табла повезана уживо.",
+      "section1": "1. Преглед прихода",
+      "section1Body": "Нето приход је порастао за 4,1% недељно. Мај и октобар су делимични месеци и не треба их директно поредити са пуним месецима.",
+      "section2": "2. Месечни учинак"
+    },
+    "worksWith": {
+      "heading": "Модели и апликације са којима Kortix ради"
+    },
+    "caseStudies": {
+      "titleMuted": "Шта ради на CompanyOS-у.",
+      "research": "Истраживање",
+      "telecommunications": "Телекомуникације",
+      "professionalServices": "Професионалне услуге",
+      "cloudCost": "Трошкови облака",
+      "retail": "Малопродаја",
+      "facts": {
+        "hk1": "Претрага литературе са цитатима",
+        "hk2": "Агент за дизајн протеина",
+        "hk3": "Агент за науку о материјалима",
+        "hk4": "Од предвиђања својстава до дизајна експеримената",
+        "tel1": "Оптичке руте пројектоване из ГИС-а и снимака",
+        "tel2": "Листе материјала из ГИС слојева",
+        "tel3": "Самостално хостовано у сопственом облаку",
+        "plat1": "Инжењерски агенти испоручују из Linear задатака",
+        "plat2": "QA агенти тестирају сваки ток на видеу",
+        "plat3": "Агенти раде паралелно",
+        "plat4": "Људи одобравају шта се испоручује",
+        "es1": "Агенти за истраживање кандидата",
+        "es2": "Профил за сваког кандидата",
+        "es3": "Истраживање за сваку претрагу",
+        "es4": "Консултанти бирају ужи избор",
+        "wr1": "Програми кредита пронађени по клијенту",
+        "wr2": "Пријаве припремају агенти",
+        "wr3": "Особа одобрава сваку пријаву",
+        "wr4": "Ради као један Kortix радни простор",
+        "ret1": "Фактуре упарене са наруџбинама и рачунима",
+        "ret2": "Неслагања испраћена код добављача",
+        "ret3": "Свако упаривање са пратећом документацијом",
+        "ret4": "Одобрење изнад постављеног лимита",
+        "am1": "Сваки посао проверен у односу на мандат",
+        "am2": "Извештаји и тржишни подаци прочитани",
+        "am3": "Теза и ризик пада тестирани под стресом",
+        "am4": "Инвестициони меморандум за сваки посао"
+      }
+    },
+    "pillars": {
+      "titleMuted": "CompanyOS који је ваш.",
+      "multiplayer": {
+        "name": "Вишекорисничка АИ",
+        "line": "Једна АИ за цео тим.",
+        "fact0": "Дељени агенти, вештине и меморија",
+        "fact1": "Slack и Microsoft Teams",
+        "fact2": "Улоге, групе и дозволе по ресурсу",
+        "fact3": "Особа одобрава шта стиже на main"
+      },
+      "code": {
+        "line": "Прошириво до сржи.",
+        "fact0": "Сваки агент и вештина као датотека у Git-у",
+        "fact1": "Прилагођени pi агенти и pi проширења",
+        "fact2": "Преко 3.000 апликација, плус MCP, OpenAPI и HTTP",
+        "fact3": "CLI и TypeScript SDK"
+      },
+      "sovereign": {
+        "name": "Суверен и отворен",
+        "line": "Поседујте своје податке и инфраструктуру.",
+        "fact0": "Отворени код: читајте, гранајте, ревидирајте",
+        "fact1": "Самостално хостујте у VPC-у или локално",
+        "fact2": "Било који провајдер модела, ваши кључеви",
+        "fact3": "Тајне шифроване по радном простору"
+      }
+    },
+    "howItWorks": {
+      "title": "Како Kortix ради.",
+      "titleMuted": "Један репозиторијум, сваки алат, било који модел, рачунар по агенту.",
+      "tablistAriaLabel": "Како Kortix ради",
+      "tabs": {
+        "sourceTitle": "Јединствен извор истине",
+        "sourceDesc": "Агенти, вештине, меморија и окидачи живе у једном вашем репозиторијуму.",
+        "contextTitle": "Повежите се са свиме",
+        "contextDesc": "Преко 3.000 апликација, MCP сервера и сваки API по агенту.",
+        "modelsTitle": "Покрените било који модел",
+        "modelsDesc": "Изаберите модел по агенту или сесији, са вашим или нашим кључем.",
+        "computerTitle": "Сваки агент добија свој рачунар",
+        "computerDesc": "Свака сесија ради на свом рачунару, укључујући прегледач.",
+        "appsTitle": "Затражите апликацију, добијте је",
+        "appsDesc": "Затражите контролну таблу или праћење и агент ће то испоручити као апликацију."
+      }
+    },
+    "stepSourceOfTruth": {
+      "caption": "Свака измена стиже у",
+      "ages": {
+        "now": "сада",
+        "m2": "2 мин",
+        "h1": "1 ч",
+        "h3": "3 ч"
+      },
+      "changes": {
+        "skillTitle": "Нова вештина: недељни извештај",
+        "skillLabel": "Вештине",
+        "ruleTitle": "Финансије могу читати наплату",
+        "ruleLabel": "Правила",
+        "triggerTitle": "Покреће се сваког понедељка у 9:00",
+        "triggerLabel": "Окидачи",
+        "agentTitle": "Додат агент за подршку",
+        "agentLabel": "Агенти",
+        "memoryTitle": "Три белешке из нити за повраћај",
+        "memoryLabel": "Меморија",
+        "connectorTitle": "Linear повезан",
+        "connectorLabel": "Конектори",
+        "machineTitle": "Слика машине ажурирана",
+        "machineLabel": "Машина"
+      }
+    },
+    "stepConnectors": {
+      "lead": "Ваши агенти раде у",
+      "and": "и",
+      "keysTitle": "Кључеви конектора остају на серверу",
+      "keysBody": "Машина сесије их никада не види.",
+      "rulesTitle": "Дозволи, питај или блокирај",
+      "rulesBody": "Подешено по позиву и аргументима."
+    },
+    "stepModels": {
+      "provider": "Провајдер",
+      "models": "Модели",
+      "mode": "Режим",
+      "auto": "ауто",
+      "everyModel": "Сви модели",
+      "openModels": "Отворени модели",
+      "yourEndpoint": "Ваша крајња тачка",
+      "openaiCompatible": "било шта компатибилно са OpenAI"
+    },
+    "stepComputer": {
+      "editedOneFile": "Измењена 1 датотека",
+      "results8": "8 резултата",
+      "noMatches": "Нема подударања",
+      "webhookPrompt": "Поправите поновно слање webhook-а за наплату и докажите тестом",
+      "webhookDesc1": "Репродукуј грешку",
+      "webhookDesc2": "Покрени тестове наплате",
+      "webhookMd1": "Пронађено. `deliver()` поново покушава сваки одговор који није 2xx, па `404` троши свих пет покушаја. Само 5xx или тајмаути треба да се понављају.",
+      "webhookMd2": "Поправљено и доказано на машини ове сесије — ништа није радило на вашем лаптопу.\n\n- `4xx` се сада одмах враћа без понављања.\n- `5xx` и даље понавља са експоненцијалним одлагањем до 5 пута.\n- Тестови пролазе: **3 прошла, 0 пало**.\n\nИзмена у `webhook-retry.ts`:",
+      "releasePrompt": "Напишите белешке о издању за све што смо спојили ове недеље",
+      "releaseDesc": "Листа овонедељних спајања",
+      "releaseMd": "14 спајања ове недеље без прекида. Нацрт за дневник промена:\n\n**Ново**\n\n- **Бржи старт сесије.** Машина је спремна за мање од 2 секунде.\n- **Ограничени конектори.** Изаберите који агенти смеју да користе сваки конектор.\n\n**Поправке**\n\n- Webhook више не понавља `4xx` одговоре.\n- Уређивач чува нацрт приликом промене картица.\n- 10 мањих поправки на вебу и CLI-ју.\n\nЖелите ли да отворим pull request за `CHANGELOG.md`?",
+      "ratePrompt": "Додајте ограничење брзине јавном API-ју, 100 захтева у минути по кључу",
+      "rateMd1": "Све јавне руте су на једном рутеру, па ограничење припада тамо. Везаћу га за API кључ уместо IP адресе да један клијент не би ометао друге иза истог проксија.",
+      "rateDesc": "Покрени тестове рутера",
+      "rateMd2": "Готово. Сваки API кључ сада има **100 захтева у минути**. 101. захтев враћа `429 Too Many Requests` уз `Retry-After` заглавље. Додао сам два теста.",
+      "vectorPrompt": "Упоредите три векторске базе из ужег избора и изаберите једну",
+      "vectorDesc": "Тестирај све три на нашим подацима",
+      "vectorMd": "Тестирао сам све три базе на копији од 2 милиона наших докумената.\n\n- **Qdrant** је најбржи (21 ms p95), али додаје нови сервис за одржавање.\n- **Weaviate** је у средини и најскупљи је.\n- **pgvector** има 2 поена нижи опозив, али ради у постојећем Postgres-у.\n\n**Изабрати pgvector.** 38 ms је унутар буџета од 100 ms без нових система.",
+      "flakyPrompt": "Тест плаћања пада отприлике једном у десет покретања. Откријте зашто",
+      "flakyDesc1": "Покрени тест 50 пута",
+      "flakyMd1": "Три пада у 50 покретања на купону који истиче данас. Тест прави купон који истиче на крају текуће секунде, па преласком у следећу истиче.",
+      "flakyDesc2": "Покрени 200 пута",
+      "flakyMd2": "Поправљено: тест сада замрзава сат и даје купону цео дан. **200 покретања, 0 падова.** Продукциони код је био исправан."
+    },
+    "stepApps": {
+      "owner1": "Власник 1",
+      "owner2": "Власник 2",
+      "owner3": "Власник 3",
+      "owner4": "Власник 4",
+      "stageSigned": "Потписано",
+      "stageWaitingLegal": "Чека правну службу",
+      "stageDraft": "Нацрт",
+      "stageSent": "Послато",
+      "p1": "Обнова Acme",
+      "p2": "Проширење Globex",
+      "p3": "Пилот Initech",
+      "p4": "Увођење Umbrella",
+      "p5": "Миграција Hooli"
+    },
+    "framework": {
+      "titleMuted": "Испод тога, радни оквир.",
+      "body0": "Људи раде у Kortix радном простору. Испод тога, Kortix је **позадински оквир за агенте**: радни простор је Git репозиторијум, а **kortix.yaml** описује агенте, вештине, алате и окидаче.",
+      "body1": "Сваки агент је **прилагођени pi агент**: **pi агент отвореног кода** уз ваш упит, вештине и **pi проширења** у облаку. Свака сесија ради на свом рачунару. Окидачи раде **24/7**. **@kortix/sdk** и **@kortix/ui** омогућавају сопствени интерфејс.",
+      "cellYaml": "Агенти, приступ, алати и окидачи у једној верзионисаној датотеци.",
+      "cellPi": "Оквир отвореног кода на ком ради сваки агент. Проширите га pi екстензијама.",
+      "cellSdk": "Типизирани клијент за радне просторе, сесије и догађаје уживо.",
+      "cellUi": "React компоненте од којих је изграђен Kortix радни простор."
+    },
+    "useCasesSection": {
+      "eyebrow": "Резултати",
+      "title": "Задајте исход. Агенти га извршавају 24/7.",
+      "titleMuted": "Од почетка до краја, за сваки тим.",
+      "teams": {
+        "sales": {
+          "label": "Продаја",
+          "headline": "Одлазни продајни ток изграђен и вођен од почетка до краја.",
+          "prompt": "Повуците овонедељне контакте из Apollo-а, обогатите их и напишите секвенцу за сваког.",
+          "result": "Поруке састављене, слање чека одобрење"
+        },
+        "marketing": {
+          "label": "Маркетинг",
+          "headline": "SEO и GEO програм који ради сам од себе.",
+          "body": "Прати кључне упите у претрази и АИ одговорима, проналази странице у паду, преписује их и понавља циклус сваке недеље.",
+          "prompt": "Покрените SEO и GEO циклус: пратите упите у претрази и АИ одговорима и препишите странице у паду.",
+          "result": "Циклус завршен, следеће покретање у понедељак",
+          "detail": "5 страница преписано · 2 сада цитиране у АИ одговорима"
+        },
+        "finance": {
+          "label": "Финансије",
+          "headline": "Књиге усклађене, не само сажете.",
+          "prompt": "Ускладите јун са банком и потражите недостајуће рачуне.",
+          "result": "Месец затворен, одступање објашњено",
+          "detail": "9 рачуна прибављено и приложено · 1 центар изнад плана"
+        },
+        "engineering": {
+          "label": "Инжењеринг",
+          "headline": "Продукционе грешке поправљене и на прегледу до јутра.",
+          "prompt": "Прегледајте данашње грешке, поправите најтежу и отворите захтев за измену.",
+          "result": "Захтев за измену отворен према main"
+        },
+        "support": {
+          "label": "Подршка",
+          "headline": "Сваки тикет одговорен, осетљиви задржани за вас.",
+          "body": "Тријажира сваку долазну нит, решава оно што документација и код покривају, прослеђује ескалације и претвара честа питања у чланке.",
+          "prompt": "Тријажирајте ред подршке и проследите све што је близу кршења SLA.",
+          "result": "Ред тријажиран, ескалације прослеђене",
+          "detail": "38 нити · 31 решена · 3 прослеђене са контекстом"
+        },
+        "cs": {
+          "label": "Успех клијената",
+          "headline": "Ризик одлива означен пре разговора о обнови.",
+          "body": "Оцењује сваки налог на основу коришћења, подршке и наплате, означава ризичне уз разлог и припрема материјал за обнову.",
+          "prompt": "Оцените ризик одлива наших налога и саставите поруку за пет најугроженијих.",
+          "result": "Листа ризичних објављена у #cs",
+          "detail": "41 налог оцењен · 5 означено са следећим кораком"
+        },
+        "people": {
+          "label": "Људски ресурси",
+          "headline": "Свежа листа квалификованих кандидата сваке недеље.",
+          "prompt": "Пронађите сениорске инфраструктурне инжењере који испуњавају критеријум и саставите прву поруку.",
+          "result": "Ужи избор оцењен и контактиран"
+        },
+        "operations": {
+          "label": "Операције",
+          "headline": "Рутински послови урађени на време, без подсетника.",
+          "body": "Уводи нове запослене и добављаче, објављује дневни преглед и извршава задатке из Slack-а кроз све повезане алате.",
+          "prompt": "Уведите новог дизајнера: налози, групе и листа за прву недељу.",
+          "result": "Налози спремни, чекају ваше одобрење",
+          "detail": "6 налога · 4 групе · листа сачувана"
+        },
+        "legal": {
+          "label": "Право",
+          "headline": "Уговори о поверљивости обрађени за минуте, не дане.",
+          "body": "Прегледа сваки уговор према вашем приручнику, означава нестандардне одредбе и прати рокове. Правник потписује; агент никада.",
+          "prompt": "Прегледајте овај NDA у односу на наш приручник и означите нестандардне одредбе.",
+          "result": "Измене спремне за правну службу",
+          "detail": "3 клаузуле означене · резиме објављен у #legal"
+        },
+        "data": {
+          "label": "Подаци",
+          "headline": "Подаци за понедељак спремни пре понедељка.",
+          "prompt": "Извуците стопу победе за понедељак, прикажите је у односу на прошлу недељу и објавите у #revenue.",
+          "result": "Извештај објављен у #revenue"
+        },
+        "product": {
+          "label": "Производ",
+          "headline": "Повратне информације корисника претворене у испоручене измене.",
+          "prompt": "Групишите овонедељне повратне информације по темама и поправите најважнију.",
+          "result": "Теме груписане, главна поправка на прегледу"
+        }
+      }
+    },
+    "trust": {
+      "title": "Све што је ИТ сектору потребно за одобрење.",
+      "titleMuted": "Агенти за цео тим, без губљења контроле.",
+      "cells": {
+        "accessK": "Контрола приступа",
+        "accessV": "Дозволе по ресурсу за људе и агенте, уз улоге и групе.",
+        "guardrailsK": "Заштитне мере",
+        "guardrailsV": "Дозволи, питај или блокирај по алату. Агенти чекају особу где ви одредите.",
+        "auditK": "Комплетан ревизорски траг",
+        "auditV": "Свака радња коју изврши агент или особа се бележи.",
+        "isolatedK": "Изоловани рачунари",
+        "isolatedV": "Свака сесија на свом рачунару. Тајне шифроване по радном простору; акредитиви конектора остају на серверу.",
+        "ssoK": "Јединствена пријава",
+        "ssoV": "SAML 2.0 јединствена пријава и SCIM 2.0 синхронизација именика.",
+        "lockInK": "Без везивања за добављача",
+        "lockInV": "Било који модел са вашим кључевима, на Kortix Cloud-у, вашем VPC-у или локално."
+      },
+      "sealNote": "Проверено",
+      "soc2Title": "SOC 2 Type I проверено",
+      "soc2Subtitle": "Усклађено са GDPR-ом. Отворени код, тако да ваш тим може прочитати сваки ред.",
+      "cta": "Безбедност у Kortix-у"
+    },
+    "faq": {
+      "title": "Питања која људи постављају.",
+      "titleMuted": "Јасно одговорено.",
+      "anythingElse": "За све остало, <link>пишите тиму</link>."
+    }
   }
 }

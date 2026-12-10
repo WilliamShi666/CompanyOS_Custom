@@ -17,6 +17,7 @@ import { useTone } from '@/lib/utils/tone';
 
 import { memo, useMemo } from 'react';
 import { Text as RNText, ScrollView, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { normalizeLanguage } from '@/lib/code-theme';
 import type { CodeLine } from '@/lib/highlight/shiki';
@@ -86,6 +87,7 @@ const DiffLine = memo(function DiffLine({
   tokens: CodeLine | undefined;
   numberWidth: number;
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const background =
     row.type === 'add' ? palette.diffAddBg : row.type === 'del' ? palette.diffDelBg : undefined;
@@ -127,6 +129,7 @@ function DiffRows({
   language: string;
   full?: { oldText: string; newText: string };
 }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const tokens = useRowTokens(diff, language, full);
   const maxLine = diff.rows.reduce(
@@ -151,7 +154,11 @@ function DiffRows({
               style={{ paddingVertical: webSpace(1), paddingHorizontal: webSpace(3), backgroundColor: palette.muted40Bg }}
             >
               <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
-                {row.hiddenLines} unmodified {row.hiddenLines === 1 ? 'line' : 'lines'}
+                {t('session.tool.unmodifiedLines', {
+                  count: row.hiddenLines,
+                  defaultValue_one: '{{count}} unmodified line',
+                  defaultValue_other: '{{count}} unmodified lines',
+                })}
               </Text>
             </View>
           ) : (

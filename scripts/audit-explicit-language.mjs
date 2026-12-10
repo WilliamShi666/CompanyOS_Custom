@@ -21,7 +21,7 @@ const ignoredPathParts = [
 ];
 
 const allowedMatches = new Map([
-  ['apps/web/src/components/auth/phone-verification/phone-input.tsx', ['navigator.language']],
+  ['apps/web/src/features/auth/phone-verification/phone-input.tsx', ['navigator.language']],
   ['apps/web/src/lib/utils/region-currency.ts', ['Intl.DateTimeFormat().resolvedOptions().timeZone']],
 ]);
 

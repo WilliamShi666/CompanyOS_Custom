@@ -12,7 +12,15 @@
  * Time zone: a new schedule defaults to the device's IANA zone, not UTC.
  */
 
-import { TIMEZONES } from './triggers-format';
+import { TIMEZONES, type ScheduleTranslateFn } from './triggers-format';
+
+function tr(t: ScheduleTranslateFn | undefined, key: string, defaultValue: string, vars?: Record<string, unknown>): string {
+  if (!t) {
+    if (!vars) return defaultValue;
+    return defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  }
+  return vars ? t(key, { defaultValue, ...vars }) : t(key, defaultValue);
+}
 
 export type CronResult = { ok: true; cron: string } | { ok: false; error: string };
 
@@ -24,6 +32,7 @@ const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 interface FieldSpec {
   label: string;
+  key: string;
   min: number;
   max: number;
   names?: string[];
@@ -33,12 +42,12 @@ interface FieldSpec {
 
 /** The 6 stored fields, seconds first. */
 const FIELDS: FieldSpec[] = [
-  { label: 'Second', min: 0, max: 59 },
-  { label: 'Minute', min: 0, max: 59 },
-  { label: 'Hour', min: 0, max: 23 },
-  { label: 'Day of month', min: 1, max: 31, dayField: true },
-  { label: 'Month', min: 1, max: 12, names: MONTHS },
-  { label: 'Weekday', min: 0, max: 7, names: DAYS, dayField: true },
+  { label: 'Second', key: 'schedules.cronFields.second', min: 0, max: 59 },
+  { label: 'Minute', key: 'schedules.cronFields.minute', min: 0, max: 59 },
+  { label: 'Hour', key: 'schedules.cronFields.hour', min: 0, max: 23 },
+  { label: 'Day of month', key: 'schedules.cronFields.dayOfMonth', min: 1, max: 31, dayField: true },
+  { label: 'Month', key: 'schedules.cronFields.month', min: 1, max: 12, names: MONTHS },
+  { label: 'Weekday', key: 'schedules.cronFields.weekday', min: 0, max: 7, names: DAYS, dayField: true },
 ];
 
 export const CRON_FORMAT_HINT = '5 fields: minute hour day month weekday';
@@ -53,25 +62,36 @@ function valueOf(token: string, spec: FieldSpec): number | null {
 }
 
 /** `null` when the field is valid, else the message. */
-function checkField(field: string, spec: FieldSpec): string | null {
-  const range = `${spec.label} must be ${spec.min}–${spec.max}`;
+function checkField(field: string, spec: FieldSpec, t?: ScheduleTranslateFn): string | null {
+  const fieldLabel = tr(t, spec.key, spec.label);
   for (const part of field.split(',')) {
-    if (!part) return `${spec.label} has an empty list item`;
+    if (!part) return tr(t, 'schedules.cronErrors.emptyListItem', '{{field}} has an empty list item', { field: fieldLabel });
     const m = /^([^/]+)(?:\/(\d+))?$/.exec(part);
-    if (!m) return `${spec.label} "${part}" is not valid`;
+    if (!m) return tr(t, 'schedules.cronErrors.invalidPart', '{{field}} "{{part}}" is not valid', { field: fieldLabel, part });
     const [, base, step] = m;
-    if (step !== undefined && Number(step) < 1) return `${spec.label} step must be 1 or more`;
+    if (step !== undefined && Number(step) < 1) {
+      return tr(t, 'schedules.cronErrors.stepMin', '{{field}} step must be 1 or more', { field: fieldLabel });
+    }
     if (base === '*') continue;
     if (base === '?' && spec.dayField) continue;
     // croner's last-day / nearest-weekday / nth-weekday forms: the server
     // checks them.
     if (spec.dayField && /[LW#]/i.test(base) && /^[0-9A-Z#-]+$/i.test(base)) continue;
     const bounds = base.split('-');
-    if (bounds.length > 2) return `${spec.label} "${part}" is not valid`;
+    if (bounds.length > 2) return tr(t, 'schedules.cronErrors.invalidPart', '{{field}} "{{part}}" is not valid', { field: fieldLabel, part });
     const values = bounds.map((b) => valueOf(b, spec));
-    if (values.some((v) => v === null)) return `${spec.label} "${part}" is not valid`;
-    if (values.some((v) => v! < spec.min || v! > spec.max)) return `${range} (got "${part}")`;
-    if (values.length === 2 && values[0]! > values[1]!) return `${spec.label} range "${part}" runs backwards`;
+    if (values.some((v) => v === null)) return tr(t, 'schedules.cronErrors.invalidPart', '{{field}} "{{part}}" is not valid', { field: fieldLabel, part });
+    if (values.some((v) => v! < spec.min || v! > spec.max)) {
+      return tr(t, 'schedules.cronErrors.outOfRange', '{{field}} must be {{min}}–{{max}} (got "{{part}}")', {
+        field: fieldLabel,
+        min: spec.min,
+        max: spec.max,
+        part,
+      });
+    }
+    if (values.length === 2 && values[0]! > values[1]!) {
+      return tr(t, 'schedules.cronErrors.backwardsRange', '{{field}} range "{{part}}" runs backwards', { field: fieldLabel, part });
+    }
   }
   return null;
 }
@@ -81,20 +101,26 @@ function checkField(field: string, spec: FieldSpec): string | null {
  * Accepts 5 fields (minute hour day month weekday), 6 fields (seconds first),
  * or a croner nickname (`@daily`).
  */
-export function normalizeCron(input: string): CronResult {
+export function normalizeCron(input: string, t?: ScheduleTranslateFn): CronResult {
   const text = input.trim().replace(/\s+/g, ' ');
-  if (!text) return { ok: false, error: 'Enter a schedule' };
+  if (!text) return { ok: false, error: tr(t, 'schedules.cronErrors.empty', 'Enter a schedule') };
   if (text.startsWith('@')) {
     const nick = text.toLowerCase();
-    return NICKNAMES.has(nick) ? { ok: true, cron: nick } : { ok: false, error: `Unknown schedule "${text}"` };
+    return NICKNAMES.has(nick)
+      ? { ok: true, cron: nick }
+      : { ok: false, error: tr(t, 'schedules.cronErrors.unknownNickname', 'Unknown schedule "{{text}}"', { text }) };
   }
   const parts = text.split(' ');
   if (parts.length !== 5 && parts.length !== 6) {
-    return { ok: false, error: `Use ${CRON_FORMAT_HINT} (got ${parts.length})` };
+    const hint = tr(t, 'schedules.cronHint', CRON_FORMAT_HINT);
+    return {
+      ok: false,
+      error: tr(t, 'schedules.cronErrors.badFieldCount', 'Use {{hint}} (got {{count}})', { hint, count: parts.length }),
+    };
   }
   const six = parts.length === 5 ? ['0', ...parts] : parts;
   for (let i = 0; i < 6; i++) {
-    const error = checkField(six[i], FIELDS[i]);
+    const error = checkField(six[i], FIELDS[i], t);
     if (error) return { ok: false, error };
   }
   return { ok: true, cron: six.join(' ') };

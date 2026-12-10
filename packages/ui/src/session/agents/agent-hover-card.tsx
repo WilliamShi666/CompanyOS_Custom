@@ -118,7 +118,7 @@ function AgentCardBody({ sessionId, name, harness }: { sessionId: string; name: 
         )}
         {effectiveHarness && (
           <>
-            <dt>Harness</dt>
+            <dt>{t('card.harness' as never)}</dt>
             <dd className="text-foreground flex min-w-0 items-center gap-1.5 truncate">
               <HarnessIcon harness={effectiveHarness} className="size-3" />
               <span className="truncate">{defaultHarnessDisplayName(effectiveHarness)}</span>
@@ -201,7 +201,7 @@ function InlineCardBody({ name, detail }: { name: string; detail: AgentInlineDet
         <dl className="text-muted-foreground grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs">
           {effectiveHarness && (
             <>
-              <dt>Harness</dt>
+              <dt>{t('card.harness' as never)}</dt>
               <dd className="text-foreground flex min-w-0 items-center gap-1.5 truncate">
                 <HarnessIcon harness={effectiveHarness} className="size-3" />
                 <span className="truncate">{defaultHarnessDisplayName(effectiveHarness)}</span>

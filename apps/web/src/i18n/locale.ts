@@ -1,4 +1,4 @@
-import { defaultLocale, locales, type Locale } from './config';
+import { getDefaultLocale, locales, type Locale } from './config';
 
 export const LOCALE_CHANGE_EVENT = 'locale-change';
 
@@ -38,5 +38,5 @@ export function getRouteLocale(
 }
 
 export function getExplicitLocale(user: UserWithLocale): Locale {
-  return getUserLocale(user) ?? defaultLocale;
+  return getUserLocale(user) ?? getDefaultLocale();
 }

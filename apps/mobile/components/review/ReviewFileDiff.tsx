@@ -13,6 +13,7 @@
  * Files list; `parsePatchFile` parses this file only.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { SheetFlatList } from '@/components/kortix/sheet-parts';
@@ -36,6 +37,7 @@ interface ReviewFileDiffProps {
 }
 
 export function ReviewFileDiff({ patch, path, isLoading, isError, isDark, bottomInset, onRetry }: ReviewFileDiffProps) {
+  const { t } = useTranslation();
   const palette = React.useMemo(() => diffRowPalette(isDark), [isDark]);
   const parsed = React.useMemo(() => (patch ? parsePatchFile(patch, path) : null), [patch, path]);
   const renderItem = React.useCallback(
@@ -51,7 +53,7 @@ export function ReviewFileDiff({ patch, path, isLoading, isError, isDark, bottom
     </View>
   ) : isError ? (
     <View className="items-start gap-3 px-6 pt-2">
-      <Text variant="muted">The diff did not load.</Text>
+      <Text variant="muted">{t('review.fileDiff.didNotLoad', 'The diff did not load.')}</Text>
       {onRetry ? (
         <Button
           variant="secondary"
@@ -61,15 +63,15 @@ export function ReviewFileDiff({ patch, path, isLoading, isError, isDark, bottom
             haptics.tap();
             onRetry();
           }}>
-          <Text>Try again</Text>
+          <Text>{t('review.fileDiff.tryAgain', 'Try again')}</Text>
         </Button>
       ) : null}
     </View>
   ) : (
     <Text variant="muted" className="px-6 pt-2">
       {parsed?.binary
-          ? 'Binary file — not shown.'
-          : 'No line changes in this file.'}
+          ? t('review.fileDiff.binaryNotShown', 'Binary file — not shown.')
+          : t('review.fileDiff.noLineChanges', 'No line changes in this file.')}
     </Text>
   );
 

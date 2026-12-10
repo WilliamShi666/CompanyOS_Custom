@@ -23,6 +23,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { ParticipantAvatar } from '@/components/session/ParticipantAvatar';
@@ -47,10 +48,10 @@ import {
 type ShareMode = 'project' | 'private' | 'members';
 
 // Labels match web's SESSION_SHARING_COPY.
-const MODE_OPTIONS: Array<{ mode: ShareMode; icon: AppIcon; label: string }> = [
-  { mode: 'private', icon: LockIcon, label: 'Only you' },
-  { mode: 'project', icon: GlobeIcon, label: 'Whole workspace' },
-  { mode: 'members', icon: UsersIcon, label: 'Specific people' },
+const MODE_OPTIONS: Array<{ mode: ShareMode; icon: AppIcon; key: string; fallback: string }> = [
+  { mode: 'private', icon: LockIcon, key: 'session.share.onlyYou', fallback: 'Only you' },
+  { mode: 'project', icon: GlobeIcon, key: 'session.share.wholeWorkspace', fallback: 'Whole workspace' },
+  { mode: 'members', icon: UsersIcon, key: 'session.share.specificPeople', fallback: 'Specific people' },
 ];
 
 interface SessionShareFormProps {
@@ -61,6 +62,7 @@ interface SessionShareFormProps {
 }
 
 export function SessionShareForm({ projectId, session, onDone }: SessionShareFormProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -110,7 +112,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
     },
     onError: () => {
       haptics.warning();
-      toast.error('Unable to update sharing. Try again.');
+      toast.error(t('session.share.failed', 'Unable to update sharing. Try again.'));
     },
   });
 
@@ -130,16 +132,20 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
     <View className="gap-4 px-4">
       <LinkShareGroup url={sessionWebUrl(projectId, seed.sessionId)} title={sessionDisplayTitle(session)} />
       {!view.canEdit ? (
-        <SettingsGroup title="Who can open this session">
+        <SettingsGroup title={t('session.share.whoCanOpen', 'Who can open this session')}>
           <SettingsRow label={sessionAccessSummary(session)} multiline right={null} />
         </SettingsGroup>
       ) : (
-        <SettingsGroup title="Who can open this session">
+        <SettingsGroup title={t('session.share.whoCanOpen', 'Who can open this session')}>
           {MODE_OPTIONS.map((option) => (
             <SettingsRow
               key={option.mode}
               icon={option.icon}
-              label={option.mode === 'private' && view.role !== 'owner' ? `Only ${view.ownerLabel}` : option.label}
+              label={
+                option.mode === 'private' && view.role !== 'owner'
+                  ? t('session.share.onlyOwner', { defaultValue: 'Only {{owner}}', owner: view.ownerLabel })
+                  : t(option.key, option.fallback)
+              }
               checked={option.mode === mode}
               disabled={view.disabledModes.includes(option.mode)}
               right={null}
@@ -155,7 +161,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
       {view.canEdit && mode === 'members' ? (
         <View>
           <Text variant="muted" className="mb-2 px-4">
-            People
+            {t('session.participants.people', 'People')}
           </Text>
           {access.isLoading ? (
             <View className="items-center py-6">
@@ -163,7 +169,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
             </View>
           ) : sortedMembers.length === 0 ? (
             <View className="items-center py-6">
-              <Text variant="muted">No other members yet</Text>
+              <Text variant="muted">{t('session.share.noOtherMembers', 'No other members yet')}</Text>
             </View>
           ) : (
             <SettingsGroup>
@@ -173,7 +179,11 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
                   <SettingsRow
                     key={member.user_id}
                     leading={<ParticipantAvatar person={{ name: null, email: member.email ?? null }} size={28} />}
-                    label={member.user_id === viewerUserId ? `${name} (you)` : name}
+                    label={
+                      member.user_id === viewerUserId
+                        ? t('session.share.youSuffix', { defaultValue: '{{name}} (you)', name })
+                        : name
+                    }
                     checked={memberIds.includes(member.user_id)}
                     right={null}
                     onPress={() => toggleMember(member.user_id)}
@@ -195,7 +205,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
             haptics.tap();
             save.mutate();
           }}>
-          <Text>{save.isPending ? 'Saving…' : 'Save'}</Text>
+          <Text>{save.isPending ? t('session.rename.saving', 'Saving…') : t('session.rename.save', 'Save')}</Text>
         </Button>
       ) : null}
     </View>

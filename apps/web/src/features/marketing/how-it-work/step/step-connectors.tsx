@@ -1,6 +1,6 @@
 'use client';
 
-import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
+import { useTranslations } from '@/i18n/use-translations';
 import { BrandGlyph } from '@/features/marketing/kit/brand-glyph';
 import { m, useInView, useReducedMotion } from 'motion/react';
 import Image from 'next/image';
@@ -69,19 +69,18 @@ const SWAP_MS = 10_000;
 /** How long the old names take to fade before the new ones come in. */
 const OUT_MS = 300;
 
-const COPY = {
-  lead: 'Your agents work in',
-  and: 'and',
-  keysTitle: 'Connector keys stay on the server',
-  keysBody: 'The session machine never sees them.',
-  rulesTitle: 'Allow, ask or block',
-  rulesBody: 'Set per call, down to its arguments.',
-};
-
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export function StepConnectors(): ReactNode {
-  const copy = useLocalizedUiCatalog(COPY);
+  const t = useTranslations('homeLanding.stepConnectors');
+  const copy = {
+    lead: t('lead'),
+    and: t('and'),
+    keysTitle: t('keysTitle'),
+    keysBody: t('keysBody'),
+    rulesTitle: t('rulesTitle'),
+    rulesBody: t('rulesBody'),
+  };
   const reduced = useReducedMotion();
   const [started, setStarted] = useState(false);
   const rootRef = useStepShowcaseStart(useCallback(() => setStarted(true), []));

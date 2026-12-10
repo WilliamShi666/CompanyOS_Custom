@@ -19,6 +19,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -127,6 +128,7 @@ export function ShowFileActions({ path, onRefresh }: { path: string; onRefresh?:
   const palette = useTurnPalette();
   const queryClient = useQueryClient();
   const { openFile } = useToolNavigation();
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = useCallback(() => {
@@ -143,11 +145,22 @@ export function ShowFileActions({ path, onRefresh }: { path: string; onRefresh?:
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(1), flexShrink: 0 }}>
-      <Button variant="ghost" size="icon" onPress={handleRefresh} disabled={refreshing} accessibilityLabel="Refresh">
+      <Button
+        variant="ghost"
+        size="icon"
+        onPress={handleRefresh}
+        disabled={refreshing}
+        accessibilityLabel={t('session.tool.refresh', 'Refresh')}
+      >
         <Icon as={ArrowClockwiseIcon} size={TURN_SPACE.icon} color={palette.mutedForeground} />
       </Button>
-      <Button variant="secondary" size="sm" onPress={open} accessibilityHint="Opens the file full screen">
-        <Text>Preview</Text>
+      <Button
+        variant="secondary"
+        size="sm"
+        onPress={open}
+        accessibilityHint={t('session.tool.opensFullScreen', 'Opens the file full screen')}
+      >
+        <Text>{t('session.tool.preview', 'Preview')}</Text>
       </Button>
     </View>
   );

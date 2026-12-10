@@ -18,6 +18,8 @@
 // REJECT_WINDOW_MS of our last answer is treated as "that credential was
 // wrong" — the stored copy is dropped and the dialog opens with an error.
 
+const { createTranslator } = require('./i18n');
+
 const REJECT_WINDOW_MS = 60_000;
 const DEFAULT_USER = 'kortix';
 
@@ -45,7 +47,8 @@ function challengeKey(authInfo) {
  *   | { action: 'prompt', user: string, error: string | null, dropStored: boolean }
  * }
  */
-function decideChallenge({ host, env, stored, lastAnswer, now }) {
+function decideChallenge({ host, env, stored, lastAnswer, now, locale = 'en' }) {
+  const t = createTranslator(locale);
   const rejected =
     !!lastAnswer && typeof lastAnswer.at === 'number' && now - lastAnswer.at < REJECT_WINDOW_MS;
 
@@ -71,7 +74,7 @@ function decideChallenge({ host, env, stored, lastAnswer, now }) {
   return {
     action: 'prompt',
     user: prefillUser,
-    error: rejected ? `${host} rejected the username or password.` : null,
+    error: rejected ? t('basicAuth.rejected', { host }) : null,
     // A stored credential that was just rejected must not be retried silently
     // on the next launch.
     dropStored: storedRejected && !!stored,

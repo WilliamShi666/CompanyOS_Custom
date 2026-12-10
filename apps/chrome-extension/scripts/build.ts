@@ -26,6 +26,7 @@ for (const r of results) if (!r.success) { console.error(r.logs.join('\n')); pro
 cpSync(tokens, join(dist, 'tokens.css'));
 cpSync(join(app, 'src/pages/pages.css'), join(dist, 'pages.css'));
 cpSync(join(app, 'icons'), join(dist, 'icons'), { recursive: true });
+cpSync(join(app, 'src/_locales'), join(dist, '_locales'), { recursive: true });
 for (const p of ['welcome', 'consent', 'sidepanel', 'options']) cpSync(join(app, `src/pages/${p}.html`), join(dist, `${p}.html`));
 writeFileSync(join(dist, 'manifest.json'), readFileSync(join(app, 'src/manifest.json')));
 console.log('built', dist);

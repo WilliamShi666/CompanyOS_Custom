@@ -220,15 +220,19 @@ async function runProbe(): Promise<{ registered: number; missing: string[]; misr
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 if (process.env[PROBE_ENV] === '1') {
-  test('probe: import the mobile tool registry', async () => {
-    const out = process.env[PROBE_OUT_ENV];
-    if (!out) throw new Error(`${PROBE_OUT_ENV} is not set`);
-    try {
-      writeFileSync(out, JSON.stringify(await runProbe()));
-    } catch (error) {
-      writeFileSync(out, JSON.stringify({ error: error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error) }));
-    }
-  });
+  test(
+    'probe: import the mobile tool registry',
+    async () => {
+      const out = process.env[PROBE_OUT_ENV];
+      if (!out) throw new Error(`${PROBE_OUT_ENV} is not set`);
+      try {
+        writeFileSync(out, JSON.stringify(await runProbe()));
+      } catch (error) {
+        writeFileSync(out, JSON.stringify({ error: error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error) }));
+      }
+    },
+    60_000,
+  );
 } else {
   describe('tool registry conformance — mobile registers every web tool name', () => {
     test('the web parser finds direct and forEach registrations, and ignores comments', () => {
@@ -253,7 +257,7 @@ if (process.env[PROBE_ENV] === '1') {
       const dir = mkdtempSync(join(tmpdir(), 'tool-registry-probe-'));
       const out = join(dir, 'result.json');
       try {
-        const child = Bun.spawnSync([process.execPath, 'test', `./${relative(MOBILE_ROOT, import.meta.path)}`], {
+        const child = Bun.spawnSync([process.execPath, 'test', '--timeout', '60000', `./${relative(MOBILE_ROOT, import.meta.path)}`], {
           cwd: MOBILE_ROOT,
           env: { ...process.env, [PROBE_ENV]: '1', [PROBE_OUT_ENV]: out },
           stdout: 'ignore',

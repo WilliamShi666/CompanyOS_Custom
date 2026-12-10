@@ -22,6 +22,7 @@
 import type { ReactNode } from 'react';
 import { Image, type ImageProps } from 'expo-image';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Reanimated from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -284,6 +285,7 @@ function ExtensionBadge({ ext, fill = 'bg-secondary/80' }: { ext: string; fill?:
 
 /** The `+N` tile that stands in for every attachment past the cap. */
 export function AttachmentOverflowTile({ count, onPress }: { count: number; onPress: () => void }) {
+  const { t } = useTranslation();
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.96, MOTION.duration.fast);
   return (
     <Reanimated.View style={animatedStyle}>
@@ -292,7 +294,11 @@ export function AttachmentOverflowTile({ count, onPress }: { count: number; onPr
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         accessibilityRole="button"
-        accessibilityLabel={`Show ${count} more attachment${count === 1 ? '' : 's'}`}
+        accessibilityLabel={t('session.attachments.showMoreA11y', {
+          count,
+          defaultValue_one: 'Show {{count}} more attachment',
+          defaultValue_other: 'Show {{count}} more attachments',
+        })}
         className={`${tileSurface} items-center justify-center`}
         style={{ width: TILE_SIZE, height: TILE_SIZE, borderRadius: TILE_RADIUS }}
       >
@@ -343,6 +349,7 @@ export function AttachmentRemoveButton({
   onRemove: () => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   const size = webSpace(5);
   return (
     <Pressable
@@ -350,7 +357,10 @@ export function AttachmentRemoveButton({
       disabled={disabled}
       hitSlop={11}
       accessibilityRole="button"
-      accessibilityLabel={`Remove ${filename}`}
+      accessibilityLabel={t('session.attachments.removeA11y', {
+        defaultValue: 'Remove {{filename}}',
+        filename,
+      })}
       className="bg-foreground border-card items-center justify-center rounded-full border-2"
       style={{
         position: 'absolute',
@@ -408,13 +418,25 @@ export function AttachmentFailureScrim({
   filename: string;
   onRetry?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <View
       className="bg-background/70 absolute inset-0 items-center justify-center"
-      accessibilityLabel={`${filename} did not upload`}
+      accessibilityLabel={t('session.attachments.didNotUploadA11y', {
+        defaultValue: '{{filename}} did not upload',
+        filename,
+      })}
     >
       {onRetry ? (
-        <Button variant="outline" size="icon" onPress={onRetry} accessibilityLabel={`Retry ${filename}`}>
+        <Button
+          variant="outline"
+          size="icon"
+          onPress={onRetry}
+          accessibilityLabel={t('session.attachments.retryA11y', {
+            defaultValue: 'Retry {{filename}}',
+            filename,
+          })}
+        >
           <Icon as={ArrowClockwiseIcon} size={16} />
         </Button>
       ) : null}

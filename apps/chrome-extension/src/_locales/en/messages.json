@@ -1,0 +1,558 @@
+{
+  "extName": {
+    "message": "Kortix",
+    "description": "Extension display name."
+  },
+  "extDescription": {
+    "message": "Let Kortix agents use this browser, with you watching.",
+    "description": "Extension description in manifest."
+  },
+  "cmdOpenKortix": {
+    "message": "Open Kortix",
+    "description": "Command description for opening the Kortix side panel."
+  },
+  "cmdStopAgents": {
+    "message": "Stop every agent in this browser",
+    "description": "Command description for stopping all active agents in the browser."
+  },
+  "overlayLabelIdle": {
+    "message": "Kortix",
+    "description": "Cursor chip label when idle."
+  },
+  "overlayLabelTyping": {
+    "message": "Typing…",
+    "description": "Cursor chip label while typing."
+  },
+  "overlayLabelScrolling": {
+    "message": "Scrolling…",
+    "description": "Cursor chip label while scrolling."
+  },
+  "overlayAriaLabel": {
+    "message": "Kortix",
+    "description": "ARIA label for the overlay control bar."
+  },
+  "overlayStop": {
+    "message": "Stop",
+    "description": "Overlay Stop button text."
+  },
+  "overlayStopTitle": {
+    "message": "Stop (Alt+Shift+K)",
+    "description": "Overlay Stop button tooltip."
+  },
+  "overlayWorking": {
+    "message": "Kortix is working",
+    "description": "Overlay bar status while agent is active."
+  },
+  "overlayPaused": {
+    "message": "You have control",
+    "description": "Overlay bar status when paused by the user."
+  },
+  "overlayTakeOver": {
+    "message": "Take over",
+    "description": "Overlay pause/take over button label."
+  },
+  "overlayResume": {
+    "message": "Resume",
+    "description": "Overlay resume button label."
+  },
+  "ctxMenuAskSelection": {
+    "message": "Ask Kortix about this selection",
+    "description": "Context menu item for selected text."
+  },
+  "ctxMenuAskPage": {
+    "message": "Ask Kortix about this page",
+    "description": "Context menu item for the current page."
+  },
+  "actionTitleOnline": {
+    "message": "Kortix",
+    "description": "Toolbar icon tooltip when online."
+  },
+  "actionTitleOffline": {
+    "message": "Kortix (offline)",
+    "description": "Toolbar icon tooltip when offline."
+  },
+  "errSignInFirst": {
+    "message": "Sign in to Kortix first.",
+    "description": "Error when API is called while signed out."
+  },
+  "errRequestFailed": {
+    "message": "Request failed ($1)",
+    "description": "Generic HTTP request failure message.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "500" }
+    }
+  },
+  "errKortixNoAnswer": {
+    "message": "Signed in, but Kortix did not answer. Try again.",
+    "description": "Error when control socket does not answer after sign-in."
+  },
+  "errNoSessionReturned": {
+    "message": "Kortix did not return a session.",
+    "description": "Error when panel-session fails to return tokenHash."
+  },
+  "errUnknownMessage": {
+    "message": "Unknown message.",
+    "description": "Error for unsupported external message."
+  },
+  "errSiteCannotConnect": {
+    "message": "This site cannot connect a browser.",
+    "description": "Error when an untrusted origin sends kortix.connect."
+  },
+  "errHttpsRequired": {
+    "message": "The server address must start with https://",
+    "description": "Error when API URL does not use HTTPS."
+  },
+  "errCannotReachApi": {
+    "message": "Cannot reach $1 ($2)",
+    "description": "Error when OAuth metadata endpoint returns non-OK.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "https://api.kortix.com" },
+      "2": { "content": "$2", "example": "503" }
+    }
+  },
+  "errCannotReachHost": {
+    "message": "Cannot reach $1. Check the server address.",
+    "description": "Error when probing server fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" }
+    }
+  },
+  "errHostNoChrome": {
+    "message": "$1 does not have Kortix in Chrome yet.",
+    "description": "Error when server returns 404 for chrome connections.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" }
+    }
+  },
+  "errSignInUnavailable": {
+    "message": "Sign-in is not available on $1 ($2)",
+    "description": "Error when OAuth client registration fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "kortix.com" },
+      "2": { "content": "$2", "example": "400" }
+    }
+  },
+  "errSignInInterrupted": {
+    "message": "Sign-in was interrupted. Try again.",
+    "description": "Error when OAuth state mismatches."
+  },
+  "errSignInCanceled": {
+    "message": "Sign-in was canceled.",
+    "description": "Error when OAuth callback has no code."
+  },
+  "errSignInFailed": {
+    "message": "Sign-in failed ($1)",
+    "description": "Error when OAuth token exchange fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "401" }
+    }
+  },
+  "errBridgeRefused": {
+    "message": "The bridge ticket was refused ($1)",
+    "description": "Error when ws-ticket request fails.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "401" }
+    }
+  },
+  "errBridgeEmpty": {
+    "message": "The bridge ticket was empty",
+    "description": "Error when ws-ticket response lacks ticket."
+  },
+  "defaultBrowserName": {
+    "message": "This browser",
+    "description": "Fallback display name for the browser."
+  },
+  "welcomeTitle": {
+    "message": "Kortix in Chrome",
+    "description": "Welcome page title."
+  },
+  "welcomeHeading": {
+    "message": "Let Kortix use this browser",
+    "description": "Welcome start heading."
+  },
+  "welcomeLede": {
+    "message": "Your agents work in this browser, with your logins. You see every step, and you can stop them at any time.",
+    "description": "Welcome start lede."
+  },
+  "welcomePreviewAria": {
+    "message": "What you see while an agent works",
+    "description": "ARIA label for welcome preview illustration."
+  },
+  "welcomePreviewInbox": {
+    "message": "Inbox",
+    "description": "Preview tab name Inbox."
+  },
+  "welcomePreviewGroup": {
+    "message": "Kortix · Review my inbox",
+    "description": "Preview tab group title."
+  },
+  "welcomePreviewOrders": {
+    "message": "Orders",
+    "description": "Preview tab name Orders."
+  },
+  "welcomePreviewWorking": {
+    "message": "Kortix is working",
+    "description": "Preview bar text."
+  },
+  "welcomePreviewTakeOver": {
+    "message": "Take over",
+    "description": "Preview bar Take over label."
+  },
+  "welcomePreviewStop": {
+    "message": "Stop",
+    "description": "Preview bar Stop label."
+  },
+  "welcomePoint1Prefix": {
+    "message": "Every tab an agent opens goes into a blue ",
+    "description": "Bullet 1 prefix."
+  },
+  "welcomePoint1Brand": {
+    "message": "Kortix",
+    "description": "Bullet 1 brand highlight."
+  },
+  "welcomePoint1Suffix": {
+    "message": " tab group.",
+    "description": "Bullet 1 suffix."
+  },
+  "welcomePoint2TakeOver": {
+    "message": "Take over",
+    "description": "Bullet 2 Take over bold label."
+  },
+  "welcomePoint2Or": {
+    "message": " or ",
+    "description": "Bullet 2 connector."
+  },
+  "welcomePoint2Stop": {
+    "message": "Stop",
+    "description": "Bullet 2 Stop bold label."
+  },
+  "welcomePoint2Mid": {
+    "message": " from the page itself, or press ",
+    "description": "Bullet 2 middle text."
+  },
+  "welcomePoint2Suffix": {
+    "message": ".",
+    "description": "Bullet 2 ending punctuation."
+  },
+  "welcomePoint3": {
+    "message": "You choose: agents use it without asking, ask you first, or not at all.",
+    "description": "Bullet 3 text."
+  },
+  "welcomeServerLabel": {
+    "message": "Kortix server",
+    "description": "Server dropdown label on dev builds."
+  },
+  "welcomeApiUrlLabel": {
+    "message": "API URL",
+    "description": "Custom API URL input label."
+  },
+  "welcomeApiUrlPlaceholder": {
+    "message": "https://api.example.com",
+    "description": "Custom API URL input placeholder."
+  },
+  "welcomeAnotherServer": {
+    "message": "Another server…",
+    "description": "Custom server option in dropdown."
+  },
+  "welcomeConnectBtn": {
+    "message": "Connect to Kortix",
+    "description": "Connect CTA button label."
+  },
+  "welcomeConnectingBtn": {
+    "message": "Waiting for sign-in…",
+    "description": "Connect button state while signing in."
+  },
+  "welcomeFinishingBtn": {
+    "message": "Finishing sign-in…",
+    "description": "Connect button state while completing OAuth."
+  },
+  "welcomeErrEnterApiUrl": {
+    "message": "Enter the API URL of your Kortix server.",
+    "description": "Validation message when custom API URL is empty."
+  },
+  "welcomeSetupHeading": {
+    "message": "Set up Kortix in Chrome",
+    "description": "Welcome setup step heading."
+  },
+  "welcomeSetupLede": {
+    "message": "Name this browser and choose what agents may do in it. You can change both later in settings.",
+    "description": "Welcome setup step lede."
+  },
+  "welcomeNameLabel": {
+    "message": "Name",
+    "description": "Browser name field label."
+  },
+  "accessLabel": {
+    "message": "Access",
+    "description": "Access mode label."
+  },
+  "accessAlways": {
+    "message": "Without asking",
+    "description": "Access mode: always."
+  },
+  "accessAsk": {
+    "message": "Ask first",
+    "description": "Access mode: ask."
+  },
+  "accessOff": {
+    "message": "Off",
+    "description": "Access mode: off."
+  },
+  "tabsLabel": {
+    "message": "Tabs",
+    "description": "Tab scope label."
+  },
+  "tabsAll": {
+    "message": "All tabs",
+    "description": "Tab scope: all."
+  },
+  "tabsOwn": {
+    "message": "Only tabs it opens",
+    "description": "Tab scope: own."
+  },
+  "welcomeFinishBtn": {
+    "message": "Finish",
+    "description": "Finish setup button."
+  },
+  "welcomeHintAlways": {
+    "message": "Sessions use this browser when a task needs it. You see every step and can stop it.",
+    "description": "Hint for always access mode."
+  },
+  "welcomeHintAsk": {
+    "message": "Each session asks here before it starts.",
+    "description": "Hint for ask access mode."
+  },
+  "welcomeHintAll": {
+    "message": "Agents see every tab in every window, and work in a tab of their own.",
+    "description": "Hint for all tabs scope."
+  },
+  "welcomeHintOwn": {
+    "message": "Your other tabs stay hidden. Agents only use tabs they open.",
+    "description": "Hint for own tabs scope."
+  },
+  "welcomeDoneHeading": {
+    "message": "You’re connected",
+    "description": "Welcome done heading."
+  },
+  "welcomeDoneLedeSuffix": {
+    "message": " now appears in Kortix. Ask any session to use it, for example:",
+    "description": "Welcome done lede after browser name."
+  },
+  "welcomeDoneExample": {
+    "message": "“Use my browser to check my calendar for tomorrow.”",
+    "description": "Welcome done example prompt."
+  },
+  "welcomeDoneStep1Before": {
+    "message": "Open the side panel from the Kortix icon in the toolbar, or press ",
+    "description": "Welcome done step 1 before shortcut."
+  },
+  "welcomeDoneStep1After": {
+    "message": ". Pin the icon from the puzzle menu to keep it in reach.",
+    "description": "Welcome done step 1 after shortcut."
+  },
+  "welcomeDoneStep2Before": {
+    "message": "Change access or disconnect any time under ",
+    "description": "Welcome done step 2 before settings path."
+  },
+  "welcomeDoneStep2Bold": {
+    "message": "Settings → Kortix in Chrome",
+    "description": "Welcome done step 2 bold settings path."
+  },
+  "welcomeDoneStep2After": {
+    "message": ".",
+    "description": "Welcome done step 2 ending punctuation."
+  },
+  "welcomeDoneOpenBtn": {
+    "message": "Open Kortix in Chrome settings",
+    "description": "Welcome done CTA button."
+  },
+  "optionsTitle": {
+    "message": "Kortix in Chrome settings",
+    "description": "Options page title and H1."
+  },
+  "optionsConnectPrompt": {
+    "message": "Connect this browser to change its settings.",
+    "description": "Options signed-out prompt."
+  },
+  "optionsSectionBrowser": {
+    "message": "This browser",
+    "description": "Options browser section heading."
+  },
+  "optionsOnline": {
+    "message": "Online",
+    "description": "Browser status: Online."
+  },
+  "optionsOffline": {
+    "message": "Offline",
+    "description": "Browser status: Offline."
+  },
+  "optionsManageInKortix": {
+    "message": "Manage in Kortix",
+    "description": "Link to manage browser in Kortix web app."
+  },
+  "optionsSectionPermissions": {
+    "message": "Permissions",
+    "description": "Options permissions section heading."
+  },
+  "optionsAccessDesc": {
+    "message": "What Kortix agents may do in this browser.",
+    "description": "Options access description."
+  },
+  "optionsTabsDesc": {
+    "message": "Which tabs they can see.",
+    "description": "Options tabs description."
+  },
+  "optionsSectionShortcuts": {
+    "message": "Shortcuts",
+    "description": "Options shortcuts section heading."
+  },
+  "optionsShortcutOpenPanel": {
+    "message": "Open the side panel",
+    "description": "Shortcut label for opening side panel."
+  },
+  "optionsShortcutStopAgents": {
+    "message": "Stop every agent in this browser",
+    "description": "Shortcut label for stopping agents."
+  },
+  "optionsChangeShortcuts": {
+    "message": "Change shortcuts",
+    "description": "Link to chrome://extensions/shortcuts."
+  },
+  "optionsShortcutNotSet": {
+    "message": "Not set",
+    "description": "Shown when a shortcut is unassigned."
+  },
+  "optionsSectionAccount": {
+    "message": "Account",
+    "description": "Options account section heading."
+  },
+  "optionsSignedInAs": {
+    "message": "Signed in as",
+    "description": "Account email label."
+  },
+  "optionsSignOutLabel": {
+    "message": "Sign out of Kortix in this browser",
+    "description": "Sign out row label."
+  },
+  "optionsSignOut": {
+    "message": "Sign out",
+    "description": "Sign out button label."
+  },
+  "optionsDisconnectLabel": {
+    "message": "Disconnect this browser",
+    "description": "Disconnect row title."
+  },
+  "optionsDisconnectDesc": {
+    "message": "Removes it from your Kortix account. Agents lose access at once.",
+    "description": "Disconnect row description."
+  },
+  "optionsCancel": {
+    "message": "Cancel",
+    "description": "Cancel button in disconnect confirmation."
+  },
+  "optionsDisconnectConfirm": {
+    "message": "Disconnect",
+    "description": "Confirm disconnect button."
+  },
+  "sidepanelOutDesc": {
+    "message": "Connect this browser so Kortix agents can use it, with you watching.",
+    "description": "Side panel signed-out description."
+  },
+  "sidepanelNewChat": {
+    "message": "New chat",
+    "description": "Side panel new chat button label."
+  },
+  "sidepanelOpenInKortix": {
+    "message": "Open in Kortix",
+    "description": "Side panel Open in Kortix button."
+  },
+  "sidepanelMore": {
+    "message": "More",
+    "description": "Side panel More menu button aria-label."
+  },
+  "sidepanelSwitchAccount": {
+    "message": "Switch account",
+    "description": "Switch account button fallback."
+  },
+  "sidepanelSignInAs": {
+    "message": "Sign in as $1",
+    "description": "Switch account button with email.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "alice@example.com" }
+    }
+  },
+  "sidepanelDismiss": {
+    "message": "Dismiss",
+    "description": "Dismiss account mismatch banner button."
+  },
+  "sidepanelWarnAccountDiffer": {
+    "message": "The panel shows $1. This browser is connected as $2.",
+    "description": "Account mismatch warning banner text.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "a@example.com" },
+      "2": { "content": "$2", "example": "b@example.com" }
+    }
+  },
+  "sidepanelAnotherAccount": {
+    "message": "another account",
+    "description": "Placeholder fallback for panel account."
+  },
+  "sidepanelDifferentAccount": {
+    "message": "a different account",
+    "description": "Placeholder fallback for browser account."
+  },
+  "sidepanelAddTab": {
+    "message": "Add this tab",
+    "description": "Chip button to add current tab to session group."
+  },
+  "sidepanelAdded": {
+    "message": "Added",
+    "description": "Chip button confirmation after adding tab."
+  },
+  "sidepanelOpenSessionAria": {
+    "message": "Open $1",
+    "description": "Chip open session aria-label.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "Review inbox" }
+    }
+  },
+  "consentTitle": {
+    "message": "Allow Kortix",
+    "description": "Consent dialog window title."
+  },
+  "consentHeadingDefault": {
+    "message": "Let Kortix use this browser?",
+    "description": "Consent dialog fallback heading."
+  },
+  "consentHeadingChrome": {
+    "message": "Let Kortix use $1?",
+    "description": "Consent dialog heading with browser name.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "My Chrome" }
+    }
+  },
+  "consentBody": {
+    "message": "The session \"$1\" in $2 wants to use this browser.",
+    "description": "Consent dialog session/project request body.",
+    "placeholders": {
+      "1": { "content": "$1", "example": "Review inbox" },
+      "2": { "content": "$2", "example": "My Workspace" }
+    }
+  },
+  "consentExplain": {
+    "message": "It can open tabs in a Kortix tab group, read pages, click and type. You can stop it at any time.",
+    "description": "Consent dialog capability explanation."
+  },
+  "consentDeny": {
+    "message": "Deny",
+    "description": "Consent dialog Deny button."
+  },
+  "consentAlwaysProject": {
+    "message": "Always for this project",
+    "description": "Consent dialog project-wide allow button."
+  },
+  "consentAllowSession": {
+    "message": "Allow for this session",
+    "description": "Consent dialog session-only allow button."
+  }
+}

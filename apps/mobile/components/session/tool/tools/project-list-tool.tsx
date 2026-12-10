@@ -7,6 +7,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { FolderIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -20,6 +21,7 @@ import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from '../shared/style
 import type { ToolProps } from '../shared/types';
 
 export function ProjectListTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const output = partOutput(call);
   const projects = useMemo(() => parseProjectListOutput(output || ''), [output]);
@@ -30,7 +32,7 @@ export function ProjectListTool({ call, defaultOpen, forceOpen }: ToolProps) {
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={FolderIcon}
-      trigger={{ title: 'Workspace', subtitle: projectListSubtitle(projects.length) }}
+      trigger={{ title: t('session.tool.workspace', 'Workspace'), subtitle: projectListSubtitle(projects.length) }}
       defaultOpen={defaultOpen || projects.length === 0}
       forceOpen={forceOpen}
     >

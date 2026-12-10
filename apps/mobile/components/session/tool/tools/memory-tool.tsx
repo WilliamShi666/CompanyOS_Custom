@@ -10,6 +10,7 @@
  */
 
 import { useContext, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { BrainIcon, CaretRightIcon, TrashIcon } from '@/lib/icons';
@@ -44,6 +45,7 @@ import type { ToolProps } from '../shared/types';
 import { ToolError } from '../tool-error';
 
 function MemoryBody({ body, output }: { body: MemoryToolBody; output: string }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   switch (body.kind) {
     case 'none':
@@ -107,7 +109,7 @@ function MemoryBody({ body, output }: { body: MemoryToolBody; output: string }) 
               style={[TURN_TYPE.xs, { paddingHorizontal: webSpace(3), paddingTop: webSpace(2), color: palette.muted70 }]}
             >
               {/* Web renders the label and the number adjacent, with no space. */}
-              Inserted at line{body.line}
+              {t('session.tool.insertedAtLine', { line: body.line, defaultValue: `Inserted at line ${body.line}` })}
             </Text>
           ) : null}
           {body.text ? <ToolCode code={body.text} language={body.language} /> : null}

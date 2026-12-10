@@ -1,4 +1,4 @@
-import { defaultLocale, locales } from '@/i18n/catalog.mjs';
+import { getDefaultLocale, locales } from '@/i18n/catalog.mjs';
 import { isNonPagePath, localizedPathname, unverifiedSessionLocale } from '@/i18n/routing';
 import {
   authorizeEnvironment,
@@ -323,7 +323,7 @@ export async function middleware(request: NextRequest) {
     if (!loopmaxxingEnabled()) return NextResponse.redirect('https://kortix.com/', 307);
     if (pathname === '/') {
       const landing = request.nextUrl.clone();
-      landing.pathname = `/${defaultLocale}/loopmaxxing`;
+      landing.pathname = `/${getDefaultLocale()}/loopmaxxing`;
       return NextResponse.rewrite(landing);
     }
     if (pathname === '/loopmaxxing') return NextResponse.redirect(`https://${visitorHostname(request)}/`, 308);
@@ -468,11 +468,12 @@ export async function middleware(request: NextRequest) {
   }
 
   // The locale a request carries when no identity check ran: the profile
-  // locale read (unverified) from the session cookie, else English. The cookie
-  // read only picks the language of content that is identical for every
-  // visitor; it never grants anything.
+  // locale read (unverified) from the session cookie, else the deployment's
+  // configured default locale. The cookie read only picks the language of
+  // content that is identical for every visitor; it never grants anything.
   const cookieLocale = (): Locale =>
-    unverifiedSessionLocale(request.cookies.getAll(), KORTIX_SUPABASE_AUTH_COOKIE) ?? defaultLocale;
+    unverifiedSessionLocale(request.cookies.getAll(), KORTIX_SUPABASE_AUTH_COOKIE) ??
+    getDefaultLocale();
 
   // Skip middleware for static files, API routes, and telemetry endpoints.
   // The auth route handlers (KRTX-2072) invoke the same server actions the

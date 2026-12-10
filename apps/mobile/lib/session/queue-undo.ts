@@ -59,17 +59,30 @@ export function pendingQueueRows(
   );
 }
 
-/** A queue row's line: the typed text without its pastes, or `Pasted text` for a pastes-only prompt (web `rowText`). */
-export function queueRowText(text: string): string {
-  const { text: typed, pastes } = splitPastedContent(text);
-  return typed || (pastes.length > 0 ? 'Pasted text' : '');
+export type QueueTranslateFn = (key: string, options?: any) => string;
+
+function qtr(t: QueueTranslateFn | undefined, key: string, defaultValue: string, vars?: Record<string, unknown>): string {
+  if (!t) {
+    if (!vars) return defaultValue;
+    return defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  }
+  return vars ? t(key, { defaultValue, ...vars }) : t(key, defaultValue);
 }
 
-export function queueHeaderLabel(count: number, failedCount = 0): string {
+/** A queue row's line: the typed text without its pastes, or `Pasted text` for a pastes-only prompt (web `rowText`). */
+export function queueRowText(text: string, t?: QueueTranslateFn): string {
+  const { text: typed, pastes } = splitPastedContent(text);
+  return typed || (pastes.length > 0 ? qtr(t, 'session.queue.pastedText', 'Pasted text') : '');
+}
+
+export function queueHeaderLabel(count: number, failedCount = 0, t?: QueueTranslateFn): string {
   const waiting = count - failedCount;
-  if (failedCount === 0) return `${waiting} queued`;
-  if (waiting === 0) return `${failedCount} not sent`;
-  return `${waiting} queued, ${failedCount} not sent`;
+  if (failedCount === 0) return qtr(t, 'session.queue.queuedCount', '{{count}} queued', { count: waiting });
+  if (waiting === 0) return qtr(t, 'session.queue.notSentCount', '{{count}} not sent', { count: failedCount });
+  return qtr(t, 'session.queue.queuedAndNotSent', '{{queued}} queued, {{failed}} not sent', {
+    queued: waiting,
+    failed: failedCount,
+  });
 }
 
 const STEER_FALLBACK_CAPTION = {
@@ -78,29 +91,47 @@ const STEER_FALLBACK_CAPTION = {
   turn_ended: 'Runs as its own turn. The turn ended first.',
 } as const;
 
+const STEER_FALLBACK_KEY: Record<keyof typeof STEER_FALLBACK_CAPTION, string> = {
+  unsupported: 'session.queue.steerFallback.unsupported',
+  not_prompter: 'session.queue.steerFallback.not_prompter',
+  turn_ended: 'session.queue.steerFallback.turn_ended',
+};
+
 /** The second line of a queue row: why a row was not sent, a row Stop
  *  paused, or how a steered message is read. Null for a plain waiting
  *  message: the queue already says it waits. Failure copy matches web. */
-export function queueRowCaption(prompt: {
-  state?: SessionPrompt['state'];
-  reason?: string | null;
-  last_error?: string | null;
-  delivery?: SessionPrompt['delivery'];
-  steer_fallback?: keyof typeof STEER_FALLBACK_CAPTION | null;
-}): string | null {
+export function queueRowCaption(
+  prompt: {
+    state?: SessionPrompt['state'];
+    reason?: string | null;
+    last_error?: string | null;
+    delivery?: SessionPrompt['delivery'];
+    steer_fallback?: keyof typeof STEER_FALLBACK_CAPTION | null;
+  },
+  t?: QueueTranslateFn,
+): string | null {
   if (prompt.state === 'failed') {
-    const reason = prompt.last_error === STALE_RUNTIME_DELIVERY_ERROR ? DISCONNECTED_REASON : prompt.last_error;
-    return reason ? `Not sent · ${reason}` : 'Not sent';
+    const reason =
+      prompt.last_error === STALE_RUNTIME_DELIVERY_ERROR
+        ? qtr(t, 'session.queue.disconnectedReason', DISCONNECTED_REASON)
+        : prompt.last_error;
+    return reason
+      ? qtr(t, 'session.queue.notSentWithReason', 'Not sent · {{reason}}', { reason })
+      : qtr(t, 'session.queue.notSent', 'Not sent');
   }
-  if (prompt.reason === 'held') return 'Paused';
-  if (prompt.steer_fallback) return STEER_FALLBACK_CAPTION[prompt.steer_fallback];
-  return prompt.delivery === 'steer' ? 'Read at next step' : null;
+  if (prompt.reason === 'held') return qtr(t, 'session.queue.paused', 'Paused');
+  if (prompt.steer_fallback) {
+    return qtr(t, STEER_FALLBACK_KEY[prompt.steer_fallback], STEER_FALLBACK_CAPTION[prompt.steer_fallback]);
+  }
+  return prompt.delivery === 'steer' ? qtr(t, 'session.queue.readAtNextStep', 'Read at next step') : null;
 }
 
 const DISCONNECTED_REASON = 'This session lost its connection to Kortix. Start a new session to continue.';
 
 /** The queue row's action: "Try again" re-runs a row the server failed (the
  *  thread's "Not sent · Try again"), "Send now" sends a waiting one next. */
-export function queueRowSendLabel(prompt: { state?: string }): string {
-  return prompt.state === 'failed' ? 'Try again' : 'Send now';
+export function queueRowSendLabel(prompt: { state?: string }, t?: QueueTranslateFn): string {
+  return prompt.state === 'failed'
+    ? qtr(t, 'session.queue.tryAgain', 'Try again')
+    : qtr(t, 'session.queue.sendNow', 'Send now');
 }

@@ -29,6 +29,7 @@ import { SessionFilesExplorer } from './session-files-explorer';
 import { SessionTerminalPanel } from '../../terminal/session-terminal-panel';
 import { SessionBootStatus } from '../status/session-starting-loader';
 import { useOptionalSessionPanel } from './session-panel-provider';
+import { useTranslations } from '../../i18n';
 import { useLocalizedUiCatalog } from '../../i18n/ui-catalog/use-localized-ui-catalog';
 import { useKortixComputerStore, type QuickView } from '../../internal/stores/kortix-computer-store';
 import { sessionPreviewTabId } from '../../internal/stores/session-browser-store';
@@ -66,7 +67,17 @@ export function MobileToolDrawer({
   const target = useKortixComputerStore((s) => s.mobileToolTarget);
   const closeMobileTool = useKortixComputerStore((s) => s.closeMobileTool);
   const toolMeta = useLocalizedUiCatalog(TOOL_META);
+  const tDrawer = useTranslations('mobileToolDrawer' as never) as unknown as {
+    (key: string): string;
+    has?: (key: string) => boolean;
+  };
   const meta = view ? toolMeta[view] : null;
+  const localizedTitle =
+    view && meta
+      ? typeof tDrawer.has === 'function' && tDrawer.has(view)
+        ? tDrawer(view)
+        : meta.label
+      : undefined;
   const artifactUrl = view === 'browser' && target?.url && parseArtifactUrl(target.url) ? target.url : null;
   // Terminal, Browser and Files need the computer: while it boots, the drawer
   // shows the wake status in their place.
@@ -78,7 +89,7 @@ export function MobileToolDrawer({
     <SessionMobileModal
       open={view !== null}
       onClose={closeMobileTool}
-      title={meta?.label}
+      title={localizedTitle}
       icon={meta && <meta.Icon />}
     >
         <div className="min-h-0 flex-1 overflow-hidden">

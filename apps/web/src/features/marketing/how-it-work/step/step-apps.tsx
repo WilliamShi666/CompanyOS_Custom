@@ -1,17 +1,18 @@
 import { useTranslations } from '@/i18n/use-translations';
 // Sample data only: Northwind is the sample company, owners are numbers. One
 // row carries the kortix-orange "needs attention" mark (color.md status table).
-const PROPOSALS = [
-  { name: 'Acme renewal', owner: 'Owner 1', stage: 'Signed', attention: false },
-  { name: 'Globex expansion', owner: 'Owner 2', stage: 'Waiting on legal', attention: true },
-  { name: 'Initech pilot', owner: 'Owner 3', stage: 'Draft', attention: false },
-  { name: 'Umbrella onboarding', owner: 'Owner 1', stage: 'Sent', attention: false },
-  { name: 'Hooli migration', owner: 'Owner 4', stage: 'Signed', attention: false },
-];
+const PROPOSAL_DEFS = [
+  { id: 'p1', nameKey: 'p1', ownerKey: 'owner1', stageKey: 'stageSigned', attention: false },
+  { id: 'p2', nameKey: 'p2', ownerKey: 'owner2', stageKey: 'stageWaitingLegal', attention: true },
+  { id: 'p3', nameKey: 'p3', ownerKey: 'owner3', stageKey: 'stageDraft', attention: false },
+  { id: 'p4', nameKey: 'p4', ownerKey: 'owner1', stageKey: 'stageSent', attention: false },
+  { id: 'p5', nameKey: 'p5', ownerKey: 'owner4', stageKey: 'stageSigned', attention: false },
+] as const;
 
 /** An internal App as an agent ships it: its URL, then a live table. */
 export function StepApps() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
+  const tApps = useTranslations('homeLanding.stepApps');
 
   return (
     <div className="bg-background flex h-full w-full flex-col overflow-hidden rounded-lg border">
@@ -28,13 +29,13 @@ export function StepApps() {
         <p className="text-muted-foreground text-xs">{tMarketing('text5ac2ceb659a9')}</p>
       </div>
       <ul className="mt-3 divide-y border-t">
-        {PROPOSALS.map((row) => (
+        {PROPOSAL_DEFS.map((row) => (
           <li
-            key={row.name}
+            key={row.id}
             className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-3 text-sm sm:grid-cols-[1fr_4.5rem_8rem]"
           >
-            <span className="text-foreground truncate">{row.name}</span>
-            <span className="text-muted-foreground hidden text-xs sm:block">{row.owner}</span>
+            <span className="text-foreground truncate">{tApps(row.nameKey)}</span>
+            <span className="text-muted-foreground hidden text-xs sm:block">{tApps(row.ownerKey)}</span>
             <span className="text-muted-foreground flex items-center gap-2 text-xs">
               {row.attention ? (
                 <span
@@ -42,7 +43,7 @@ export function StepApps() {
                   aria-label={tMarketing('textc1ebc7817870')}
                 />
               ) : null}
-              {row.stage}
+              {tApps(row.stageKey)}
             </span>
           </li>
         ))}

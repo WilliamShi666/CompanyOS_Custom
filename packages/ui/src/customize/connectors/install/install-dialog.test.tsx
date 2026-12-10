@@ -6,9 +6,16 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
 
 const translations = () => ({
   useLocale: () => 'en',
-  useTranslations: () => {
-    const t = (key: string, values?: Record<string, string>) =>
-      values ? `${key}:${JSON.stringify(values)}` : key;
+  useTranslations: (ns?: string) => {
+    const t = (key: string, values?: Record<string, string>) => {
+      if (ns === 'connectorPages' && key === 'wayKortixCnOneClick') {
+        return `Kortix connects directly to ${values?.name ?? ''}'s official API through its built-in adapter. Sign in once to connect.`;
+      }
+      if (ns === 'connectorPages' && key === 'wayKortixCnSetup') {
+        return `Kortix connects directly to ${values?.name ?? ''}'s official API through its built-in adapter. Enter your app credentials or token after install.`;
+      }
+      return values ? `${key}:${JSON.stringify(values)}` : key;
+    };
     t.raw = (key: string) => key;
     t.rich = (key: string) => key;
     return t;

@@ -27,6 +27,7 @@
  */
 
 import * as React from 'react';
+import { useUiStrings } from '../providers/ui-provider';
 
 /* ---------- command-score (cmdk 0.2.1) ---------- */
 
@@ -877,6 +878,7 @@ CommandInputCore.displayName = 'CommandInputCore';
 
 export const CommandListCore = React.forwardRef<HTMLDivElement, DivProps>(
   ({ children, ...etc }, forwardedRef) => {
+    const strings = useUiStrings();
     const ref = React.useRef<HTMLDivElement | null>(null);
     const height = React.useRef<HTMLDivElement | null>(null);
     const context = useCommand();
@@ -904,7 +906,7 @@ export const CommandListCore = React.forwardRef<HTMLDivElement, DivProps>(
         {...etc}
         cmdk-list=""
         role="listbox"
-        aria-label="Suggestions"
+        aria-label={strings.commandSuggestions}
         id={context.listId}
         aria-labelledby={context.inputId}
       >

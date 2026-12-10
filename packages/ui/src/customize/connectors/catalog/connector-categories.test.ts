@@ -95,12 +95,12 @@ describe('sectionTitle', () => {
     expect(sectionTitle('Other')).toBe('Other');
   });
 
-  test('china-ecosystem returns the bilingual section title cleanly', () => {
+  test('china-ecosystem returns the localized section title cleanly', () => {
     expect(sectionKeyForCategory('china')).toBe('china-ecosystem');
-    expect(sectionTitle('china-ecosystem')).toBe('中国生态 (China Ecosystem)');
-    expect(localizedSectionTitle('china-ecosystem', testUiTranslator)).toBe(
-      '中国生态 (China Ecosystem)',
-    );
+    expect(sectionTitle('china-ecosystem')).toBe('China Ecosystem');
+    expect(sectionTitle('china-ecosystem', 'zh')).toBe('中国生态');
+    expect(localizedSectionTitle('china-ecosystem', testUiTranslator, 'en')).toBe('China Ecosystem');
+    expect(localizedSectionTitle('china-ecosystem', testUiTranslator, 'zh')).toBe('中国生态');
   });
 });
 

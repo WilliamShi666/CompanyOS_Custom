@@ -9,6 +9,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,6 +33,7 @@ interface SubAgentListSheetProps {
 
 export const SubAgentListSheet = React.forwardRef<SheetRef, SubAgentListSheetProps>(
   function SubAgentListSheet({ subAgents, onSelect }, ref) {
+    const { t } = useTranslation();
     const insets = useSafeAreaInsets();
     // Read once per open, so the times do not tick while the sheet shows.
     const [now, setNow] = React.useState(() => Date.now());
@@ -41,7 +43,7 @@ export const SubAgentListSheet = React.forwardRef<SheetRef, SubAgentListSheetPro
       <KortixBottomSheetModal
         ref={modalRef}
         enableDynamicSizing
-        title="Sub-agents"
+        title={t('session.subAgents.sheetTitle', 'Sub-agents')}
         topInset={insets.top}
         enablePanDownToClose>
         <SheetScrollView
@@ -60,8 +62,8 @@ export const SubAgentListSheet = React.forwardRef<SheetRef, SubAgentListSheetPro
                     label={title}
                     value={shortRelative(lastActivity, now)}
                     right={null}
-                    accessibilityLabel={`${title}, ${sessionStatusLabel(status)}, ${spokenRelative(lastActivity, now)}`}
-                    accessibilityHint="Opens the session"
+                    accessibilityLabel={`${title}, ${sessionStatusLabel(status, t)}, ${spokenRelative(lastActivity, now)}`}
+                    accessibilityHint={t('session.sessionsPage.opensSessionHint', 'Opens the session')}
                     onPress={() => {
                       modalRef.current?.dismiss();
                       onSelect(session);

@@ -214,7 +214,7 @@ describe('DingTalk approval card callbacks (fail-closed)', () => {
 
     expect(res.toast).toEqual({ type: 'success', content: 'Approved.' });
     const cardData = res.card as { header?: { title?: { text?: string } }; contents?: Array<{ type?: string }> };
-    expect(cardData.header?.title?.text).toContain('Approved');
+    expect(cardData.header?.title?.text).toContain('已批准');
     expect(cardData.contents?.some((el) => el.type === 'action')).toBe(false);
 
     expect(decideCalls).toHaveLength(1);
@@ -258,7 +258,7 @@ describe('DingTalk approval card callbacks (fail-closed)', () => {
     expect(decideCalls[0]?.decision).toBe('deny');
     const cardData = res.card as { header?: { tone?: string; title?: { text?: string } } };
     expect(cardData.header?.tone).toBe('red');
-    expect(cardData.header?.title?.text).toBe('Denied');
+    expect(cardData.header?.title?.text).toBe('已拒绝');
   });
 });
 

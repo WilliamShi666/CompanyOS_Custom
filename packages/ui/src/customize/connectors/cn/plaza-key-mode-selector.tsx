@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 
+import { useLocale, useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
@@ -10,15 +11,24 @@ import { Input } from '../../../primitives/input';
 
 export type PlazaKeyMode = 'shared' | 'byo';
 
-const PLAZA_LABELS: Record<string, string> = {
+const PLAZA_LABELS_EN: Record<string, string> = {
   'aliyun-bailian': 'Aliyun Bailian',
   modelscope: 'ModelScope',
   'tencent-cloud': 'Tencent Cloud',
 };
 
-export function plazaGroupLabel(plazaGroup: string): string {
-  return PLAZA_LABELS[plazaGroup] ?? plazaGroup;
+const PLAZA_LABELS_ZH: Record<string, string> = {
+  'aliyun-bailian': '阿里云百炼',
+  modelscope: '魔搭社区 ModelScope',
+  'tencent-cloud': '腾讯云',
+};
+
+export function plazaGroupLabel(plazaGroup: string, locale = 'en'): string {
+  const dict = locale.toLowerCase().startsWith('zh') ? PLAZA_LABELS_ZH : PLAZA_LABELS_EN;
+  return dict[plazaGroup] ?? plazaGroup;
 }
+
+const API_KEY_MASK_PLACEHOLDER = 'sk-••••••••';
 
 /**
  * Dual-mode key selector for `plazaGroup` connectors:
@@ -57,13 +67,17 @@ export function PlazaKeyModeSelector({
   disabled?: boolean;
 }) {
   const id = useId();
-  const groupName = plazaGroupLabel(plazaGroup);
+  const locale = useLocale();
+  const t = useTranslations('cnConnectors.plazaKeyMode' as never);
+  const groupName = plazaGroupLabel(plazaGroup, locale);
   const showSharedInput = mode === 'shared' && canManageShared && (!sharedConfigured || replaceShared);
 
   return (
-    <div className="space-y-2" role="radiogroup" aria-label={`${groupName} API key mode`}>
+    <div className="space-y-2" role="radiogroup" aria-label={t('groupAriaLabel' as never, { group: groupName } as never)}>
       <FieldLabel>
-        {groupName} API key{optional ? ' (optional)' : ''}
+        {optional
+          ? t('labelOptional' as never, { group: groupName } as never)
+          : t('label' as never, { group: groupName } as never)}
       </FieldLabel>
       <ul className="divide-border border-border divide-y rounded-md border">
         <li className="px-3 py-2.5">
@@ -87,17 +101,19 @@ export function PlazaKeyModeSelector({
             </span>
             <span className="min-w-0 flex-1 space-y-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="text-foreground text-sm font-medium">Use Workspace Shared Key</span>
+                <span className="text-foreground text-sm font-medium">
+                  {t('useSharedKey' as never)}
+                </span>
                 <Badge variant="outline" size="xs">
-                  {sharedConfigured ? 'Configured' : 'Not configured'}
+                  {sharedConfigured ? t('configured' as never) : t('notConfigured' as never)}
                 </Badge>
               </span>
               <span className="text-muted-foreground block text-xs">
                 {sharedConfigured
-                  ? `Reuses the workspace default ${groupName} key across every connector in this plaza.`
+                  ? t('sharedConfiguredHint' as never, { group: groupName } as never)
                   : canManageShared
-                    ? `Enter one shared ${groupName} key for the whole workspace.`
-                    : `Ask a workspace admin to set the shared ${groupName} key, or use your own below.`}
+                    ? t('sharedAdminHint' as never, { group: groupName } as never)
+                    : t('sharedMemberHint' as never, { group: groupName } as never)}
               </span>
             </span>
           </button>
@@ -112,7 +128,7 @@ export function PlazaKeyModeSelector({
                 disabled={disabled}
                 onClick={() => onReplaceSharedChange(true)}
               >
-                Replace shared key
+                {t('replaceSharedKey' as never)}
               </Button>
             </div>
           ) : null}
@@ -121,7 +137,7 @@ export function PlazaKeyModeSelector({
             <div className="mt-3 pl-6">
               <Field>
                 <FieldLabel htmlFor={`${id}-shared-key`} className="text-xs">
-                  Workspace {groupName} key
+                  {t('workspaceKeyLabel' as never, { group: groupName } as never)}
                 </FieldLabel>
                 <Input
                   id={`${id}-shared-key`}
@@ -129,18 +145,18 @@ export function PlazaKeyModeSelector({
                   autoComplete="off"
                   value={sharedKeyValue}
                   onChange={(event) => onSharedKeyValueChange(event.target.value)}
-                  placeholder="sk-••••••••"
+                  placeholder={API_KEY_MASK_PLACEHOLDER}
                   disabled={disabled}
                 />
                 {replaceShared && onReplaceSharedChange ? (
                   <FieldDescription>
-                    Updates the shared key for every {groupName} connector in this workspace.{' '}
+                    {t('updateSharedHint' as never, { group: groupName } as never)}{' '}
                     <button
                       type="button"
                       className="text-foreground underline"
                       onClick={() => onReplaceSharedChange(false)}
                     >
-                      Keep existing
+                      {t('keepExisting' as never)}
                     </button>
                   </FieldDescription>
                 ) : null}
@@ -170,17 +186,15 @@ export function PlazaKeyModeSelector({
             </span>
             <span className="min-w-0 flex-1 space-y-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="text-foreground text-sm font-medium">Use My Own API Key</span>
+                <span className="text-foreground text-sm font-medium">{t('useByoKey' as never)}</span>
                 {hasPersonalKey ? (
                   <Badge variant="outline" size="xs">
-                    Personal key saved
+                    {t('personalKeySaved' as never)}
                   </Badge>
                 ) : null}
               </span>
               <span className="text-muted-foreground block text-xs">
-                {hasPersonalKey
-                  ? 'Reuses your existing personal key, or enter a new key to replace it.'
-                  : 'Used only for your calls. Does not affect other workspace members.'}
+                {hasPersonalKey ? t('byoSavedHint' as never) : t('byoFreshHint' as never)}
               </span>
             </span>
           </button>
@@ -189,7 +203,7 @@ export function PlazaKeyModeSelector({
             <div className="mt-3 pl-6">
               <Field>
                 <FieldLabel htmlFor={`${id}-byo-key`} className="text-xs">
-                  Personal {groupName} API key
+                  {t('personalKeyLabel' as never, { group: groupName } as never)}
                 </FieldLabel>
                 <Input
                   id={`${id}-byo-key`}
@@ -197,7 +211,7 @@ export function PlazaKeyModeSelector({
                   autoComplete="off"
                   value={byoKeyValue}
                   onChange={(event) => onByoKeyValueChange(event.target.value)}
-                  placeholder={hasPersonalKey ? 'Leave blank to keep saved key' : 'sk-••••••••'}
+                  placeholder={hasPersonalKey ? t('leaveBlankKeepSaved' as never) : API_KEY_MASK_PLACEHOLDER}
                   disabled={disabled}
                 />
               </Field>

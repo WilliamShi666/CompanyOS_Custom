@@ -7,6 +7,7 @@ import { lookupEmailsByUserIds } from '../accounts/core/owner-emails';
 import { isEmailConfigured, sendEmail } from '../lib/email/transport';
 import type { EmailSendResult } from '../lib/email/types';
 import { logger } from '../lib/logger';
+import { lookupUserLocale } from '../shared/user-locale';
 import {
   renderImmediateNotificationEmail,
   renderNotificationDigestEmail,
@@ -27,6 +28,7 @@ export interface ImmediateEmailInput {
   title: string;
   body: string;
   url: string;
+  locale?: string | null;
 }
 
 let send = sendEmail;
@@ -62,15 +64,18 @@ async function sendToUser(userId: string, category: string, rendered: RenderedEm
 
 /** Send one automation alert email now. 'skipped' when nothing was sent on purpose (any other kind included). */
 export async function sendImmediateNotificationEmail(input: ImmediateEmailInput): Promise<NotificationEmailOutcome> {
-  const rendered = renderImmediateNotificationEmail(input);
+  const locale = input.locale !== undefined ? input.locale : await lookupUserLocale(input.userId);
+  const rendered = renderImmediateNotificationEmail({ ...input, locale });
   return rendered ? sendToUser(input.userId, IMMEDIATE_EMAIL_CATEGORY, rendered) : 'skipped';
 }
 
 /** One digest email listing `items` (at most 10) and a count of the rest. */
-export function sendNotificationDigestEmail(input: {
+export async function sendNotificationDigestEmail(input: {
   userId: string;
   items: readonly NotificationEmailItem[];
   more: number;
+  locale?: string | null;
 }): Promise<NotificationEmailOutcome> {
-  return sendToUser(input.userId, DIGEST_EMAIL_CATEGORY, renderNotificationDigestEmail(input));
+  const locale = input.locale !== undefined ? input.locale : await lookupUserLocale(input.userId);
+  return sendToUser(input.userId, DIGEST_EMAIL_CATEGORY, renderNotificationDigestEmail({ ...input, locale }));
 }

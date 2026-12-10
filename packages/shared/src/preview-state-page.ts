@@ -72,7 +72,60 @@ interface PreviewStateCopy {
   autoRetry: boolean;
 }
 
-function previewStateCopy(state: PreviewState, port?: number): PreviewStateCopy {
+function previewStateCopy(state: PreviewState, port?: number, locale?: 'en' | 'zh'): PreviewStateCopy {
+  if (locale === 'zh') {
+    switch (state) {
+      case 'signed-out':
+        return {
+          title: '登录后即可打开此预览',
+          body: '这是 Kortix 沙箱的私有预览。请使用拥有该沙箱的账号登录，登录后将自动返回此页面。',
+          signIn: true,
+          autoRetry: false,
+        };
+      case 'forbidden':
+        return {
+          title: '此预览地址未通过签名校验',
+          body: '请求到达 Kortix 时缺少绑定此主机名的边缘签名。请从你的 Kortix 会话中打开该预览。',
+          signIn: true,
+          autoRetry: false,
+        };
+      case 'unknown':
+        return {
+          title: '此预览已不可用',
+          body: '该地址对应的沙箱已不存在。会话被删除时，系统会释放其关联的沙箱。',
+          signIn: false,
+          autoRetry: false,
+        };
+      case 'unavailable':
+        return {
+          title: '此共享链接已失效',
+          body: '分享该链接的用户已撤销访问权限，或链接已过期。',
+          signIn: false,
+          autoRetry: false,
+        };
+      case 'starting':
+        return {
+          title: '正在启动沙箱',
+          body: '沙箱就绪后将自动打开预览。',
+          signIn: false,
+          autoRetry: true,
+        };
+      case 'not-listening':
+        return {
+          title: port ? `正在等待端口 ${port}` : '正在等待应用启动',
+          body: '此端口上尚无运行中的服务。应用启动后将自动打开预览。',
+          signIn: false,
+          autoRetry: true,
+        };
+      case 'unreachable':
+        return {
+          title: port ? `端口 ${port} 无响应` : '应用无响应',
+          body: '如果应用已停止，请在会话中启动它。此预览会自动重新连接。',
+          signIn: false,
+          autoRetry: true,
+        };
+    }
+  }
   switch (state) {
     case 'signed-out':
       return {
@@ -141,8 +194,11 @@ export function previewStatePage(input: {
   returnTo: string;
   /** The Kortix web app, for the sign-in hand-off. Empty disables the action. */
   frontendUrl?: string;
+  /** Explicit page locale (`zh*` renders Simplified Chinese; defaults to `en`). */
+  locale?: string;
 }): string {
-  const copy = previewStateCopy(input.state, input.port);
+  const lang = input.locale?.trim().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  const copy = previewStateCopy(input.state, input.port, lang);
   const base = stripTrailingSlashes(input.frontendUrl || '');
   const href = `${base}/preview/authorize?to=${encodeURIComponent(input.returnTo)}`;
 
@@ -158,11 +214,19 @@ export function previewStatePage(input: {
   // The card header already has refresh, so a waiting page carries no Retry
   // button: only `unreachable`, and a page that gave up, show a text-weight
   // Try again. The sandbox address is never printed: it is an internal host.
+  const signInLabel = lang === 'zh' ? '登录 Kortix' : 'Sign in to Kortix';
+  const retryLabel = lang === 'zh' ? '重试' : 'Try again';
+  const stalledText =
+    lang === 'zh'
+      ? '此操作耗时比平时更长。请检查会话中的应用后重试。'
+      : 'This is taking longer than usual. Check the app in your session, then try again.';
+  const progressLabel = lang === 'zh' ? '正在加载预览' : 'Loading preview';
+
   const action =
     copy.signIn && base
-      ? `<a class="btn" id="signin" href="${escapeHtml(href)}" target="_top" rel="noopener">Sign in to Kortix</a>`
+      ? `<a class="btn" id="signin" href="${escapeHtml(href)}" target="_top" rel="noopener">${signInLabel}</a>`
       : copy.autoRetry
-        ? `<button class="link" id="retry" type="button"${loading ? ' hidden' : ''}>Try again</button>`
+        ? `<button class="link" id="retry" type="button"${loading ? ' hidden' : ''}>${retryLabel}</button>`
         : '';
 
   // Reload quietly every 3 s, up to 40 times. No countdown: a line that
@@ -197,7 +261,7 @@ export function previewStatePage(input: {
         if (load) load.hidden = true;
         if (btn) btn.hidden = false;
         var body = document.getElementById('body');
-        if (body) body.textContent = 'This is taking longer than usual. Check the app in your session, then try again.';
+        if (body) body.textContent = ${JSON.stringify(stalledText)};
         // The card drops its busy glyph: the page stopped waiting.
         try {
           if (window.parent !== window) {
@@ -241,7 +305,7 @@ export function previewStatePage(input: {
     : '';
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -300,7 +364,7 @@ export function previewStatePage(input: {
 </style>
 </head>
 <body>
-  ${loading ? '<div class="load" id="load" role="progressbar" aria-label="Loading preview"></div>' : ''}
+  ${loading ? `<div class="load" id="load" role="progressbar" aria-label="${progressLabel}"></div>` : ''}
   <main class="page">
     <h1>${escapeHtml(copy.title)}</h1>
     <p id="body">${escapeHtml(copy.body)}</p>

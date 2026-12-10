@@ -19,6 +19,7 @@
  */
 
 import { useCallback, useContext, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { getChildSessionId } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
@@ -35,6 +36,7 @@ import { SubAgentActivity, SubAgentStatusBanner, useChildSession } from './sub-a
 const HIT_SLOP = { top: webSpace(2), bottom: webSpace(2) };
 
 export function SessionSpawnTool({ call, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const status = partStatus(call);
@@ -115,7 +117,7 @@ export function SessionSpawnTool({ call, forceOpen }: ToolProps) {
         {canOpen ? (
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Open session"
+            accessibilityLabel={t('session.turn.openSession', { defaultValue: 'Open session' })}
             onPress={openChild}
             hitSlop={HIT_SLOP}
             style={{
@@ -127,7 +129,7 @@ export function SessionSpawnTool({ call, forceOpen }: ToolProps) {
             }}
           >
             <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.foreground }]}>
-              Open session
+              {t('session.turn.openSession', { defaultValue: 'Open session' })}
             </Text>
             <ArrowSquareOutIcon size={TURN_SPACE.statusIcon} color={palette.foreground} />
           </Pressable>

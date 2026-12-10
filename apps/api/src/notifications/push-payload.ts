@@ -2,6 +2,7 @@
 // One payload shape for Expo `data` and the Web Push JSON body, so a tap
 // routes the same way on both.
 import { pushTypeOf, type NotificationKindName } from '@kortix/shared/notification-kinds';
+import { resolveUserLocale, type SupportedLocale } from '../shared/locale';
 import type { PushDeviceTokenRow } from './device-tokens';
 import type { ExpoPushMessage } from './expo-push';
 
@@ -45,16 +46,33 @@ export interface NotificationPushContent {
   answerButtons?: PushAnswerButtons;
 }
 
-const FIXED_BODIES: Partial<Record<NotificationKindName, string>> = {
-  turn_done: 'Session complete. Tap to see the result.',
-  turn_error: 'The session stopped with an error.',
-  permission: 'Kortix needs your approval to continue.',
+const FIXED_BODIES: Record<SupportedLocale, Partial<Record<NotificationKindName, string>>> = {
+  en: {
+    turn_done: 'Session complete. Tap to see the result.',
+    turn_error: 'The session stopped with an error.',
+    permission: 'Kortix needs your approval to continue.',
+  },
+  zh: {
+    turn_done: '会话已完成。点击查看结果。',
+    turn_error: '会话因错误已停止。',
+    permission: 'Kortix 需要你的审批才能继续。',
+  },
 };
 
 /** The push body for a kind; `detail` is the inbox row body (question text, error, share line). */
-export function pushBodyFor(kind: NotificationKindName, detail: string): string {
-  const fixed = FIXED_BODIES[kind];
+export function pushBodyFor(kind: NotificationKindName, detail: string, locale?: string | null): string {
+  const resolved = resolveUserLocale({ explicitLocale: locale });
+  const fixed = FIXED_BODIES[resolved][kind];
   if (fixed) return fixed;
+  if (resolved === 'zh') {
+    if (kind === 'question') return detail ? `Kortix 有一个问题：${detail}` : 'Kortix 有一个问题。';
+    if (kind === 'automation_failed') return detail ? `失败：${detail}` : '此触发器运行失败。';
+    if (kind === 'automation_recovered') return '此触发器已恢复正常。';
+    if (kind === 'capture_device_down' || kind === 'capture_device_recovered') return detail || '打开 Kortix Capture 查看详情。';
+    if (kind === 'channel_failed') return detail ? `失败：${detail}` : '此渠道发生异常。';
+    if (kind === 'channel_recovered') return '此渠道已恢复正常。';
+    return detail || '打开 Kortix 查看详情。';
+  }
   if (kind === 'question') return detail ? `Kortix has a question: ${detail}` : 'Kortix has a question.';
   if (kind === 'automation_failed') return detail ? `Failing: ${detail}` : 'This trigger is failing.';
   if (kind === 'automation_recovered') return 'This trigger works again.';
@@ -116,11 +134,12 @@ export function buildPushContent(input: {
   triggerSlug: string | null;
   accountId?: string;
   answerButtons?: PushAnswerButtons | null;
+  locale?: string | null;
 }): NotificationPushContent {
   return {
     ...(input.answerButtons ? { answerButtons: input.answerButtons } : {}),
     title: input.title.trim() || DEFAULT_PUSH_TITLE,
-    body: pushBodyFor(input.kind, input.body),
+    body: pushBodyFor(input.kind, input.body, input.locale),
     payload: {
       notificationId: input.notificationId,
       kind: input.kind,

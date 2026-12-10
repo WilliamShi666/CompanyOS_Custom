@@ -57,6 +57,18 @@ if (process.env[PROBE_ENV] === '1') {
   mock.module('@/contexts/SandboxContext', () => ({
     useSandboxContext: () => ({ sandboxId: 'sb-test' }),
   }));
+  mock.module('react-i18next', () => ({
+    useTranslation: () => ({
+      t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+        const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+        const raw =
+          typeof defOrOpts === 'string'
+            ? defOrOpts
+            : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+        return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+      },
+    }),
+  }));
   mock.module('@/lib/icons', () => ({ MonitorIcon: 'MonitorIcon' }));
   mock.module('@/lib/platform/client', () => ({
     getSandboxPortUrl: (sandboxId: string, port: string) => `https://preview.test/p/${sandboxId}/${port}`,

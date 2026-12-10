@@ -10,6 +10,7 @@
 
 import { useContext, useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { MagnifyingGlassIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -39,6 +40,7 @@ import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from '../shared/style
 import type { ToolProps } from '../shared/types';
 
 export function MemorySearchTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -65,10 +67,10 @@ export function MemorySearchTool({ call, defaultOpen, forceOpen, locked }: ToolP
       {parsed.hits.length > 0 ? (
         <ToolResultCard bodyStyle={{ rowGap: webSpace(1.5) }}>
           {query || source ? (
-            <FoldedSection label="Request" style={{ paddingHorizontal: webSpace(2), paddingTop: webSpace(1.5) }}>
+            <FoldedSection label={t('session.tool.request', 'Request')} style={{ paddingHorizontal: webSpace(2), paddingTop: webSpace(1.5) }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: TURN_SPACE.gap1_5 }}>
-                {source ? <ToolField label="Source" value={source} /> : null}
-                {query ? <ToolField label="Query" value={query} mono /> : null}
+                {source ? <ToolField label={t('session.tool.source', 'Source')} value={source} /> : null}
+                {query ? <ToolField label={t('session.tool.query', 'Query')} value={query} mono /> : null}
               </View>
             </FoldedSection>
           ) : null}
@@ -125,13 +127,25 @@ export function MemorySearchTool({ call, defaultOpen, forceOpen, locked }: ToolP
         </ToolResultCard>
       ) : parsed.matched ? (
         <ToolResultCard>
-          <ToolEmptyState message={isStreaming ? 'Searching memory...' : 'No memories found.'} />
+          <ToolEmptyState
+            message={
+              isStreaming
+                ? t('session.tool.searchingMemory', 'Searching memory...')
+                : t('session.tool.noMemoriesFound', 'No memories found.')
+            }
+          />
         </ToolResultCard>
       ) : output ? (
         <ToolOutputFallback output={output} isStreaming={isStreaming} toolName="ltm_search" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message={isStreaming ? 'Searching memory...' : 'No search output yet.'} />
+          <ToolEmptyState
+            message={
+              isStreaming
+                ? t('session.tool.searchingMemory', 'Searching memory...')
+                : t('session.tool.noSearchOutput', 'No search output yet.')
+            }
+          />
         </ToolResultCard>
       )}
     </BasicTool>

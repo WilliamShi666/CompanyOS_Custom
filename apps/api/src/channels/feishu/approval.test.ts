@@ -235,7 +235,7 @@ describe('Feishu approval card callbacks (fail-closed)', () => {
     expect(res.toast).toEqual({ type: 'success', content: 'Approved.' });
     expect(res.card?.type).toBe('raw');
     const cardData = res.card?.data as { header?: { title?: { content?: string } }; elements?: Array<{ tag?: string }> };
-    expect(cardData.header?.title?.content).toContain('Approved');
+    expect(cardData.header?.title?.content).toContain('已批准');
     expect(cardData.elements?.some((el) => el.tag === 'action')).toBe(false);
 
     expect(decideCalls).toHaveLength(1);
@@ -279,7 +279,7 @@ describe('Feishu approval card callbacks (fail-closed)', () => {
     expect(decideCalls[0]?.decision).toBe('deny');
     const cardData = res.card?.data as { header?: { template?: string; title?: { content?: string } } };
     expect(cardData.header?.template).toBe('red');
-    expect(cardData.header?.title?.content).toBe('Denied');
+    expect(cardData.header?.title?.content).toBe('已拒绝');
   });
 });
 

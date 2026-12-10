@@ -2,6 +2,7 @@
 
 import type { SessionLogBlock, ToolCallBlock } from '@kortix/sdk';
 import { memo, useMemo, useState } from 'react';
+import { useTranslations } from '../../i18n';
 import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { deriveOutputs, type OutputItem } from '../panel/shared/derive-panels';
 import { sortOutputs } from '../panel/shared/output-priority';
@@ -36,6 +37,8 @@ export function deriveTurnFileOutputs(blocks: ReadonlyArray<SessionLogBlock>): T
  * never re-render when panel state changes.
  */
 function TurnFileOutputsImpl({ blocks }: { blocks: ReadonlyArray<SessionLogBlock> }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tTurnFiles = useTranslations('turnFileOutputs' as never);
   const openPreview = useFilePreviewStore((s) => s.openPreview);
   const files = useMemo(() => deriveTurnFileOutputs(blocks), [blocks]);
   const [expanded, setExpanded] = useState(false);
@@ -45,15 +48,16 @@ function TurnFileOutputsImpl({ blocks }: { blocks: ReadonlyArray<SessionLogBlock
   const hasOverflow = files.length > MAX_VISIBLE_TURN_FILES;
   const visible = expanded ? files : files.slice(0, MAX_VISIBLE_TURN_FILES);
   const hiddenCount = files.length - MAX_VISIBLE_TURN_FILES;
+  const filesLabel = tI18nComplete.raw('textabc7e9892806');
 
   return (
     <section
       className="mt-3 space-y-2"
       data-testid="turn-file-outputs"
-      aria-label="Files"
+      aria-label={filesLabel}
     >
       <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-        <span>Files</span>
+        <span>{filesLabel}</span>
         <span className="tabular-nums">{files.length}</span>
       </div>
       <ul className="flex flex-wrap items-center gap-2">
@@ -68,7 +72,9 @@ function TurnFileOutputsImpl({ blocks }: { blocks: ReadonlyArray<SessionLogBlock
               onClick={() => setExpanded((prev) => !prev)}
               className="border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:ring-ring/50 inline-flex h-[46px] cursor-pointer items-center rounded-md border px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
-              {expanded ? 'Show less' : `+${hiddenCount} more`}
+              {expanded
+                ? tI18nComplete.raw('text94ea9b1d33a0')
+                : tTurnFiles('moreCount' as never, { count: hiddenCount } as never)}
             </button>
           </li>
         )}

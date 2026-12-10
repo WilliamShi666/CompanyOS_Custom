@@ -12,6 +12,7 @@
  * show through its tint. Hidden at 0, `99+` above 99.
  */
 
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
@@ -21,13 +22,21 @@ import { Icon } from '@/components/ui/icon';
 import { BellIcon } from '@/lib/icons';
 
 export function NotificationsButton({ unreadCount, onPress }: { unreadCount: number; onPress: () => void }) {
+  const { t } = useTranslation();
   return (
     <Button
       variant="ghost"
       size={HEADER_BUTTON_SIZE}
       className="-mr-2.5 rounded-full bg-background"
       onPress={onPress}
-      accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+      accessibilityLabel={
+        unreadCount > 0
+          ? t('session.notifications.unreadA11y', {
+              count: unreadCount,
+              defaultValue: 'Notifications, {{count}} unread',
+            })
+          : t('session.notifications.label', 'Notifications')
+      }
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
       <Icon as={BellIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
       {unreadCount > 0 ? (

@@ -68,6 +68,12 @@ export default function PublicSessionSharePage() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const tCommon = useTranslations('common');
+  const tShare = useTranslations('share' as never);
+  const shareErrorText = useCallback(
+    (key: string, fallback: string) =>
+      tShare.has(key as never) ? (tShare(key as never) as string) : fallback,
+    [tShare],
+  );
   // Full screen here means "no share chrome" — the header unmounts and the
   // shared content owns the whole viewport. Deliberately not the native
   // Fullscreen API: the content is an iframe, and animating/entering native
@@ -106,7 +112,7 @@ export default function PublicSessionSharePage() {
       setError(null);
       try {
         if (!token) {
-          setError('Invalid share link');
+          setError(shareErrorText('errors.invalidLink', 'Invalid share link'));
           return;
         }
         const body = await getPublicShareByToken<PublicShareMeta>(token, {
@@ -118,13 +124,21 @@ export default function PublicSessionSharePage() {
             // Legacy transcript shares (KRTX-2358 removed the feature; the
             // revoke migration ends every one of them) must not fall through
             // to the preview iframe branch, which would render an empty frame.
-            setError('This share is no longer available');
+            setError(
+              shareErrorText('errors.noLongerAvailable', 'This share is no longer available'),
+            );
             return;
           }
           setMeta(body);
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Share link unavailable');
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : shareErrorText('errors.unavailable', 'Share link unavailable'),
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -135,7 +149,7 @@ export default function PublicSessionSharePage() {
     return () => {
       cancelled = true;
     };
-  }, [base, token]);
+  }, [base, shareErrorText, token]);
 
   // Escape leaves full screen. Focus inside the iframe never reaches this
   // listener, which is why the floating exit control below stays visible.

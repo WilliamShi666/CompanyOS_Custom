@@ -9,6 +9,7 @@
  */
 
 import { useContext, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getChildSessionId } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { useProjectSession } from '@/lib/projects/hooks';
@@ -24,6 +25,7 @@ import type { ToolProps } from '../shared/types';
 import { SubAgentStatusBanner, useChildSession } from './sub-agent';
 
 export function TaskTool({ call }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const status = partStatus(call);
@@ -74,8 +76,19 @@ export function TaskTool({ call }: ToolProps) {
                   {prompt}
                 </Text>
               ) : null}
-              {errorText ? <AgentFailure sentence="The agent stopped before it finished." raw={errorText} toolName={call.name} /> : null}
-              {canOpen ? <OpenAgentAction label={`Open ${title}`} onPress={() => openSession(childSessionId!)} /> : null}
+              {errorText ? (
+                <AgentFailure
+                  sentence={t('session.tool.agentStopped', { defaultValue: 'The agent stopped before it finished.' })}
+                  raw={errorText}
+                  toolName={call.name}
+                />
+              ) : null}
+              {canOpen ? (
+                <OpenAgentAction
+                  label={t('session.tool.openNamed', { name: title, defaultValue: `Open ${title}` })}
+                  onPress={() => openSession(childSessionId!)}
+                />
+              ) : null}
             </AgentRowBody>
           ) : undefined
         }

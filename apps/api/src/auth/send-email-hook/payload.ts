@@ -3,10 +3,11 @@
 import { createHash } from 'node:crypto';
 
 import { config } from '../../config';
+import { resolveUserLocale, type SupportedLocale } from '../../shared/locale';
 import type { AuthEmailActionType } from './templates';
 
 export interface SendEmailHookPayload {
-  user?: { email?: string; new_email?: string | null };
+  user?: { email?: string; new_email?: string | null; user_metadata?: Record<string, unknown> | null };
   email_data?: {
     token?: string;
     token_hash?: string;
@@ -23,6 +24,7 @@ export interface ParsedAuthEmail {
   actionType: AuthEmailActionType;
   actionUrl: string;
   token: string;
+  locale: SupportedLocale;
 }
 
 const ACTION_TYPES: readonly AuthEmailActionType[] = [
@@ -132,10 +134,16 @@ export function parseSendEmailHookPayload(
   )?.trim();
   if (!recipient) return { ok: false, reason: 'missing user email' };
 
+  const rawLocale =
+    typeof payload.user?.user_metadata?.locale === 'string'
+      ? payload.user.user_metadata.locale
+      : undefined;
+  const locale = resolveUserLocale({ userLocale: rawLocale });
+
   const token = (usesNewAddress ? data.token_new || data.token : data.token)?.trim() || '';
   if (actionType === 'reauthentication') {
     if (!token) return { ok: false, reason: 'missing token' };
-    return { ok: true, email: { recipient, actionType, actionUrl: '', token } };
+    return { ok: true, email: { recipient, actionType, actionUrl: '', token, locale } };
   }
 
   const tokenHash = (
@@ -151,5 +159,5 @@ export function parseSendEmailHookPayload(
     recipient,
   });
   if (!actionUrl) return { ok: false, reason: 'no web app URL configured' };
-  return { ok: true, email: { recipient, actionType, actionUrl, token } };
+  return { ok: true, email: { recipient, actionType, actionUrl, token, locale } };
 }

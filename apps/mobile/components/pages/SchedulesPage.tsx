@@ -16,6 +16,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { useIsFocused } from 'expo-router';
@@ -61,6 +62,7 @@ export function SchedulesPage({
   onBack,
   onOpenDrawer,
 }: SchedulesPageProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const accent = THEME.accent[isDark ? 'dark' : 'light'];
@@ -115,11 +117,11 @@ export function SchedulesPage({
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
       <PageHeader
-        title={page.label}
+        title={t('pages.trigger', page.label)}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         onAdd={bottomSearch ? undefined : openCreate}
-        addLabel="New schedule"
+        addLabel={t('schedules.addLabel', 'New schedule')}
       />
 
       <PageContent>
@@ -127,7 +129,7 @@ export function SchedulesPage({
           <View style={{ marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: withAlpha(accent.orange, 0.08) }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <Icon as={TriangleAlert} size={15} color={accent.orange} />
-              <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: accent.orange }}>Some triggers couldn't be parsed</Text>
+              <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: accent.orange }}>{t('schedules.parseWarning', "Some triggers couldn't be parsed")}</Text>
             </View>
             {errors.map((e) => (
               <Text key={e.slug + e.path} style={{ fontSize: 12, color: accent.orange, marginTop: 2 }}>{e.path} — {e.error}</Text>
@@ -135,18 +137,18 @@ export function SchedulesPage({
           </View>
         )}
 
-        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search schedules" />}
+        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder={t('schedules.searchSchedules', 'Search schedules')} />}
 
         <PageList<ProjectTrigger>
           isLoading={isLoading}
-          errorMessage={!forbidden && isError && all.length === 0 ? ((error as Error)?.message ?? 'Unable to load schedules') : null}
+          errorMessage={!forbidden && isError && all.length === 0 ? ((error as Error)?.message ?? t('schedules.loadFailed', 'Unable to load schedules')) : null}
           onRetry={() => void refetch()}
           onRefresh={() => refetch()}
           emptyLabel={
             forbidden
-              ? "You don't have access to this workspace's schedules"
+              ? t('schedules.noAccess', "You don't have access to this workspace's schedules")
               : filtered.length === 0
-                ? all.length === 0 ? 'No schedules yet' : 'No matching schedules'
+                ? all.length === 0 ? t('schedules.empty', 'No schedules yet') : t('schedules.noMatching', 'No matching schedules')
                 : null
           }
           // Settings rows in a group (Jay, 2026-09-22), the Agents list's
@@ -155,16 +157,16 @@ export function SchedulesPage({
           bottomInset={bottomSearch ? bottomInset : undefined}
           data={filtered}
           keyExtractor={(t) => t.slug}
-          renderItem={(t, index) => (
+          renderItem={(item, index) => (
             <View className="px-4">
               <SettingsGroupItem index={index} count={filtered.length}>
                 <SettingsRow
-                  label={t.name || describeCron(t.cron)}
-                  description={`${t.run_at ? 'One-off' : describeCron(t.cron)} · ${relativeTime(t.last_fired_at)} · ${t.agent || 'default'}`}
-                  onPress={() => openRow(t.slug)}
+                  label={item.name || describeCron(item.cron, t)}
+                  description={`${item.run_at ? t('schedules.oneOff', 'One-off') : describeCron(item.cron, t)} · ${relativeTime(item.last_fired_at, t)} · ${item.agent || t('schedules.defaultAgentShort', 'default')}`}
+                  onPress={() => openRow(item.slug)}
                   right={
                     <View className="flex-row items-center gap-3">
-                      <StatusDot on={!!t.enabled} label={t.enabled ? 'Active' : 'Paused'} />
+                      <StatusDot on={!!item.enabled} label={item.enabled ? t('schedules.active', 'Active') : t('schedules.paused', 'Paused')} />
                       <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
                     </View>
                   }
@@ -178,9 +180,9 @@ export function SchedulesPage({
       <BottomSearchBar
         value={search}
         onChangeText={setSearch}
-        placeholder="Search schedules"
+        placeholder={t('schedules.searchSchedules', 'Search schedules')}
         // The bar's own haptic stands in for `openCreate`'s.
-        action={openCreate ? { label: 'New schedule', icon: PlusIcon, onPress: () => addSheetRef.current?.present() } : undefined}
+        action={openCreate ? { label: t('schedules.addLabel', 'New schedule'), icon: PlusIcon, onPress: () => addSheetRef.current?.present() } : undefined}
         background={bgColor}
       />
 

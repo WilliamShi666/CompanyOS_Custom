@@ -194,6 +194,7 @@ export function BackgroundTasksCard({
   onOpenDetail: (detail: Detail) => void;
 }) {
   const t = useTranslations('sessionUi.panel');
+  const tStrip = useTranslations('multiAgent.strip');
   const panel = useOptionalSessionPanel();
   const line = useAgentsLine(projectId, sessionId, { live });
   const sessionLog = useSessionLog({
@@ -227,7 +228,7 @@ export function BackgroundTasksCard({
     }
     onOpenDetail({
       key: initialAgentId ? `multi-agent:${initialAgentId}` : 'multi-agent',
-      title: 'Team',
+      title: tStrip('team'),
       hideHeader: true,
       padded: false,
       body: (
@@ -268,7 +269,7 @@ export function BackgroundTasksCard({
           onClick={() => openTeamView(null)}
           className="text-muted-foreground hover:text-foreground h-6 px-1.5 text-xs"
         >
-          Open team view
+          {tStrip('openTeamView' as never)}
         </Button>
       }
     >
@@ -377,6 +378,7 @@ export function BackgroundTasksDetail({
   threads?: readonly SessionLogThread[];
 }) {
   const t = useTranslations('sessionUi.panel');
+  const tStrip = useTranslations('multiAgent.strip');
   const panel = useOptionalSessionPanel();
   const line = useAgentsLine(projectId, sessionId, { live });
   const sessionLog = useSessionLog({
@@ -412,7 +414,7 @@ export function BackgroundTasksDetail({
     if (panel?.openDetail) {
       panel.openDetail({
         key: `multi-agent:${node.id}`,
-        title: 'Team',
+        title: tStrip('team'),
         hideHeader: true,
         padded: false,
         body: (

@@ -1,5 +1,5 @@
 import { readUnverifiedSession } from '@/lib/supabase/session-cookie';
-import { defaultLocale, locales } from './catalog.mjs';
+import { defaultLocale, getDefaultLocale, locales } from './catalog.mjs';
 
 /**
  * Locale routing shared by the middleware and its tests.
@@ -26,6 +26,32 @@ function normalizeRoutingLocale(value: unknown): RoutingLocale | null {
 /** Internal path of a page under the `[locale]` segment. */
 export function localizedPathname(locale: RoutingLocale, pathname: string): string {
   return `/${locale}${pathname === '/' ? '' : pathname}`;
+}
+
+/** Strip an explicit leading `/${locale}` segment from a pathname. */
+export function stripLocalePrefix(pathname: string): string {
+  const normalized = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  const [, first = '', ...rest] = normalized.split('/');
+  if (!isRoutingLocale(first)) return normalized;
+  return rest.length > 0 ? `/${rest.join('/')}` : '/';
+}
+
+/**
+ * Build the public URL for an explicit Scheme A locale switch.
+ * Unprefixed when `targetLocale === defaultLoc`; prefixed (`/${targetLocale}...`)
+ * otherwise. Preserves an optional query string (`?returnUrl=...`).
+ */
+export function buildExplicitLocaleUrl(
+  pathname: string,
+  targetLocale: RoutingLocale,
+  search = '',
+  defaultLoc: RoutingLocale = getDefaultLocale(),
+): string {
+  const basePath = stripLocalePrefix(pathname);
+  const targetPath =
+    targetLocale === defaultLoc ? basePath : localizedPathname(targetLocale, basePath);
+  const query = search && !search.startsWith('?') ? `?${search}` : search;
+  return `${targetPath}${query}`;
 }
 
 /**
@@ -135,4 +161,4 @@ export function unverifiedSessionLocale(
   );
 }
 
-export { defaultLocale };
+export { defaultLocale, getDefaultLocale };

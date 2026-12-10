@@ -284,7 +284,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
     });
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="api-keys-oauth">
       <SettingsSubsectionHeader
         title={tI18nComplete.raw('textafff11a43d8f')}
         description={

@@ -14,6 +14,7 @@ import type {
 import { getStripe } from '../../shared/stripe';
 import { noWorkspaceError } from '../../shared/no-workspace';
 import { accountExists } from '../../shared/resolve-account';
+import { resolveUserLocale, type SupportedLocale } from '../../shared/locale';
 import { isUuid } from '../../shared/validate';
 import { listStripeCustomerIdsByAccountId } from '../repositories/customers';
 import { getCreditAccount } from '../repositories/credit-accounts';
@@ -37,7 +38,29 @@ import { currentPeriodStart, getUsageBreakdownThisPeriod } from './usage-breakdo
 
 type CreditAccountRow = Awaited<ReturnType<typeof getCreditAccount>>;
 
-export async function buildMinimalAccountState(accountId: string): Promise<AccountStateResponse> {
+const PLAN_LABELS_ZH: Record<string, string> = {
+  free: '免费版',
+  credits: '积分版',
+  enterprise: '企业版',
+  none: '无方案',
+  admin: '管理员',
+  Free: '免费版',
+  Credits: '积分版',
+  Enterprise: '企业版',
+  'No Plan': '无方案',
+  Admin: '管理员',
+};
+
+function localizePlanLabel(label: string, locale: SupportedLocale): string {
+  if (locale !== 'zh') return label;
+  return PLAN_LABELS_ZH[label] ?? label;
+}
+
+export async function buildMinimalAccountState(
+  accountId: string,
+  opts: { locale?: string | null } = {},
+): Promise<AccountStateResponse> {
+  const locale = resolveUserLocale({ explicitLocale: opts.locale });
   // Single source of truth for the credit_accounts row for this request.
   // getCreditSummary / getAccountEntitlements / getAutoTopupSettings used to
   // each independently re-fetch this identical row — now they take it as a
@@ -150,7 +173,7 @@ export async function buildMinimalAccountState(accountId: string): Promise<Accou
     plan: {
       key: resolved.plan.key,
       family: resolved.plan.family,
-      label: resolved.display.label,
+      label: localizePlanLabel(resolved.display.label, locale),
       sublabel: resolved.display.sublabel,
       status: resolved.plan.status,
       shape: resolved.plan.shape,
@@ -163,7 +186,7 @@ export async function buildMinimalAccountState(accountId: string): Promise<Accou
       // STORED, not resolved: this block describes the Stripe subscription, so
       // `tier_key` and its display name stay the pair Stripe sold.
       tier_key: tierName,
-      tier_display_name: isAdmin && tierName === 'none' ? 'Admin' : tier.displayName,
+      tier_display_name: localizePlanLabel(isAdmin && tierName === 'none' ? 'Admin' : tier.displayName, locale),
       // STORED, like the rest of this block: what the account pays.
       monthly_usd: monthlyUsd,
       status: subscriptionStatus,
@@ -189,7 +212,7 @@ export async function buildMinimalAccountState(accountId: string): Promise<Accou
       // RESOLVED: what the account behaves as, so this matches what every gate
       // enforces. `subscription.tier_key` above still carries the stored key.
       name: resolved.features.key,
-      display_name: isAdmin && tierName === 'none' ? 'Admin' : resolved.features.displayName,
+      display_name: localizePlanLabel(isAdmin && tierName === 'none' ? 'Admin' : resolved.features.displayName, locale),
       // STORED: `monthly_credits` is the recurring GRANT, which Stripe owns.
       // 0 on a Free workspace that gets no free credits.
       // On Credits: the amount billed plus its volume bonus (planCreditsUsd).
@@ -256,15 +279,19 @@ function graceOf(resolved: ResolvedBilling, lastEnded: ContractRow | null): Acco
   return endsMs > Date.now() ? { reason: 'contract_ended', ends_at: new Date(endsMs).toISOString() } : null;
 }
 
-export async function buildAccountState(accountId: string): Promise<AccountStateResponse> {
-  return buildMinimalAccountState(accountId);
+export async function buildAccountState(
+  accountId: string,
+  opts: { locale?: string | null } = {},
+): Promise<AccountStateResponse> {
+  return buildMinimalAccountState(accountId, opts);
 }
 
 /**
  * Returns account state when there is no database (no-DB local mode).
  * No fake numbers — just `can_run: true` so nothing blocks the user.
  */
-export function buildLocalAccountState(): AccountStateResponse {
+export function buildLocalAccountState(opts: { locale?: string | null } = {}): AccountStateResponse {
+  const locale = resolveUserLocale({ explicitLocale: opts.locale });
   return {
     credits: {
       total: 0,
@@ -284,7 +311,7 @@ export function buildLocalAccountState(): AccountStateResponse {
     plan: {
       key: 'free',
       family: 'free',
-      label: PLAN_FAMILY_LABELS.free,
+      label: localizePlanLabel(PLAN_FAMILY_LABELS.free, locale),
       sublabel: null,
       status: 'current',
       shape: 'none',
@@ -293,7 +320,7 @@ export function buildLocalAccountState(): AccountStateResponse {
     },
     subscription: {
       tier_key: 'free',
-      tier_display_name: 'Free',
+      tier_display_name: localizePlanLabel('Free', locale),
       monthly_usd: null,
       status: 'active',
       billing_period: null,
@@ -316,7 +343,7 @@ export function buildLocalAccountState(): AccountStateResponse {
     },
     tier: {
       name: 'free',
-      display_name: 'Free',
+      display_name: localizePlanLabel('Free', locale),
       monthly_credits: 0,
       can_purchase_credits: false,
       entitlements: getTierEntitlements('free'),

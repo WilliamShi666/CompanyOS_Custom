@@ -8,6 +8,7 @@
  * iOS, the design-system secondary button on Android).
  */
 
+import { useTranslation } from 'react-i18next';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 import { PlatformButton } from '@/components/kortix/platform-button';
@@ -16,13 +17,15 @@ import { Icon } from '@/components/ui/icon';
 import { CaretLeftIcon } from '@/lib/icons';
 
 export function BackButton({ onPress }: { onPress: () => void }) {
+  const { t } = useTranslation();
+  const label = t('actions.goBack', 'Go back');
   if (!LIQUID_GLASS_AVAILABLE) {
     return (
       <PlatformButton
         systemImage="chevron.left"
         icon={CaretLeftIcon}
         fallbackVariant="secondary"
-        accessibilityLabel="Go back"
+        accessibilityLabel={label}
         onPress={onPress}
       />
     );
@@ -34,7 +37,7 @@ export function BackButton({ onPress }: { onPress: () => void }) {
         size={HEADER_BUTTON_SIZE}
         className="rounded-full"
         onPress={onPress}
-        accessibilityLabel="Go back"
+        accessibilityLabel={label}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <Icon as={CaretLeftIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
       </Button>

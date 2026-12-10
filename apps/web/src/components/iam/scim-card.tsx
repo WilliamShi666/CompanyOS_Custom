@@ -224,7 +224,7 @@ export function ScimCard({ accountId, canManage }: ScimCardProps) {
   const activeTokenCount = tokens.filter((t) => t.status === 'active').length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-settings-search-id="identity-scim">
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-0.5">
           <p className="text-foreground flex items-center gap-2 text-sm font-medium">

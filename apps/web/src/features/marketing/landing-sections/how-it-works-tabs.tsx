@@ -5,50 +5,49 @@ import { StepConnectors } from '@/features/marketing/how-it-work/step/step-conne
 import { StepApps } from '@/features/marketing/how-it-work/step/step-apps';
 import { StepModels } from '@/features/marketing/how-it-work/step/step-models';
 import { StepSourceOfTruth } from '@/features/marketing/how-it-work/step/step-source-of-truth';
+import { useTranslations } from '@/i18n/use-translations';
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-// Copy accuracy: connector credentials are brokered server-side; a session machine is "its
-// own isolated machine", never a microVM.
-const TABS: {
+const TAB_DEFS: {
   id: string;
-  title: string;
-  description: string;
+  titleKey: string;
+  descKey: string;
   panel: () => ReactNode;
   /** No frame: the panel paints the whole area and may overflow it. */
   bare?: boolean;
 }[] = [
   {
     id: 'source',
-    title: 'Keep one source of truth',
-    description: 'Agents, skills, memory and triggers live in one repo you own.',
+    titleKey: 'tabs.sourceTitle',
+    descKey: 'tabs.sourceDesc',
     panel: () => <StepSourceOfTruth />,
     bare: true,
   },
   {
     id: 'context',
-    title: 'Connect to everything',
-    description: '3,000+ apps, MCP servers and any API, scoped per agent.',
+    titleKey: 'tabs.contextTitle',
+    descKey: 'tabs.contextDesc',
     panel: () => <StepConnectors />,
     bare: true,
   },
   {
     id: 'models',
-    title: 'Run any model',
-    description: 'Pick the model per agent or session, with your key or ours.',
+    titleKey: 'tabs.modelsTitle',
+    descKey: 'tabs.modelsDesc',
     panel: () => <StepModels />,
     bare: true,
   },
   {
     id: 'computer',
-    title: 'Every agent gets its own computer',
-    description: 'Each session runs on its own computer, browser included.',
+    titleKey: 'tabs.computerTitle',
+    descKey: 'tabs.computerDesc',
     panel: () => <StepComputer />,
     bare: true,
   },
   {
     id: 'apps',
-    title: 'Ask for an app, get one',
-    description: 'Ask for a dashboard or tracker, and an agent ships it as an App.',
+    titleKey: 'tabs.appsTitle',
+    descKey: 'tabs.appsDesc',
     panel: () => <StepApps />,
     bare: true,
   },
@@ -62,6 +61,7 @@ const TABS: {
  * plays once when it mounts in view.
  */
 export function HowItWorksTabs() {
+  const t = useTranslations('homeLanding.howItWorks');
   const [selected, setSelected] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -70,12 +70,12 @@ export function HowItWorksTabs() {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const next = (selected + step + TABS.length) % TABS.length;
+    const next = (selected + step + TAB_DEFS.length) % TAB_DEFS.length;
     setSelected(next);
     tabRefs.current[next]?.focus();
   };
 
-  const tab = TABS[selected];
+  const tab = TAB_DEFS[selected];
 
   return (
     <section id="how-it-works" className="scroll-mt-16 py-14 lg:py-20">
@@ -84,20 +84,20 @@ export function HowItWorksTabs() {
         <div className="grid grid-cols-1 lg:grid-cols-2">
           <div className="px-4 py-12 lg:px-11 lg:py-16 lg:pr-12">
             <h2 className="text-foreground text-xl font-medium tracking-tight text-balance md:text-2xl lg:text-3xl">
-              How Kortix works.
+              {t('title')}
               <span className="text-muted-foreground block">
-                One repo, every tool, any model, a computer per agent.
+                {t('titleMuted')}
               </span>
             </h2>
 
             <div
               role="tablist"
-              aria-label="How Kortix works"
+              aria-label={t('tablistAriaLabel')}
               aria-orientation="vertical"
               onKeyDown={onKeyDown}
               className="mt-12 flex flex-col gap-8"
             >
-              {TABS.map((item, i) => (
+              {TAB_DEFS.map((item, i) => (
                 <button
                   key={item.id}
                   ref={(el) => {
@@ -113,10 +113,10 @@ export function HowItWorksTabs() {
                   className="outline-ring duration-moderate w-full rounded-sm text-left opacity-50 transition-opacity ease-out hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 aria-selected:opacity-100"
                 >
                   <h3 className="text-foreground text-base font-medium text-pretty">
-                    {item.title}
+                    {t(item.titleKey)}
                   </h3>
                   <p className="text-muted-foreground mt-2 text-sm text-balance">
-                    {item.description}
+                    {t(item.descKey)}
                   </p>
                 </button>
               ))}

@@ -70,11 +70,14 @@ const fakes: Record<string, Record<string, unknown>> = {
     useTranslation: () => ({
       // i18next's plural defaults: `defaultValue_one` for 1, `defaultValue_other` otherwise (English rules).
       // No default: the key itself (the Archived view's strings).
-      t: (key: string, options: Record<string, unknown> = { defaultValue: key }) =>
-        String(options[options.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? options.defaultValue).replace(
-          /\{\{(\w+)\}\}/g,
-          (_, name) => String(options[name])
-        ),
+      t: (key: string, defOrOpts: string | Record<string, unknown> = { defaultValue: key }, maybeOpts: Record<string, unknown> = {}) => {
+        const options = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts;
+        const raw =
+          typeof defOrOpts === 'string'
+            ? defOrOpts
+            : options[options.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? options.defaultValue ?? key;
+        return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(options[name] ?? ''));
+      },
     }),
   },
 };

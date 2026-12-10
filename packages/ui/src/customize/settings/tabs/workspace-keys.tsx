@@ -247,7 +247,7 @@ export function WorkspaceKeysSection({
   }
 
   return (
-    <section className="mx-auto w-full max-w-2xl space-y-3">
+    <section className="mx-auto w-full max-w-2xl space-y-3" data-settings-search-id="api-keys-new">
       {heading ? (
         <SettingsSubsectionHeader title={t('title')} description={t('description')} action={newKeyButton('secondary')} />
       ) : (

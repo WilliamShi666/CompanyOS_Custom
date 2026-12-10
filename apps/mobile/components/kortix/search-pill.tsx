@@ -13,6 +13,7 @@
 
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { MagnifyingGlassIcon as Search, XIcon as X, type AppIcon } from '@/lib/icons';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -20,9 +21,9 @@ import { Input } from '@/components/ui/input';
 export function SearchPill({
   value,
   onChangeText,
-  placeholder = 'Search…',
+  placeholder,
   icon = Search,
-  clearLabel = 'Clear search',
+  clearLabel,
   size = 'default',
   filled = true,
   clearable = true,
@@ -43,6 +44,9 @@ export function SearchPill({
   clearable?: boolean;
   inputProps?: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChangeText' | 'placeholder'>;
 }) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('placeholders.search', 'Search...');
+  const resolvedClearLabel = clearLabel ?? t('common.clearSearch', 'Clear search');
   return (
     // Filled, borderless pill; the Input inside inherits the app-wide input
     // text (16pt Roobert Regular) and only drops its own surface.
@@ -52,7 +56,7 @@ export function SearchPill({
       <Input
         value={value}
         onChangeText={onChangeText}
-        placeholder={placeholder}
+        placeholder={resolvedPlaceholder}
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
@@ -64,7 +68,7 @@ export function SearchPill({
           onPress={() => onChangeText('')}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel={clearLabel}>
+          accessibilityLabel={resolvedClearLabel}>
           <Icon as={X} size={16} className="text-muted-foreground" />
         </Pressable>
       )}

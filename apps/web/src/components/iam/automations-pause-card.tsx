@@ -58,7 +58,7 @@ export function AutomationsPauseCard({ accountId }: { accountId: string }) {
 
   return (
     <>
-      <SettingsRow label={t('label')} description={description}>
+      <SettingsRow data-settings-search-id="general-pause-triggers" label={t('label')} description={description}>
         {statusQuery.isLoading ? (
           <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
         ) : (

@@ -199,11 +199,13 @@ export function FilePreviewBody({
       const result = await saveFileToDevice(uri, sandboxFile.name);
       if (result.status === 'saved') {
         haptics.success();
-        toast.success(`Saved to ${result.folder}`);
+        toast.success(
+          t('files.savedToFolder', { defaultValue: 'Saved to {{folder}}', folder: result.folder })
+        );
       }
     } catch {
       haptics.warning();
-      toast.error('Unable to download the file. Try again.');
+      toast.error(t('files.downloadFailed', 'Unable to download the file. Try again.'));
     } finally {
       setDownloading(false);
     }
@@ -252,7 +254,7 @@ export function FilePreviewBody({
                   haptics.tap();
                   preview.retry();
                 }}>
-                <Text>Try again</Text>
+                <Text>{t('common.retry', 'Try again')}</Text>
               </Button>
             ) : null}
           </View>
@@ -295,15 +297,19 @@ export function FilePreviewBody({
           className="flex-1 rounded-full"
           disabled={!sandboxUrl || downloading || failure?.kind === 'missing'}
           onPress={() => void handleDownload()}
-          accessibilityLabel={downloading ? 'Downloading' : 'Download file'}>
+          accessibilityLabel={
+            downloading
+              ? t('common.downloading', 'Downloading')
+              : t('files.downloadFile', 'Download file')
+          }>
           {downloading ? <KortixLoader size="small" /> : <Icon as={DownloadSimpleIcon} size={18} />}
-          <Text>Download</Text>
+          <Text>{t('common.download', 'Download')}</Text>
         </Button>
         {/* A file that did not load is not offered to the chat either. */}
         {onAdd ? (
           <Button className="flex-1 rounded-full" disabled={failed} onPress={onAdd}>
             <Icon as={PlusIcon} size={18} />
-            <Text>Add to chat</Text>
+            <Text>{t('files.addToChat', 'Add to chat')}</Text>
           </Button>
         ) : null}
         {file.caption ? (

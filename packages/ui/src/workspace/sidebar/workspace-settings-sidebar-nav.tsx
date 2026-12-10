@@ -38,6 +38,7 @@ import {
   groupSettingsResults,
   searchSettings,
   settingsSearchHref,
+  useSettingsSearchEntries,
   type SettingsSearchResult,
   type SettingsSearchSection,
 } from '../admin/settings-search';
@@ -276,7 +277,11 @@ function SettingsSearch({
       icons: new Map<string, Icon>(rows.map((row) => [row.key, row.icon])),
     };
   }, [rail]);
-  const results = useMemo(() => (query.trim() ? searchSettings(query, sections) : null), [query, sections]);
+  const searchEntries = useSettingsSearchEntries();
+  const results = useMemo(
+    () => (query.trim() ? searchSettings(query, sections, searchEntries) : null),
+    [query, sections, searchEntries],
+  );
   // One keyboard order for every layout: each section, then its matches.
   const { groups, items } = useMemo(() => {
     const grouped = results ? groupSettingsResults(results) : [];
@@ -311,7 +316,9 @@ function SettingsSearch({
   const open = (item: SearchItem) => {
     const entry = item.result?.entry;
     const find = entry && entry.find !== null ? (entry.find ?? entry.label) : null;
-    setPendingFind(find ? { projectId, section: item.section.key, text: find } : null);
+    setPendingFind(
+      find ? { projectId, section: item.section.key, id: entry?.id, text: find } : null,
+    );
     // The query stays: the next result is one click away.
     setCursor(null);
     onNavigate();

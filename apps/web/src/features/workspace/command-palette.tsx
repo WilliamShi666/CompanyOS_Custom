@@ -96,6 +96,9 @@ import {
 import { useAccountsList } from '@kortix/ui/internal/hooks/account/use-accounts-list';
 import { useDebounce } from '@kortix/ui';
 import { useNewProjectSession } from '@kortix/ui/internal/hooks/projects/use-new-project-session';
+import { ORDERED_LOCALES } from '@/components/language-switcher';
+import { useLanguage } from '@/hooks/use-language';
+import { localeNames, type Locale } from '@/i18n/config';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { useTranslations } from '@/i18n/use-translations';
 import { copyToClipboard } from '@kortix/ui/internal/lib/utils/clipboard';
@@ -173,6 +176,7 @@ import {
   CpuIcon as Cpu,
   FileTextIcon as FileText,
   FlaskIcon as Flask,
+  GlobeIcon as Globe,
   HashIcon as Hash,
   ImagesSquareIcon as ImagesSquare,
   ChatCircleIcon as MessageCircle,
@@ -224,7 +228,8 @@ type PalettePage =
   | 'files'
   | 'density'
   | 'changes'
-  | 'flags';
+  | 'flags'
+  | 'language';
 
 /**
  * The palette's one empty state: a line of muted text, and an optional smaller
@@ -564,6 +569,7 @@ export const SUBMENU_PAGE_BY_ID: Record<string, PalettePage> = {
   // `conversation-density`'s is — if this entry is ever removed the row still
   // opens the picker instead of dead-ending.
   'review-changes': 'changes',
+  'switch-language': 'language',
 };
 
 /**
@@ -1014,6 +1020,12 @@ export function CommandPalette() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
   const tWorkspaces = useTranslations('workspaces.switcher');
+  const { locale: activeLanguage, setLanguage } = useLanguage();
+  const paletteText = useCallback(
+    (key: string, fallback: string) =>
+      tPalette.has(key as never) ? (tPalette(key as never) as string) : fallback,
+    [tPalette],
+  );
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
@@ -1436,7 +1448,10 @@ export function CommandPalette() {
     const customizeTabSet = new Set(customizeTabs.split(' '));
     const result: MenuItemDef[] = [];
     for (const sourceItem of getItemsForSurface('commandPalette')) {
-      const item = translateMenuItem(sourceItem, tI18nComplete);
+      const item =
+        sourceItem.id === 'switch-language'
+          ? { ...sourceItem, label: paletteText('switchLanguage', sourceItem.label) }
+          : translateMenuItem(sourceItem, tI18nComplete);
       if (item.id === 'toggle-sidebar' && !sidebarCtx) continue;
       if (item.requiresBilling && !billingEnabled) continue;
       if (item.requiresSession && !currentSessionId) continue;
@@ -1483,6 +1498,7 @@ export function CommandPalette() {
     sidebarCtx,
     projectFlags,
     tI18nComplete,
+    paletteText,
     customizeTabs,
     accountSections,
     customizeRow,
@@ -1895,6 +1911,23 @@ export function CommandPalette() {
       `${option.label} ${option.description}`.toLowerCase().includes(q),
     );
   }, [densityPageOptions, query]);
+
+  const filteredLanguageLocales = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return ORDERED_LOCALES;
+    const words = q.split(/\s+/).filter(Boolean);
+    return ORDERED_LOCALES.filter((loc: Locale) => {
+      const name = (localeNames[loc] ?? loc).toLowerCase();
+      const aliases =
+        loc === 'zh'
+          ? 'chinese mandarin 中文 简体中文'
+          : loc === 'en'
+            ? 'english 英文 英语'
+            : '';
+      const haystack = `${loc} ${name} ${aliases}`;
+      return words.every((w) => haystack.includes(w));
+    });
+  }, [query]);
 
   const filteredProjectSessionsList = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -2491,6 +2524,7 @@ export function CommandPalette() {
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `appearance` first.
       openAppearance: () => goToPage('appearance'),
       openWallpapers: () => goToPage('wallpapers'),
+      openLanguage: () => goToPage('language'),
       openSessionTerminal: handleOpenSessionTerminal,
       openSessionAudit: handleOpenSessionAudit,
       openSessionBrowser: handleOpenSessionBrowser,
@@ -2647,6 +2681,7 @@ export function CommandPalette() {
     if (page === 'workspaces') return workspacePageRows.length;
     if (page === 'sessions') return filteredProjectSessionsList.length;
     if (page === 'density') return filteredDensityOptions.length;
+    if (page === 'language') return filteredLanguageLocales.length;
     // 0: these pages fetch and filter their own rows, so the count lives
     // inside them (the 'changes' group heading carries it) rather than being
     // lifted here only to be recomputed.
@@ -2683,6 +2718,7 @@ export function CommandPalette() {
     workspacePageRows,
     filteredProjectSessionsList,
     filteredDensityOptions,
+    filteredLanguageLocales,
     rootCopyResults,
     appearanceResultCount,
     filteredAppearance,
@@ -2699,8 +2735,9 @@ export function CommandPalette() {
     if (page === 'density') return tI18nComplete.raw('textf0f41388d721');
     if (page === 'changes') return tI18nComplete.raw('text3db1f0d55a5b');
     if (page === 'flags') return tI18nComplete.raw('textfd20bd366efb');
+    if (page === 'language') return paletteText('searchLanguage', 'Search languages...');
     return channelsOn ? tPalette('searchChannels') : tI18nComplete.raw('text7b355872be1c');
-  }, [page, tI18nComplete, channelsOn, tPalette, tWorkspaces]);
+  }, [page, tI18nComplete, channelsOn, tPalette, tWorkspaces, paletteText]);
 
   const pageTitle = useMemo(() => {
     if (page === 'appearance') return tI18nComplete.raw('text3907fa7f8072');
@@ -2713,8 +2750,9 @@ export function CommandPalette() {
     if (page === 'density') return tI18nComplete.raw('textd0fffb7fa940');
     if (page === 'changes') return tI18nComplete.raw('text6a47708f4e14');
     if (page === 'flags') return tI18nComplete.raw('text20a2e59ba129');
+    if (page === 'language') return paletteText('languageHeading', 'Language');
     return null;
-  }, [page, tI18nComplete, tWorkspaces]);
+  }, [page, tI18nComplete, tWorkspaces, paletteText]);
 
   /** Opens a sub-command palette. Appearance keeps a query that names a
    *  theme, Wallpaper one that names a wallpaper, so each lands filtered. */
@@ -2822,6 +2860,11 @@ export function CommandPalette() {
                 {item.id === 'review-changes' && openChangeRequestCount > 0 && (
                   <span className="text-muted-foreground text-xs tabular-nums">
                     {openChangeRequestCount}
+                  </span>
+                )}
+                {submenuPage === 'language' && (
+                  <span className="text-muted-foreground text-xs">
+                    {localeNames[activeLanguage] ?? activeLanguage}
                   </span>
                 )}
                 {item.shortcut && <PaletteShortcut shortcut={item.shortcut} />}
@@ -3016,6 +3059,11 @@ export function CommandPalette() {
                                         (option) => option.id === conversationDensity,
                                       )?.label
                                     }
+                                  </span>
+                                )}
+                                {submenuPage === 'language' && (
+                                  <span className="text-muted-foreground text-xs">
+                                    {localeNames[activeLanguage] ?? activeLanguage}
                                   </span>
                                 )}
                                 {item.shortcut && <PaletteShortcut shortcut={item.shortcut} />}
@@ -3739,6 +3787,34 @@ export function CommandPalette() {
                 onNavigate={handleOpenFeatureFlagsSection}
               />
             )}
+
+            {page === 'language' &&
+              (filteredLanguageLocales.length > 0 ? (
+                <CommandGroup heading={paletteText('languageHeading', 'Language')} forceMount>
+                  {filteredLanguageLocales.map((loc) => (
+                    <CommandItem
+                      key={loc}
+                      value={sanitizeCmdkValue(`language ${loc} ${localeNames[loc] ?? loc}`)}
+                      onSelect={() => {
+                        close();
+                        void setLanguage(loc);
+                      }}
+                    >
+                      <Globe className="text-muted-foreground size-4 shrink-0" />
+                      <span className="flex-1 truncate">{localeNames[loc] ?? loc}</span>
+                      {loc === activeLanguage && (
+                        <Check className="text-primary h-3.5 w-3.5 shrink-0" />
+                      )}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : (
+                <PaletteEmpty>
+                  {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
+                  {query.trim()}
+                  {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextText')}
+                </PaletteEmpty>
+              ))}
           </CommandList>
         </FadedScrollArea>
 

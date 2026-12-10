@@ -2,6 +2,8 @@
 // opens, and how long a typed prompt waits for the app window. Pure, so
 // quick-entry-rules.test.js covers them without Electron.
 
+const { createTranslator } = require('./i18n');
+
 /**
  * The shortcuts the menu offers. ⌥Space is what Claude and ChatGPT default to,
  * so it is a choice and not the default: a second app on the same key makes
@@ -106,7 +108,8 @@ const SESSION_STATUS_TEXT = {
  * `sessions` is the person's most recent sessions in the project, newest
  * activity first: `{ id, title, status, lastActiveAt }` (`lastActiveAt` an ISO time).
  */
-function normalizeTarget(target) {
+function normalizeTarget(target, locale = 'en') {
+  const t = createTranslator(locale);
   const projectId = label(target?.projectId, '');
   if (!projectId) return null;
   const sessions = (Array.isArray(target.sessions) ? target.sessions : [])
@@ -117,7 +120,7 @@ function normalizeTarget(target) {
       const lastActiveAt = Date.parse(session.lastActiveAt);
       return {
         id,
-        title: label(session.title, 'Untitled session'),
+        title: label(session.title, t('quickEntry.untitledSession')),
         status,
         ...(Number.isFinite(lastActiveAt) ? { lastActiveAt } : {}),
       };
@@ -170,13 +173,14 @@ function keptPick(target, sessionId) {
 }
 
 /** "just now", "5 min ago", "3 h ago", "Yesterday", else "Oct 9". */
-function relativeTime(ms, now) {
+function relativeTime(ms, now, locale = 'en') {
+  const t = createTranslator(locale);
   const minutes = Math.floor((now - ms) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  if (minutes < 48 * 60) return 'Yesterday';
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(ms);
+  if (minutes < 1) return t('quickEntry.time.justNow');
+  if (minutes < 60) return t('quickEntry.time.minAgo', { n: minutes });
+  if (minutes < 24 * 60) return t('quickEntry.time.hoursAgo', { n: Math.floor(minutes / 60) });
+  if (minutes < 48 * 60) return t('quickEntry.time.yesterday');
+  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short', day: 'numeric' }).format(ms);
 }
 
 /**
@@ -186,15 +190,19 @@ function relativeTime(ms, now) {
  * status and when it was last active, which also tells apart two sessions whose
  * titles never landed ("New session").
  */
-function pickerItems(target, sessionId, now = Date.now()) {
+function pickerItems(target, sessionId, now = Date.now(), locale = 'en') {
+  const t = createTranslator(locale);
   const picked = pickedSession(target, sessionId);
   return [
-    { sessionId: null, label: 'New session', checked: !picked },
+    { sessionId: null, label: t('quickEntry.newSession'), checked: !picked },
     ...(target?.sessions ?? []).map((session) => ({
       sessionId: session.id,
       label: session.title,
       status: session.status,
-      statusText: [SESSION_STATUS_TEXT[session.status], session.lastActiveAt && relativeTime(session.lastActiveAt, now)]
+      statusText: [
+        t(`quickEntry.status.${session.status}`),
+        session.lastActiveAt && relativeTime(session.lastActiveAt, now, locale),
+      ]
         .filter(Boolean)
         .join(' · '),
       checked: picked?.id === session.id,

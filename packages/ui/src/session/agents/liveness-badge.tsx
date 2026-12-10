@@ -9,6 +9,7 @@ import {
   XCircleIcon,
 } from '@phosphor-icons/react';
 
+import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { STATUS_DOT, STATUS_TEXT, type StatusTone } from '../../primitives/status';
 import { SessionStatusMark } from '../list/session-status-mark';
@@ -29,7 +30,7 @@ export const LIVENESS_URGENCY_LABELS: Record<LivenessUrgencyGroup, string> = {
 
 export interface LivenessDisplayMeta {
   state: AgentLivenessState;
-  label: string;
+  labelKey: string;
   tone: Extract<StatusTone, 'success' | 'warning' | 'destructive' | 'neutral'>;
   urgency: LivenessUrgencyGroup;
   textClass: string;
@@ -40,7 +41,7 @@ export interface LivenessDisplayMeta {
 export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> = {
   starting: {
     state: 'starting',
-    label: 'Starting',
+    labelKey: 'starting',
     tone: 'neutral',
     urgency: 'working',
     textClass: STATUS_TEXT.neutral,
@@ -49,7 +50,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   working: {
     state: 'working',
-    label: 'Working',
+    labelKey: 'working',
     tone: 'success',
     urgency: 'working',
     textClass: STATUS_TEXT.success,
@@ -58,7 +59,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   waiting_approval: {
     state: 'waiting_approval',
-    label: 'Needs approval',
+    labelKey: 'waitingApproval',
     tone: 'warning',
     urgency: 'needs_attention',
     textClass: STATUS_TEXT.warning,
@@ -67,7 +68,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   stalled: {
     state: 'stalled',
-    label: 'Stalled',
+    labelKey: 'stalled',
     tone: 'warning',
     urgency: 'needs_attention',
     textClass: STATUS_TEXT.warning,
@@ -76,7 +77,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   crashed: {
     state: 'crashed',
-    label: 'Crashed',
+    labelKey: 'crashed',
     tone: 'destructive',
     urgency: 'needs_attention',
     textClass: STATUS_TEXT.destructive,
@@ -85,7 +86,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   failed: {
     state: 'failed',
-    label: 'Failed',
+    labelKey: 'failed',
     tone: 'destructive',
     urgency: 'needs_attention',
     textClass: STATUS_TEXT.destructive,
@@ -94,7 +95,7 @@ export const LIVENESS_DISPLAY: Record<AgentLivenessState, LivenessDisplayMeta> =
   },
   completed: {
     state: 'completed',
-    label: 'Completed',
+    labelKey: 'completed',
     tone: 'neutral',
     urgency: 'completed',
     textClass: STATUS_TEXT.neutral,
@@ -244,11 +245,13 @@ export function LivenessBadge({
   showLabel = true,
   className,
 }: LivenessBadgeProps) {
+  const t = useTranslations('liveness' as never);
   const meta = livenessDisplayMeta(state);
+  const labelText = t(meta.labelKey as never);
   const formatted = hint ?? formatLivenessDuration(durationMs);
   const timingLabel =
     formatted && state === 'stalled'
-      ? `quiet ${formatted}`
+      ? t('quietDuration' as never, { duration: formatted } as never)
       : formatted;
 
   return (
@@ -270,7 +273,7 @@ export function LivenessBadge({
               : 'text-foreground',
           )}
         >
-          {meta.label}
+          {labelText}
         </span>
       )}
       {timingLabel && (

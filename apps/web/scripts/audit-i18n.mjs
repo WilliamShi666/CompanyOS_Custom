@@ -192,23 +192,11 @@ const ignoredPathParts = [
   '/src/app/[locale]/(public)/(seo)/blog/page.tsx',
   '/src/app/[locale]/(public)/(seo)/use-cases/[slug]/page.tsx',
   '/src/app/[locale]/(public)/(seo)/use-cases/page.tsx',
-  '/src/components/home/footer.tsx',
-  '/src/components/home/product-menu.tsx',
   '/src/features/marketing/enterprise/summary.ts',
-  '/src/features/marketing/how-it-work/step/step-models.tsx',
   '/src/features/marketing/kit/copy-row.tsx',
-  '/src/features/marketing/landing-hero/sand-band-hero.tsx',
-  // The hero's "Set up with your coding agent" dialog (KRTX-5433), English like the hero.
-  '/src/features/marketing/agent-setup/agent-setup-cta.tsx',
-  '/src/features/marketing/landing-hero/session-window.tsx',
   '/src/features/marketing/landing-sections/content.ts',
-  '/src/features/marketing/landing-sections/faq-section.tsx',
-  '/src/features/marketing/landing-sections/how-it-works-tabs.tsx',
   // Stashed from the home page by founder call (2026-10-27); the component stays.
   '/src/features/marketing/landing-sections/problem-solution.tsx',
-  '/src/features/marketing/landing-sections/trust-band.tsx',
-  '/src/features/marketing/landing-sections/use-case-teams.ts',
-  '/src/features/marketing/landing-sections/works-with-strip.tsx',
   // The /pricing compare table, moved out of pricing/page.tsx (#12072); it renders for `en` alone.
   '/src/features/marketing/pricing/compare-table.tsx',
   '/src/features/marketing/security-page/approval-tabs.tsx',
@@ -332,6 +320,9 @@ const allowedLiteralValues = new Set([
   'read_only',
   'Maya',
   'text-base font-semibold',
+  // Landing hero demo workspace name and model selector label in session-window.tsx.
+  'Arcadia',
+  'Sonnet 5.5',
 ]);
 
 const ignoredAttributes = new Set([

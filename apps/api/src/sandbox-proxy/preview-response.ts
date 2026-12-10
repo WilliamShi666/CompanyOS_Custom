@@ -1,5 +1,6 @@
 import { config } from '../config';
 import { KORTIX_SERVICE_CALL_HEADER } from '../shared/kortix-user-context';
+import { resolveUserLocale } from '../shared/locale';
 import { previewCorsHeaders } from './preview-hosts';
 import { PREVIEW_STATE_HEADER, type PreviewState, previewStatePage } from './preview-state-page';
 import { PROXY_HOP_HEADER, PROXY_UPSTREAM_STATUS_HEADER, type ProxyHop } from './proxy-hop';
@@ -229,6 +230,7 @@ export function portUnreachableResponse(opts: {
         port,
         returnTo: previewReturnTo(incomingHeaders),
         frontendUrl: config.FRONTEND_URL || '',
+        locale: resolveUserLocale({}),
       }),
       { status: 200, headers },
     );

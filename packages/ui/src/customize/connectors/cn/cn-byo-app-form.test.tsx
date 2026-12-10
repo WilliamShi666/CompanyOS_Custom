@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { IntlTestProvider } from '../../../test-utils/intl';
+
+const extraEn = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../../apps/web/translations/en.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
 
 import {
   CnByoAppForm,
@@ -155,12 +166,16 @@ describe('CnByoAppForm', () => {
     const renderForm = async (next: CnByoAppDraft) => {
       await act(() => {
         renderer = create(
-          React.createElement(CnByoAppForm, {
-            value: next,
-            onChange: (updated) => {
-              draft = updated;
-            },
-          }),
+          React.createElement(
+            IntlTestProvider,
+            { locale: 'en', messages: extraEn as never, children: null },
+            React.createElement(CnByoAppForm, {
+              value: next,
+              onChange: (updated) => {
+                draft = updated;
+              },
+            }),
+          ),
         );
       });
     };
@@ -187,10 +202,14 @@ describe('CnByoAppForm', () => {
     let renderer!: ReactTestRenderer;
     await act(() => {
       renderer = create(
-        React.createElement(CnByoAppForm, {
-          value: emptyCnByoAppDraft('wecom'),
-          onChange: () => {},
-        }),
+        React.createElement(
+          IntlTestProvider,
+          { locale: 'en', messages: extraEn as never, children: null },
+          React.createElement(CnByoAppForm, {
+            value: emptyCnByoAppDraft('wecom'),
+            onChange: () => {},
+          }),
+        ),
       );
     });
     const text = JSON.stringify(renderer.toJSON());

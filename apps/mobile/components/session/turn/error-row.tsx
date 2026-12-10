@@ -16,6 +16,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { GatewayAttemptFailure } from '@kortix/sdk';
 
 import { Text } from '@/components/ui/text';
@@ -162,6 +163,7 @@ export function GatewayMetaLine({
  * a `size-3` caret that turns 90° and "N attempts", then a numbered list.
  */
 export function GatewayAttemptFailureList({ details }: { details?: Partial<GatewayMetaDetails> | null }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const [open, setOpen] = useState(false);
   const failures: readonly GatewayAttemptFailure[] | undefined = details?.attemptFailures;
@@ -180,7 +182,11 @@ export function GatewayAttemptFailureList({ details }: { details?: Partial<Gatew
           <CaretRightIcon size={webSpace(3)} color={palette.mutedForeground} />
         </View>
         <Text variant="muted" style={TURN_TYPE.xs}>
-          {attemptFailuresSummary(failures.length)}
+          {t('session.turn.attempts', {
+            count: failures.length,
+            defaultValue_one: '{{count}} attempt',
+            defaultValue_other: '{{count}} attempts',
+          })}
         </Text>
       </Pressable>
       {open ? (

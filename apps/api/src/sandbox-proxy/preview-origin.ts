@@ -28,6 +28,7 @@ import { bindPreviewResource, bindPreviewSession } from './preview-audit';
 import { forwardToSandbox } from './forward';
 import { resolveExternalIdFromHostLabel } from './backend';
 import { config } from '../config';
+import { resolveUserLocale } from '../shared/locale';
 import { PREVIEW_STATE_HEADER, previewStatePage, type PreviewState } from './preview-state-page';
 import {
   isAllowedPreviewOrigin,
@@ -162,6 +163,7 @@ function gateResponse(
       state: input.state,
       returnTo,
       frontendUrl: config.FRONTEND_URL || '',
+      locale: resolveUserLocale({}),
     }),
     {
       // The status stays real: intermediaries pass 4xx through, and a crawler

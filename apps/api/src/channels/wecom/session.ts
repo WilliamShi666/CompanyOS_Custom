@@ -69,6 +69,7 @@ import {
   wecomScopeId,
 } from './installs';
 import {
+  type WeComCardLocale,
   buildWeComQuestionCard,
   clipWeComText,
   parseWeComEventKey,
@@ -121,35 +122,75 @@ async function sendWeComText(
 
 // ─── Question & Command Rendering ───────────────────────────────────────────
 
-export function wecomQuestionFooter(footer: QuestionFooter | QuestionTapReply): string {
+export function wecomQuestionFooter(
+  footer: QuestionFooter | QuestionTapReply,
+  locale: WeComCardLocale = 'zh',
+): string {
+  if (locale === 'en') {
+    switch (footer.kind) {
+      case 'ask':
+        return footer.buttons
+          ? 'Tap an option, or reply in this chat with your own answer.'
+          : `Reply in this chat with your answer${footer.numbered ? ', each question by its number' : ''}.`;
+      case 'step':
+        return `${footer.many ? 'Tap each option you want, then Done' : 'Tap an option'}${footer.typed ? ', or type your own answer' : ''}.`;
+      case 'already_answered':
+        return 'This question was already answered.';
+      case 'none_ticked':
+        return 'Tap at least one option first.';
+      case 'answered':
+        return `Answered: ${footer.label}`;
+      case 'answered_in_chat':
+        return 'Answered in the chat.';
+      case 'new_conversation':
+        return 'A new conversation started.';
+      case 'earlier':
+        return 'This question is from an earlier conversation. Send your answer as a message.';
+    }
+  }
+
   switch (footer.kind) {
     case 'ask':
       return footer.buttons
-        ? 'Tap an option, or reply in this chat with your own answer.'
-        : `Reply in this chat with your answer${footer.numbered ? ', each question by its number' : ''}.`;
+        ? '请选择一个选项，或直接在此对话中回复您的答案。'
+        : footer.numbered
+          ? '请直接在此对话中按题号回复您的答案。'
+          : '请直接在此对话中回复您的答案。';
     case 'step':
-      return `${footer.many ? 'Tap each option you want, then Done' : 'Tap an option'}${footer.typed ? ', or type your own answer' : ''}.`;
+      if (footer.many) {
+        return footer.typed
+          ? '请点击您要选择的选项后点击「完成」，或直接输入您的答案。'
+          : '请点击您要选择的选项后点击「完成」。';
+      }
+      return footer.typed
+        ? '请选择一个选项，或直接输入您的答案。'
+        : '请选择一个选项。';
     case 'already_answered':
-      return 'This question was already answered.';
+      return '此问题已回答。';
     case 'none_ticked':
-      return 'Tap at least one option first.';
+      return '请先至少选择一个选项。';
     case 'answered':
-      return `Answered: ${footer.label}`;
+      return `已回答：${footer.label}`;
     case 'answered_in_chat':
-      return 'Answered in the chat.';
+      return '已在对话中回答。';
     case 'new_conversation':
-      return 'A new conversation started.';
+      return '已开始新对话。';
     case 'earlier':
-      return 'This question is from an earlier conversation. Send your answer as a message.';
+      return '此问题来自更早的对话，请直接发送消息回复您的答案。';
   }
 }
 
-function renderWeComQuestionCard(m: QuestionMessage, taskId: string): Record<string, unknown> {
+function renderWeComQuestionCard(
+  m: QuestionMessage,
+  taskId: string,
+  locale: WeComCardLocale = 'zh',
+): Record<string, unknown> {
   const q = m.questions[0];
   if (!q) {
     return buildWeComQuestionCard({
       taskId,
-      question: wecomQuestionFooter(m.footer),
+      question: wecomQuestionFooter(m.footer, locale),
+      locale,
     });
   }
   const combinedQuestion =
@@ -175,10 +216,11 @@ function renderWeComQuestionCard(m: QuestionMessage, taskId: string): Record<str
     ...(m.back ? { back: m.back } : {}),
     ...(m.more ? { more: m.more } : {}),
     ...(m.done ? { done: m.done } : {}),
+    locale,
   });
 }
 
-function renderWeComCommandText(reply: CommandReply): string {
+function renderWeComCommandText(reply: CommandReply, locale: WeComCardLocale = 'zh'): string {
   const lines: string[] = [];
   switch (reply.kind) {
     case 'notice':
@@ -192,7 +234,8 @@ function renderWeComCommandText(reply: CommandReply): string {
       lines.push(reply.title);
       lines.push(reply.usage);
       for (const opt of reply.options) {
-        lines.push(`${opt.current ? '• [current] ' : '• '}${opt.label}`);
+        const currentPrefix = locale === 'en' ? '• [current] ' : '• [当前] ';
+        lines.push(`${opt.current ? currentPrefix : '• '}${opt.label}`);
       }
       break;
     case 'help':
@@ -269,7 +312,7 @@ const wecomQuestions: QuestionPort = {
       responseCode: ref,
       userIds: [userIdOfThread(target.threadId)],
       button: {
-        replace_name: m ? wecomQuestionFooter(m.footer).slice(0, 32) : 'Answered',
+        replace_name: m ? wecomQuestionFooter(m.footer).slice(0, 32) : '已回答',
       },
     }).catch(() => undefined);
   },
@@ -280,35 +323,72 @@ const wecomQuestions: QuestionPort = {
     wecomThreadOfSession(sessionId, tap.target.workspaceId, userIdOfThread(tap.target.threadId)),
 };
 
-export function wecomNotice(target: ChannelTarget, notice: ChannelNotice): string | null {
+export function wecomNotice(
+  target: ChannelTarget,
+  notice: ChannelNotice,
+  locale: WeComCardLocale = 'zh',
+): string | null {
+  if (locale === 'en') {
+    switch (notice.kind) {
+      case 'create_pending':
+        return 'Kortix is still starting a session for this chat. The agent replies here when it is ready.';
+      case 'create_in_flight':
+        return 'Kortix is still starting a session for this chat. Send your message again in a minute.';
+      case 'create_failed':
+        return startErrorMessage(notice.error.status, notice.error.body, WECOM_START_ERROR_COMMANDS);
+      case 'follow_up_failed':
+        return "This chat's Kortix session cannot take new messages. Send /new to start a new conversation, then send your message again.";
+      case 'run_failed': {
+        const { title, aborted } = classifyTurnError(notice.error);
+        if (aborted) return null;
+        return [
+          `Kortix could not finish this run: ${title}.`,
+          runErrorAdvice(title, WECOM_START_ERROR_COMMANDS),
+          `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        ].join('\n');
+      }
+      case 'start_retrying':
+        return [
+          `Kortix could not start this chat's session yet. ${notice.reason}`,
+          'Kortix tries again automatically for a few minutes. If the agent does not reply, send /new, then send your message again.',
+        ].join('\n');
+      case 'start_failed':
+        return [
+          `Kortix could not start this chat's session, so the agent did not run.${notice.reason ? ` ${notice.reason}` : ''}`,
+          'Send /new, then send your message again. If it fails again, a workspace admin can check the session in Kortix.',
+          `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        ].join('\n');
+    }
+  }
+
   switch (notice.kind) {
     case 'create_pending':
-      return 'Kortix is still starting a session for this chat. The agent replies here when it is ready.';
+      return 'Kortix 正在为此对话启动会话，智能体就绪后会在此回复。';
     case 'create_in_flight':
-      return 'Kortix is still starting a session for this chat. Send your message again in a minute.';
+      return 'Kortix 正在为此对话启动会话，请稍后再发送消息。';
     case 'create_failed':
       return startErrorMessage(notice.error.status, notice.error.body, WECOM_START_ERROR_COMMANDS);
     case 'follow_up_failed':
-      return "This chat's Kortix session cannot take new messages. Send /new to start a new conversation, then send your message again.";
+      return '此对话的 Kortix 会话暂时无法接收新消息。请发送 /new 开启新对话后重试。';
     case 'run_failed': {
       const { title, aborted } = classifyTurnError(notice.error);
       if (aborted) return null;
       return [
-        `Kortix could not finish this run: ${title}.`,
+        `Kortix 未能完成此次运行：${title}。`,
         runErrorAdvice(title, WECOM_START_ERROR_COMMANDS),
-        `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        `详情：${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
       ].join('\n');
     }
     case 'start_retrying':
       return [
-        `Kortix could not start this chat's session yet. ${notice.reason}`,
-        'Kortix tries again automatically for a few minutes. If the agent does not reply, send /new, then send your message again.',
+        `Kortix 暂未能启动此对话的会话。${notice.reason}`,
+        'Kortix 会在几分钟内自动重试。如果智能体仍未回复，请发送 /new 后重新发送消息。',
       ].join('\n');
     case 'start_failed':
       return [
-        `Kortix could not start this chat's session, so the agent did not run.${notice.reason ? ` ${notice.reason}` : ''}`,
-        'Send /new, then send your message again. If it fails again, a workspace admin can check the session in Kortix.',
-        `Details: ${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
+        `Kortix 无法启动此对话的会话，智能体未能运行。${notice.reason ? ` ${notice.reason}` : ''}`,
+        '请发送 /new 后重新发送消息。如果再次失败，工作区管理员可在 Kortix 中查看会话详情。',
+        `详情：${sessionWebUrl(config.FRONTEND_URL, target.projectId, notice.sessionId)}`,
       ].join('\n');
   }
 }
@@ -448,7 +528,7 @@ export async function handleWeComMessageEvent(
     await sendWeComText(
       creds,
       target,
-      'Send me what you need, or /help to list available commands.',
+      '请发送您的需求，或发送 /help 查看可用指令。',
     );
     return;
   }
@@ -508,7 +588,7 @@ export async function handleWeComMessageEvent(
             await sendWeComText(
               creds,
               target,
-              `Kortix did not send your message: this chat's model ${model} is not available any more. Pick another with /model, then send your message again.`,
+              `Kortix 未发送您的消息：当前对话的模型 ${model} 已不可用。请使用 /model 选择其他模型后重试。`,
             );
           },
         }),

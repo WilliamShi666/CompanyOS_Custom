@@ -32,7 +32,7 @@ import { UserAvatar } from '@kortix/ui/user-avatar';
 import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
 import { HubLink } from '@kortix/ui/internal/account-hub/account-hub-location';
-import { ThemeSubmenu, useLogoutFlow } from '@/features/layout/user-menu-shared';
+import { LanguageSubmenu, ThemeSubmenu, useLogoutFlow } from '@/features/layout/user-menu-shared';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
@@ -241,6 +241,7 @@ function ProfileMenu({ accountId }: { accountId: string }) {
             </Link>
           </DropdownMenuItem>
           <ThemeSubmenu />
+          <LanguageSubmenu />
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={openConfirm} size="sm">
             <SignOutIcon />

@@ -25,6 +25,7 @@
  * lands after what was typed (`useDictation`).
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Platform,
   StyleSheet,
@@ -182,7 +183,7 @@ export function Composer({
   draftKey,
   onChangeText,
   onSubmit,
-  placeholder = 'Ask anything',
+  placeholder,
   disabled = false,
   busy,
   onStop,
@@ -195,7 +196,7 @@ export function Composer({
   accessory,
   attachments = [],
   onAttach,
-  attachLabel = 'Add photos or files',
+  attachLabel,
   allowEmptySend = false,
   onRemoveAttachment,
   attachmentUploads,
@@ -206,6 +207,9 @@ export function Composer({
   onChipPress,
   sending = false,
 }: ComposerProps) {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('composer.askAnything', 'Ask anything');
+  const resolvedAttachLabel = attachLabel ?? t('composer.addPhotosOrFiles', 'Add photos or files');
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const colors = THEME[isDark ? 'dark' : 'light'];
@@ -223,9 +227,9 @@ export function Composer({
   const discardKeptClip = () => {
     if (!keptClip) return;
     confirm({
-      title: 'Discard recording?',
-      description: 'The recording is deleted from this phone. Its words cannot be recovered.',
-      confirmLabel: 'Discard',
+      title: t('composer.discardRecordingTitle', 'Discard recording?'),
+      description: t('composer.discardRecordingDescription', 'The recording is deleted from this phone. Its words cannot be recovered.'),
+      confirmLabel: t('common.discard', 'Discard'),
       destructive: true,
       onConfirm: () => dictation.discard(keptClip),
     });
@@ -266,8 +270,11 @@ export function Composer({
           <View className="flex-row items-center gap-2 pb-1 pl-2">
             <Text variant="muted" numberOfLines={1} className="flex-1">
               {dictation.pending.length > 1
-                ? `${dictation.pending.length} recordings not transcribed`
-                : 'Recording not transcribed'}
+                ? t('composer.recordingsNotTranscribed', {
+                    defaultValue: '{{count}} recordings not transcribed',
+                    count: dictation.pending.length,
+                  })
+                : t('composer.recordingNotTranscribed', 'Recording not transcribed')}
             </Text>
             <Button
               variant="ghost"
@@ -275,8 +282,8 @@ export function Composer({
               className="rounded-full"
               hitSlop={COMPOSER_CONTROL_HIT_SLOP}
               onPress={discardKeptClip}
-              accessibilityLabel="Discard recording">
-              <Text>Discard</Text>
+              accessibilityLabel={t('composer.discardRecordingLabel', 'Discard recording')}>
+              <Text>{t('common.discard', 'Discard')}</Text>
             </Button>
             <Button
               variant="secondary"
@@ -285,8 +292,8 @@ export function Composer({
               hitSlop={COMPOSER_CONTROL_HIT_SLOP}
               onPress={() => dictation.retry(keptClip)}
               disabled={disabled}
-              accessibilityLabel="Transcribe recording again">
-              <Text>Retry</Text>
+              accessibilityLabel={t('composer.transcribeAgainLabel', 'Transcribe recording again')}>
+              <Text>{t('dictation.retry', 'Retry')}</Text>
             </Button>
           </View>
         ) : null}
@@ -312,13 +319,13 @@ export function Composer({
           onChangeText={onChangeText}
           onSelectionChange={onSelectionChange}
           maxLength={maxLength}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           multiline
           // The words land when Done finishes; typing meanwhile would be overwritten.
           editable={!disabled && !dictation.active}
           autoFocus={autoFocus}
-          accessibilityLabel={placeholder}
+          accessibilityLabel={resolvedPlaceholder}
           className="text-foreground"
           style={{
             fontFamily: INPUT_FONT_FAMILY,
@@ -346,7 +353,7 @@ export function Composer({
                 <ControlButton
                   variant="secondary"
                   onPress={dictation.cancel}
-                  accessibilityLabel="Cancel dictation">
+                  accessibilityLabel={t('composer.cancelDictation', 'Cancel dictation')}>
                   <Icon as={X} size={18} />
                 </ControlButton>
                 <DictationWaveform
@@ -357,7 +364,7 @@ export function Composer({
                   variant="default"
                   onPress={dictation.finish}
                   disabled={dictation.state === 'stopping'}
-                  accessibilityLabel="Done dictating">
+                  accessibilityLabel={t('composer.doneDictating', 'Done dictating')}>
                   {dictation.state === 'stopping' ? (
                     <KortixLoader size="small" />
                   ) : (
@@ -377,7 +384,7 @@ export function Composer({
                     variant="secondary"
                     onPress={onAttach}
                     disabled={disabled}
-                    accessibilityLabel={attachLabel}>
+                    accessibilityLabel={resolvedAttachLabel}>
                     <Icon as={Plus} size={18} />
                   </ControlButton>
                 ) : null}
@@ -389,7 +396,10 @@ export function Composer({
                     hitSlop={COMPOSER_CONTROL_HIT_SLOP}
                     onPress={onChipPress}
                     disabled={disabled}
-                    accessibilityLabel={`Agent and model, ${chip.label}`}>
+                    accessibilityLabel={t('composer.agentAndModel', {
+                      defaultValue: 'Agent and model, {{label}}',
+                      label: chip.label,
+                    })}>
                     <Text
                       numberOfLines={1}
                       maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}
@@ -406,7 +416,7 @@ export function Composer({
                     variant="ghost"
                     onPress={dictation.start}
                     disabled={disabled}
-                    accessibilityLabel="Dictate">
+                    accessibilityLabel={t('composer.dictate', 'Dictate')}>
                     <Icon as={Microphone} size={18} />
                   </ControlButton>
                 ) : null}
@@ -417,7 +427,7 @@ export function Composer({
                       haptics.medium();
                       onStop();
                     }}
-                    accessibilityLabel="Stop">
+                    accessibilityLabel={t('common.stop', 'Stop')}>
                     <StopIcon size={12} className="text-foreground" />
                   </ControlButton>
                 ) : null}
@@ -431,7 +441,7 @@ export function Composer({
                       onSubmit();
                     }}
                     disabled={!canSend || sending}
-                    accessibilityLabel="Send">
+                    accessibilityLabel={t('common.send', 'Send')}>
                     {sending ? <KortixLoader size="small" /> : <Icon as={ArrowUp} size={18} />}
                   </ControlButton>
                 )}

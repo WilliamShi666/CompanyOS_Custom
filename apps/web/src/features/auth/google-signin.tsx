@@ -6,13 +6,16 @@ import { errorToast } from '@kortix/ui/toast';
 import { NewGoogle } from '@/features/icon/icons/new-google';
 import { authRedirectUrl } from '@kortix/ui/internal/lib/desktop';
 import { authorizeUrl } from '@/lib/auth/session-api';
-import { useTranslations } from '@/i18n/use-translations';
+import { getDefaultLocale } from '@/i18n/config';
+import { normalizeLocale } from '@/i18n/locale';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { useState } from 'react';
 
 interface GoogleSignInProps {
   returnUrl?: string;
   referralCode?: string;
   mobileCallbackState?: string;
+  locale?: string;
   /** Runs when the person starts the Google sign-in, before the redirect. */
   onStart?: () => void;
 }
@@ -21,11 +24,14 @@ export default function GoogleSignIn({
   returnUrl,
   referralCode,
   mobileCallbackState,
+  locale,
   onStart,
 }: GoogleSignInProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [isLoading, setIsLoading] = useState(false);
   const t = useTranslations('auth');
+  const routeLocale = useLocale();
+  const activeLocale = normalizeLocale(locale ?? routeLocale) ?? getDefaultLocale();
 
   const handleGoogleSignIn = async () => {
     try {
@@ -38,6 +44,7 @@ export default function GoogleSignIn({
 
       const callbackParams = new URLSearchParams();
       if (returnUrl) callbackParams.set('returnUrl', returnUrl);
+      callbackParams.set('locale', activeLocale);
       if (mobileCallbackState) {
         callbackParams.set('mobile_callback', '1');
         callbackParams.set('state', mobileCallbackState);

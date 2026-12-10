@@ -6,6 +6,7 @@ import * as React from 'react';
 import { Close } from '../icons/close';
 import { VisuallyHidden } from '../lib/base-ui-compat';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 import { dialogOverlayZ, useDialogDepth } from '../lib/z-stack';
 import { Button } from './button';
 import { DialogClose, DialogPopup, DialogPortal, DialogTrigger, type DialogContentBaseProps } from './dialog';
@@ -75,6 +76,7 @@ const DEFAULT_ORIGIN = '50% 50%';
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContentProps>(({ className, fileContent, fileName, ...props }, ref) => {
+  const strings = useUiStrings();
   const [zoomLevel, setZoomLevel] = React.useState(DEFAULT_ZOOM);
   const [transformOrigin, setTransformOrigin] = React.useState(DEFAULT_ORIGIN);
 
@@ -127,7 +129,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
         {...props}
       >
         <VisuallyHidden>
-          <DialogPrimitive.Title>Image preview</DialogPrimitive.Title>
+          <DialogPrimitive.Title>{strings.imagePreviewTitle}</DialogPrimitive.Title>
         </VisuallyHidden>
 
         <div
@@ -138,7 +140,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
             <Button
               size="icon"
               type="button"
-              aria-label="Close image preview"
+              aria-label={strings.imagePreviewClose}
               className="text-background"
             >
               <Close className="size-4" />
@@ -162,7 +164,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
             {fileContent ? (
               <img
                 src={fileContent}
-                alt={fileName || 'Image preview'}
+                alt={fileName || strings.imagePreviewTitle}
                 width={1920}
                 height={1080}
                 className="max-h-[100vh] w-auto object-contain"

@@ -720,7 +720,7 @@ function GitHubConnectionCard({
   return (
     // A heading on the keyline, then one shared card: every connection is a
     // row of the card, not a card of its own.
-    <section className="space-y-3">
+    <section className="space-y-3" data-settings-search-id="git-github">
       <SettingsSubsectionHeader
         title={
           <span className="flex items-center gap-1">

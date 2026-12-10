@@ -4,8 +4,8 @@ import { Claude } from '@kortix/ui/internal/icons/claude';
 import { Gemini } from '@/features/icon/icons/gemini';
 import { OpenAI } from '@kortix/ui/internal/icons/open-ai';
 import { GlobeIcon } from '@phosphor-icons/react';
+import { useTranslations } from '@/i18n/use-translations';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@kortix/ui';
 import { SandGlobe } from './sand-globe';
@@ -100,18 +100,18 @@ const PROVIDERS: {
   { id: 'xai', glyph: iconGlyph('xai'), name: 'xAI', models: 'Grok', connected: true },
   { id: 'moonshotai', glyph: iconGlyph('moonshotai'), name: 'Moonshot', models: 'Kimi', connected: true },
   { id: 'vercel', glyph: iconGlyph('vercel'), name: 'Vercel', models: 'AI Gateway', connected: true },
-  { id: 'openrouter', glyph: iconGlyph('openrouter'), name: 'OpenRouter', models: 'Every model', connected: true },
+  { id: 'openrouter', glyph: iconGlyph('openrouter'), name: 'OpenRouter', models: 'everyModel', connected: true },
   { id: 'amazon-bedrock', glyph: iconGlyph('amazon-bedrock'), name: 'Bedrock', models: 'Claude · Llama', connected: true },
   { id: 'groq', glyph: iconGlyph('groq'), name: 'Groq', models: 'Llama · Qwen', connected: true },
   { id: 'cerebras', glyph: iconGlyph('cerebras'), name: 'Cerebras', models: 'Llama · Qwen', connected: true },
-  { id: 'togetherai', glyph: iconGlyph('togetherai'), name: 'Together', models: 'Open models', connected: true },
+  { id: 'togetherai', glyph: iconGlyph('togetherai'), name: 'Together', models: 'openModels', connected: true },
   { id: 'perplexity', glyph: iconGlyph('perplexity'), name: 'Perplexity', models: 'Sonar', connected: true },
-  { id: 'deepinfra', glyph: iconGlyph('deepinfra'), name: 'DeepInfra', models: 'Open models', connected: true },
+  { id: 'deepinfra', glyph: iconGlyph('deepinfra'), name: 'DeepInfra', models: 'openModels', connected: true },
   {
     id: 'custom',
     glyph: GlobeIcon as Glyph,
-    name: 'Your endpoint',
-    models: 'anything OpenAI-compatible',
+    name: 'yourEndpoint',
+    models: 'openaiCompatible',
     connected: false,
   },
 ];
@@ -192,8 +192,19 @@ function SpecCell({
 }
 
 export function StepModels(): ReactNode {
-  const providers = useLocalizedUiCatalog(PROVIDERS);
-  const routable = providers.filter((provider) => provider.connected);
+  const t = useTranslations('homeLanding.stepModels');
+  const translatedLabel = (value: string) =>
+    value === 'everyModel' ||
+    value === 'openModels' ||
+    value === 'yourEndpoint' ||
+    value === 'openaiCompatible'
+      ? t(value)
+      : value;
+  const routable = PROVIDERS.filter((provider) => provider.connected).map((provider) => ({
+    ...provider,
+    name: translatedLabel(provider.name),
+    models: translatedLabel(provider.models),
+  }));
   const reduced = useReducedMotion();
   const { ref, visible, drawn } = usePanelActivity();
   const [index, setIndex] = useState(0);
@@ -262,7 +273,7 @@ export function StepModels(): ReactNode {
           </AnimatePresence>
         </span>
 
-        <SpecCell label="Provider" className="flex-1">
+        <SpecCell label={t('provider')} className="flex-1">
           <AnimatePresence initial={false} mode="popLayout">
             <m.span
               key={active.id}
@@ -277,7 +288,7 @@ export function StepModels(): ReactNode {
           </AnimatePresence>
         </SpecCell>
 
-        <SpecCell label="Models" className="hidden flex-[1.5] sm:flex">
+        <SpecCell label={t('models')} className="hidden flex-[1.5] sm:flex">
           <AnimatePresence initial={false} mode="popLayout">
             <m.span
               key={active.id}
@@ -294,8 +305,8 @@ export function StepModels(): ReactNode {
 
         {/* `auto` is the real default and it never changes: the value beside
             it moved and the session was never reconfigured once. */}
-        <SpecCell label="Mode" className="w-24 shrink-0 border-r-0 sm:w-28">
-          <span className="text-foreground block font-mono text-sm">auto</span>
+        <SpecCell label={t('mode')} className="w-24 shrink-0 border-r-0 sm:w-28">
+          <span className="text-foreground block font-mono text-sm">{t('auto')}</span>
         </SpecCell>
       </m.div>
     </div>

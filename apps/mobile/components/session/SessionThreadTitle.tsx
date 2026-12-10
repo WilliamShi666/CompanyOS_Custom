@@ -15,6 +15,7 @@
  * `···` already uses (`ProjectScreen.tsx`'s `activeProjectSession`).
  */
 
+import { useTranslation } from 'react-i18next';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Text } from '@/components/ui/text';
 
@@ -33,6 +34,7 @@ interface SessionThreadTitleProps {
  * pressed.
  */
 export function SessionThreadTitle({ title, onPress, status }: SessionThreadTitleProps) {
+  const { t } = useTranslation();
   return (
     <PressableSurface
       disabled={!onPress}
@@ -40,7 +42,7 @@ export function SessionThreadTitle({ title, onPress, status }: SessionThreadTitl
       hitSlop={{ top: 10, bottom: 10 }}
       accessibilityRole={onPress ? 'button' : 'header'}
       accessibilityLabel={status ? `${title}, ${status}` : title}
-      accessibilityHint={onPress ? 'Opens rename' : undefined}
+      accessibilityHint={onPress ? t('session.threadTitle.opensRenameHint', 'Opens rename') : undefined}
       // Content width, not `flex-1`: `FloatingMenuButton` sizes and centres
       // it, and shrinks it so the title truncates. 40pt tall: the header row.
       className="min-h-10 items-center justify-center"

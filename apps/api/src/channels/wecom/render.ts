@@ -12,6 +12,16 @@ const APPROVAL_VALUE_MAX = 120;
 const APPROVAL_CONTEXT_MAX = 400;
 
 export type WeComTemplateCard = Record<string, unknown>;
+export type WeComCardLocale = 'zh' | 'en';
+
+function resolveLocale(locale?: string | null): WeComCardLocale {
+  if (!locale) return 'zh';
+  const normalized = locale.trim().toLowerCase();
+  if (normalized === 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
+    return 'en';
+  }
+  return 'zh';
+}
 
 /**
  * Clip `text` to at most `maxChars` UTF-16 code units without splitting a
@@ -74,18 +84,49 @@ function isSafeHttpUrl(url: string | null | undefined): url is string {
   }
 }
 
-function formatRiskLabel(risk: string | null | undefined): { label: string; descColor: 0 | 1 | 2 | 3 } {
+const RISK_ZH: Record<string, string> = {
+  high: '高',
+  destructive: '破坏性',
+  critical: '严重',
+  medium: '中',
+  write: '写入',
+  low: '低',
+  read: '只读',
+};
+
+function formatRiskLabel(
+  risk: string | null | undefined,
+  locale: WeComCardLocale,
+): { label: string; descColor: 0 | 1 | 2 | 3 } {
   const normalized = (risk ?? '').trim().toLowerCase();
   if (normalized === 'high' || normalized === 'destructive' || normalized === 'critical') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, descColor: 3 };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      descColor: 3,
+    };
   }
   if (normalized === 'medium' || normalized === 'write') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, descColor: 2 };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      descColor: 2,
+    };
   }
   if (normalized) {
-    return { label: `RISK: ${normalized.toUpperCase()}`, descColor: 0 };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      descColor: 0,
+    };
   }
-  return { label: 'APPROVAL REQUIRED', descColor: 2 };
+  return { label: locale === 'en' ? 'APPROVAL REQUIRED' : '需要审批', descColor: 2 };
 }
 
 // ─── Approval Cards ─────────────────────────────────────────────────────────
@@ -99,6 +140,7 @@ export interface WeComApprovalCardInput {
   approvalContext?: string | null;
   approvalUrl?: string | null;
   approvable?: boolean;
+  locale?: WeComCardLocale;
 }
 
 /**
@@ -107,18 +149,28 @@ export interface WeComApprovalCardInput {
  * plus an optional `approvalUrl` link in `horizontal_content_list` / `card_action`.
  */
 export function buildWeComApprovalCard(input: WeComApprovalCardInput): WeComTemplateCard {
+  const locale = resolveLocale(input.locale);
   const approvable = input.approvable !== false;
-  const risk = formatRiskLabel(input.risk);
+  const risk = formatRiskLabel(input.risk, locale);
   const taskId = clipWeComText((input.taskId ?? `ka_${input.executionId}`).trim(), 128);
 
-  const subParts = [`Action: ${input.actionPath}`];
+  const subParts = [
+    locale === 'en' ? `Action: ${input.actionPath}` : `操作：${input.actionPath}`,
+  ];
   if (input.approvalContext?.trim()) {
+    const clippedContext = clipWeComText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX);
     subParts.push(
-      `Description (unverified): ${clipWeComText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX)}`,
+      locale === 'en'
+        ? `Description (unverified): ${clippedContext}`
+        : `说明（未经验证）：${clippedContext}`,
     );
   }
   if (!approvable) {
-    subParts.push('No reviewable parameters recorded; this call can only be denied here.');
+    subParts.push(
+      locale === 'en'
+        ? 'No reviewable parameters recorded; this call can only be denied here.'
+        : '未记录可审核的参数，仅可在此拒绝本次调用。',
+    );
   }
 
   const horizontalList: Array<Record<string, unknown>> = [];
@@ -127,7 +179,9 @@ export function buildWeComApprovalCard(input: WeComApprovalCardInput): WeComTemp
   for (const [key, value] of entries.slice(0, maxArgItems)) {
     const rendered =
       value === '[redacted]'
-        ? 'hidden credential'
+        ? locale === 'en'
+          ? 'hidden credential'
+          : '已隐藏凭据'
         : clipWeComText(
             typeof value === 'string' ? value : JSON.stringify(value) ?? '',
             APPROVAL_VALUE_MAX,
@@ -141,8 +195,8 @@ export function buildWeComApprovalCard(input: WeComApprovalCardInput): WeComTemp
   const safeUrl = isSafeHttpUrl(input.approvalUrl) ? input.approvalUrl : null;
   if (safeUrl) {
     horizontalList.push({
-      keyname: 'Web Review',
-      value: 'Open in Kortix',
+      keyname: locale === 'en' ? 'Web Review' : '网页审核',
+      value: locale === 'en' ? 'Open in Kortix' : '在 Kortix 中打开',
       type: 1,
       url: safeUrl,
     });
@@ -151,13 +205,13 @@ export function buildWeComApprovalCard(input: WeComApprovalCardInput): WeComTemp
   const buttonList: Array<Record<string, unknown>> = [];
   if (approvable) {
     buttonList.push({
-      text: 'Allow',
+      text: locale === 'en' ? 'Allow' : '允许',
       style: 1,
       key: `ka:allow:${input.executionId}`,
     });
   }
   buttonList.push({
-    text: 'Deny',
+    text: locale === 'en' ? 'Deny' : '拒绝',
     style: 3,
     key: `ka:deny:${input.executionId}`,
   });
@@ -169,7 +223,7 @@ export function buildWeComApprovalCard(input: WeComApprovalCardInput): WeComTemp
       desc_color: risk.descColor,
     },
     main_title: {
-      title: 'Approval Required',
+      title: locale === 'en' ? 'Approval Required' : '需要审批',
       desc: clipWeComText(input.actionPath, 60),
     },
     sub_title_text: clipWeComText(subParts.join('\n'), 512),
@@ -206,6 +260,7 @@ export interface WeComApprovalOutcomeInput {
   status: WeComApprovalOutcomeStatus;
   decidedBy?: string | null;
   note?: string | null;
+  locale?: WeComCardLocale;
 }
 
 export interface WeComApprovalOutcomeUpdate {
@@ -216,13 +271,23 @@ export interface WeComApprovalOutcomeUpdate {
   summary: string;
 }
 
-const OUTCOME_LABELS: Record<WeComApprovalOutcomeStatus, string> = {
-  approved: 'Approved',
-  running: 'Approved · Running',
-  succeeded: 'Approved · Succeeded',
-  failed: 'Approved · Failed',
-  denied: 'Denied',
-  expired: 'Expired',
+const OUTCOME_LABELS: Record<WeComCardLocale, Record<WeComApprovalOutcomeStatus, string>> = {
+  zh: {
+    approved: '已批准',
+    running: '已批准 · 运行中',
+    succeeded: '已批准 · 已成功',
+    failed: '已批准 · 执行失败',
+    denied: '已拒绝',
+    expired: '已过期',
+  },
+  en: {
+    approved: 'Approved',
+    running: 'Approved · Running',
+    succeeded: 'Approved · Succeeded',
+    failed: 'Approved · Failed',
+    denied: 'Denied',
+    expired: 'Expired',
+  },
 };
 
 /**
@@ -232,14 +297,15 @@ const OUTCOME_LABELS: Record<WeComApprovalOutcomeStatus, string> = {
 export function buildWeComApprovalOutcomeUpdate(
   input: WeComApprovalOutcomeInput,
 ): WeComApprovalOutcomeUpdate {
-  const baseLabel = OUTCOME_LABELS[input.status];
+  const locale = resolveLocale(input.locale);
+  const baseLabel = OUTCOME_LABELS[locale][input.status];
   const decidedBy = input.decidedBy?.trim();
   const replaceRaw = decidedBy ? `${baseLabel} · ${decidedBy}` : baseLabel;
   const replaceName = clipWeComText(replaceRaw, 32);
 
   const summaryParts = [baseLabel];
   if (input.actionPath?.trim()) summaryParts.push(input.actionPath.trim());
-  if (decidedBy) summaryParts.push(`by ${decidedBy}`);
+  if (decidedBy) summaryParts.push(locale === 'en' ? `by ${decidedBy}` : `决定人：${decidedBy}`);
   if (input.note?.trim()) summaryParts.push(clipWeComText(input.note.trim(), 200));
 
   return {
@@ -275,6 +341,7 @@ export interface WeComQuestionCardInput {
   back?: string;
   more?: string;
   done?: string;
+  locale?: WeComCardLocale;
 }
 
 /**
@@ -282,11 +349,23 @@ export interface WeComQuestionCardInput {
  * carrying `kq:` button keys (capped at WeCom's 6-button limit).
  */
 export function buildWeComQuestionCard(input: WeComQuestionCardInput): WeComTemplateCard {
-  const titlePrefix = input.step ? `Question ${input.step.at} of ${input.step.count}` : 'Question';
+  const locale = resolveLocale(input.locale);
+  const titlePrefix = input.step
+    ? locale === 'en'
+      ? `Question ${input.step.at} of ${input.step.count}`
+      : `第 ${input.step.at} 题（共 ${input.step.count} 题）`
+    : locale === 'en'
+      ? 'Question'
+      : '问题';
   const mainTitle = input.title?.trim() ? `${titlePrefix} · ${input.title.trim()}` : titlePrefix;
 
+  const multipleHint = input.multiple
+    ? locale === 'en'
+      ? ' (select one or more)'
+      : '（可多选）'
+    : '';
   const bodyLines = [
-    `${clipWeComText(input.question, 350)}${input.multiple ? ' (select one or more)' : ''}`,
+    `${clipWeComText(input.question, 350)}${multipleHint}`,
   ];
   if (input.options && input.options.length > 0) {
     bodyLines.push(
@@ -297,9 +376,27 @@ export function buildWeComQuestionCard(input: WeComQuestionCardInput): WeComTemp
   }
 
   const navButtons: Array<Record<string, unknown>> = [];
-  if (input.back) navButtons.push({ text: 'Back', style: 2, key: input.back });
-  if (input.more) navButtons.push({ text: 'More', style: 2, key: input.more });
-  if (input.done) navButtons.push({ text: 'Done', style: 1, key: input.done });
+  if (input.back) {
+    navButtons.push({
+      text: locale === 'en' ? 'Back' : '上一页',
+      style: 2,
+      key: input.back,
+    });
+  }
+  if (input.more) {
+    navButtons.push({
+      text: locale === 'en' ? 'More' : '更多',
+      style: 2,
+      key: input.more,
+    });
+  }
+  if (input.done) {
+    navButtons.push({
+      text: locale === 'en' ? 'Done' : '完成',
+      style: 1,
+      key: input.done,
+    });
+  }
 
   const optionSlotCount = Math.max(0, WECOM_MAX_BUTTONS - navButtons.length);
   const optionButtons = (input.buttons ?? []).slice(0, optionSlotCount).map((btn) => ({

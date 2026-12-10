@@ -13,6 +13,7 @@
 
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 
 import { KortixBottomSheetModal, useContentSheetBottomInset } from '@/components/kortix/sheet';
@@ -52,6 +53,7 @@ export function SessionTurnMeta({
   durationMs: number | null;
   cost: TurnMetaCost | null | undefined;
 }) {
+  const { t } = useTranslation();
   const scheme = useTone();
   const [open, setOpen] = React.useState(false);
   const [now, setNow] = React.useState<number | null>(null);
@@ -84,7 +86,7 @@ export function SessionTurnMeta({
         size="icon-sm"
         hitSlop={TURN_ACTION_HIT_SLOP}
         onPress={handleOpen}
-        accessibilityLabel="Turn details"
+        accessibilityLabel={t('session.turn.turnDetails', 'Turn details')}
         testID="session-turn-meta-trigger">
         <Icon as={DotsThreeIcon} size={TURN_ACTION_ICON_SIZE} color={withAlpha(THEME[scheme].foreground, 0.7)} />
       </Button>
@@ -92,6 +94,13 @@ export function SessionTurnMeta({
     </>
   );
 }
+
+const META_LABEL_KEYS: Record<string, string> = {
+  Finished: 'session.turn.metaFinished',
+  Duration: 'session.turn.metaDuration',
+  Cost: 'session.turn.metaCost',
+  Tokens: 'session.turn.metaTokens',
+};
 
 /** Mounted only while open, so a long transcript holds no idle sheets. */
 function TurnMetaSheet({
@@ -101,6 +110,7 @@ function TurnMetaSheet({
   rows: ReadonlyArray<{ label: string; value: string }>;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation();
   const ref = React.useRef<BottomSheetModal>(null);
   const bottomInset = useContentSheetBottomInset();
   React.useEffect(() => {
@@ -108,14 +118,14 @@ function TurnMetaSheet({
   }, []);
 
   return (
-    <KortixBottomSheetModal ref={ref} title="Details" enablePanDownToClose onDismiss={onDismiss}>
+    <KortixBottomSheetModal ref={ref} title={t('session.turn.detailsTitle', 'Details')} enablePanDownToClose onDismiss={onDismiss}>
       <SheetView
         testID="session-turn-meta-panel"
         style={{ paddingHorizontal: PAD_X, paddingTop: 4, paddingBottom: bottomInset + PAD_BOTTOM, gap: 12 }}>
         {rows.map((row) => (
           <View key={row.label} className="flex-row items-baseline justify-between gap-6">
             <Text className="text-muted-foreground" style={TEXT_ROW}>
-              {row.label}
+              {META_LABEL_KEYS[row.label] ? t(META_LABEL_KEYS[row.label]!, row.label) : row.label}
             </Text>
             <Text className="text-foreground" style={[TEXT_ROW, { fontVariant: ['tabular-nums'] }]}>
               {row.value}

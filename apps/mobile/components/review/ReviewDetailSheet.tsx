@@ -151,6 +151,7 @@ function VerdictFooter({
   originSessionId: string | null | undefined;
   resolveConflicts: () => void;
 }) {
+  const { t } = useTranslation();
   // The sheet's own surface: none on the iOS 26 native glass.
   const background = useSheetSurface() ?? undefined;
   // `verdicts` lists the primary first. Dismiss is always the round ✕, even
@@ -170,7 +171,7 @@ function VerdictFooter({
             size="icon-lg"
             className="rounded-full"
             onPress={() => onVerdict(dismiss)}
-            accessibilityLabel={reviewVerdictLabel(item.kind, dismiss)}>
+            accessibilityLabel={reviewVerdictLabel(item.kind, dismiss, t)}>
             <Icon as={XIcon} size={18} className="text-foreground" />
           </Button>
         ) : null}
@@ -186,7 +187,7 @@ function VerdictFooter({
               disabled={resolves && !originSessionId}
               onPress={() => (resolves ? resolveConflicts() : onVerdict(verdict))}>
               <Text numberOfLines={1}>
-                {resolves ? 'Resolve conflicts' : reviewVerdictLabel(item.kind, verdict)}
+                {resolves ? t('review.sheet.resolveConflicts', 'Resolve conflicts') : reviewVerdictLabel(item.kind, verdict, t)}
               </Text>
             </Button>
           );
@@ -207,19 +208,21 @@ function ConfirmVerdictDialog({
   onSend: (target: ReviewItem, verdict: ReviewVerdict) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation();
+  const verdictLabel = confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict, t) : '';
   return (
     <AlertDialog open={!!confirming} onOpenChange={onOpenChange}>
       <AlertDialogContent className="rounded-3xl">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}
+            {verdictLabel}
           </AlertDialogTitle>
           <AlertDialogDescription>{confirming?.item.title ?? ''}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild>
             <Button variant="secondary" size="lg" className="rounded-full">
-              <Text>Cancel</Text>
+              <Text>{t('common.cancel', 'Cancel')}</Text>
             </Button>
           </AlertDialogCancel>
           <Button
@@ -227,7 +230,7 @@ function ConfirmVerdictDialog({
             size="lg"
             className="rounded-full"
             onPress={() => confirming && onSend(confirming.item, confirming.verdict)}>
-            <Text>{confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}</Text>
+            <Text>{verdictLabel}</Text>
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -238,9 +241,10 @@ function ConfirmVerdictDialog({
 /** The aligned label · value rows: agent, risk, or a change's number, branch,
  * size and merge state. */
 export function DetailRows({ rows }: { rows: ReturnType<typeof reviewDetailRows> }) {
+  const { t } = useTranslation();
   if (rows.length === 0) return null;
   return (
-    <SettingsGroup title="Details">
+    <SettingsGroup title={t('review.body.details', 'Details')}>
       {rows.map((row) => (
         <SettingsRow
           key={row.label}
@@ -269,22 +273,23 @@ function RequestChangesComposer({
   onCancel: () => void;
   onSend: (text: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <View className="gap-3">
       <SheetTextInput
         value={feedback}
         onChangeText={onFeedback}
-        placeholder="What should change?"
-        accessibilityLabel="Requested changes"
+        placeholder={t('review.sheet.feedbackPlaceholder', 'What should change?')}
+        accessibilityLabel={t('review.sheet.requestedChangesLabel', 'Requested changes')}
         autoFocus
         multiline
       />
       <View className="flex-row gap-3">
         <Button variant="secondary" size="lg" className="flex-1 rounded-full" onPress={onCancel}>
-          <Text>Cancel</Text>
+          <Text>{t('common.cancel', 'Cancel')}</Text>
         </Button>
         <Button size="lg" className="flex-1 rounded-full" disabled={!feedback.trim()} onPress={() => onSend(feedback.trim())}>
-          <Text>Send to agent</Text>
+          <Text>{t('review.sheet.sendToAgent', 'Send to agent')}</Text>
         </Button>
       </View>
     </View>
@@ -321,12 +326,12 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           setDrafts(({ [input.itemId]: _sent, ...rest }) => rest);
         }
         haptics.success();
-        toast.success(reviewVerdictToast(input.kind, input.verdict, input.number));
+        toast.success(reviewVerdictToast(input.kind, input.verdict, input.number, t));
       },
       onError: (error) => {
         submitting.current = false;
         haptics.warning();
-        toast.error((error as Error)?.message ?? 'The review action failed');
+        toast.error((error as Error)?.message ?? t('review.page.actionFailed', 'The review action failed'));
       },
     });
 
@@ -391,7 +396,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
             (verdict === 'approve' && (!approvalHasPreview(item) ||
               JSON.stringify(item.detail) !== JSON.stringify(target.detail)))) {
             setConfirming(null);
-            toast.error('This approval is no longer available.');
+            toast.error(t('review.sheet.approvalUnavailable', 'This approval is no longer available.'));
             return;
           }
         }
@@ -453,8 +458,8 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     const diffQuery = useChangeRequestDiff(projectId, crId);
     const previewQuery = useChangeRequestMergePreview(projectId, crId, actionable);
     const detailRows = React.useMemo(
-      () => (item ? reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }) : []),
-      [item, diffQuery.data, previewQuery.data],
+      () => (item ? reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data, t }) : []),
+      [item, diffQuery.data, previewQuery.data, t],
     );
 
     const pushFile = React.useCallback((path: string) => {
@@ -524,7 +529,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       <>
         <KortixBottomSheetModal
           ref={modalRef}
-          title={openFile ? splitFilePath(openFile).name : item ? reviewKindLabel(item.kind) : undefined}
+          title={openFile ? splitFilePath(openFile).name : item ? reviewKindLabel(item.kind, t) : undefined}
           titleLeading={openFile ? <SheetBackButton onPress={popFile} /> : undefined}
           enableDynamicSizing
           maxDynamicContentSize={Math.floor(height * 0.9)}
@@ -587,7 +592,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
                     {item.sessionId && onOpenSession ? (
                       <SettingsRow
                         icon={ChatsTeardropIcon}
-                        label="Open session"
+                        label={t('review.sheet.openSession', 'Open session')}
                         onPress={() => {
                           const sessionId = item.sessionId!;
                           closeSheet();
@@ -598,7 +603,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
                     {item.kind === 'change' ? (
                       <SettingsRow
                         icon={GlobeIcon}
-                        label="Open on web"
+                        label={t('common.openOnWeb', 'Open on web')}
                         external
                         onPress={() => void openLink(changeRequestWebUrl(projectId, item)).catch(() => {})}
                       />
@@ -623,7 +628,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
                   <SettingsGroup>
                     <SettingsRow
                       icon={XCircleIcon}
-                      label="Close change request"
+                      label={t('review.sheet.closeChangeRequest', 'Close change request')}
                       destructive
                       right={null}
                       onPress={() => handleVerdict('dismiss')}

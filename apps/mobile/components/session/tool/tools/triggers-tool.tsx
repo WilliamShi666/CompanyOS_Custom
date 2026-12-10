@@ -10,6 +10,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { Badge } from '@/components/ui/badge';
@@ -83,6 +84,7 @@ function TriggerStatusBadge({ status }: { status: string }) {
 }
 
 export function TriggersTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const output = partOutput(call);
@@ -158,7 +160,7 @@ export function TriggersTool({ call, defaultOpen, forceOpen }: ToolProps) {
           </View>
         ) : (
           // Not in flight (settled, or its turn ended): nothing more will arrive.
-          <ToolEmptyState message="No output" />
+          <ToolEmptyState message={t('session.tool.noOutput', { defaultValue: 'No output' })} />
         )}
 
         {/* The answer to "create a trigger" is the trigger; the prompt it runs with folds. */}

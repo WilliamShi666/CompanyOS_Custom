@@ -8,6 +8,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as React from 'react';
 import { Platform, Share } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -21,28 +22,29 @@ interface LinkShareGroupProps {
 }
 
 export function LinkShareGroup({ url, title }: LinkShareGroupProps) {
+  const { t } = useTranslation();
   const toast = useToast();
   return (
     <SettingsGroup>
       <SettingsRow
         icon={LinkSimpleIcon}
-        label="Copy link"
+        label={t('share.copyLink', 'Copy link')}
         right={null}
         onPress={async () => {
           await Clipboard.setStringAsync(url);
           haptics.success();
-          toast.success('Link copied');
+          toast.success(t('share.linkCopied', 'Link copied'));
         }}
       />
       <SettingsRow
         icon={ExportIcon}
-        label="Share…"
+        label={t('share.shareEllipsis', 'Share…')}
         right={null}
         onPress={() => {
           haptics.tap();
           Share.share(Platform.OS === 'ios' ? { url } : { message: url, title }, { subject: title }).catch(() => {
             haptics.warning();
-            toast.error('Unable to open sharing. Try again.');
+            toast.error(t('share.openFailed', 'Unable to open sharing. Try again.'));
           });
         }}
       />

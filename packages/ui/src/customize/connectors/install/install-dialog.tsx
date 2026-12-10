@@ -110,6 +110,7 @@ export function InstallDialog({
 }) {
   const t = useTranslations('connectorPages');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tCnInstall = useTranslations('cnConnectors.install' as never);
   const id = useId();
   const [name, setName] = useState(appName);
   const [renaming, setRenaming] = useState(false);
@@ -286,7 +287,7 @@ export function InstallDialog({
                     (instanceUrlHasInput && !instanceUrlValidation?.ok) || undefined
                   }
                 >
-                  <FieldLabel htmlFor={`${id}-instance-url`}>Instance MCP URL</FieldLabel>
+                  <FieldLabel htmlFor={`${id}-instance-url`}>{tCnInstall('instanceMcpUrl' as never)}</FieldLabel>
                   <Input
                     id={`${id}-instance-url`}
                     data-slot="cn-instance-url-input"
@@ -310,14 +311,16 @@ export function InstallDialog({
                     </p>
                   ) : instanceUrlValidation?.ok && instanceUrlValidation.fromJson ? (
                     <FieldDescription data-slot="cn-instance-url-parsed">
-                      Extracted{' '}
+                      {tCnInstall('extracted' as never)}{' '}
                       <code className="font-mono text-xs">{instanceUrlValidation.url}</code> (
-                      {instanceTransport === 'sse' ? 'Legacy SSE' : 'Streamable HTTP'}).
+                      {instanceTransport === 'sse'
+                        ? tCnInstall('legacySse' as never)
+                        : tCnInstall('streamableHttp' as never)}
+                      ).
                     </FieldDescription>
                   ) : (
                     <FieldDescription>
-                      {cnSetup?.urlHint ??
-                        'Paste your https:// instance MCP URL or a mcpServers JSON snippet.'}
+                      {cnSetup?.urlHint ?? tCnInstall('instanceUrlHint' as never)}
                     </FieldDescription>
                   )}
                   {cnSetup?.docsUrl ? (
@@ -329,13 +332,13 @@ export function InstallDialog({
                         rel="noopener noreferrer"
                         className="text-foreground underline underline-offset-2"
                       >
-                        Open console to copy instance URL
+                        {tCnInstall('openConsoleUrl' as never)}
                       </a>
                     </FieldDescription>
                   ) : null}
                 </Field>
                 <Field>
-                  <FieldLabel>Transport</FieldLabel>
+                  <FieldLabel>{tI18nComplete.raw('textaaead4abf5d0')}</FieldLabel>
                   <ButtonGroup className="w-full" data-slot="cn-instance-transport">
                     <Button
                       type="button"
@@ -352,7 +355,7 @@ export function InstallDialog({
                           : 'text-muted-foreground',
                       )}
                     >
-                      Streamable HTTP
+                      {tCnInstall('streamableHttp' as never)}
                     </Button>
                     <Button
                       type="button"
@@ -369,7 +372,7 @@ export function InstallDialog({
                           : 'text-muted-foreground',
                       )}
                     >
-                      Legacy SSE
+                      {tCnInstall('legacySse' as never)}
                     </Button>
                   </ButtonGroup>
                 </Field>
@@ -435,7 +438,9 @@ export function InstallDialog({
             ) : null}
             {apiKeyField ? (
               <Field>
-                <FieldLabel htmlFor={`${id}-cn-apikey`}>{apiKeyField.label} (optional)</FieldLabel>
+                <FieldLabel htmlFor={`${id}-cn-apikey`}>
+                  {tCnInstall('labelWithOptional' as never, { label: apiKeyField.label } as never)}
+                </FieldLabel>
                 <Input
                   id={`${id}-cn-apikey`}
                   type={apiKeyField.secret === false ? 'text' : 'password'}
@@ -483,8 +488,8 @@ export function wayDescription(
     if (way.url?.startsWith(KORTIX_GOOGLE_MCP)) return t('wayKortixGoogle', { name: appName });
     if (way.url?.startsWith(KORTIX_CN_MCP)) {
       return way.oneClick
-        ? `Kortix connects directly to ${appName}'s official API through its built-in adapter. Sign in once to connect.`
-        : `Kortix connects directly to ${appName}'s official API through its built-in adapter. Enter your app credentials or token after install.`;
+        ? t('wayKortixCnOneClick' as never, { name: appName } as never)
+        : t('wayKortixCnSetup' as never, { name: appName } as never);
     }
     return way.oneClick ? t('wayMcpOneClick', { name: appName }) : t('wayMcpSetup', { name: appName });
   }

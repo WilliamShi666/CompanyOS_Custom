@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,7 @@ interface QuestionPromptProps {
 const OPTIONS_MAX_HEIGHT_RATIO = 0.42;
 
 export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepChange, fill = false }: QuestionPromptProps) {
+  const { t } = useTranslation();
   const tone = useTone();
   const colors = THEME[tone];
   const { height: windowHeight } = useWindowDimensions();
@@ -73,9 +75,9 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
     } catch {
       inFlight.current = false;
       setReplying(false);
-      setError('Could not send your response. Please try again.');
+      setError(t('session.question.sendFailed', 'Could not send your response. Please try again.'));
     }
-  }, []);
+  }, [t]);
 
   const question = questions[step];
   const options = question?.options ?? [];
@@ -150,7 +152,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                 size="icon-md"
                 disabled={step === 0 || replying}
                 onPress={() => { if (!inFlight.current) setStep(step - 1); }}
-                accessibilityLabel="Previous question"
+                accessibilityLabel={t('session.question.previousQuestion', 'Previous question')}
               >
                 <Icon as={CaretLeftIcon} size={16} className="text-muted-foreground" />
               </Button>
@@ -166,7 +168,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                 size="icon-md"
                 disabled={step >= furthest || replying}
                 onPress={() => { if (!inFlight.current) setStep(step + 1); }}
-                accessibilityLabel="Show next question"
+                accessibilityLabel={t('session.question.nextQuestionA11y', 'Show next question')}
               >
                 <Icon as={CaretRightIcon} size={16} className="text-muted-foreground" />
               </Button>
@@ -179,7 +181,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             className="rounded-full"
             disabled={replying}
             onPress={dismiss}
-            accessibilityLabel="Dismiss question"
+            accessibilityLabel={t('session.question.dismissQuestion', 'Dismiss question')}
           >
             <Icon as={XIcon} size={18} className="text-foreground" />
           </Button>
@@ -190,7 +192,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             {question.question}
           </Text>
           {isMulti ? (
-            <Text className="font-roobert text-sm text-muted-foreground">Select all that apply</Text>
+            <Text className="font-roobert text-sm text-muted-foreground">{t('session.question.selectAll', 'Select all that apply')}</Text>
           ) : null}
         </View>
 
@@ -242,11 +244,11 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             <TextInput
               value={draft}
               editable={!replying}
-              onChangeText={(t) => {
-                if (!inFlight.current) setDrafts((d) => d.map((v, i) => (i === step ? t : v)));
+              onChangeText={(txt) => {
+                if (!inFlight.current) setDrafts((d) => d.map((v, i) => (i === step ? txt : v)));
               }}
               onSubmitEditing={send}
-              placeholder="Type your answer"
+              placeholder={t('session.question.typeAnswer', 'Type your answer')}
               placeholderTextColor={colors.mutedForeground}
               // Never raises the keyboard on its own: a question arrives while the
               // user reads. The return key sends and keeps the focus, so the
@@ -254,7 +256,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
               autoFocus={autoFocus}
               returnKeyType={isLast ? 'send' : 'next'}
               submitBehavior="submit"
-              accessibilityLabel="Your answer"
+              accessibilityLabel={t('session.question.yourAnswer', 'Your answer')}
               className="text-foreground"
               style={{
                 fontFamily: INPUT_FONT_FAMILY,
@@ -278,9 +280,9 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             className="flex-1 rounded-full"
             disabled={replying}
             onPress={skip}
-            accessibilityLabel="Skip this question"
+            accessibilityLabel={t('session.question.skipA11y', 'Skip this question')}
           >
-            <Text>Skip</Text>
+            <Text>{t('session.question.skip', 'Skip')}</Text>
           </Button>
           <Button
             variant="default"
@@ -288,9 +290,15 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             className={`flex-1 rounded-full ${NEEDS_INPUT_PRIMARY_BUTTON}`}
             onPress={send}
             disabled={replying || !canSend}
-            accessibilityLabel={isLast ? 'Send answers' : 'Next question'}
+            accessibilityLabel={
+              isLast
+                ? t('session.question.sendAnswersA11y', 'Send answers')
+                : t('session.question.nextQuestionBtnA11y', 'Next question')
+            }
           >
-            <Text className={NEEDS_INPUT_PRIMARY_LABEL}>{isLast ? 'Send' : 'Next'}</Text>
+            <Text className={NEEDS_INPUT_PRIMARY_LABEL}>
+              {isLast ? t('common.send', 'Send') : t('session.question.next', 'Next')}
+            </Text>
             {isLast ? null : <Icon as={ArrowRightIcon} size={16} className={NEEDS_INPUT_PRIMARY_LABEL} />}
           </Button>
         </View>

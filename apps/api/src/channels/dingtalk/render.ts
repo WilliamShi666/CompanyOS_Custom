@@ -14,6 +14,16 @@ const APPROVAL_CONTEXT_MAX = 2000;
 
 export type DingTalkCard = Record<string, unknown>;
 type DingTalkCardElement = Record<string, unknown>;
+export type DingTalkCardLocale = 'zh' | 'en';
+
+function resolveLocale(locale?: string | null): DingTalkCardLocale {
+  if (!locale) return 'zh';
+  const normalized = locale.trim().toLowerCase();
+  if (normalized === 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
+    return 'en';
+  }
+  return 'zh';
+}
 
 /**
  * Clip `text` to at most `maxChars` UTF-16 code units without splitting a
@@ -244,29 +254,71 @@ export interface DingTalkApprovalCardInput {
   approvalContext?: string | null;
   approvalUrl?: string | null;
   approvable?: boolean;
+  locale?: DingTalkCardLocale;
 }
 
-function riskBadge(risk: string | null | undefined): { label: string; tone: DingTalkHeaderTone } {
+const RISK_ZH: Record<string, string> = {
+  high: '高',
+  destructive: '破坏性',
+  critical: '严重',
+  medium: '中',
+  write: '写入',
+  low: '低',
+  read: '只读',
+};
+
+function riskBadge(
+  risk: string | null | undefined,
+  locale: DingTalkCardLocale,
+): { label: string; tone: DingTalkHeaderTone } {
   const normalized = (risk ?? '').trim().toLowerCase();
   if (normalized === 'high' || normalized === 'destructive' || normalized === 'critical') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, tone: 'red' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      tone: 'red',
+    };
   }
   if (normalized === 'medium' || normalized === 'write') {
-    return { label: `RISK: ${normalized.toUpperCase()}`, tone: 'orange' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      tone: 'orange',
+    };
   }
   if (normalized) {
-    return { label: `RISK: ${normalized.toUpperCase()}`, tone: 'blue' };
+    return {
+      label:
+        locale === 'en'
+          ? `RISK: ${normalized.toUpperCase()}`
+          : `风险等级：${RISK_ZH[normalized] ?? normalized.toUpperCase()}`,
+      tone: 'blue',
+    };
   }
-  return { label: 'APPROVAL REQUIRED', tone: 'orange' };
+  return {
+    label: locale === 'en' ? 'APPROVAL REQUIRED' : '需要审批',
+    tone: 'orange',
+  };
 }
 
-function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefined): string {
+function formatArgsPreview(
+  argsPreview: Record<string, unknown> | null | undefined,
+  locale: DingTalkCardLocale,
+): string {
   const entries = Object.entries(argsPreview ?? {});
-  if (entries.length === 0) return '_No parameters recorded._';
+  if (entries.length === 0) {
+    return locale === 'en' ? '_No parameters recorded._' : '_未记录参数。_';
+  }
   const lines = entries.slice(0, 12).map(([key, value]) => {
     const rendered =
       value === '[redacted]'
-        ? '_hidden credential_'
+        ? locale === 'en'
+          ? '_hidden credential_'
+          : '_已隐藏凭据_'
         : clipDingTalkText(
             typeof value === 'string' ? value : JSON.stringify(value) ?? '',
             APPROVAL_VALUE_MAX,
@@ -274,7 +326,11 @@ function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefin
     return `- **${key}**: ${rendered}`;
   });
   if (entries.length > 12) {
-    lines.push(`- _…and ${entries.length - 12} more parameter(s)_`);
+    lines.push(
+      locale === 'en'
+        ? `- _…and ${entries.length - 12} more parameter(s)_`
+        : `- _…另有 ${entries.length - 12} 个参数_`,
+    );
   }
   return lines.join('\n');
 }
@@ -285,22 +341,34 @@ function formatArgsPreview(argsPreview: Record<string, unknown> | null | undefin
  * `ka:allow:<id>` / `ka:deny:<id>` IDs.
  */
 export function buildDingTalkApprovalCard(input: DingTalkApprovalCardInput): DingTalkCard {
-  const badge = riskBadge(input.risk);
+  const locale = resolveLocale(input.locale);
+  const badge = riskBadge(input.risk, locale);
   const approvable = input.approvable !== false;
   const contents: DingTalkCardElement[] = [
-    markdownBlock(`**Action**: \`${input.actionPath}\`\n**Level**: ${badge.label}`),
+    markdownBlock(
+      locale === 'en'
+        ? `**Action**: \`${input.actionPath}\`\n**Level**: ${badge.label}`
+        : `**操作**：\`${input.actionPath}\`\n**级别**：${badge.label}`,
+    ),
   ];
 
   if (input.approvalContext?.trim()) {
+    const clippedContext = clipDingTalkText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX);
     contents.push(
       markdownBlock(
-        `**Agent description** _(unverified)_\n${clipDingTalkText(input.approvalContext.trim(), APPROVAL_CONTEXT_MAX)}`,
+        locale === 'en'
+          ? `**Agent description** _(unverified)_\n${clippedContext}`
+          : `**智能体说明** _（未经验证）_\n${clippedContext}`,
       ),
     );
   }
 
   contents.push(
-    markdownBlock(`**Parameters**\n${formatArgsPreview(input.argsPreview)}`),
+    markdownBlock(
+      locale === 'en'
+        ? `**Parameters**\n${formatArgsPreview(input.argsPreview, locale)}`
+        : `**参数**\n${formatArgsPreview(input.argsPreview, locale)}`,
+    ),
     { type: 'divider' },
   );
 
@@ -309,7 +377,7 @@ export function buildDingTalkApprovalCard(input: DingTalkApprovalCardInput): Din
     actions.push(
       cardButton({
         id: `ka:allow:${input.executionId}`,
-        label: 'Allow',
+        label: locale === 'en' ? 'Allow' : '允许',
         status: 'primary',
         value: { k: 'ka', call_id: input.executionId, decision: 'allow' },
       }),
@@ -318,7 +386,7 @@ export function buildDingTalkApprovalCard(input: DingTalkApprovalCardInput): Din
   actions.push(
     cardButton({
       id: `ka:deny:${input.executionId}`,
-      label: 'Deny',
+      label: locale === 'en' ? 'Deny' : '拒绝',
       status: 'warning',
       value: { k: 'ka', call_id: input.executionId, decision: 'deny' },
     }),
@@ -326,7 +394,7 @@ export function buildDingTalkApprovalCard(input: DingTalkApprovalCardInput): Din
   if (isSafeHttpUrl(input.approvalUrl)) {
     actions.push(
       cardButton({
-        label: 'Open in Kortix',
+        label: locale === 'en' ? 'Open in Kortix' : '在 Kortix 中打开',
         status: 'normal',
         url: input.approvalUrl,
       }),
@@ -336,14 +404,18 @@ export function buildDingTalkApprovalCard(input: DingTalkApprovalCardInput): Din
   contents.push({ type: 'action', actions });
   contents.push(
     noteBlock(
-      approvable
-        ? 'Your decision applies to this single call only.'
-        : 'This call recorded no reviewable parameters and can only be denied here.',
+      locale === 'en'
+        ? approvable
+          ? 'Your decision applies to this single call only.'
+          : 'This call recorded no reviewable parameters and can only be denied here.'
+        : approvable
+          ? '您的决定仅对本次调用生效。'
+          : '本次调用未记录可审核的参数，仅可在此拒绝。',
     ),
   );
 
   return cardEnvelope({
-    title: 'Approval Required',
+    title: locale === 'en' ? 'Approval Required' : '需要审批',
     tone: badge.tone,
     contents,
   });
@@ -363,18 +435,32 @@ export interface DingTalkApprovalOutcomeInput {
   decidedBy?: string | null;
   note?: string | null;
   detail?: string | null;
+  locale?: DingTalkCardLocale;
 }
 
 const OUTCOME_META: Record<
-  DingTalkApprovalOutcomeStatus,
-  { title: string; label: string; tone: DingTalkHeaderTone }
+  DingTalkCardLocale,
+  Record<
+    DingTalkApprovalOutcomeStatus,
+    { title: string; label: string; tone: DingTalkHeaderTone }
+  >
 > = {
-  approved: { title: 'Approved', label: 'Approved', tone: 'green' },
-  running: { title: 'Approved · Running', label: 'Running…', tone: 'blue' },
-  succeeded: { title: 'Approved · Succeeded', label: 'Completed successfully.', tone: 'green' },
-  failed: { title: 'Approved · Failed', label: 'Execution failed.', tone: 'red' },
-  denied: { title: 'Denied', label: 'Denied', tone: 'red' },
-  expired: { title: 'Expired', label: 'Approval expired with no decision.', tone: 'grey' },
+  zh: {
+    approved: { title: '已批准', label: '已批准', tone: 'green' },
+    running: { title: '已批准 · 运行中', label: '运行中…', tone: 'blue' },
+    succeeded: { title: '已批准 · 执行成功', label: '执行成功。', tone: 'green' },
+    failed: { title: '已批准 · 执行失败', label: '执行失败。', tone: 'red' },
+    denied: { title: '已拒绝', label: '已拒绝', tone: 'red' },
+    expired: { title: '已过期', label: '审批已过期，未作出决定。', tone: 'grey' },
+  },
+  en: {
+    approved: { title: 'Approved', label: 'Approved', tone: 'green' },
+    running: { title: 'Approved · Running', label: 'Running…', tone: 'blue' },
+    succeeded: { title: 'Approved · Succeeded', label: 'Completed successfully.', tone: 'green' },
+    failed: { title: 'Approved · Failed', label: 'Execution failed.', tone: 'red' },
+    denied: { title: 'Denied', label: 'Denied', tone: 'red' },
+    expired: { title: 'Expired', label: 'Approval expired with no decision.', tone: 'grey' },
+  },
 };
 
 /**
@@ -384,20 +470,38 @@ const OUTCOME_META: Record<
 export function buildDingTalkApprovalOutcomeCard(
   input: DingTalkApprovalOutcomeInput,
 ): DingTalkCard {
-  const meta = OUTCOME_META[input.status];
-  const lines = [`**Action**: \`${input.actionPath}\``, `**Status**: ${meta.label}`];
+  const locale = resolveLocale(input.locale);
+  const meta = OUTCOME_META[locale][input.status];
+  const lines =
+    locale === 'en'
+      ? [`**Action**: \`${input.actionPath}\``, `**Status**: ${meta.label}`]
+      : [`**操作**：\`${input.actionPath}\``, `**状态**：${meta.label}`];
   if (input.decidedBy?.trim()) {
-    lines.push(`**Decided by**: ${input.decidedBy.trim()}`);
+    lines.push(
+      locale === 'en'
+        ? `**Decided by**: ${input.decidedBy.trim()}`
+        : `**决定人**：${input.decidedBy.trim()}`,
+    );
   }
   if (input.detail?.trim()) {
-    lines.push(`**Details**: ${clipDingTalkText(input.detail.trim(), 500)}`);
+    lines.push(
+      locale === 'en'
+        ? `**Details**: ${clipDingTalkText(input.detail.trim(), 500)}`
+        : `**详情**：${clipDingTalkText(input.detail.trim(), 500)}`,
+    );
   }
 
   const contents: DingTalkCardElement[] = [markdownBlock(lines.join('\n'))];
   if (input.note?.trim()) {
-    contents.push(markdownBlock(`**Note**: ${clipDingTalkText(input.note.trim(), 1000)}`));
+    contents.push(
+      markdownBlock(
+        locale === 'en'
+          ? `**Note**: ${clipDingTalkText(input.note.trim(), 1000)}`
+          : `**备注**：${clipDingTalkText(input.note.trim(), 1000)}`,
+      ),
+    );
   }
-  contents.push(noteBlock('This approval card is closed.'));
+  contents.push(noteBlock(locale === 'en' ? 'This approval card is closed.' : '此审批卡片已关闭。'));
 
   return cardEnvelope({
     title: meta.title,
@@ -430,6 +534,7 @@ export interface DingTalkQuestionCardInput {
   more?: string;
   done?: string;
   footer?: string;
+  locale?: DingTalkCardLocale;
 }
 
 /**
@@ -437,11 +542,23 @@ export interface DingTalkQuestionCardInput {
  * buttons (and optional pagination / Done controls).
  */
 export function buildDingTalkQuestionCard(input: DingTalkQuestionCardInput): DingTalkCard {
-  const titlePrefix = input.step ? `Question ${input.step.at} of ${input.step.count}` : 'Question';
+  const locale = resolveLocale(input.locale);
+  const titlePrefix = input.step
+    ? locale === 'en'
+      ? `Question ${input.step.at} of ${input.step.count}`
+      : `第 ${input.step.at} 题（共 ${input.step.count} 题）`
+    : locale === 'en'
+      ? 'Question'
+      : '问题';
   const title = input.title?.trim() ? `${titlePrefix} · ${input.title.trim()}` : titlePrefix;
 
+  const multipleHint = input.multiple
+    ? locale === 'en'
+      ? ' _(select one or more)_'
+      : ' _（可多选）_'
+    : '';
   const bodyLines = [
-    `**${clipDingTalkText(input.question, 1500)}**${input.multiple ? ' _(select one or more)_' : ''}`,
+    `**${clipDingTalkText(input.question, 1500)}**${multipleHint}`,
   ];
   if (input.options && input.options.length > 0) {
     bodyLines.push(
@@ -471,16 +588,28 @@ export function buildDingTalkQuestionCard(input: DingTalkQuestionCardInput): Din
 
   const navActions: DingTalkCardElement[] = [];
   if (input.back) {
-    navActions.push(cardButton({ id: input.back, label: '‹ Back', value: { k: 'kq', data: input.back } }));
+    navActions.push(
+      cardButton({
+        id: input.back,
+        label: locale === 'en' ? '‹ Back' : '‹ 上一页',
+        value: { k: 'kq', data: input.back },
+      }),
+    );
   }
   if (input.more) {
-    navActions.push(cardButton({ id: input.more, label: 'More ›', value: { k: 'kq', data: input.more } }));
+    navActions.push(
+      cardButton({
+        id: input.more,
+        label: locale === 'en' ? 'More ›' : '更多 ›',
+        value: { k: 'kq', data: input.more },
+      }),
+    );
   }
   if (input.done) {
     navActions.push(
       cardButton({
         id: input.done,
-        label: 'Done ›',
+        label: locale === 'en' ? 'Done ›' : '完成 ›',
         status: 'primary',
         value: { k: 'kq', data: input.done },
       }),
@@ -519,6 +648,7 @@ export interface DingTalkCommandMenuCardInput {
   url?: string;
   urlLabel?: string;
   footer?: string;
+  locale?: DingTalkCardLocale;
 }
 
 /**
@@ -526,6 +656,7 @@ export interface DingTalkCommandMenuCardInput {
  * interactive buttons.
  */
 export function buildDingTalkCommandMenuCard(input: DingTalkCommandMenuCardInput): DingTalkCard {
+  const locale = resolveLocale(input.locale);
   const contents: DingTalkCardElement[] = [markdownBlock(clipDingTalkText(input.body, 3200))];
 
   const buttons = input.buttons ?? [];
@@ -545,15 +676,27 @@ export function buildDingTalkCommandMenuCard(input: DingTalkCommandMenuCardInput
 
   const extraActions: DingTalkCardElement[] = [];
   if (input.back) {
-    extraActions.push(cardButton({ id: input.back, label: '‹ Back', value: { k: 'kc', data: input.back } }));
+    extraActions.push(
+      cardButton({
+        id: input.back,
+        label: locale === 'en' ? '‹ Back' : '‹ 上一页',
+        value: { k: 'kc', data: input.back },
+      }),
+    );
   }
   if (input.more) {
-    extraActions.push(cardButton({ id: input.more, label: 'More ›', value: { k: 'kc', data: input.more } }));
+    extraActions.push(
+      cardButton({
+        id: input.more,
+        label: locale === 'en' ? 'More ›' : '更多 ›',
+        value: { k: 'kc', data: input.more },
+      }),
+    );
   }
   if (isSafeHttpUrl(input.url)) {
     extraActions.push(
       cardButton({
-        label: input.urlLabel ?? 'Open in Kortix',
+        label: input.urlLabel ?? (locale === 'en' ? 'Open in Kortix' : '在 Kortix 中打开'),
         status: 'normal',
         url: input.url,
       }),

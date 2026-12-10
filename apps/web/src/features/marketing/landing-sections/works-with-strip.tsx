@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from '@/i18n/use-translations';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FULL_COLOR_LOGOS, WORKS_WITH } from './works-with-logos';
@@ -124,6 +125,7 @@ function RollCell({
  * and holds still under prefers-reduced-motion.
  */
 export function WorksWithStrip() {
+  const t = useTranslations('homeLanding.worksWith');
   const root = useRef<HTMLElement>(null);
   const [running, setRunning] = useState(false);
   // Logos on screen now, so a draw never shows the same logo twice.
@@ -151,7 +153,7 @@ export function WorksWithStrip() {
     <section ref={root} id="works-with">
       {/* The visible line sits at the foot of the hero band, right above
           this strip; the strip keeps a heading for assistive tech. */}
-      <h2 className="sr-only">Models and apps Kortix works with</h2>
+      <h2 className="sr-only">{t('heading')}</h2>
       <div className="kx-rail-fade border-b px-4 lg:px-17">
         <ul className="bg-border grid grid-cols-2 gap-px md:grid-cols-4">
           {WORKS_WITH.slice(0, CELLS).map((logo, i) => (

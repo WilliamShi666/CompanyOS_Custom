@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils/index';
 import * as DialogPrimitive from '@rn-primitives/dialog';
 import { XIcon as X } from '@/lib/icons';
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform, Text, View, type GestureResponderEvent, type ViewProps } from 'react-native';
 import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
@@ -72,6 +73,7 @@ function DialogContent({
   /** Render the top-right X close button. Off by default. */
   showCloseButton?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <DialogPortal hostName={portalHost}>
       <DialogOverlay>
@@ -98,7 +100,7 @@ function DialogContent({
               as={X}
               className={cn('text-accent-foreground web:pointer-events-none size-4 shrink-0')}
             />
-            <Text className="sr-only">Close</Text>
+            <Text className="sr-only">{t('common.close', 'Close')}</Text>
           </DialogPrimitive.Close>
           ) : null}
         </DialogPrimitive.Content>

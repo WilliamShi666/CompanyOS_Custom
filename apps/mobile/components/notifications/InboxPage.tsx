@@ -15,6 +15,7 @@
 
 import * as React from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
@@ -45,6 +46,7 @@ function UnreadDot({ unread }: { unread: boolean }) {
 }
 
 export function InboxPage() {
+  const { t } = useTranslation();
   const { openDrawer, isDrawerOpen } = useProjectRoute();
   // A session opened from the drawer or from a row replaces this page with the view.
   useCoveringRoute();
@@ -67,7 +69,9 @@ export function InboxPage() {
 
   const markAllRead = () => {
     haptics.tap();
-    inbox.markAllRead().catch(() => toast.error('Unable to mark notifications as read. Try again.'));
+    inbox.markAllRead().catch(() =>
+      toast.error(t('notifications.markAllReadFailed', 'Unable to mark notifications as read. Try again.'))
+    );
   };
 
   const open = (row: InboxNotification) => {
@@ -93,12 +97,12 @@ export function InboxPage() {
   return (
     <View className="flex-1 bg-background">
       <SettingsHeader
-        title="Notifications"
+        title={t('notifications.title', 'Notifications')}
         onOpenMenu={openDrawer}
         right={
           inbox.unreadCount > 0 ? (
             <Button variant="ghost" size="sm" className="rounded-full" onPress={markAllRead}>
-              <Text>Mark all as read</Text>
+              <Text>{t('notifications.markAllRead', 'Mark all as read')}</Text>
             </Button>
           ) : null
         }
@@ -110,13 +114,17 @@ export function InboxPage() {
               <SettingsRow
                 key={row.id}
                 leading={<UnreadDot unread={!row.read} />}
-                label={inboxRowTitle(row)}
-                description={inboxRowDetail(row)}
+                label={inboxRowTitle(row, t)}
+                description={inboxRowDetail(row, t)}
                 value={shortRelative(Date.parse(row.created_at), now)}
                 right={null}
                 onPress={() => open(row)}
-                accessibilityLabel={inboxRowLabel(row, now)}
-                accessibilityHint={row.session_id ? 'Opens the session' : 'Opens the workspace'}
+                accessibilityLabel={inboxRowLabel(row, now, t)}
+                accessibilityHint={
+                  row.session_id
+                    ? t('notifications.opensSession', 'Opens the session')
+                    : t('notifications.opensWorkspace', 'Opens the workspace')
+                }
               />
             ))}
           </SettingsGroup>
@@ -134,15 +142,15 @@ export function InboxPage() {
           ) : inbox.isError ? (
             <>
               <Text variant="muted" className="text-center">
-                Unable to load notifications.
+                {t('notifications.inboxLoadFailed', 'Unable to load notifications.')}
               </Text>
               <Button variant="secondary" size="sm" className="rounded-full" onPress={() => void refetch()}>
-                <Text>Try again</Text>
+                <Text>{t('common.retry', 'Try again')}</Text>
               </Button>
             </>
           ) : (
             <Text variant="muted" className="text-center">
-              No notifications yet
+              {t('notifications.noNotifications', 'No notifications yet')}
             </Text>
           )}
         </ScrollView>

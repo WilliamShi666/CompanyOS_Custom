@@ -15,6 +15,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColorScheme } from 'nativewind';
@@ -172,12 +173,16 @@ function MessageSenderAbove({
   sender: AvatarPerson | null | undefined;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   if (!sender) return <>{children}</>;
   return (
     <View
       className="items-end"
       style={{ gap: webSpace(1.5) }}
-      accessibilityLabel={`Sent by ${participantName(sender)}`}>
+      accessibilityLabel={t('session.turn.sentByA11y', {
+        defaultValue: 'Sent by {{name}}',
+        name: participantName(sender),
+      })}>
       <ParticipantAvatar person={sender} />
       <View className="max-w-full">{children}</View>
     </View>
@@ -207,9 +212,11 @@ export interface SessionSourceAuthor {
 
 /** Slack / Teams / Telegram / Email: mark · platform · sender; the sheet names the channel (an email's subject) and sender. */
 function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
+  const { t } = useTranslation();
   const platform = CHANNEL_LABEL[info.platform];
   // A Teams conversation id names nothing a person reads: no channel row.
   const channel = info.platform === 'Teams' ? null : info.context;
+  const place = channelPlaceLabel(info.platform);
   return (
     <SourcePill
       mark={<ChannelMark platform={info.platform} size={12} className="text-muted-foreground" />}
@@ -220,8 +227,11 @@ function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
       title={info.userName}
       subtitle={channel ? `${platform} · ${channel}` : platform}
       rows={[
-        { label: channelPlaceLabel(info.platform), value: channel },
-        { label: 'From', value: info.userName },
+        {
+          label: place === 'Subject' ? t('session.turn.subject', 'Subject') : t('session.turn.channel', 'Channel'),
+          value: channel,
+        },
+        { label: t('session.turn.from', 'From'), value: info.userName },
       ]}
     />
   );
@@ -265,12 +275,13 @@ function SessionSourcePill({
   author: SessionSourceAuthor;
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const logoColor = colorScheme === 'dark' ? 'dark' : 'light';
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-  const name = author.name || 'Untitled session';
+  const name = author.name || t('session.turn.untitledSession', 'Untitled session');
   const copyId = async () => {
     await Clipboard.setStringAsync(author.session_id);
     haptics.success();
@@ -285,17 +296,28 @@ function SessionSourcePill({
       source="Kortix"
       sender={author.agent || name}
       title={name}
-      subtitle={author.agent ? `Kortix session · sent by ${author.agent}` : 'Kortix session'}
+      subtitle={
+        author.agent
+          ? t('session.turn.sessionSentBy', {
+              defaultValue: 'Kortix session · sent by {{agent}}',
+              agent: author.agent,
+            })
+          : t('session.turn.sessionSourceSubtitle', 'Kortix session')
+      }
       rows={[
-        { label: 'Agent', value: author.agent },
+        { label: t('session.turn.agent', 'Agent'), value: author.agent },
         {
-          label: 'Session ID',
+          label: t('session.turn.sessionId', 'Session ID'),
           value: author.session_id,
           onPress: copyId,
           right: <Icon as={copied ? CheckIcon : CopyIcon} size={16} className="text-muted-foreground" />,
         },
       ]}
-      action={onOpenSession ? { label: 'Open session', onPress: () => onOpenSession(author.session_id) } : undefined}
+      action={
+        onOpenSession
+          ? { label: t('session.turn.openSession', 'Open session'), onPress: () => onOpenSession(author.session_id) }
+          : undefined
+      }
     />
   );
 }
@@ -351,6 +373,7 @@ function UserMessageImpl({
    */
   sessionAuthor?: SessionSourceAuthor | null;
 }) {
+  const { t } = useTranslation();
   const message = turn.user;
   const messageId = message.message_id;
 
@@ -420,7 +443,10 @@ function UserMessageImpl({
   }, [queueState, dim]);
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
 
-  const statusLabel = queueState ? queuedPromptStatusLabel(queueState) : null;
+  const rawStatusLabel = queueState ? queuedPromptStatusLabel(queueState) : null;
+  const statusLabel = rawStatusLabel
+    ? t('session.turn.queuedInterrupted', 'Queued — runs with your next message')
+    : null;
 
   // Long press opens the message menu right under the bubble (Jay,
   // 2026-09-27: a sheet pulled the eye away): the time it was sent, then
@@ -461,7 +487,7 @@ function UserMessageImpl({
   ) : null;
   const actions = selecting ? (
     <Button variant="ghost" size="sm" className="rounded-full" onPress={() => setSelecting(false)}>
-      <Text>Done</Text>
+      <Text>{t('session.turn.done', 'Done')}</Text>
     </Button>
   ) : (
     status
@@ -522,14 +548,17 @@ function UserMessageImpl({
   }
 
   if (reminderInfo) {
-    const kind = reminderInfo.recurring ? 'Recurring' : 'One-time';
+    const kind = reminderInfo.recurring
+      ? t('session.turn.recurring', 'Recurring')
+      : t('session.turn.oneTime', 'One-time');
+    const loopTitle = t('session.turn.loop', 'Loop');
     return platformMessage(
       <SourcePill
         mark={<Icon as={AlarmIcon} size={12} className="text-muted-foreground" />}
         sheetMark={<Icon as={AlarmIcon} size={22} className="text-foreground" />}
-        source="Loop"
+        source={loopTitle}
         sender={kind}
-        title="Loop"
+        title={loopTitle}
         subtitle={kind}
         rows={[{ label: 'ID', value: reminderInfo.id }]}
       />,
@@ -539,17 +568,18 @@ function UserMessageImpl({
   }
 
   if (triggerEventInfo) {
-    const name = triggerEventInfo.data?.trigger || 'Scheduled Task';
+    const name = triggerEventInfo.data?.trigger || t('session.turn.scheduledTask', 'Scheduled Task');
     const manual = Boolean(triggerEventInfo.data?.data?.manual);
+    const triggerTitle = t('session.turn.trigger', 'Trigger');
     return platformMessage(
       <SourcePill
         mark={<Icon as={LightningIcon} size={12} className="text-muted-foreground" />}
         sheetMark={<Icon as={LightningIcon} size={22} className="text-foreground" />}
-        source="Trigger"
+        source={triggerTitle}
         sender={name}
         title={name}
-        subtitle="Trigger"
-        rows={[{ label: 'Run', value: manual ? 'Manual' : null }]}
+        subtitle={triggerTitle}
+        rows={[{ label: t('session.turn.run', 'Run'), value: manual ? t('session.turn.manual', 'Manual') : null }]}
       />,
       triggerEventInfo.prompt ? <Text style={BUBBLE_TEXT_STYLE}>{triggerEventInfo.prompt}</Text> : null,
       triggerEventInfo.prompt,
@@ -650,22 +680,23 @@ function MessageMenu({
   selecting?: boolean;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const toast = useToast();
   // Read when the menu renders its content (on open), so "Today" is current.
   const sentLabel = userMessageSentLabel({ timestamp, now: Date.now() });
   const copy = useCallback(async () => {
     await Clipboard.setStringAsync(text);
     haptics.success();
-    toast.success('Copied');
-  }, [text, toast]);
+    toast.success(t('session.turn.copiedA11y', 'Copied'));
+  }, [text, toast, t]);
 
   const nativeActions = useMemo<NativeContextMenuAction[]>(
     () => [
-      { id: 'copy', title: 'Copy', systemImage: 'doc.on.doc' },
-      ...(onSelectText ? [{ id: 'select', title: 'Select text', systemImage: 'character.cursor.ibeam' }] : []),
-      ...(onEdit ? [{ id: 'edit', title: 'Edit', systemImage: 'pencil' }] : []),
+      { id: 'copy', title: t('session.turn.copy', 'Copy'), systemImage: 'doc.on.doc' },
+      ...(onSelectText ? [{ id: 'select', title: t('session.turn.selectText', 'Select text'), systemImage: 'character.cursor.ibeam' }] : []),
+      ...(onEdit ? [{ id: 'edit', title: t('session.turn.edit', 'Edit'), systemImage: 'pencil' }] : []),
     ],
-    [onSelectText, onEdit],
+    [onSelectText, onEdit, t],
   );
   const onNativeAction = useCallback(
     ({ nativeEvent }: { nativeEvent: { id: string } }) => {
@@ -707,18 +738,18 @@ function MessageMenu({
         ) : null}
         <ContextMenuItem onPress={() => void copy()}>
           <Icon as={CopyIcon} size={16} className="text-foreground" />
-          <Text>Copy</Text>
+          <Text>{t('session.turn.copy', 'Copy')}</Text>
         </ContextMenuItem>
         {onSelectText ? (
           <ContextMenuItem onPress={onSelectText}>
             <Icon as={TextTIcon} size={16} className="text-foreground" />
-            <Text>Select text</Text>
+            <Text>{t('session.turn.selectText', 'Select text')}</Text>
           </ContextMenuItem>
         ) : null}
         {onEdit ? (
           <ContextMenuItem onPress={onEdit}>
             <Icon as={PencilIcon} size={16} className="text-foreground" />
-            <Text>Edit</Text>
+            <Text>{t('session.turn.edit', 'Edit')}</Text>
           </ContextMenuItem>
         ) : null}
       </ContextMenuContent>
@@ -867,6 +898,7 @@ export function UserMessageBubble({
   /** The whole message, for the sheet a tap on a clamped bubble opens. Omit: no sheet. */
   fullText?: string;
 }) {
+  const { t } = useTranslation();
   const palette = paletteFor(isDark);
   const surface = isDark ? palette.muted : palette.sidebar;
   const [contentHeight, setContentHeight] = useState(0);
@@ -896,7 +928,7 @@ export function UserMessageBubble({
         disabled={!opensSheet && !onLongPress}
         accessible={opensSheet}
         accessibilityRole={opensSheet ? 'button' : undefined}
-        accessibilityLabel={opensSheet ? 'Show the whole message' : undefined}
+        accessibilityLabel={opensSheet ? t('session.turn.showWholeMessage', 'Show the whole message') : undefined}
         style={{
           maxWidth: '100%',
           backgroundColor: surface,
@@ -948,7 +980,7 @@ export function UserMessageBubble({
         {/* A label, not a control: the whole bubble is the target. */}
         {children && clamped ? (
           <Text variant="muted" style={[META_TEXT_STYLE, { fontFamily: 'Roobert-Medium', marginTop: webSpace(1.5) }]}>
-            Show more
+            {t('session.turn.showMore', 'Show more')}
           </Text>
         ) : null}
       </Pressable>
@@ -975,11 +1007,12 @@ function FullMessageSheet({
   text: string;
   isDark: boolean;
 }) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   return (
     <KortixBottomSheetModal
       ref={sheetRef}
-      title="Message"
+      title={t('session.turn.messageTitle', 'Message')}
       titleTrailing={<CopyContentButton text={text} />}
       snapPoints={FULL_SCREEN}
       enableDynamicSizing={false}
@@ -1021,6 +1054,7 @@ export function UserMessageEditor({
   onCancel: () => void;
   onSend: (text: string, kept: MessageAttachment[]) => void;
 }) {
+  const { t } = useTranslation();
   const palette = paletteFor(isDark);
   const [draft, setDraft] = useState(initialText);
   const [kept, setKept] = useState(attachments);
@@ -1066,7 +1100,7 @@ export function UserMessageEditor({
         editable={!pending}
         selection={selection}
         onSelectionChange={() => setSelection(undefined)}
-        accessibilityLabel="Edit message"
+        accessibilityLabel={t('session.turn.editMessage', 'Edit message')}
         placeholderTextColor={palette.mutedForeground}
         style={{
           ...BUBBLE_TEXT_STYLE,
@@ -1078,11 +1112,11 @@ export function UserMessageEditor({
       />
       <View className="flex-row items-center justify-end" style={{ gap: webSpace(2) }}>
         <Button variant="secondary" size="sm" disabled={pending} onPress={onCancel}>
-          <Text>Cancel</Text>
+          <Text>{t('session.actions.cancel', 'Cancel')}</Text>
         </Button>
         <Button size="sm" disabled={!canSend} onPress={() => canSend && onSend(draft, kept)}>
           {pending ? <KortixLoader customSize={14} /> : null}
-          <Text>Send</Text>
+          <Text>{t('session.turn.send', 'Send')}</Text>
         </Button>
       </View>
     </View>
@@ -1108,6 +1142,7 @@ export function MessageAttachments({
   /** A paste tile's long press: the message menu, when no bubble carries it. */
   onLongPressPaste?: () => void;
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const { visible, overflowCount } = planAttachmentGrid(attachments, expanded);
   if (visible.length === 0 && !status) return null;
@@ -1131,12 +1166,12 @@ export function MessageAttachments({
               variant="ghost"
               size="sm"
               onPress={status.onRetry}
-              accessibilityLabel="Message not sent. Try again">
-              <Text>Not sent · Try again</Text>
+              accessibilityLabel={t('session.turn.notSentRetryA11y', 'Message not sent. Try again')}>
+              <Text>{t('session.turn.notSentRetry', 'Not sent · Try again')}</Text>
             </Button>
           ) : (
             <Text variant="muted" className="text-right" style={META_TEXT_STYLE}>
-              Not sent
+              {t('session.turn.notSent', 'Not sent')}
             </Text>
           )}
           {status.message ? (
@@ -1165,6 +1200,7 @@ function MessageAttachmentTile({
   onOpenPath?: (path: string) => void;
   onLongPressPaste?: () => void;
 }) {
+  const { t } = useTranslation();
   const source = localOrResolvedSource(file.localUri, file.src);
   const path = source && 'path' in source ? source.path : '';
   const directUri = source && 'uri' in source ? source.uri : null;
@@ -1209,7 +1245,18 @@ function MessageAttachmentTile({
         filename={file.filename}
         mime={file.mime}
         onPress={image.loadAnyway}
-        accessibilityLabel={size ? `Load ${file.filename}, ${size}` : `Load ${file.filename}`}
+        accessibilityLabel={
+          size
+            ? t('session.turn.loadFileSizeA11y', {
+                defaultValue: 'Load {{filename}}, {{size}}',
+                filename: file.filename,
+                size,
+              })
+            : t('session.turn.loadFileA11y', {
+                defaultValue: 'Load {{filename}}',
+                filename: file.filename,
+              })
+        }
         corner={<Icon as={DownloadSimpleIcon} size={webSpace(4)} className="text-muted-foreground" />}
       />
     );

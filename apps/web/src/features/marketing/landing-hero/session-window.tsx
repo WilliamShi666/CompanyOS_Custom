@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { CountBadge } from '@kortix/ui/count-badge';
@@ -42,17 +43,14 @@ import { SessionStatusMark } from './session-status-mark';
 export const W = 1264;
 export const H = 860;
 
-const PROMPT =
-  'Build a revenue dashboard for Arcadia from the warehouse data for the last five months.';
-const PROMPT_MORE =
-  'Track revenue, new accounts, churn and renewals by month. Include charts, a top-accounts table and what changed this week.';
+const PROMPT_LENGTH = 85;
 
-const TODAY = [
-  'Monday revenue report',
-  'Triage support tickets',
-  'Review change request',
-  'Q4 board deck',
-];
+const TODAY_ITEMS = [
+  { id: 'Monday revenue report', key: 'todayMondayRevenue' },
+  { id: 'Triage support tickets', key: 'todayTriageTickets' },
+  { id: 'Review change request', key: 'todayReviewCr' },
+  { id: 'Q4 board deck', key: 'todayQ4Deck' },
+] as const;
 
 // Mostly live work, in the sidebar's own glyphs (session-status-mark.tsx):
 //   running      the agent is working: green arc with a fading trail
@@ -82,26 +80,22 @@ function RowStatusMark({ row }: { row: RowStatus }) {
     </span>
   );
 }
-const THIS_WEEK = [
-  'Renewal emails',
-  'Onboard a new hire',
-  'Weekly pipeline summary',
-  'Clean up the vendor list',
-  'Fix the onboarding docs',
-];
+const THIS_WEEK_ITEMS = [
+  { id: 'Renewal emails', key: 'weekRenewalEmails' },
+  { id: 'Onboard a new hire', key: 'weekOnboardHire' },
+  { id: 'Weekly pipeline summary', key: 'weekPipelineSummary' },
+  { id: 'Clean up the vendor list', key: 'weekCleanVendorList' },
+  { id: 'Fix the onboarding docs', key: 'weekFixOnboardingDocs' },
+] as const;
 
-const STATS = [
-  { label: 'Revenue', value: '$4.82M' },
-  { label: 'New accounts', value: '186' },
-  { label: 'Churned', value: '12' },
-  { label: 'Renewal rate', value: '92.4%' },
-];
+const STATS_KEYS = [
+  { key: 'statRevenue', value: '$4.82M' },
+  { key: 'statNewAccounts', value: '186' },
+  { key: 'statChurned', value: '12' },
+  { key: 'statRenewalRate', value: '92.4%' },
+] as const;
 
-const WORK_STEPS = [
-  'Read the finance schema',
-  'Queried six monthly buckets',
-  'Built the dashboard and checked the totals',
-];
+const WORK_STEP_KEYS = ['step1', 'step2', 'step3'] as const;
 
 /** Seconds the turn "works" for, shown as 4m 12s. */
 const WORKED_SECONDS = 252;
@@ -150,10 +144,10 @@ function useScript(target: React.RefObject<HTMLElement | null>, play: boolean | 
     const at = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
 
     const run = () => {
-      for (let i = 1; i <= PROMPT.length; i++) {
+      for (let i = 1; i <= PROMPT_LENGTH; i++) {
         at(BEAT.typeStart + i * BEAT.charMs, () => setStage((s) => ({ ...s, typed: i })));
       }
-      const sendAt = BEAT.typeStart + PROMPT.length * BEAT.charMs + BEAT.sendGap;
+      const sendAt = BEAT.typeStart + PROMPT_LENGTH * BEAT.charMs + BEAT.sendGap;
       at(sendAt, () => {
         setStage((s) => ({ ...s, typed: 0, sent: true }));
         // The counter is time passing, so it runs linear against the clock.
@@ -250,12 +244,16 @@ function Icon({ d, size = 16, children }: { d?: string; size?: number; children?
 }
 
 function SessionRow({
+  id,
   label,
+  isCustomSession,
   count,
   active,
   onSelect,
 }: {
+  id: string;
   label: string;
+  isCustomSession?: boolean;
   count?: number;
   active: boolean;
   onSelect: () => void;
@@ -271,7 +269,7 @@ function SessionRow({
       )}
     >
       <span className="flex items-center gap-2.5">
-        <RowStatusMark row={STATUS[label] ?? { status: 'stopped' }} />
+        <RowStatusMark row={STATUS[id] ?? (isCustomSession ? { status: 'running' } : { status: 'stopped' })} />
         <span className="text-sm whitespace-nowrap">{label}</span>
       </span>
       {count ? <CountBadge count={count} /> : null}
@@ -280,8 +278,11 @@ function SessionRow({
 }
 
 function Sidebar({ session }: { session?: string }) {
-  const today = session ? [session, ...TODAY.slice(0, -1)] : TODAY;
-  const [active, setActive] = useState<string>(today[0]);
+  const tWin = useTranslations('homeLanding.sessionWindow');
+  const today = session
+    ? [{ id: session, label: session, isCustomSession: true }, ...TODAY_ITEMS.slice(0, -1).map((item) => ({ id: item.id, label: tWin(item.key), isCustomSession: false }))]
+    : TODAY_ITEMS.map((item) => ({ id: item.id, label: tWin(item.key), isCustomSession: false }));
+  const [active, setActive] = useState<string>(today[0].id);
   return (
     <aside className="bg-sidebar border-sidebar-border flex w-68 shrink-0 flex-col border-r">
       <div className="flex h-15 shrink-0 items-center justify-between pr-4 pl-4">
@@ -301,47 +302,50 @@ function Sidebar({ session }: { session?: string }) {
       <div className="flex flex-col gap-0.5 px-2 pt-1 pb-4">
         <div className="flex h-9 items-center gap-2.5 px-2">
           <NavigationArrowIcon className="size-4 shrink-0 rotate-90" />
-          <span className="text-sm">New session</span>
+          <span className="text-sm">{tWin('newSession')}</span>
         </div>
         <div className="flex h-9 items-center justify-between rounded-md px-2">
           <span className="flex items-center gap-2.5">
             <CustomizeGlyph className="size-4 shrink-0" />
-            <span className="text-sm">Customize</span>
+            <span className="text-sm">{tWin('customize')}</span>
           </span>
           <CountBadge count={4} />
         </div>
         <div className="flex h-9 items-center gap-2.5 px-2">
           <FolderSimpleIcon className="size-4 shrink-0" />
-          <span className="text-sm">Drive</span>
+          <span className="text-sm">{tWin('drive')}</span>
         </div>
         <div className="flex h-9 items-center gap-2.5 px-2">
           <SquaresFourIcon className="size-4 shrink-0" />
-          <span className="text-sm">Apps</span>
+          <span className="text-sm">{tWin('apps')}</span>
         </div>
       </div>
 
       <div className="text-muted-foreground flex h-8 items-center justify-between px-4 text-sm">
-        <span>Sessions</span>
+        <span>{tWin('sessions')}</span>
         <DotsThreeIcon aria-hidden className="size-4" />
       </div>
-      <nav aria-label="Sessions" className="flex flex-col px-2">
-        <p className="text-muted-foreground h-8 px-2 pt-1.5 text-sm">Today</p>
-        {today.map((label) => (
+      <nav aria-label={tWin('sessions')} className="flex flex-col px-2">
+        <p className="text-muted-foreground h-8 px-2 pt-1.5 text-sm">{tWin('today')}</p>
+        {today.map((item) => (
           <SessionRow
-            key={label}
-            label={label}
-            count={label === 'Review change request' ? 1 : undefined}
-            active={active === label}
-            onSelect={() => setActive(label)}
+            key={item.id}
+            id={item.id}
+            label={item.label}
+            isCustomSession={item.isCustomSession}
+            count={item.id === 'Review change request' ? 1 : undefined}
+            active={active === item.id}
+            onSelect={() => setActive(item.id)}
           />
         ))}
-        <p className="text-muted-foreground h-8 px-2 pt-2.5 text-sm">This week</p>
-        {THIS_WEEK.map((label) => (
+        <p className="text-muted-foreground h-8 px-2 pt-2.5 text-sm">{tWin('thisWeek')}</p>
+        {THIS_WEEK_ITEMS.map((item) => (
           <SessionRow
-            key={label}
-            label={label}
-            active={active === label}
-            onSelect={() => setActive(label)}
+            key={item.id}
+            id={item.id}
+            label={tWin(item.key)}
+            active={active === item.id}
+            onSelect={() => setActive(item.id)}
           />
         ))}
       </nav>
@@ -355,6 +359,7 @@ function Sidebar({ session }: { session?: string }) {
  * and the round send button), then the underbar (attach, agent, context ring).
  */
 export function Composer({ text }: { text: string }) {
+  const tWin = useTranslations('homeLanding.sessionWindow');
   return (
     <div className="bg-background absolute bottom-0 left-1/2 flex w-152 -translate-x-1/2 flex-col pt-4">
       <div className="bg-background border-border relative w-full rounded-xl border pt-3">
@@ -370,7 +375,7 @@ export function Composer({ text }: { text: string }) {
               </p>
             ) : (
               <p className="text-muted-foreground truncate">
-                Type / for skills, commands, and files
+                {tWin('composerPlaceholder')}
               </p>
             )}
           </div>
@@ -392,14 +397,14 @@ export function Composer({ text }: { text: string }) {
                 className="text-muted-foreground gap-1.5 rounded-lg"
               >
                 <GaugeIcon className="size-4 shrink-0" />
-                <span>Auto</span>
+                <span>{tWin('effortAuto')}</span>
                 <CaretDownIcon className="size-3 opacity-50" />
               </Button>
             </div>
             <Button
               type="button"
               size="icon-base"
-              aria-label="Send message"
+              aria-label={tWin('sendMessage')}
               disabled={!text}
               className="duration-slow shrink-0 rounded-full p-0 transition-[color,background-color,opacity,scale] ease-out active:scale-[0.96]"
             >
@@ -414,7 +419,7 @@ export function Composer({ text }: { text: string }) {
             type="button"
             variant="ghost"
             size="icon-base"
-            aria-label="Attach files"
+            aria-label={tWin('attachFiles')}
             className="text-muted-foreground rounded-lg"
           >
             <PaperclipIcon className="size-4 shrink-0" />
@@ -438,6 +443,7 @@ export function Composer({ text }: { text: string }) {
 }
 
 function Thread({ stage }: { stage: Stage }) {
+  const tWin = useTranslations('homeLanding.sessionWindow');
   const [open, setOpen] = useState(false);
   const shown = (n: number) => stage.shown >= n;
 
@@ -447,9 +453,9 @@ function Thread({ stage }: { stage: Stage }) {
         on={stage.sent}
         className="bg-secondary flex w-122 flex-col gap-2.5 self-end rounded-lg px-4 py-3"
       >
-        <p className="text-sm leading-relaxed">{PROMPT}</p>
-        <p className="text-sm leading-relaxed">{PROMPT_MORE}</p>
-        <p className="text-muted-foreground text-sm leading-relaxed">Show more</p>
+        <p className="text-sm leading-relaxed">{tWin('promptMain')}</p>
+        <p className="text-sm leading-relaxed">{tWin('promptMore')}</p>
+        <p className="text-muted-foreground text-sm leading-relaxed">{tWin('showMore')}</p>
       </Reveal>
 
       <div className="flex flex-col gap-4 pt-7">
@@ -462,8 +468,8 @@ function Thread({ stage }: { stage: Stage }) {
             className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base flex items-center gap-1.5 rounded-sm text-sm outline-none focus-visible:ring-1"
           >
             {stage.done
-              ? `Worked for ${formatWorked(stage.worked)}`
-              : `Working for ${formatWorked(stage.worked)}`}
+              ? tWin('workedFor', { time: formatWorked(stage.worked) })
+              : tWin('workingFor', { time: formatWorked(stage.worked) })}
             <span
               className={cn('duration-moderate transition-transform ease-out', open && 'rotate-90')}
             >
@@ -472,56 +478,52 @@ function Thread({ stage }: { stage: Stage }) {
           </button>
           {open ? (
             <ul className="text-muted-foreground mt-2 flex flex-col gap-1 border-l pl-3 text-sm">
-              {WORK_STEPS.map((step) => (
-                <li key={step}>{step}</li>
+              {WORK_STEP_KEYS.map((key) => (
+                <li key={key}>{tWin(key)}</li>
               ))}
             </ul>
           ) : null}
         </Reveal>
 
         <Reveal on={shown(1)}>
-          <h3 className="text-xl font-semibold tracking-tight">Arcadia revenue dashboard</h3>
+          <h3 className="text-xl font-semibold tracking-tight">{tWin('dashboardTitle')}</h3>
         </Reveal>
         <Reveal on={shown(2)}>
           <p className="text-sm leading-relaxed">
-            Verified warehouse data for May 1 to October 16, 2026, five months across six monthly
-            buckets. Switch tabs below for revenue, accounts, churn and renewals; links open the
-            underlying queries.
+            {tWin('dashboardDesc')}
           </p>
         </Reveal>
         <Reveal on={shown(3)}>
           <p className="text-sm leading-relaxed">
-            Coverage: revenue comes from the finance schema, including refunds. This is a fetched
-            snapshot, not a live-connected dashboard.
+            {tWin('dashboardCoverage')}
           </p>
         </Reveal>
         <Reveal on={shown(4)} className="pt-2.5">
-          <h4 className="text-lg font-semibold tracking-tight">1. Revenue overview</h4>
+          <h4 className="text-lg font-semibold tracking-tight">{tWin('section1')}</h4>
         </Reveal>
         <Reveal on={shown(5)}>
           <p className="text-sm leading-relaxed">
-            Net revenue is up 4.1% week over week. May and October are partial months and should not
-            be compared directly with full-month totals.
+            {tWin('section1Body')}
           </p>
         </Reveal>
         <Reveal on={shown(6)}>
           <dl className="border-border flex overflow-hidden rounded-lg border">
-            {STATS.map((s, i) => (
+            {STATS_KEYS.map((s, i) => (
               <div
-                key={s.label}
+                key={s.key}
                 className={cn(
                   'flex flex-1 flex-col gap-1 px-4 py-3',
-                  i < STATS.length - 1 && 'border-border border-r',
+                  i < STATS_KEYS.length - 1 && 'border-border border-r',
                 )}
               >
-                <dt className="text-muted-foreground text-xs">{s.label}</dt>
+                <dt className="text-muted-foreground text-xs">{tWin(s.key)}</dt>
                 <dd className="text-lg tabular-nums">{s.value}</dd>
               </div>
             ))}
           </dl>
         </Reveal>
         <Reveal on={shown(7)} className="pt-2.5">
-          <h4 className="text-lg font-semibold tracking-tight">2. Monthly performance</h4>
+          <h4 className="text-lg font-semibold tracking-tight">{tWin('section2')}</h4>
         </Reveal>
       </div>
     </div>
@@ -529,9 +531,9 @@ function Thread({ stage }: { stage: Stage }) {
 }
 
 const DEV_TOOLS = [
-  { id: 'terminal', label: 'Terminal', Icon: TerminalIcon },
-  { id: 'browser', label: 'Browser', Icon: GlobeSimpleIcon },
-  { id: 'files', label: 'Files', Icon: FolderSimpleIcon },
+  { id: 'terminal', labelKey: 'toolTerminal', Icon: TerminalIcon },
+  { id: 'browser', labelKey: 'toolBrowser', Icon: GlobeSimpleIcon },
+  { id: 'files', labelKey: 'toolFiles', Icon: FolderSimpleIcon },
 ] as const;
 
 /**
@@ -540,25 +542,29 @@ const DEV_TOOLS = [
  * window has no panel to show), so the controls answer like the real ones.
  */
 export function HeaderTools({ sharing }: { sharing: boolean }) {
+  const tWin = useTranslations('homeLanding.sessionWindow');
   const [picked, setOpen] = useState<string | null>(null);
   const open = sharing ? 'share' : picked;
   const toggle = (id: string) => setOpen((current) => (current === id ? null : id));
   return (
     <div className="flex items-center gap-1.5">
-      {DEV_TOOLS.map(({ id, label, Icon }) => (
-        <Hint key={id} side="bottom" sideOffset={4} label={label}>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={label}
-            aria-pressed={open === id}
-            onClick={() => toggle(id)}
-            className="text-foreground aria-pressed:bg-active cursor-pointer transition-colors active:scale-[0.96]"
-          >
-            <Icon className="size-4" />
-          </Button>
-        </Hint>
-      ))}
+      {DEV_TOOLS.map(({ id, labelKey, Icon }) => {
+        const label = tWin(labelKey);
+        return (
+          <Hint key={id} side="bottom" sideOffset={4} label={label}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={label}
+              aria-pressed={open === id}
+              onClick={() => toggle(id)}
+              className="text-foreground aria-pressed:bg-active cursor-pointer transition-colors active:scale-[0.96]"
+            >
+              <Icon className="size-4" />
+            </Button>
+          </Hint>
+        );
+      })}
       <Button
         variant="ghost"
         size="xs"
@@ -567,21 +573,22 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
         className="aria-pressed:bg-active cursor-pointer rounded-md active:scale-[0.96]"
       >
         <ShareIcon />
-        Share
+        {tWin('share')}
       </Button>
     </div>
   );
 }
 
 function Session({ stage }: { stage: Stage }) {
+  const tWin = useTranslations('homeLanding.sessionWindow');
   return (
     <section
-      aria-label="Session"
+      aria-label={tWin('sessionAria')}
       className="bg-background relative flex flex-1 flex-col overflow-hidden"
     >
       <header className="flex h-14 shrink-0 items-center justify-between pr-5 pl-6">
         <div className="flex items-center gap-2.5">
-          <span className="text-sm">Arcadia revenue dashboard</span>
+          <span className="text-sm">{tWin('dashboardTitle')}</span>
           <span className="text-muted-foreground">
             <Icon size={12} d="M4 6l4 4 4-4" />
           </span>
@@ -592,7 +599,7 @@ function Session({ stage }: { stage: Stage }) {
         «
       </span>
       <Thread stage={stage} />
-      <Composer text={PROMPT.slice(0, stage.typed)} />
+      <Composer text={tWin('promptMain').slice(0, stage.typed)} />
     </section>
   );
 }

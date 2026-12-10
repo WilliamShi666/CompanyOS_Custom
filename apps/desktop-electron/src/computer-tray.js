@@ -21,6 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 const computer = require('./computer');
 const { isApprovalDialogPath } = require('./nav-rules');
+const { getLocale, t } = require('./i18n');
 
 const FULL_REFRESH_MS = 60_000;
 const STATE_POLL_MS = 5_000;
@@ -56,7 +57,7 @@ function setupComputer(deps) {
     if (!fs.existsSync(cliPath)) {
       const missing = cliPath;
       cliPath = null;
-      throw new Error(`The computer agent is missing from this build (${missing}).`);
+      throw new Error(t('computer.tray.errorMissingCli', { missing }));
     }
     return cliPath;
   }
@@ -95,11 +96,14 @@ function setupComputer(deps) {
     let error = null;
     try {
       const response = await net.fetch(`${appOrigin}/api/runtime-config`, { cache: 'no-store' });
-      const parsed = computer.backendFromRuntimeConfig(response.ok ? await response.text() : '', appOrigin);
+      const parsed = computer.backendFromRuntimeConfig(response.ok ? await response.text() : '', appOrigin, getLocale());
       if (parsed.ok) backendUrl = parsed.url;
       else error = parsed.error;
     } catch (e) {
-      error = `Could not reach ${appOrigin}: ${e instanceof Error ? e.message : e}`;
+      error = t('computer.tray.errorCouldNotReach', {
+        appOrigin,
+        error: e instanceof Error ? e.message : e,
+      });
     }
     if (backendUrl) {
       try {
@@ -109,7 +113,7 @@ function setupComputer(deps) {
       }
     } else {
       backendUrl = cachedBackend(appOrigin);
-      if (!backendUrl) throw new Error(error || 'The Kortix instance did not report its backend.');
+      if (!backendUrl) throw new Error(error || t('computer.tray.errorNoBackend'));
     }
     if (ctx?.appOrigin !== appOrigin || ctx.backendUrl !== backendUrl) {
       ctx = contextFor(appOrigin, backendUrl);
@@ -277,9 +281,10 @@ function setupComputer(deps) {
     const watch = setInterval(checkFiles, 500);
     const reread = setInterval(() => void refresh(), 5_000);
     try {
+      const locale = getLocale();
       const options = request.change
-        ? computer.widenPrompt(request.change, machineName())
-        : computer.accessPrompt(request, machineName());
+        ? computer.widenPrompt(request.change, machineName(), locale)
+        : computer.accessPrompt(request, machineName(), locale);
       if (!BrowserWindow.getFocusedWindow() && Notification.isSupported()) {
         new Notification({ title: options.title, body: options.detail }).show();
       }
@@ -302,7 +307,7 @@ function setupComputer(deps) {
   async function setAccess(change) {
     const result = await run(computer.accessArgs(change));
     void refresh();
-    if (result.code !== 0) throw new Error((result.stderr || result.stdout || 'The access change failed.').trim().slice(-500));
+    if (result.code !== 0) throw new Error((result.stderr || result.stdout || t('computer.tray.errorAccessFailed')).trim().slice(-500));
   }
 
   /* ─── Tray ───────────────────────────────────────────────────────────── */
@@ -325,19 +330,24 @@ function setupComputer(deps) {
     const log = path.join(dir, 'logs', 'agent-tunnel.out.log');
     const target = fs.existsSync(log) ? log : fs.existsSync(path.join(dir, 'logs')) ? path.join(dir, 'logs') : dir;
     return shell.openPath(target).then((error) => {
-      if (error) throw new Error(`Could not open the logs: ${error}`);
+      if (error) throw new Error(t('computer.tray.errorOpenLogs', { error }));
     });
   }
 
   /** Failures from the tray surface as a dialog, never silently. */
-  const reportFailure = (what) => (result) => {
-    if (result && result.ok === false) dialog.showErrorBox(`Kortix could not ${what}`, result.error || 'Unknown error');
+  const reportFailure = (whatKey) => (result) => {
+    if (result && result.ok === false) {
+      dialog.showErrorBox(
+        t('computer.tray.failureTitle', { what: t(whatKey) }),
+        result.error || t('computer.tray.unknownError'),
+      );
+    }
   };
 
   const actions = {
     open: () => deps.openMainWindow(),
-    pause: () => void pause().then(reportFailure('pause computer access')),
-    resume: () => void resume().then(reportFailure('resume computer access')),
+    pause: () => void pause().then(reportFailure('computer.tray.actionPause')),
+    resume: () => void resume().then(reportFailure('computer.tray.actionResume')),
     setMode: (mode) => void setAccess({ mode }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
     revoke: () => void setAccess({ revoke: true }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
     toggleKeepAwake: () => void setAccess({ keepAwake: !status?.access?.keepAwake }).catch((e) => dialog.showErrorBox('Kortix', String(e))),
@@ -349,19 +359,19 @@ function setupComputer(deps) {
     disconnect: async () => {
       const { response } = await dialog.showMessageBox({
         type: 'warning',
-        buttons: ['Disconnect', 'Cancel'],
+        buttons: [t('computer.tray.disconnectBtn'), t('computer.tray.cancelBtn')],
         defaultId: 1,
         cancelId: 1,
-        message: 'Disconnect this computer?',
-        detail: 'Kortix removes this computer from your account and agents lose access to it. Connect it again at any time.',
+        message: t('computer.tray.disconnectTitle'),
+        detail: t('computer.tray.disconnectDetail'),
       });
       if (response !== 0) return;
       const result = await disconnect();
-      reportFailure('disconnect this computer')(result);
+      reportFailure('computer.tray.actionDisconnect')(result);
       if (result.ok && !result.serverUnpaired) {
         dialog.showErrorBox(
-          'Removed here, not yet in Kortix',
-          'Kortix could not be reached, so the computer still appears in your account. Remove it from Customize → Connectors → Computer.',
+          t('computer.tray.unpairedPartialTitle'),
+          t('computer.tray.unpairedPartialDetail'),
         );
       }
     },
@@ -379,7 +389,8 @@ function setupComputer(deps) {
       // Windows and Linux: a left click opens the app; the menu is on right click.
       if (process.platform !== 'darwin') tray.on('click', actions.open);
     }
-    tray.setToolTip(`Kortix — ${computer.statusLabel(status)}`);
+    const locale = getLocale();
+    tray.setToolTip(`Kortix — ${computer.statusLabel(status, locale)}`);
     tray.setContextMenu(
       Menu.buildFromTemplate(
         computer.trayMenuTemplate(
@@ -387,6 +398,7 @@ function setupComputer(deps) {
           {
             openAtLogin: app.getLoginItemSettings().openAtLogin,
             loginItemSupported: process.platform === 'darwin' || process.platform === 'win32',
+            locale,
           },
           actions,
         ),
@@ -521,7 +533,7 @@ function setupComputer(deps) {
         ok,
         serverUnpaired: report.serverUnpaired === true,
         status: next,
-        ...(ok ? {} : { error: (result.stderr || 'The agent could not sign out.').trim().slice(-500) }),
+        ...(ok ? {} : { error: (result.stderr || t('computer.tray.signOutFailed')).trim().slice(-500) }),
       };
     } catch (error) {
       return { ok: false, serverUnpaired: false, status, error: error instanceof Error ? error.message : String(error) };
@@ -583,7 +595,7 @@ function setupComputer(deps) {
       modal: Boolean(parent),
       minimizable: false,
       fullscreenable: false,
-      title: 'Connect this computer',
+      title: t('computer.tray.approvalTitle'),
       backgroundColor: deps.backgroundColor(),
       autoHideMenuBar: true,
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -643,13 +655,14 @@ function setupComputer(deps) {
     if (args.share !== undefined && args.share !== 'me' && args.share !== 'project') {
       return { ok: false, error: "share must be 'me' or 'project' (the whole workspace)" };
     }
+    const locale = getLocale();
     const { backendUrl, home } = await context();
     const mismatch = computer.checkPageApiUrl(args.apiUrl, backendUrl);
-    if (mismatch) return { ok: false, error: mismatch };
+    if (mismatch) return { ok: false, error: locale === 'zh' ? t('computer.backend.mismatch', { backendUrl }, locale) : mismatch };
     // A translocated or disk-image copy has a path that disappears; the
     // service would point at it and never start again.
     if (runsFromTemporaryLocation()) {
-      return { ok: false, error: 'Move Kortix to the Applications folder, then connect again.' };
+      return { ok: false, error: t('computer.tray.moveToApps') };
     }
     if (pendingConnect) {
       if (approvalWindow) approvalWindow.focus();
@@ -757,6 +770,7 @@ function setupComputer(deps) {
   return {
     start,
     invoke,
+    refreshTray: renderTraySafely,
     /** Closing the last window keeps the app in the tray while a computer is paired. */
     keepRunning: () => computer.keepRunningInTray(status),
   };

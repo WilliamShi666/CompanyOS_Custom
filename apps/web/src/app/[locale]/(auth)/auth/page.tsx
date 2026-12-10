@@ -18,6 +18,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
+import { LanguageSwitcher } from '@/components/language-switcher';
 import { errorToast } from '@kortix/ui/toast';
 import { AuthFrame } from '@kortix/ui/internal/auth/auth-card-shell';
 import { useKortixAuthFrame } from '@/features/auth/kortix-auth-frame';
@@ -221,23 +222,28 @@ function AuthContent() {
   // A stale/invalidated session (sessionExpired, or forceForm from the
   // safety-net timeout) also lands here — never a dead shell.
   return (
-    <AuthFrame {...frame}>
-      <AuthCardForm
-        callbackError={searchParams.get('expired') === 'true' || searchParams.has('error') || searchParams.has('error_code')}
-        returnUrl={returnUrl}
-        // Only once the session check settled with a verdict: until then the
-        // session may still refresh and carry the user back without a word.
-        sessionEnded={
-          !isLoading && !bootstrapError && searchParams.get('reason') === SESSION_ENDED_REASON
-        }
-        mobileCallbackState={mobileCallbackState}
-        // Wait for the session check: an existing session goes to the app
-        // through the handoff effect above, not through a fresh SSO round trip.
-        mobileSsoEmail={
-          isLoading || (refusedForMobileSso && !mobileSsoCleared) ? null : mobileSsoEmail
-        }
-      />
-    </AuthFrame>
+    <div className="relative">
+      <div className="fixed top-4 right-4 z-30 sm:top-6 sm:right-6">
+        <LanguageSwitcher />
+      </div>
+      <AuthFrame {...frame}>
+        <AuthCardForm
+          callbackError={searchParams.get('expired') === 'true' || searchParams.has('error') || searchParams.has('error_code')}
+          returnUrl={returnUrl}
+          // Only once the session check settled with a verdict: until then the
+          // session may still refresh and carry the user back without a word.
+          sessionEnded={
+            !isLoading && !bootstrapError && searchParams.get('reason') === SESSION_ENDED_REASON
+          }
+          mobileCallbackState={mobileCallbackState}
+          // Wait for the session check: an existing session goes to the app
+          // through the handoff effect above, not through a fresh SSO round trip.
+          mobileSsoEmail={
+            isLoading || (refusedForMobileSso && !mobileSsoCleared) ? null : mobileSsoEmail
+          }
+        />
+      </AuthFrame>
+    </div>
   );
 }
 

@@ -39,10 +39,11 @@ test('china-ecosystem section is registered near top and groups CN aliases', () 
   const cnSection = CURATED_SECTIONS[cnIndex];
   expect(cnSection).toEqual({
     key: 'china-ecosystem',
-    title: '中国生态 (China Ecosystem)',
+    title: 'China Ecosystem',
     match: ['chinaecosystem', 'china', 'cn', 'cnecosystem'],
   });
-  expect(sectionTitle('china-ecosystem')).toBe('中国生态 (China Ecosystem)');
+  expect(sectionTitle('china-ecosystem')).toBe('China Ecosystem');
+  expect(sectionTitle('china-ecosystem', 'zh')).toBe('中国生态');
   const grouped = groupIntoSections(
     [
       { id: '1', categories: ['cn'] },

@@ -23,6 +23,7 @@
  * recovers the result on the next mount instead.
  */
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
 import type { ClipboardImage } from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
@@ -40,11 +41,14 @@ import {
 import type { AttachedFile } from '@/lib/session/attachments';
 import { log } from '@/lib/logger';
 
-const OPEN_FAILED: Record<AttachSourceId, string> = {
-  camera: 'Unable to open the camera. Try again.',
-  photos: 'Unable to open your photos. Try again.',
-  files: 'Unable to open your files. Try again.',
-  paste: 'Unable to paste the image. Copy it again, then try again.',
+const OPEN_FAILED: Record<AttachSourceId, { key: string; fallback: string }> = {
+  camera: { key: 'session.attachPicker.openCameraFailed', fallback: 'Unable to open the camera. Try again.' },
+  photos: { key: 'session.attachPicker.openPhotosFailed', fallback: 'Unable to open your photos. Try again.' },
+  files: { key: 'session.attachPicker.openFilesFailed', fallback: 'Unable to open your files. Try again.' },
+  paste: {
+    key: 'session.attachPicker.pasteFailed',
+    fallback: 'Unable to paste the image. Copy it again, then try again.',
+  },
 };
 
 /** The longest edge, in pixels, a picked photo uploads at. */
@@ -151,6 +155,7 @@ export function useAttachmentPicker(
   /** True while picked photos are still being scaled down: Send waits for them. */
   onPreparingChange?: (preparing: boolean) => void,
 ): (source: AttachSourceId, pastedImage?: ClipboardImage) => void {
+  const { t } = useTranslation();
   const toast = useToast();
 
   return useCallback(
@@ -214,9 +219,10 @@ export function useAttachmentPicker(
       // the clipboard has no image any more, or iOS paste was refused.
       run().catch((error) => {
         log.warn(`[attach] ${source} failed`, error);
-        toast.error(OPEN_FAILED[source]);
+        const msg = OPEN_FAILED[source];
+        toast.error(t(msg.key, msg.fallback));
       });
     },
-    [onPick, onCameraDenied, onPreparingChange, toast],
+    [onPick, onCameraDenied, onPreparingChange, toast, t],
   );
 }

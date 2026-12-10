@@ -2,7 +2,10 @@
 
 import Link from '@/components/site-link';
 import { MARKETING_CONTAINER } from '@/features/marketing/kit/section';
+import type { UiTranslator } from '@/i18n/translator';
+import { useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
+import { localizeUiCatalog } from '@kortix/ui/i18n';
 import { Github } from '@kortix/ui/internal/icons/github';
 import { ArrowUpRightIcon, StarIcon } from '@phosphor-icons/react';
 import { type KeyboardEvent, type Ref } from 'react';
@@ -115,6 +118,52 @@ export const MEGA_MENUS: MegaMenu[] = [
   },
 ];
 
+const PRODUCT_MENU_KEYS: Readonly<Record<string, string>> = {
+  Product: 'menu.product',
+  'The CompanyOS': 'menu.theCompanyOs',
+  'Multiplayer AI': 'menu.multiplayerAi',
+  'Company as code': 'menu.companyAsCode',
+  'Sovereign and open': 'menu.sovereignAndOpen',
+  'Outcomes, 24/7': 'menu.outcomes247',
+  'Building blocks': 'menu.buildingBlocks',
+  Agents: 'menu.agents',
+  Skills: 'menu.skills',
+  Apps: 'menu.apps',
+  Drive: 'menu.drive',
+  Connectors: 'menu.connectors',
+  Automations: 'menu.automations',
+  Computers: 'menu.computers',
+  Models: 'menu.models',
+  'Use it from': 'menu.useItFrom',
+  Desktop: 'menu.desktop',
+  Mobile: 'menu.mobile',
+  Slack: 'menu.slack',
+  'Microsoft Teams': 'menu.microsoftTeams',
+  'Run it': 'menu.runIt',
+  Security: 'menu.security',
+  'Self-hosted': 'menu.selfHosted',
+  Enterprise: 'menu.enterprise',
+  Compliance: 'menu.compliance',
+  Resources: 'menu.resources',
+  Learn: 'menu.learn',
+  Guide: 'menu.guide',
+  'Use cases': 'menu.useCases',
+  'Case studies': 'menu.caseStudies',
+  Blog: 'menu.blog',
+  Changelog: 'menu.changelog',
+  'Get Kortix': 'menu.getKortix',
+  Download: 'menu.download',
+  Company: 'menu.company',
+  About: 'menu.about',
+  Careers: 'menu.careers',
+  Contact: 'menu.contact',
+  Legal: 'menu.legal',
+};
+
+export function getLocalizedMegaMenus(tPublicNav: UiTranslator): MegaMenu[] {
+  return localizeUiCatalog(MEGA_MENUS, tPublicNav, PRODUCT_MENU_KEYS);
+}
+
 type MegaMenuPanelProps = {
   menu: MegaMenu;
   open: boolean;
@@ -135,6 +184,7 @@ const REPO_URL = `https://github.com/${REPO}`;
  * count with the repo, and the way in at the bottom. The whole tile is one link.
  */
 function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNavigate: () => void }) {
+  const tPublicNav = useTranslations('publicNav');
   return (
     <Link
       href={REPO_URL}
@@ -145,7 +195,7 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
     >
       <Github className="size-8 shrink-0" />
       <span className="flex flex-col">
-        <span className="text-lg font-medium">Kortix is open source</span>
+        <span className="text-lg font-medium">{tPublicNav('openSourceCard.title')}</span>
         <span className="text-background/60 mt-1 flex items-center gap-1.5 text-sm">
           {stars ? (
             <>
@@ -157,7 +207,7 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
           {REPO}
         </span>
         <span className="group-hover/repo:text-ring mt-4 inline-flex items-center gap-1.5 text-sm transition-colors duration-moderate">
-          View on GitHub
+          {tPublicNav('openSourceCard.cta')}
           <ArrowUpRightIcon className="size-3.5 opacity-0 transition-opacity duration-moderate group-hover/repo:opacity-100 group-focus-visible/repo:opacity-100" />
         </span>
       </span>

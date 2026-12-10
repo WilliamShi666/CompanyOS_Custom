@@ -76,7 +76,17 @@ export function SubsessionTreeMemory({ children }: { children: React.ReactNode }
 }
 
 /** Spoken count for a parent row's accessibility label: "1 sub-session", "3 sub-sessions". */
-export function subsessionCountLabel(count: number): string {
+export function subsessionCountLabel(
+  count: number,
+  t?: (key: string, options: { count: number; defaultValue_one: string; defaultValue_other: string }) => string,
+): string {
+  if (t) {
+    return t('session.sessionsPage.subsessionCount', {
+      count,
+      defaultValue_one: '{{count}} sub-session',
+      defaultValue_other: '{{count}} sub-sessions',
+    });
+  }
   return `${count} sub-session${count === 1 ? '' : 's'}`;
 }
 
@@ -108,6 +118,7 @@ function SubsessionRow({
   textInset: number;
   onPress: (childId: string) => void;
 }) {
+  const { t } = useTranslation();
   const title = subsessionTitle(child);
   const relative = now !== undefined && child.updated_at ? shortRelative(child.updated_at, now) : '';
   const spoken = relative && child.updated_at && now !== undefined ? `, ${spokenRelative(child.updated_at, now)}` : '';
@@ -115,7 +126,12 @@ function SubsessionRow({
     <Pressable
       onPress={() => onPress(child.id)}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, sub-session of ${parentTitle}${spoken}`}
+      accessibilityLabel={t('session.subsessionTree.rowA11y', {
+        defaultValue: '{{title}}, sub-session of {{parent}}{{spoken}}',
+        title,
+        parent: parentTitle,
+        spoken,
+      })}
       accessibilityState={{ selected: active }}
       style={{ height: SUBSESSION_ROW_HEIGHT, marginLeft: CONNECTOR_RUN, paddingLeft: textInset }}
       className={cn(

@@ -20,6 +20,7 @@
  */
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getConnectorSetupLink } from '@kortix/sdk';
 
@@ -47,6 +48,7 @@ interface SetupLinkCardProps {
 }
 
 export function SetupLinkCard({ kind, token, href, label }: SetupLinkCardProps) {
+  const { t } = useTranslation();
   const handoff = React.useContext(ConnectorHandoffContext);
   const orange = THEME.accent[useTone()].orange;
   const queryClient = useQueryClient();
@@ -88,11 +90,15 @@ export function SetupLinkCard({ kind, token, href, label }: SetupLinkCardProps) 
             <Icon as={KeyIcon} size={20} weight="fill" color={orange} />
           </View>
         }
-        title={label || 'Enter credentials'}
-        status={pending ? 'Preparing link…' : 'Waiting for you'}
+        title={label || t('session.turn.enterCredentials', 'Enter credentials')}
+        status={
+          pending
+            ? t('session.turn.preparingLink', 'Preparing link…')
+            : t('session.turn.waitingForYou', 'Waiting for you')
+        }
         action={
           <Button size="sm" disabled={pending} onPress={() => href && openLink(href).catch(() => {})}>
-            <Text>Add secret</Text>
+            <Text>{t('session.turn.addSecret', 'Add secret')}</Text>
           </Button>
         }
       />
@@ -104,7 +110,18 @@ export function SetupLinkCard({ kind, token, href, label }: SetupLinkCardProps) 
   // The API answers "this project" for a project it cannot name.
   const named = link?.project_name?.trim();
   const project = named && named !== 'this project' ? named : null;
-  const title = !app ? 'Connect app' : project ? `Connect ${app} to ${project}` : `Connect ${app}`;
+  const title = !app
+    ? t('session.turn.connectApp', 'Connect app')
+    : project
+      ? t('session.turn.connectNamedToWorkspace', {
+          defaultValue: 'Connect {{app}} to {{workspace}}',
+          app,
+          workspace: project,
+        })
+      : t('session.turn.connectNamed', {
+          defaultValue: 'Connect {{app}}',
+          app,
+        });
 
   const connect = () => {
     if (pending) return;
@@ -141,12 +158,18 @@ export function SetupLinkCard({ kind, token, href, label }: SetupLinkCardProps) 
       }
       title={title}
       titleLines={2}
-      status={pending ? 'Preparing link…' : settled ? 'Connected' : 'Waiting for you'}
+      status={
+        pending
+          ? t('session.turn.preparingLink', 'Preparing link…')
+          : settled
+            ? t('session.turn.connected', 'Connected')
+            : t('session.turn.waitingForYou', 'Waiting for you')
+      }
       statusTone={settled ? 'success' : 'muted'}
       action={
         settled ? null : (
           <Button size="sm" disabled={pending} onPress={connect}>
-            <Text>Connect</Text>
+            <Text>{t('session.turn.connect', 'Connect')}</Text>
           </Button>
         )
       }

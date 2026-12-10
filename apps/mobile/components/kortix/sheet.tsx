@@ -1,6 +1,7 @@
 // apps/mobile/components/kortix/sheet.tsx
 import * as React from 'react';
 import { Keyboard, Platform, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import {
   ANIMATION_STATUS,
   BottomSheetModal,
@@ -294,6 +295,7 @@ export function SheetTitleRow({
   /** Replaces the centred title text (e.g. a tab list). */
   center?: React.ReactNode;
 }) {
+  const { t } = useTranslation();
   const glass = LIQUID_GLASS_AVAILABLE;
   return (
     // `gap-3`: 12pt between the close button, the title (or `center`) and the
@@ -317,7 +319,7 @@ export function SheetTitleRow({
             size="icon"
             className="rounded-full"
             onPress={onClose}
-            accessibilityLabel="Close"
+            accessibilityLabel={t('common.close', 'Close')}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Icon as={XIcon} size={20} className="text-foreground" />
           </Button>
@@ -709,11 +711,13 @@ export function sheetFillShift(
 /** Copies `text`; the glyph is a check for 1.5 s after. For `titleTrailing`. */
 export function CopyContentButton({
   text,
-  label = 'Copy file content',
+  label,
 }: {
   text: string;
   label?: string;
 }) {
+  const { t } = useTranslation();
+  const resolvedLabel = label ?? t('files.copyFileContent', 'Copy file content');
   const [copied, setCopied] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
@@ -723,7 +727,7 @@ export function CopyContentButton({
       size="icon"
       className="rounded-full"
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      accessibilityLabel={copied ? 'Copied' : label}
+      accessibilityLabel={copied ? t('common.copied', 'Copied') : resolvedLabel}
       onPress={async () => {
         await Clipboard.setStringAsync(text);
         haptics.success();

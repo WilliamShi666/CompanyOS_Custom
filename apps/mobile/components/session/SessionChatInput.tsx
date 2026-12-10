@@ -17,6 +17,7 @@ import {
   type TextInputSelectionChangeEvent,
   type TextInputInstance
 } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { useColorScheme } from 'nativewind';
@@ -182,7 +183,7 @@ function SessionChatInputImpl({
   disabled = false,
   autoFocus,
   inputNativeID,
-  placeholder = 'Ask anything',
+  placeholder,
   agent,
   agents = EMPTY_AGENTS,
   onAgentChange,
@@ -226,6 +227,8 @@ function SessionChatInputImpl({
   const inputRef = useRef<TextInputInstance>(null);
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const { t } = useTranslation();
+  const effectivePlaceholder = placeholder ?? t('session.chatInput.askAnything', 'Ask anything');
 
   const modelSheetRef = useRef<SheetRef>(null);
   // The model sheet's Agent tab: the thread's agents, the active one checked.
@@ -451,11 +454,11 @@ function SessionChatInputImpl({
     }
     // Both refusals keep the text and the files in the composer.
     if (plan === 'refuse-busy-files') {
-      toast.error('Wait for the reply to finish, then send your files.');
+      toast.error(t('session.chatInput.waitBusyFiles', 'Wait for the reply to finish, then send your files.'));
       return;
     }
     if (plan === 'refuse-no-session') {
-      toast.error("Files can't be sent in this thread.");
+      toast.error(t('session.chatInput.cantSendFiles', "Files can't be sent in this thread."));
       return;
     }
 
@@ -621,12 +624,12 @@ function SessionChatInputImpl({
       <SettingsGroup>
         <SettingsRow
           icon={StackIcon}
-          label="Recent files"
+          label={t('session.chatInput.recentFiles', 'Recent files')}
           onPress={() => attachSheetRef.current?.closeThen(() => filesSheetRef.current?.open())}
         />
       </SettingsGroup>
     ),
-    [],
+    [t],
   );
 
   const { addFileMention } = mention;
@@ -723,7 +726,7 @@ function SessionChatInputImpl({
             onChangeText={handleTextChange}
             onSelectionChange={handleSelectionChange}
             onSubmit={handleSubmit}
-            placeholder={stagedCommand ? 'Add details, then send' : placeholder}
+            placeholder={stagedCommand ? t('session.chatInput.stagedPlaceholder', 'Add details, then send') : effectivePlaceholder}
             // A paste must reach `handleTextChange` whole: a lower cap cuts it before the tile sees it.
             maxLength={200_000}
             disabled={disabled || waiting}
@@ -735,7 +738,7 @@ function SessionChatInputImpl({
             attachments={attachments.files}
             attachmentUploads={attachments.uploads}
             onAttach={handleAddPress}
-            attachLabel="Add"
+            attachLabel={t('session.chatInput.add', 'Add')}
             onRemoveAttachment={attachments.remove}
             pastes={pasted.pastes}
             onRemovePaste={pasted.remove}

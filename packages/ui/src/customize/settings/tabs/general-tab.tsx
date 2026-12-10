@@ -228,7 +228,7 @@ export function GeneralTabView({
             <SettingsRowGroup>
               {workspaceRows}
               {workspaceId ? (
-                <SettingsRow label={copy.workspaceId} description={copy.workspaceIdDescription}>
+                <SettingsRow data-settings-search-id="general-workspace-id" label={copy.workspaceId} description={copy.workspaceIdDescription}>
                   <CopyRow value={workspaceId} wrap className="w-full" />
                 </SettingsRow>
               ) : null}
@@ -241,14 +241,14 @@ export function GeneralTabView({
               {showSettings ? <SettingsSubsectionHeader title={copy.dangerZone} /> : null}
               <SettingsRowGroup>
                 {canLeave ? (
-                  <SettingsRow label={copy.leaveWorkspace} description={copy.leaveDescription}>
+                  <SettingsRow data-settings-search-id="danger-leave" label={copy.leaveWorkspace} description={copy.leaveDescription}>
                     <Button variant="outline" size="sm" onClick={onOpenLeaveDialog}>
                       {copy.leaveWorkspace}
                     </Button>
                   </SettingsRow>
                 ) : null}
                 {canDelete ? (
-                <SettingsRow label={copy.deleteWorkspace} description={copy.deleteDescription}>
+                <SettingsRow data-settings-search-id="danger-delete" label={copy.deleteWorkspace} description={copy.deleteDescription}>
                   {/* Red text, not a filled button: the weight belongs to the
                       confirmation, not to the affordance that opens it. */}
                   <Button
@@ -508,7 +508,7 @@ function GeneralWorkspaceRows({
   // with the Workspace ID row under them.
   return (
     <>
-      <SettingsRow label={t('icon')} description={t('iconDescription')}>
+      <SettingsRow data-settings-search-id="general-icon" label={t('icon')} description={t('iconDescription')}>
         <ProjectIconField
           value={draftIcon !== undefined ? draftIcon : toIconValue(project.icon, project.icon_glyph)}
           onChange={(emoji) => applyIcon({ emoji })}
@@ -523,7 +523,7 @@ function GeneralWorkspaceRows({
           `items-center` `SettingsRow` applies when there is no description
           (specificity 0,2,0 vs 0,1,0), so a description-less row top-aligns
           its control against a single-line label. */}
-      <SettingsRow label={t('name')} description={t('nameDescription')}>
+      <SettingsRow data-settings-search-id="general-name" label={t('name')} description={t('nameDescription')}>
         {saving ? <SaveStatus label={t('saving')} /> : null}
         <Input
           id="workspace-name"

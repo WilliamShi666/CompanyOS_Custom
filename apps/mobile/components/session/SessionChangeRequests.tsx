@@ -19,6 +19,7 @@
  * in the list footer, pinned under the newest turn whatever turn opened it.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { useColorScheme } from 'nativewind';
 
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
@@ -45,6 +46,7 @@ interface SessionChangeRequestsProps {
 }
 
 function SessionChangeRequestsImpl({ items, onOpen }: SessionChangeRequestsProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const requests = React.useContext(SessionChangeRequestsContext);
@@ -60,12 +62,15 @@ function SessionChangeRequestsImpl({ items, onOpen }: SessionChangeRequestsProps
             <Button
               variant="secondary"
               size="sm"
-              accessibilityLabel={`Revert change request #${record.number}`}
+              accessibilityLabel={t('session.cr.revertA11y', {
+                number: record.number,
+                defaultValue: 'Revert change request #{{number}}',
+              })}
               onPress={() => {
                 haptics.tap();
                 requests.requestRevert(record);
               }}>
-              <Text>Revert</Text>
+              <Text>{t('session.revertCr.revert', 'Revert')}</Text>
             </Button>
           ) : undefined;
         return (

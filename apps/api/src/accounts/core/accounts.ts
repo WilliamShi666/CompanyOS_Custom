@@ -31,6 +31,7 @@ import {
 } from './app';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdsForAccounts } from '../../shared/resolve-account';
+import { lookupUserLocale } from '../../shared/user-locale';
 import { accountIdParam } from '../../shared/route-params';
 import { accountsView, projectsView, updateAccountRowsReturning } from '../../workspaces/rows';
 import { requestConfigWriter } from '../../middleware/config-writer';
@@ -133,9 +134,11 @@ export function registerAccountRoutes(): void {
       const memberships = allMemberships.filter((m, i) => !closing[i] || m.accountRole === 'owner');
       if (memberships.length === 0) return c.json([]);
 
+      const callerLocale = await lookupUserLocale(userId);
       const displayNames = await resolveAccountDisplayNames(memberships, {
         userId,
         email: userEmail,
+        locale: callerLocale,
       });
       // Deterministic order (owned first, oldest first): the web landing
       // door falls back to the FIRST account of this list, so an unordered
@@ -149,7 +152,7 @@ export function registerAccountRoutes(): void {
           sortAccountsForListing(memberships).map(async (m) => ({
             account_id: m.accountId,
             workspace_id: workspaceIds.get(m.accountId) ?? null,
-            name: displayNames.get(m.accountId) ?? accountDisplayName(m.name, userEmail),
+            name: displayNames.get(m.accountId) ?? accountDisplayName(m.name, userEmail, callerLocale),
             slug: m.accountId.slice(0, 8),
             created_at: m.createdAt?.toISOString() ?? new Date().toISOString(),
             updated_at: m.updatedAt?.toISOString() ?? new Date().toISOString(),
@@ -284,9 +287,10 @@ export function registerAccountRoutes(): void {
         .from(projectsView)
         .where(and(eq(projectsView.accountId, accountId), eq(projectsView.status, 'active')));
 
+      const callerLocale = await lookupUserLocale(userId);
       const displayNames = await resolveAccountDisplayNames(
         [{ accountId: row.accountId, name: row.name }],
-        { userId, email: c.get('userEmail') },
+        { userId, email: c.get('userEmail'), locale: callerLocale },
       );
 
       const workspaceIds = await workspaceIdsForAccounts([row.accountId]);

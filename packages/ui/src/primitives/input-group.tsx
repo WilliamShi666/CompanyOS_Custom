@@ -12,6 +12,7 @@ import {
 } from './input';
 import { Close } from '../icons/close';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
@@ -177,12 +178,13 @@ function InputGroupSearchClear({
   size = 'icon',
   ...props
 }: Omit<React.ComponentProps<typeof Button>, 'children'>) {
+  const strings = useUiStrings();
   return (
     <Button
       type="button"
       variant={variant}
       size={size}
-      aria-label="Clear"
+      aria-label={strings.clear}
       data-slot="input-group-search-clear"
       className={cn(
         'absolute top-1/2 right-2 size-6 -translate-y-1/2 rounded-sm opacity-0 peer-focus:opacity-100 focus-visible:opacity-100',

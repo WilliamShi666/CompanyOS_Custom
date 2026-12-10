@@ -56,7 +56,7 @@ import {
   SidebarMenuItem,
 } from '@kortix/ui/sidebar';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { useLogoutFlow } from '@/features/layout/user-menu-shared';
+import { LanguageSubmenu, useLogoutFlow } from '@/features/layout/user-menu-shared';
 import { COMPUTER_SETUP_EVENT } from '@kortix/ui/internal/tunnel/computer-connect';
 import { LocalComputerModal } from '@/features/tunnel/local-computer-modal';
 import { PROJECT_ACTIONS } from '@kortix/sdk';
@@ -274,11 +274,14 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
         // this row because this row is what the keystroke does:
         // `useSettingsKeyboardShortcut` calls the same `openSettings()`.
         return (
-          <DropdownMenuItem onSelect={() => openUserSettings('profile')} size="sm">
-            <SlidersHorizontalIcon />
-            {t('workspace.preferences')}
-            <DropdownMenuShortcut>{settingsShortcutLabel()}</DropdownMenuShortcut>
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem onSelect={() => openUserSettings('profile')} size="sm">
+              <SlidersHorizontalIcon />
+              {t('workspace.preferences')}
+              <DropdownMenuShortcut>{settingsShortcutLabel()}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <LanguageSubmenu />
+          </>
         );
       case 'leave':
         // Only for a person without Workspace settings, whose Danger zone

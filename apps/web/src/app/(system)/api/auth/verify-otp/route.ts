@@ -1,4 +1,5 @@
 import { getTranslations } from '@/i18n/get-translations';
+import { normalizeLocale } from '@/i18n/locale';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { buildMobileSessionHandoffUrl } from '@/lib/auth/mobile-handoff';
@@ -26,6 +27,7 @@ type Body = {
   token_hash?: unknown;
   type?: unknown;
   mobileCallbackState?: unknown;
+  locale?: unknown;
 };
 
 const text = (value: unknown): string | null =>
@@ -64,12 +66,33 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const explicitLocale =
+    normalizeLocale(text(body.locale)) ??
+    normalizeLocale(request.headers.get('x-next-intl-locale'));
+  let sessionUser = verified.data.user;
+  if (explicitLocale && sessionUser && !sessionUser.user_metadata?.locale) {
+    try {
+      await supabase.auth.updateUser({
+        data: {
+          ...(sessionUser.user_metadata ?? {}),
+          locale: explicitLocale,
+        },
+      });
+      sessionUser = {
+        ...sessionUser,
+        user_metadata: { ...(sessionUser.user_metadata ?? {}), locale: explicitLocale },
+      };
+    } catch {
+      // Non-blocking: never fail OTP verification if locale seeding fails.
+    }
+  }
+
   await markSessionCookiesHttpOnly();
   const session = verified.data.session;
   const mobileCallbackState = text(body.mobileCallbackState);
   return NextResponse.json(
     {
-      session: toPublicSession(session, verified.data.user),
+      session: toPublicSession(session, sessionUser),
       // The app signs in with the same session it would have read from the
       // cookie. Built here: the refresh token never reaches page scripts.
       mobileHandoffUrl: mobileCallbackState

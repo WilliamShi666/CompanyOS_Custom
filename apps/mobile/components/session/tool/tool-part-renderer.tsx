@@ -16,6 +16,7 @@
 
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { getChildSessionId, getToolInfo, kortixPlatformTool, parseKortixToolResult, parseWorkflowRun, partOutcome, sessionLogOpenCall, pausedScheduledTriggers, stripAnsi, toolCallScheduledTriggers, toolKind, type ToolCallBlock } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { hasPlatformCardBody, PlatformCardBody } from './tools/platform-card-body';
@@ -59,6 +60,7 @@ export type PermissionReply = 'once' | 'always' | 'reject';
  * Appears 50ms after mount, matching the previous inline prompt's timing.
  */
 function PermissionPromptInline({ permission }: { permission: PermissionRequest }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const [visible, setVisible] = useState(false);
 
@@ -76,7 +78,9 @@ function PermissionPromptInline({ permission }: { permission: PermissionRequest 
         paddingVertical: TURN_SPACE.gap2,
       }}
     >
-      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>Waiting for your permission</Text>
+      <Text style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
+        {t('session.tool.waitingPermission', 'Waiting for your permission')}
+      </Text>
     </View>
   );
 }
@@ -149,6 +153,7 @@ function ToolPartRendererImpl({
   onPermissionReply,
   defaultOpen,
 }: ToolPartRendererProps) {
+  const { t } = useTranslation();
   const ambientTurnLive = React.useContext(TurnLiveContext);
   const turnLive = turnLiveProp ?? ambientTurnLive;
   // One open block per call object (`sessionLogOpenCall` caches it), so the
@@ -217,7 +222,7 @@ function ToolPartRendererImpl({
       <RowAmbient running={false} stale={false} turnLive={turnLive} outcome={outcome} durationMs={durationMs}>
           <BasicTool
             disclosureId={rowKey}
-            trigger={{ title: display, subtitle: 'failed', args: server ? [server] : undefined }}
+            trigger={{ title: display, subtitle: t('session.tool.failed', 'failed'), args: server ? [server] : undefined }}
             defaultOpen={defaultOpen}
             forceOpen={forceOpen}
             locked={forceOpen}

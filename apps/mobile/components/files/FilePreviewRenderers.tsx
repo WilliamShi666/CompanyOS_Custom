@@ -8,6 +8,7 @@
 
 import React, { useMemo } from 'react';
 import { View, ScrollView, Platform } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
 import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
@@ -141,6 +142,7 @@ function HtmlPreview({
   filePath?: string;
   sandboxUrl?: string;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -176,7 +178,7 @@ function HtmlPreview({
                 className="text-sm mt-4 font-roobert"
                 style={{ color: isDark ? withAlpha(THEME.dark.foreground, 0.5) : withAlpha(THEME.light.foreground, 0.5) }}
               >
-                Loading preview...
+                {t('files.loadingPreview', 'Loading preview...')}
               </Text>
             </View>
           }
@@ -223,6 +225,7 @@ export function TextPreview({ content }: { content: string }) {
  * CSV Preview Component (Simple Table View)
  */
 function CsvPreview({ content }: { content: string }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const bottomInset = React.useContext(FilePreviewBottomInsetContext);
@@ -296,7 +299,10 @@ function CsvPreview({ content }: { content: string }) {
 
         {dataRows.length > 100 && (
           <Text className="text-xs text-muted-foreground text-center mt-4">
-            Showing first 100 rows of {dataRows.length}
+            {t('files.showingFirstRows', {
+              defaultValue: 'Showing first 100 rows of {{total}}',
+              total: dataRows.length,
+            })}
           </Text>
         )}
         </View>
@@ -317,14 +323,15 @@ function FallbackPreview({
   previewType: FilePreviewType;
   tooLarge?: boolean;
 }) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
-  let message = 'Preview not available';
+  let message = t('files.previewUnavailable', 'Preview not available');
   if (tooLarge) {
-    message = 'This file is too large to preview. Download it instead.';
+    message = t('files.tooLargeDownload', 'This file is too large to preview. Download it instead.');
   } else if (previewType === FilePreviewType.XLSX) {
-    message = 'Spreadsheet preview requires download';
+    message = t('files.spreadsheetDownload', 'Spreadsheet preview requires download');
   }
 
   return (
@@ -349,6 +356,7 @@ function FallbackPreview({
  * Notice above a text preview that shows only the start of the file.
  */
 function TruncationNotice() {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -358,7 +366,10 @@ function TruncationNotice() {
       style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
     >
       <Text variant="muted" className="text-center">
-        Showing the first {Math.round(TEXT_TRUNCATE_DISPLAY_BYTES / 1024)} KB. Download the file to see all of it.
+        {t('files.showingFirstKb', {
+          defaultValue: 'Showing the first {{kb}} KB. Download the file to see all of it.',
+          kb: Math.round(TEXT_TRUNCATE_DISPLAY_BYTES / 1024),
+        })}
       </Text>
     </View>
   );

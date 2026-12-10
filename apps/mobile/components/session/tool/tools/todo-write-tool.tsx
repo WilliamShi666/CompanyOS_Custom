@@ -13,6 +13,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Progress } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
@@ -41,6 +42,7 @@ const TODO_TEXT = { fontSize: TURN_TYPE.xs.fontSize, lineHeight: TURN_TYPE.xs.fo
 
 /** @deprecated Renders an OpenCode-only tool in an OpenCode session (pi has none). OpenCode is sunset (2026-10-23): no new code; delete with OpenCode. */
 export function TodoWriteTool({ call, defaultOpen, forceOpen, locked }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const streamingInput = partStreamingInput(call);
@@ -58,7 +60,7 @@ export function TodoWriteTool({ call, defaultOpen, forceOpen, locked }: ToolProp
     <BasicTool
       disclosureId={disclosureKey('tool', call.id)}
       icon={ListChecksIcon}
-      trigger={{ title: 'Todos', subtitle }}
+      trigger={{ title: t('session.tool.todos', { defaultValue: 'Todos' }), subtitle }}
       badge={badge}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
@@ -119,7 +121,7 @@ export function TodoWriteTool({ call, defaultOpen, forceOpen, locked }: ToolProp
           </View>
         </View>
       ) : (
-        <ToolEmptyState message="No tasks yet" />
+        <ToolEmptyState message={t('session.tool.noTasksYet', { defaultValue: 'No tasks yet' })} />
       )}
     </BasicTool>
   );

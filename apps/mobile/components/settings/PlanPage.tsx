@@ -82,8 +82,10 @@ export function PlanPage({ visible = true }: PlanPageProps) {
     // "Current" only once the account state is loaded, so Free is never
     // briefly marked current for a paying account.
     if (accountState && isCurrentPlan(p.id, current)) return t('plans.current', 'Current');
-    return p.price;
+    return p.price === 'Custom' ? t('plans.customPrice', 'Custom') : p.price;
   };
+
+  const localizedPlanName = (p: PricingPlan) => t(`plans.planDetails.${p.id}.name`, p.name);
 
   const runAction = async () => {
     const url = action === 'contact-sales' ? getWebContactSalesUrl() : getWebBillingUrl();
@@ -95,6 +97,8 @@ export function PlanPage({ visible = true }: PlanPageProps) {
     }
   };
 
+  const selectedPlanName = localizedPlanName(plan);
+
   return (
     <View className="flex-1 bg-background">
       <SettingsHeader title={t('plans.title', 'Plans')} />
@@ -104,7 +108,7 @@ export function PlanPage({ visible = true }: PlanPageProps) {
             <SettingsRow
               key={p.id}
               icon={p.icon}
-              label={p.name}
+              label={localizedPlanName(p)}
               value={priceOf(p)}
               checked={p.id === selected}
               right={null}
@@ -116,15 +120,20 @@ export function PlanPage({ visible = true }: PlanPageProps) {
           ))}
         </SettingsGroup>
 
-        <SettingsGroup title={t('plans.includes', { defaultValue: '{{plan}} includes', plan: plan.name })}>
-          {plan.features.map((feature) => (
-            <SettingsRow key={feature} icon={Check} label={feature} multiline />
+        <SettingsGroup title={t('plans.includes', { defaultValue: '{{plan}} includes', plan: selectedPlanName })}>
+          {plan.features.map((feature, index) => (
+            <SettingsRow
+              key={feature}
+              icon={Check}
+              label={t(`plans.planDetails.${plan.id}.features.${index}`, feature)}
+              multiline
+            />
           ))}
         </SettingsGroup>
       </SettingsPage>
 
       <View className="bg-background px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) }}>
-        <PlanActionButton action={action} planName={plan.name} onPress={runAction} />
+        <PlanActionButton action={action} planName={selectedPlanName} onPress={runAction} />
       </View>
     </View>
   );

@@ -2,8 +2,9 @@
 
 import type { CnSetupMetadata, TokenExchangeConfig } from '@kortix/sdk';
 import { parseMcpServersJson } from '@kortix/shared/connector-sections';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 
+import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
@@ -23,29 +24,13 @@ export interface CnByoAppDraft {
 
 export type CnTokenExchangeConfig = TokenExchangeConfig;
 
-const PRESET_LABELS: Record<
-  CnByoPreset,
-  { idLabel: string; idPlaceholder: string; secretLabel: string; hint: string }
-> = {
-  feishu: {
-    idLabel: 'App ID',
-    idPlaceholder: 'cli_a1b2c3d4e5f6',
-    secretLabel: 'App Secret',
-    hint: 'Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.',
-  },
-  dingtalk: {
-    idLabel: 'App Key',
-    idPlaceholder: 'dingxxxxxxxx',
-    secretLabel: 'App Secret',
-    hint: 'Self-built app credentials from DingTalk Open Platform. Access tokens refresh automatically.',
-  },
-  wecom: {
-    idLabel: 'Corp ID',
-    idPlaceholder: 'wwxxxxxxxx',
-    secretLabel: 'Secret',
-    hint: 'Enterprise app credentials from WeCom Admin. Access tokens refresh automatically.',
-  },
+const PRESET_PLACEHOLDERS: Record<CnByoPreset, string> = {
+  feishu: 'cli_a1b2c3d4e5f6',
+  dingtalk: 'dingxxxxxxxx',
+  wecom: 'wwxxxxxxxx',
 };
+
+const YUQUE_DOMAIN_PLACEHOLDER = 'team.yuque.com';
 
 export function emptyCnByoAppDraft(
   preset: CnByoPreset,
@@ -172,14 +157,18 @@ export function CnByoAppForm({
   idPrefix?: string;
 }) {
   const fallbackId = useId();
+  const t = useTranslations('cnConnectors.byoForm' as never);
   const baseId = `${idPrefix}-${fallbackId}`;
-  const labels = PRESET_LABELS[value.preset];
+  const idLabel = t(`${value.preset}IdLabel` as never);
+  const secretLabel = t(`${value.preset}SecretLabel` as never);
+  const hint = t(`${value.preset}Hint` as never);
+  const idPlaceholder = PRESET_PLACEHOLDERS[value.preset];
 
   return (
     <div className="space-y-4">
       {value.preset === 'feishu' ? (
         <Field>
-          <FieldLabel>Region</FieldLabel>
+          <FieldLabel>{t('region' as never)}</FieldLabel>
           <ButtonGroup className="w-full">
             <Button
               type="button"
@@ -194,7 +183,7 @@ export function CnByoAppForm({
                 value.region === 'cn' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
               )}
             >
-              China (open.feishu.cn)
+              {t('feishuCn' as never)}
             </Button>
             <Button
               type="button"
@@ -209,25 +198,25 @@ export function CnByoAppForm({
                 value.region === 'intl' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
               )}
             >
-              Global (open.larksuite.com)
+              {t('feishuIntl' as never)}
             </Button>
           </ButtonGroup>
         </Field>
       ) : null}
       <Field>
-        <FieldLabel htmlFor={`${baseId}-app-id`}>{labels.idLabel}</FieldLabel>
+        <FieldLabel htmlFor={`${baseId}-app-id`}>{idLabel}</FieldLabel>
         <Input
           id={`${baseId}-app-id`}
           value={value.appId}
           onChange={(event) => onChange({ ...value, appId: event.target.value })}
-          placeholder={labels.idPlaceholder}
+          placeholder={idPlaceholder}
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor={`${baseId}-app-secret`}>{labels.secretLabel}</FieldLabel>
+        <FieldLabel htmlFor={`${baseId}-app-secret`}>{secretLabel}</FieldLabel>
         <Input
           id={`${baseId}-app-secret`}
           type="password"
@@ -237,14 +226,17 @@ export function CnByoAppForm({
           autoComplete="off"
           disabled={disabled}
         />
-        <FieldDescription>{labels.hint}</FieldDescription>
+        <FieldDescription>{hint}</FieldDescription>
       </Field>
       {value.preset === 'wecom' ? (
         <Alert variant="default" data-slot="wecom-egress-guidance">
-          <AlertTitle>Trusted IP allowlist required</AlertTitle>
+          <AlertTitle>{t('wecomAllowlistTitle' as never)}</AlertTitle>
           <AlertDescription>
-            Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure{' '}
-            <code className="font-mono text-xs">KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.
+            {t.rich('wecomAllowlistBody' as never, {
+              code: (chunks: ReactNode) => (
+                <code className="font-mono text-xs">{chunks}</code>
+              ),
+            } as never)}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -332,17 +324,18 @@ export function YuqueNamespaceField({
   idPrefix?: string;
 }) {
   const fallbackId = useId();
+  const t = useTranslations('cnConnectors.byoForm' as never);
   const inputId = `${idPrefix}-${fallbackId}`;
   const validation = validateYuqueNamespace(value);
 
   return (
     <Field data-invalid={!validation.valid || undefined}>
-      <FieldLabel htmlFor={inputId}>Enterprise namespace (optional)</FieldLabel>
+      <FieldLabel htmlFor={inputId}>{t('yuqueNamespaceLabel' as never)}</FieldLabel>
       <Input
         id={inputId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="team.yuque.com"
+        placeholder={YUQUE_DOMAIN_PLACEHOLDER}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={!validation.valid || undefined}
@@ -354,8 +347,11 @@ export function YuqueNamespaceField({
         </p>
       ) : (
         <FieldDescription>
-          Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as{' '}
-          <code className="font-mono text-xs">{YUQUE_NAMESPACE_HEADER}</code>).
+          {t.rich('yuqueNamespaceHint' as never, {
+            code: (chunks: React.ReactNode) => (
+              <code className="font-mono text-xs">{chunks}</code>
+            ),
+          } as never)}
         </FieldDescription>
       )}
     </Field>

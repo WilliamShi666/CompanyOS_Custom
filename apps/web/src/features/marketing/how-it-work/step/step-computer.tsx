@@ -2,7 +2,8 @@
 
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
 import { ActivityBurst } from '@kortix/ui/session';
-import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
+import { localizeUiCatalog } from '@kortix/ui/i18n';
+import { useTranslations } from '@/i18n/use-translations';
 import type { ToolCallBlock } from '@kortix/sdk';
 import { cn } from '@kortix/ui';
 import { m, useReducedMotion, type Transition } from 'motion/react';
@@ -637,8 +638,43 @@ function useFollowStream(frame: Frame) {
   return { ref, scrolled };
 }
 
+const COMPUTER_SESSION_KEYS: Readonly<Record<string, string>> = {
+  'Fix the billing webhook retry and prove it with a test': 'webhookPrompt',
+  'Reproduce the failure': 'webhookDesc1',
+  'Found it. `deliver()` retries every non-2xx response, so a `404` from a deleted endpoint burns all five attempts and the queue backs up behind it. A 4xx is the caller’s problem; only a 5xx or a timeout should retry.':
+    'webhookMd1',
+  'Edited 1 file': 'editedOneFile',
+  'Run the billing suite': 'webhookDesc2',
+  'Fixed and proven on this session’s own machine — nothing ran on your laptop.\n\n- A `4xx` now returns at once, without a retry.\n- A `5xx` still retries with exponential backoff, up to 5 attempts.\n- The suite passes: **3 pass, 0 fail**.\n\nThe change, in `webhook-retry.ts`:':
+    'webhookMd2',
+  'Write the release notes for everything we merged this week': 'releasePrompt',
+  'List this week’s merges': 'releaseDesc',
+  'No matches': 'noMatches',
+  '14 merges this week, and none of them breaks an existing setup. Here is a draft you can paste into the changelog:\n\n**What’s new**\n\n- **Faster session start.** A warm machine is ready in under 2 seconds, so a new session opens almost at once.\n- **Scoped connectors.** Choose which agents may use each connector; the rest never see it.\n\n**Fixes**\n\n- Webhook deliveries no longer retry a `4xx` response.\n- The composer keeps your draft when you switch tabs.\n- 10 smaller fixes across the web app and the CLI.\n\nWant me to open a pull request that adds this to `CHANGELOG.md`?':
+    'releaseMd',
+  'Add a rate limit to the public API, 100 requests a minute per key': 'ratePrompt',
+  'Every public route mounts on one router, so the limit belongs there: one place, and no route can opt out by accident. I’ll key it on the API key, not the IP, so one noisy client cannot starve the others behind the same proxy.':
+    'rateMd1',
+  'Run the router tests': 'rateDesc',
+  'Done. Each API key now gets **100 requests a minute**. Request 101 answers `429 Too Many Requests` with a `Retry-After` header, and the window resets on the minute. I added two tests for it: one at the limit and one past it.':
+    'rateMd2',
+  'Compare the three vector databases we shortlisted and pick one': 'vectorPrompt',
+  '8 results': 'results8',
+  'Benchmark all three on our own data': 'vectorDesc',
+  'I ran all three on a copy of our 2 million documents, on this session’s machine.\n\n- **Qdrant** is the fastest (21 ms at p95) and recalls the most, but it is one more service to run, back up and secure.\n- **Weaviate** sits in the middle on both, and its hosted plan costs the most at our size.\n- **pgvector** is 2 points behind on recall and 17 ms slower, and it runs inside the Postgres we already operate.\n\n**Pick pgvector.** At our traffic 38 ms is well inside the 100 ms budget, and it adds no new system. Revisit Qdrant if we pass 20 million documents.':
+    'vectorMd',
+  'The checkout test fails about once in ten runs. Find out why': 'flakyPrompt',
+  'Run the test 50 times': 'flakyDesc1',
+  'Three failures in 50 runs, all in “applies a coupon that expires today”. The fixture builds a coupon that expires at the end of the current second, and `coupon.ts` compares it against the real clock. When a run crosses a second boundary, the coupon is already expired.':
+    'flakyMd1',
+  'Run it 200 times': 'flakyDesc2',
+  'Fixed: the test now freezes the clock and gives the coupon a whole day. **200 runs, 0 failures.** The product code was right; only the test raced the clock.':
+    'flakyMd2',
+};
+
 export function StepComputer(): ReactNode {
-  const sessions = useLocalizedUiCatalog(SESSIONS);
+  const t = useTranslations('homeLanding.stepComputer');
+  const sessions = localizeUiCatalog(SESSIONS, t, COMPUTER_SESSION_KEYS);
   const { ref, frame } = useSessionStream(sessions);
   const { ref: followRef, scrolled } = useFollowStream(frame);
   const session = sessions[frame.session];

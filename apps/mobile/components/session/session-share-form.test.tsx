@@ -33,6 +33,18 @@ mock.module('react-native', () => ({
   Share: { share: async (content: unknown) => void shares.push(content) },
 }));
 mock.module('expo-clipboard', () => ({ setStringAsync: async (text: string) => void clipboard.push(text) }));
+mock.module('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, defOrOpts?: any, maybeOpts?: any) => {
+      const opts = typeof defOrOpts === 'object' && defOrOpts !== null ? defOrOpts : maybeOpts ?? {};
+      const raw =
+        typeof defOrOpts === 'string'
+          ? defOrOpts
+          : opts[opts.count === 1 ? 'defaultValue_one' : 'defaultValue_other'] ?? opts.defaultValue ?? key;
+      return String(raw).replace(/\{\{(\w+)\}\}/g, (_, name) => String(opts[name] ?? ''));
+    },
+  }),
+}));
 mock.module('@/components/kortix/settings-list', () => ({
   SettingsGroup: host('Group'),
   SettingsRow: (props: Row) => {

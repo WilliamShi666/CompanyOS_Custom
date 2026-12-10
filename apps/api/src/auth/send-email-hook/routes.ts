@@ -78,6 +78,7 @@ export function registerSendEmailHookRoutes(): void {
         actionType: parsed.email.actionType,
         actionUrl: parsed.email.actionUrl,
         token: parsed.email.token,
+        locale: parsed.email.locale,
       });
 
       const result = await sendEmail({

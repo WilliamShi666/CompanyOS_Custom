@@ -48,8 +48,10 @@ interface WorkspaceSettingsRailState {
    * A settings search result waiting to land: once `section` is on screen,
    * the page scrolls to `text` and marks it (`useSettingsSearchLanding`).
    */
-  pendingFind: { projectId: string; section: string; text: string } | null;
-  setPendingFind: (pendingFind: { projectId: string; section: string; text: string } | null) => void;
+  pendingFind: { projectId: string; section: string; id?: string; text: string } | null;
+  setPendingFind: (
+    pendingFind: { projectId: string; section: string; id?: string; text: string } | null,
+  ) => void;
 }
 
 export const useWorkspaceSettingsRailStore = create<WorkspaceSettingsRailState>((set) => ({

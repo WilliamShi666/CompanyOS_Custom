@@ -43,6 +43,7 @@
 
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -171,6 +172,7 @@ export function PageHeader({
  * those draw their own glass, which would split the capsule in two.
  */
 function NavButtonGroup({ onOpenDrawer, onBack }: { onOpenDrawer: () => void; onBack: () => void }) {
+  const { t } = useTranslation();
   const buttons = (
     <>
       <Button
@@ -178,7 +180,7 @@ function NavButtonGroup({ onOpenDrawer, onBack }: { onOpenDrawer: () => void; on
         size={HEADER_BUTTON_SIZE}
         className="rounded-full"
         onPress={onOpenDrawer}
-        accessibilityLabel="Open menu"
+        accessibilityLabel={t('common.openMenu', 'Open menu')}
         hitSlop={{ top: 10, bottom: 10, left: 10 }}>
         <Icon as={MenuIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
       </Button>
@@ -187,7 +189,7 @@ function NavButtonGroup({ onOpenDrawer, onBack }: { onOpenDrawer: () => void; on
         size={HEADER_BUTTON_SIZE}
         className="rounded-full"
         onPress={onBack}
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('actions.goBack', 'Go back')}
         hitSlop={{ top: 10, bottom: 10, right: 10 }}>
         <Icon as={CaretLeftIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
       </Button>

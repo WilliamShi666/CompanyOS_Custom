@@ -1946,7 +1946,8 @@
       },
       "ownerAccess": "{owner} · {access}",
       "labels": "ラベル",
-      "members": "メンバー"
+      "members": "メンバー",
+      "harness": "Harness"
     },
     "loadingMore": "読み込み中…",
     "loadMoreSessions": "セッションをさらに読み込む",
@@ -3704,7 +3705,8 @@
         "openNewTab": "新しいタブで開く",
         "model": "モデル",
         "runsAs": "実行エージェント",
-        "inline": "このセッション内で実行されたため、開ける専用のセッションはありません。"
+        "inline": "このセッション内で実行されたため、開ける専用のセッションはありません。",
+        "harness": "Harness"
       },
       "notStarted": "開始されませんでした",
       "notStartedSentence": "Kortix はこの同僚を開始できませんでした。何も実行されていません。",
@@ -21867,7 +21869,20 @@
       "triggerDueNow": "実行待ち",
       "textdc20b3d5d2cd": "ライブラリ",
       "text2b938243440a": "ワークスペース · DPA",
-      "connectorEventsTab": "イベント"
+      "connectorEventsTab": "イベント",
+      "textb129c975c342": "Feishu",
+      "text02bd6f0992ef": "DingTalk",
+      "textbdaaeb53f318": "WeCom",
+      "textc2fed746cc0e": "Stacked",
+      "texta3d7b387c34d": "Side by side",
+      "texte60f4a210767": "{count, plural, one {# file} other {# files}}",
+      "texta49c49b04c4d": "Choose a role",
+      "reviewUpdated": "Updated",
+      "textd9c70d84bb09": "Sent back to the agent",
+      "text29dcbd66d669": "Session {id}",
+      "text6f2a8c58a1d7": "{action} · done",
+      "textd70ed3846732": "Dismissed {count}",
+      "text361335922f0b": "Switch language"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22148,7 +22163,10 @@
     "themesHeading": "テーマ",
     "wallpapersHeading": "壁紙",
     "appearanceSettings": "外観の設定",
-    "searchWallpapers": "壁紙を検索…"
+    "searchWallpapers": "壁紙を検索…",
+    "switchLanguage": "Switch language",
+    "languageHeading": "Language",
+    "searchLanguage": "Search languages..."
   },
   "personalWelcome": {
     "dismiss": "閉じる",
@@ -23297,7 +23315,11 @@
     "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
     "browserAccountsIdentityWarning": "{site} から再度サインインを求められる場合があります。国、オペレーティングシステム、ネットワークを変えると、このアカウントのアドレスやマシンが変わります。",
     "browserAccountsSave": "保存",
-    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。"
+    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。",
+    "wayKortixCnOneClick": "Kortix connects directly to {name}'s official API through its built-in adapter. Sign in once to connect.",
+    "wayKortixCnSetup": "Kortix connects directly to {name}'s official API through its built-in adapter. Enter your app credentials or token after install.",
+    "appCredentialsTab": "App Credentials",
+    "disabledByPolicy": "ワークスペースポリシーにより無効"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23331,6 +23353,10 @@
       "email": "メールアドレスを表示",
       "kortix": "あなたの Kortix ワークスペースであなたの代わりに操作: セッション、ファイル、ロールが許可するすべて",
       "machinesRead": "セッションのサンドボックスを表示"
+    },
+    "errors": {
+      "sessionExpired": "セッションの有効期限が切れました。再度サインインしてください。",
+      "networkError": "ネットワークエラーが発生しました。もう一度お試しください。"
     }
   },
   "reminders": {
@@ -27652,7 +27678,8 @@
       },
       "runFallback": "ワークフロー",
       "openRun": "実行を開く",
-      "runNoAgents": "エージェントはまだありません"
+      "runNoAgents": "エージェントはまだありません",
+      "openTeamView": "Open team view"
     },
     "subagent": {
       "fallbackTitle": "エージェント",
@@ -29783,5 +29810,937 @@
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
     "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。"
+  },
+  "settingsSearch": {
+    "general-icon": {
+      "label": "Icon",
+      "keywords": "絵文字 アバター ワークスペース アイコン 画像"
+    },
+    "general-name": {
+      "label": "Workspace name",
+      "keywords": "rename title"
+    },
+    "general-pause-triggers": {
+      "label": "Pause all triggers",
+      "keywords": "停止 無効化 スケジュール ループ webhook 自動化"
+    },
+    "general-workspace-id": {
+      "label": "Workspace ID",
+      "keywords": "uuid cli api 識別子 コピー"
+    },
+    "danger-leave": {
+      "label": "Leave workspace",
+      "keywords": "退出 離脱 自分を削除"
+    },
+    "danger-delete": {
+      "label": "Delete workspace",
+      "keywords": "remove destroy erase"
+    },
+    "security-mfa": {
+      "label": "Require two-factor authentication",
+      "keywords": "2fa mfa totp 認証アプリ 二要素認証"
+    },
+    "security-session-length": {
+      "label": "Maximum session length",
+      "keywords": "ログイン 有効期限 サインアウト セッション時間"
+    },
+    "security-idle": {
+      "label": "Idle timeout",
+      "keywords": "非アクティブ サインアウト セッション タイムアウト"
+    },
+    "security-oversight": {
+      "label": "管理者は非公開セッション、チャネル、フォルダーを開けます",
+      "keywords": "監査 管理者 閲覧 セッション チャネル ファイル フォルダ ドライブ ログイン chatgpt claude プライバシー"
+    },
+    "security-active-sessions": {
+      "label": "Active sessions",
+      "keywords": "デバイス ログイン済み セッション 取り消し"
+    },
+    "security-key-rules": {
+      "label": "Key rules",
+      "keywords": "api キー ポリシー 有効期限 終了日 未使用キー"
+    },
+    "general-data-boundary": {
+      "label": "EU data boundary",
+      "keywords": "gdpr 欧州 データ所在地 リージョン 保存場所 コンプライアンス"
+    },
+    "general-dpa": {
+      "label": "データ処理補遺 (DPA)",
+      "keywords": "dpa gdpr 契約 署名 documenso 法務 コンプライアンス"
+    },
+    "general-legal-documents": {
+      "label": "Legal documents",
+      "keywords": "利用規約 プライバシーポリシー 復委託先 法的情報 セキュリティ soc 2"
+    },
+    "branding-name": {
+      "label": "Product name",
+      "keywords": "ホワイトラベル アプリ名 名前変更"
+    },
+    "branding-marks": {
+      "label": "Marks",
+      "keywords": "ロゴ アイコン ファビコン ホワイトラベル"
+    },
+    "api-keys-oauth": {
+      "label": "OAuth apps",
+      "keywords": "oauth クライアント id シークレット リダイレクト 連携 アプリ"
+    },
+    "api-keys-new": {
+      "label": "New key",
+      "keywords": "api キー トークン pat 個人アクセス 作成"
+    },
+    "models-default-effort": {
+      "label": "Default reasoning effort",
+      "keywords": "思考 推論 強度 自動 高 低"
+    },
+    "models-providers": {
+      "label": "Providers",
+      "keywords": "プロバイダー openai anthropic google openrouter api キー 接続 llm"
+    },
+    "models-models": {
+      "label": "Models",
+      "keywords": "モデル一覧 有効 無効 デフォルトモデル"
+    },
+    "models-custom": {
+      "label": "Custom",
+      "keywords": "カスタム ゲートウェイ プロバイダー エンドポイント ベース url openai 互換 セルフホスト"
+    },
+    "models-gateway": {
+      "label": "Gateway",
+      "keywords": "ゲートウェイ キー どこでもモデル利用 llm ゲートウェイ アクセス"
+    },
+    "models-gateway-keys": {
+      "label": "Gateway keys",
+      "keywords": "ゲートウェイ api キー トークン"
+    },
+    "models-routing": {
+      "label": "Routing",
+      "keywords": "フォールバック ルート フェイルオーバー モデルルーティング 順序"
+    },
+    "models-costs": {
+      "label": "Costs",
+      "keywords": "コスト 支出 金額 価格 概要 最多支出 上位セッション"
+    },
+    "models-budget": {
+      "label": "Budget",
+      "keywords": "支出制限 上限 月間予算"
+    },
+    "models-errors": {
+      "label": "Errors by type",
+      "keywords": "失敗 モデルエラー レート制限"
+    },
+    "models-logs": {
+      "label": "Logs",
+      "keywords": "リクエスト 呼び出し ログ 履歴 llm ログ"
+    },
+    "models-chatgpt-usage": {
+      "label": "ChatGPT subscription usage",
+      "keywords": "chatgpt openai codex サブスクリプション 使用量 制限 週間枠 コードレビュー"
+    },
+    "models-claude-usage": {
+      "label": "Claude subscription usage",
+      "keywords": "claude anthropic サブスクリプション 使用量 制限 週間枠 opus sonnet 追加"
+    },
+    "connectors-connected": {
+      "label": "Connected",
+      "keywords": "接続済み アプリ 連携 インストール済み"
+    },
+    "connectors-channels": {
+      "label": "Channels",
+      "keywords": "slack teams discord telegram メール 電話 sms 通話 チャネル"
+    },
+    "connectors-rules": {
+      "label": "Connector rules",
+      "keywords": "ポリシー 承認 権限 許可 ブロック ルール"
+    },
+    "triggers-schedules": {
+      "label": "Schedules",
+      "keywords": "cron スケジュール 定期 タイマー"
+    },
+    "triggers-connector-events": {
+      "label": "Connector events",
+      "keywords": "イベント トリガー 連携 イベント"
+    },
+    "triggers-app-events": {
+      "label": "App events",
+      "keywords": "app event trigger"
+    },
+    "triggers-webhooks": {
+      "label": "Webhooks",
+      "keywords": "webhook http エンドポイント 受信"
+    },
+    "sandbox-templates": {
+      "label": "Sandbox templates",
+      "keywords": "cpu メモリ プロセッサ ストレージ マシンサイズ テンプレート"
+    },
+    "sandbox-build-log": {
+      "label": "Build log",
+      "keywords": "スナップショット イメージ ビルドログ"
+    },
+    "git-client": {
+      "label": "独自の Git クライアントを使用",
+      "keywords": "クローン git リモート push pull ssh https"
+    },
+    "git-access": {
+      "label": "People with access",
+      "keywords": "collaborators repository access"
+    },
+    "git-local": {
+      "label": "ローカルで作業する",
+      "keywords": "ローカル クローン cli チェックアウト"
+    },
+    "git-github": {
+      "label": "GitHub connections",
+      "keywords": "github アプリ インストール アカウント接続"
+    },
+    "git-export": {
+      "label": "Git export",
+      "keywords": "エクスポート コミット 一時停止 再開 設定 ボリューム"
+    },
+    "versions-history": {
+      "label": "All versions",
+      "keywords": "履歴 バージョン 復元 元に戻す 取り消し 設定変更"
+    },
+    "versions-held": {
+      "label": "担当者の確認待ち",
+      "keywords": "保留 変更 承認 エージェント レビュー"
+    },
+    "members-invite": {
+      "label": "Invite people",
+      "keywords": "招待 メンバー追加 チームメイト メール 参加"
+    },
+    "identity-sso": {
+      "label": "SAML SSO",
+      "keywords": "sso saml シングルサインオン okta azure entra google workspace"
+    },
+    "identity-domain": {
+      "label": "Domain verification",
+      "keywords": "dns txt ドメイン確認"
+    },
+    "identity-scim": {
+      "label": "Directory Sync",
+      "keywords": "scim ディレクトリ プロビジョニング 同期 ユーザー グループ"
+    },
+    "identity-auto-provision": {
+      "label": "Auto-provision groups",
+      "keywords": "jit プロビジョニング グループ sso"
+    },
+    "audit-webhooks": {
+      "label": "Audit webhooks",
+      "keywords": "siem エクスポート ストリーム イベント webhook"
+    },
+    "plan-credits": {
+      "label": "Add credits",
+      "keywords": "チャージ クレジット購入 残高"
+    },
+    "plan-portal": {
+      "label": "Billing portal",
+      "keywords": "請求書 支払い方法 カード 領収書"
+    },
+    "plan-cancel": {
+      "label": "Cancel subscription",
+      "keywords": "downgrade stop subscription"
+    },
+    "usage-ledger": {
+      "label": "Credit ledger",
+      "keywords": "取引 クレジット 履歴 台帳"
+    },
+    "usage-session-costs": {
+      "label": "Session costs",
+      "keywords": "セッションあたりコスト 支出エクスプローラー"
+    }
+  },
+  "cnConnectors": {
+    "plazaKeyMode": {
+      "groupAriaLabel": "{group} API key mode",
+      "label": "{group} API key",
+      "labelOptional": "{group} API key (optional)",
+      "useSharedKey": "ワークスペース共有キーを使用",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "sharedConfiguredHint": "Reuses the workspace default {group} key across every connector in this plaza.",
+      "sharedAdminHint": "Enter one shared {group} key for the whole workspace.",
+      "sharedMemberHint": "Ask a workspace admin to set the shared {group} key, or use your own below.",
+      "replaceSharedKey": "Replace shared key",
+      "workspaceKeyLabel": "Workspace {group} key",
+      "updateSharedHint": "Updates the shared key for every {group} connector in this workspace.",
+      "keepExisting": "Keep existing",
+      "useByoKey": "自分の API キーを使用",
+      "personalKeySaved": "Personal key saved",
+      "byoSavedHint": "保存済みの個人キーを再利用するか、新しいキーを入力して置き換えます。",
+      "byoFreshHint": "あなたの呼び出しにのみ使用され、他のワークスペースメンバーには影響しません。",
+      "personalKeyLabel": "Personal {group} API key",
+      "leaveBlankKeepSaved": "保存済みキーを保持する場合は空欄のままにします"
+    },
+    "byoForm": {
+      "region": "Region",
+      "feishuCn": "China (open.feishu.cn)",
+      "feishuIntl": "Global (open.larksuite.com)",
+      "feishuIdLabel": "App ID",
+      "feishuSecretLabel": "App Secret",
+      "feishuHint": "Self-built app credentials from Feishu/Lark Open Platform. Access tokens refresh automatically.",
+      "dingtalkIdLabel": "App Key",
+      "dingtalkSecretLabel": "App Secret",
+      "dingtalkHint": "DingTalk オープンプラットフォームの自社アプリ認証情報です。アクセストークンは自動更新されます。",
+      "wecomIdLabel": "Corp ID",
+      "wecomSecretLabel": "Secret",
+      "wecomHint": "WeCom 管理コンソールの企業アプリ認証情報です。アクセストークンは自動更新されます。",
+      "wecomAllowlistTitle": "信頼済み IP 許可リストが必要です",
+      "wecomAllowlistBody": "Add your Kortix API public egress IP in WeCom Admin. For dynamic IPs, configure <code>KORTIX_WECOM_EGRESS_PROXY_URL</code> on the server.",
+      "yuqueNamespaceLabel": "Enterprise namespace (optional)",
+      "yuqueNamespaceHint": "Leave empty for www.yuque.com, or enter your enterprise *.yuque.com domain (sent as <code>X-Kortix-Yuque-Namespace</code>)."
+    },
+    "addMcp": {
+      "hideJson": "Hide mcpServers JSON",
+      "pasteJson": "Paste mcpServers JSON",
+      "importedServer": "Imported {name}",
+      "serversFound": "{count} servers found",
+      "jsonLabel": "mcpServers JSON",
+      "jsonHint": "Bailian、ModelScope、DingTalk、または Cursor の JSON を貼り付けてください。シークレットは暗号化されて保存されます。",
+      "selectServer": "Select server",
+      "bearerToken": "Bearer token",
+      "credentialNamed": "Credential ({name})",
+      "sentEncryptedQuery": "Sent encrypted as query parameter \"{name}\".",
+      "sentEncryptedHeader": "Sent encrypted as {name} header.",
+      "staticHeaders": "Static headers: {headers}"
+    },
+    "install": {
+      "instanceMcpUrl": "Instance MCP URL",
+      "extracted": "Extracted",
+      "streamableHttp": "Streamable HTTP",
+      "legacySse": "Legacy SSE",
+      "instanceUrlHint": "Paste your https:// instance MCP URL or a mcpServers JSON snippet.",
+      "openConsoleUrl": "コンソールを開いてインスタンス URL をコピー",
+      "labelWithOptional": "{label} (optional)"
+    },
+    "catalog": {
+      "disabled": "Disabled",
+      "disabledByPolicy": "ワークスペースポリシーにより無効",
+      "showLess": "Show less",
+      "viewAll": "View all ({count})",
+      "globalCatalog": "Global catalog",
+      "categoryFilter": "Category filter",
+      "allCategories": "All categories",
+      "chinaEcosystem": "China Ecosystem",
+      "scopeAll": "エージェントに外部ツールやデータへのアクセスを付与します。",
+      "scopeChannels": "チームが使うアプリからエージェントと会話し、パソコン上で作業させましょう。"
+    }
+  },
+  "agentConfig": {
+    "groups": {
+      "General": "General",
+      "Access": "Access",
+      "Runtime": "Runtime"
+    },
+    "sections": {
+      "overview": "Overview",
+      "instructions": "Instructions",
+      "people": "People",
+      "triggers": "Triggers",
+      "basics": "Basics",
+      "skills": "Skills",
+      "subagents": "Agents",
+      "tools": "Tools",
+      "commands": "Commands",
+      "extensions": "Extensions",
+      "connectors": "Connectors",
+      "secrets": "Secrets",
+      "apps": "Apps",
+      "drives": "Drives",
+      "actions": "Kortix permissions",
+      "model": "Model",
+      "workspace": "Workspace"
+    }
+  },
+  "capabilityShell": {
+    "modelsTitle": "Models",
+    "modelsDescription": "このワークスペースで使用できるプロバイダーとモデルを選択します。"
+  },
+  "harnessSelector": {
+    "lockedTooltip": "ハーネスを切り替えるには新しいセッションを開始してください",
+    "startNewWith": "次で新しいセッションを開始",
+    "harnessLabel": "Harness",
+    "harnessAria": "Harness: {name}",
+    "optionsCustomized": "{count} options customized",
+    "optionsTitle": "Harness options",
+    "optionsSetCount": "{count} set",
+    "defaultOption": "Default",
+    "subtitles": {
+      "pi": "ツールを備えたフルスタッククラウドエージェント",
+      "pi-minimal": "Lightweight coding loop",
+      "claude-code": "Anthropic エージェント型コーディング CLI",
+      "codex": "OpenAI 推論およびサンドボックス CLI",
+      "deepseek-harness": "DeepSeek チャット＆推論ループ",
+      "hermes": "Open-weight generalist runtime"
+    },
+    "groups": {
+      "subagentIsolation": "Subagent isolation",
+      "reasoningEffort": "Reasoning effort",
+      "sandboxMode": "Sandbox mode",
+      "permissionMode": "Permission mode",
+      "mode": "Mode",
+      "plugins": "Plugins"
+    },
+    "choices": {
+      "auto": "Auto",
+      "separate": "Separate sandboxes",
+      "same": "Same sandbox",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "workspace-write": "Workspace write",
+      "danger-full-access": "Full access",
+      "default": "Default",
+      "acceptEdits": "Accept edits",
+      "plan": "Plan",
+      "standard": "Standard",
+      "code": "Code",
+      "minimal": "Minimal",
+      "creator": "Creator",
+      "dsh-agent-teams": "Agent Teams",
+      "billion-context": "Billion Context"
+    }
+  },
+  "liveness": {
+    "starting": "Starting",
+    "working": "Working",
+    "waitingApproval": "Needs approval",
+    "stalled": "Stalled",
+    "crashed": "Crashed",
+    "failed": "Failed",
+    "completed": "Completed",
+    "quietDuration": "quiet {duration}"
+  },
+  "turnFileOutputs": {
+    "moreCount": "+{count} more"
+  },
+  "mobileToolDrawer": {
+    "desktop": "Desktop",
+    "cloudBrowser": "Agent browser"
+  },
+  "uiPrimitives": {
+    "copied": "Copied",
+    "dismiss": "Dismiss",
+    "searchPlaceholder": "Search...",
+    "clearSearch": "Clear search",
+    "typeToConfirmConsequencesTitle": "This removes:",
+    "typeToConfirmPrompt": "Type {phrase} to confirm",
+    "typeToConfirmArmed": "Confirmed. {label} is now enabled.",
+    "typeToConfirmHint": "Type the exact name to enable {label}.",
+    "sidebarTitle": "Sidebar",
+    "sidebarDescription": "モバイル用サイドバーを表示します。",
+    "sidebarToggle": "Toggle Sidebar",
+    "sidebarResize": "Resize sidebar",
+    "sidebarResizeHint": "ドラッグしてサイズ変更 — ダブルクリックでリセット",
+    "emojiSearchLabel": "Search emoji",
+    "emojiSearchPlaceholder": "Search emoji…",
+    "emojiEmpty": "No emoji for “{query}”",
+    "emojiListLabel": "Emoji",
+    "emojiPickPrompt": "Pick an emoji",
+    "emojiSkinTone": "Change skin tone",
+    "glyphYourBrand": "Your brand",
+    "glyphColorLabel": "Colour: {color}",
+    "glyphCustomColor": "Custom colour",
+    "glyphSearchLabel": "Search icons",
+    "glyphSearchPlaceholder": "Search icons…",
+    "glyphEmpty": "No icons for “{query}”",
+    "glyphHexColor": "Hex colour",
+    "glyphBackToPresets": "プリセットカラーに戻る",
+    "glyphSaturationBrightness": "Saturation and brightness",
+    "glyphHue": "Hue",
+    "mermaidRenderErrorFallback": "図のレンダリングに失敗しました",
+    "mermaidRendering": "Rendering Mermaid diagram...",
+    "mermaidUnsupported": "サポートされていない図の種類です（Mermaid 11.x では利用不可）",
+    "mermaidRenderFailed": "Mermaid 図のレンダリングに失敗しました",
+    "mermaidShowSource": "Show diagram source",
+    "mermaidCopySource": "Copy source",
+    "mermaidCopySourceLabel": "Copy diagram source",
+    "mermaidFullscreen": "Fullscreen",
+    "mermaidFullscreenLabel": "Open diagram fullscreen",
+    "mermaidZoomIn": "Zoom in",
+    "mermaidZoomOut": "Zoom out",
+    "mermaidRotate": "Rotate",
+    "mermaidRotateLabel": "Rotate diagram",
+    "mermaidDiagramTitle": "Diagram",
+    "phoneSearchCountry": "Search country...",
+    "phoneNoCountry": "No country found.",
+    "imagePreviewTitle": "Image preview",
+    "imagePreviewClose": "Close image preview",
+    "iconPickerRemove": "Remove icon",
+    "iconPickerIconsTab": "Icons",
+    "iconPickerEmojisTab": "Emojis",
+    "breadcrumbLabel": "breadcrumb",
+    "breadcrumbMore": "More",
+    "commandSuggestions": "Suggestions",
+    "dataGridNoData": "No data",
+    "dataGridNoMatchingRows": "No matching rows",
+    "toastClose": "Close notification",
+    "toastCompleted": "Completed",
+    "toastErrorFallback": "An error occurred"
+  },
+  "checkout": {
+    "errors": {
+      "loadTimeout": "決済システムの読み込みに時間がかかっています。ページを再読み込みしてください。",
+      "missingSession": "チェックアウトセッションが指定されていません。最初からやり直してください。",
+      "loadFailed": "チェックアウトの読み込みに失敗しました。もう一度お試しください。"
+    }
+  },
+  "share": {
+    "errors": {
+      "invalidLink": "Invalid share link",
+      "noLongerAvailable": "この共有リンクは利用できなくなりました",
+      "unavailable": "Share link unavailable"
+    }
+  },
+  "publicNav": {
+    "aria": {
+      "home": "Kortix ホーム",
+      "footer": "フッター"
+    },
+    "menu": {
+      "product": "製品",
+      "theCompanyOs": "The CompanyOS",
+      "multiplayerAi": "マルチプレイヤー AI",
+      "companyAsCode": "コードとしての会社",
+      "sovereignAndOpen": "ソブリンでオープン",
+      "outcomes247": "24時間年中無休の成果",
+      "buildingBlocks": "構成要素",
+      "agents": "エージェント",
+      "skills": "スキル",
+      "apps": "アプリ",
+      "drive": "ドライブ",
+      "connectors": "コネクタ",
+      "automations": "自動化",
+      "computers": "コンピュータ",
+      "models": "モデル",
+      "useItFrom": "利用チャネル",
+      "desktop": "デスクトップ",
+      "mobile": "モバイル",
+      "slack": "Slack",
+      "microsoftTeams": "Microsoft Teams",
+      "runIt": "実行環境",
+      "security": "セキュリティ",
+      "selfHosted": "セルフホスト",
+      "enterprise": "エンタープライズ",
+      "compliance": "コンプライアンス",
+      "resources": "リソース",
+      "learn": "学ぶ",
+      "guide": "ガイド",
+      "useCases": "ユースケース",
+      "caseStudies": "導入事例",
+      "blog": "ブログ",
+      "changelog": "変更履歴",
+      "getKortix": "Kortix を入手",
+      "download": "ダウンロード",
+      "company": "会社情報",
+      "about": "会社概要",
+      "careers": "採用情報",
+      "contact": "お問い合わせ",
+      "legal": "法的情報"
+    },
+    "footer": {
+      "developers": "開発者",
+      "cli": "CLI",
+      "services": "サービス",
+      "pricing": "料金",
+      "useCasesTitle": "ユースケース",
+      "brand": "ブランド",
+      "connect": "つながる",
+      "x": "X",
+      "linkedIn": "LinkedIn",
+      "discord": "Discord",
+      "status": "ステータス",
+      "terms": "利用規約",
+      "privacy": "プライバシー"
+    },
+    "openSourceCard": {
+      "title": "Kortix はオープンソースです",
+      "cta": "GitHub で見る"
+    }
+  },
+  "homeLanding": {
+    "cta": {
+      "title": "自社の AI を自社で所有する。",
+      "subtitle": "今すぐ始めましょう。私たちのクラウドでも、あなたの環境でも。",
+      "trust": "オープンソース · SOC 2 Type I · SAML SSO・SCIM · 任意のモデル、自社キー"
+    },
+    "hero": {
+      "title": "The CompanyOS",
+      "subtitle": "AI ネイティブ企業のためのオペレーティングシステム。あらゆるデータソースを接続し、エージェントを統括し、スキル・メモリ・コネクタを自社管理の単一 Git リポジトリに保持します。オープンソース、任意のモデル、クラウドでも自社環境でも。",
+      "talkToSales": "営業に相談",
+      "startForFree": "無料で始める",
+      "bandCaption": "人のためのワークスペースとコマンドセンター。その裏側で動くエージェント向けバックエンドフレームワーク。",
+      "bandCaptionMuted": "同じワークスペースが、自社所有の Git リポジトリ内のファイルとして管理されます。"
+    },
+    "agentSetup": {
+      "cta": "コーディングエージェントで設定する",
+      "modalTitle": "コーディングエージェントで設定する",
+      "modalDescription": "コーディングエージェントがあなたと一緒に、プロジェクト用の Kortix ワークスペースを設定します。",
+      "step1": "お使いのコンピュータのプロジェクトフォルダで <claude></claude> または <codex></codex> を開きます。",
+      "step2": "プロンプトを貼り付けます。エージェントがガイドを読み、プロジェクトを確認し、1つのメッセージで質問します。",
+      "step3": "求められたらブラウザで各サインインを承認してください。エージェントはそこで待機し、あなたの代わりにサインインすることはありません。",
+      "guideLabel": "エージェントが従うガイド:",
+      "copyPrompt": "プロンプトをコピー",
+      "promptCopied": "プロンプトをコピーしました"
+    },
+    "walkthrough": {
+      "stepsAriaLabel": "{mode} ステップ",
+      "play": "再生",
+      "pause": "一時停止"
+    },
+    "sessionChat": {
+      "draft0": "今週動きが止まった HubSpot の商談を見つけ、各担当者向けのフォローアップ下書きを作成してください。",
+      "draft2": "平日の毎日 08:00 にこれを実行してください。",
+      "loadedSkill": "スキルを読み込みました",
+      "read": "読み込み",
+      "searched": "検索済み",
+      "searching": "検索中",
+      "followUpTemplates": "フォローアップテンプレート",
+      "results3": "3件の結果",
+      "searchedDeals": "商談を検索済み",
+      "deals7": "7件の商談",
+      "createdTasks": "タスクを作成済み",
+      "tasks7": "7件のタスク",
+      "createdTrigger": "トリガーを作成済み",
+      "creatingTrigger": "トリガーを作成中",
+      "deals4": "4件の商談",
+      "tasks4": "4件のタスク",
+      "updatedDeals": "商談を更新済み",
+      "deals2": "2件の商談",
+      "stepSingular": "ステップ",
+      "stepPlural": "ステップ",
+      "lookingUpDeals": "商談を検索中",
+      "foundDeals": "商談が見つかりました"
+    },
+    "sessionWindow": {
+      "newSession": "新しいセッション",
+      "customize": "カスタマイズ",
+      "drive": "ドライブ",
+      "apps": "アプリ",
+      "sessions": "セッション",
+      "today": "今日",
+      "thisWeek": "今週",
+      "composerPlaceholder": "/ を入力してスキル・コマンド・ファイルを選択",
+      "effortAuto": "自動",
+      "sendMessage": "メッセージを送信",
+      "attachFiles": "ファイルを添付",
+      "share": "共有",
+      "toolTerminal": "ターミナル",
+      "toolBrowser": "ブラウザ",
+      "toolFiles": "ファイル",
+      "sessionAria": "セッション",
+      "showMore": "さらに表示",
+      "workedFor": "処理時間 {time}",
+      "workingFor": "実行中 {time}",
+      "todayMondayRevenue": "月曜の収益レポート",
+      "todayTriageTickets": "サポートチケットのトリアージ",
+      "todayReviewCr": "変更リクエストをレビュー",
+      "todayQ4Deck": "Q4 取締役会資料",
+      "weekRenewalEmails": "更新メール",
+      "weekOnboardHire": "新入社員のオンボーディング",
+      "weekPipelineSummary": "週次パイプライン要約",
+      "weekCleanVendorList": "ベンダーリストを整理",
+      "weekFixOnboardingDocs": "オンボーディング資料を修正",
+      "promptMain": "過去5か月間のウェアハウスデータから Arcadia 用の収益ダッシュボードを構築してください。",
+      "promptMore": "月別の収益、新規アカウント、解約、更新を追跡し、グラフと上位アカウント表を含めてください。",
+      "step1": "財務スキーマを読み込みました",
+      "step2": "6つの月次バケットを照会しました",
+      "step3": "ダッシュボードを構築し合計を検証しました",
+      "statRevenue": "収益",
+      "statNewAccounts": "新規アカウント",
+      "statChurned": "解約",
+      "statRenewalRate": "更新率",
+      "dashboardTitle": "Arcadia 収益ダッシュボード",
+      "dashboardDesc": "2026年5月1日〜10月16日の検証済みウェアハウスデータです。下のタブで収益・アカウント・解約・更新を切り替えられます。",
+      "dashboardCoverage": "対象範囲：収益は返金を含む finance スキーマから取得しています。これは取得済みスナップショットであり、リアルタイム接続ではありません。",
+      "section1": "1. 収益の概要",
+      "section1Body": "純収益は前週比 4.1% 増です。5月と10月は部分的な月の集計のため、通月の合計とは直接比較しないでください。",
+      "section2": "2. 月次パフォーマンス"
+    },
+    "worksWith": {
+      "heading": "Kortix が連携するモデルとアプリ"
+    },
+    "caseStudies": {
+      "titleMuted": "CompanyOS 上で動いている事例。",
+      "research": "研究",
+      "telecommunications": "通信",
+      "professionalServices": "専門サービス",
+      "cloudCost": "クラウドコスト",
+      "retail": "小売",
+      "facts": {
+        "hk1": "引用付きの文献検索",
+        "hk2": "タンパク質設計エージェント",
+        "hk3": "材料科学エージェント",
+        "hk4": "物性予測から実験設計まで",
+        "tel1": "GIS と画像から光ファイバールートを設計",
+        "tel2": "GIS レイヤーから部品表を生成",
+        "tel3": "自社クラウド環境でセルフホスト",
+        "plat1": "開発エージェントが Linear の課題から実装・出荷",
+        "plat2": "QA エージェントが全フローを動画で検証",
+        "plat3": "エージェントが並列で作業",
+        "plat4": "リリース内容は人間が承認",
+        "es1": "候補者リサーチエージェント",
+        "es2": "各候補者のプロファイル作成",
+        "es3": "あらゆるサーチ案件をリサーチ",
+        "es4": "コンサルタントが最終候補を選定",
+        "wr1": "顧客ごとに適用可能なクレジット制度を特定",
+        "wr2": "エージェントが申請書類を作成",
+        "wr3": "すべての提出を人間が承認",
+        "wr4": "単一の Kortix ワークスペースとして稼働",
+        "ret1": "請求書を発注・受領書と照合",
+        "ret2": "差異をサプライヤーへ自動確認",
+        "ret3": "すべての照合結果に証憑を紐付け",
+        "ret4": "設定上限を超える場合は人間が承認",
+        "am1": "すべての案件を投資方針に照らしてスクリーニング",
+        "am2": "開示書類と市場データを精読",
+        "am3": "投資仮説とダウンサイドのストレステスト実施",
+        "am4": "すべての案件に投資メモを作成"
+      }
+    },
+    "pillars": {
+      "titleMuted": "自社で所有する CompanyOS。",
+      "multiplayer": {
+        "name": "マルチプレイヤー AI",
+        "line": "チーム全員のためのひとつの AI。",
+        "fact0": "共有されたエージェント・スキル・メモリ",
+        "fact1": "Slack と Microsoft Teams に対応",
+        "fact2": "ロール・グループ・リソース単位の権限",
+        "fact3": "main への反映は人間が承認"
+      },
+      "code": {
+        "line": "コアまで拡張可能。",
+        "fact0": "あらゆるエージェントとスキルが Git 上のファイル",
+        "fact1": "カスタム pi エージェントと pi 拡張機能",
+        "fact2": "3,000以上のアプリと MCP・OpenAPI・HTTP に対応",
+        "fact3": "CLI と TypeScript SDK を完備"
+      },
+      "sovereign": {
+        "name": "ソブリンでオープン",
+        "line": "データもインフラも自社で所有。",
+        "fact0": "オープンソース：閲覧・フォーク・監査が可能",
+        "fact1": "VPC やオンプレミスでセルフホスト可能",
+        "fact2": "任意のモデルプロバイダー、自社キーを利用",
+        "fact3": "シークレットはワークスペース単位で暗号化"
+      }
+    },
+    "howItWorks": {
+      "title": "Kortix の仕組み。",
+      "titleMuted": "1つのリポジトリ、すべてのツール、任意のモデル、エージェントごとに1台のコンピュータ。",
+      "tablistAriaLabel": "Kortix の仕組み",
+      "tabs": {
+        "sourceTitle": "単一の信頼できる情報源を保つ",
+        "sourceDesc": "エージェント、スキル、メモリ、トリガーが自社所有の1つのリポジトリに集約されます。",
+        "contextTitle": "あらゆるものに接続",
+        "contextDesc": "3,000以上のアプリ、MCP サーバー、各種 API をエージェント単位で連携。",
+        "modelsTitle": "任意のモデルを実行",
+        "modelsDesc": "エージェントやセッションごとに、自社キーまたは当社ゲートウェイでモデルを選択。",
+        "computerTitle": "すべてのエージェントに専用のコンピュータ",
+        "computerDesc": "各セッションはブラウザ付きの専用コンピュータ上で動作します。",
+        "appsTitle": "アプリを頼めば、すぐに形に",
+        "appsDesc": "ダッシュボードや管理表を頼むと、エージェントがアプリとして仕上げます。"
+      }
+    },
+    "stepSourceOfTruth": {
+      "caption": "すべての変更は次に保存されます",
+      "ages": {
+        "now": "今",
+        "m2": "2分前",
+        "h1": "1時間前",
+        "h3": "3時間前"
+      },
+      "changes": {
+        "skillTitle": "新しいスキル：週次レポート",
+        "skillLabel": "スキル",
+        "ruleTitle": "財務部門に請求データの閲覧権限を付与",
+        "ruleLabel": "ルール",
+        "triggerTitle": "毎週月曜 9:00 に実行",
+        "triggerLabel": "トリガー",
+        "agentTitle": "サポートエージェントを追加",
+        "agentLabel": "エージェント",
+        "memoryTitle": "返金スレッドから3件のメモリを保存",
+        "memoryLabel": "メモリ",
+        "connectorTitle": "Linear を接続しました",
+        "connectorLabel": "コネクタ",
+        "machineTitle": "マシンイメージを更新しました",
+        "machineLabel": "マシン"
+      }
+    },
+    "stepConnectors": {
+      "lead": "エージェントは次のツールで動作します：",
+      "and": "および",
+      "keysTitle": "コネクタの認証キーはサーバーに保持",
+      "keysBody": "セッションマシンがキーに触れることはありません。",
+      "rulesTitle": "許可・確認・ブロック",
+      "rulesBody": "呼び出しや引数ごとに細かく設定可能。"
+    },
+    "stepModels": {
+      "provider": "プロバイダー",
+      "models": "モデル",
+      "mode": "モード",
+      "auto": "自動",
+      "everyModel": "全モデル",
+      "openModels": "オープンモデル",
+      "yourEndpoint": "自社エンドポイント",
+      "openaiCompatible": "OpenAI 互換の任意エンドポイント"
+    },
+    "stepComputer": {
+      "editedOneFile": "1ファイルを編集",
+      "results8": "8件の結果",
+      "noMatches": "一致なし",
+      "webhookPrompt": "課金 Webhook のリトライを修正し、テストで証明してください",
+      "webhookDesc1": "失敗を再現",
+      "webhookDesc2": "課金テストスイートを実行",
+      "webhookMd1": "原因を特定しました。`deliver()` が 2xx 以外の全レスポンスをリトライするため、`404` で5回すべてを消費しています。5xx とタイムアウトのみリトライすべきです。",
+      "webhookMd2": "このセッションの専用マシン上で修正と検証を完了しました（ローカル PC は使用していません）。\n\n- `4xx` はリトライせず即座に返却。\n- `5xx` は指数バックオフで最大5回リトライ。\n- テスト結果：**3 pass, 0 fail**。\n\n`webhook-retry.ts` の変更内容：",
+      "releasePrompt": "今週マージしたすべての変更のリリースノートを作成してください",
+      "releaseDesc": "今週のマージ一覧を取得",
+      "releaseMd": "今週は14件のマージがあり、破壊的変更はありません。変更履歴向けの下書きです：\n\n**新機能**\n\n- **セッション起動の高速化。** ウォームマシンが2秒未満で準備完了します。\n- **スコープ付きコネクタ。** 各コネクタを利用できるエージェントを限定できます。\n\n**修正**\n\n- Webhook 配信で `4xx` レスポンスをリトライしないよう修正。\n- タブ切替時も下書きを保持。\n- Web アプリと CLI の10件の細かな修正。\n\n`CHANGELOG.md` に追記する PR を作成しますか？",
+      "ratePrompt": "公開 API にキーあたり毎分100リクエストのレート制限を追加してください",
+      "rateMd1": "すべての公開ルートは単一のルーターにマウントされるため、そこに制限を配置します。同一プロキシ配下の他クライアントに影響しないよう IP ではなく API キー単位で制限します。",
+      "rateDesc": "ルーターテストを実行",
+      "rateMd2": "完了しました。各 API キーに **毎分100リクエスト** の制限を設定し、101回目には `Retry-After` ヘッダー付きで `429` を返します。上限と超過の2つのテストを追加しました。",
+      "vectorPrompt": "候補に挙がった3つのベクトルデータベースを比較し、1つ選定してください",
+      "vectorDesc": "自社データで3つすべてをベンチマーク",
+      "vectorMd": "200万件の自社データコピーで3つすべてをベンチマークしました。\n\n- **Qdrant** は最速（p95 21 ms）ですが追加の運用保守が必要です。\n- **Weaviate** は中間性能でコストが最も高いです。\n- **pgvector** は再現率が2ポイント低いものの既存の Postgres 内で動作します。\n\n**pgvector を選定。** 38 ms は 100 ms の予算内で、新規システムを増やさずに済みます。",
+      "flakyPrompt": "チェックアウトテストが10回に1回程度失敗します。原因を調査してください",
+      "flakyDesc1": "テストを50回実行",
+      "flakyMd1": "50回中3回失敗し、すべて「本日失効のクーポン適用」でした。フィクスチャが現在秒の末で失効するよう作られており、秒をまたぐと期限切れになります。",
+      "flakyDesc2": "200回実行して検証",
+      "flakyMd2": "修正しました：テスト側で時刻を固定し有効期限を1日に設定しました。**200回実行、0回失敗。** プロダクトコードは正しく、テストの時刻競合が原因でした。"
+    },
+    "stepApps": {
+      "owner1": "担当者 1",
+      "owner2": "担当者 2",
+      "owner3": "担当者 3",
+      "owner4": "担当者 4",
+      "stageSigned": "署名済み",
+      "stageWaitingLegal": "法務確認待ち",
+      "stageDraft": "下書き",
+      "stageSent": "送信済み",
+      "p1": "Acme 契約更新",
+      "p2": "Globex 拡張提案",
+      "p3": "Initech パイロット",
+      "p4": "Umbrella 導入",
+      "p5": "Hooli 移行計画"
+    },
+    "framework": {
+      "titleMuted": "その裏側を支えるフレームワーク。",
+      "body0": "人は Kortix ワークスペースで作業します。その裏側では Kortix は**エージェント向けバックエンドフレームワーク**であり、ワークスペースは Git リポジトリ、**kortix.yaml** がエージェントやスキル・ツール・トリガーを定義します。",
+      "body1": "各エージェントは**カスタム pi エージェント**であり、**オープンソースの pi コーディングエージェント**にプロンプト・スキル・**pi 拡張機能**を加えてクラウドへデプロイしたものです。トリガーは **24時間365日** 稼働し、**@kortix/sdk** と **@kortix/ui** で独自体験も構築できます。",
+      "cellYaml": "エージェント・権限・ツール・トリガーを1つのバージョン管理ファイルに集約。",
+      "cellPi": "すべてのエージェントを動かすオープンソースハーネス。pi 拡張機能で拡張可能。",
+      "cellSdk": "ワークスペース、セッション、ライブイベントを扱う型付きクライアント。",
+      "cellUi": "Kortix ワークスペースを構成する React コンポーネント群。"
+    },
+    "useCasesSection": {
+      "eyebrow": "成果",
+      "title": "成果目標を指定するだけ。エージェントが 24/7 で完遂します。",
+      "titleMuted": "すべてのチームに、エンドツーエンドで。",
+      "teams": {
+        "sales": {
+          "label": "営業",
+          "headline": "アウトバウンドパイプラインを一気通貫で構築・運用。",
+          "prompt": "Apollo から今週のリードを取得・補完し、各担当向けのシーケンスを作成してください。",
+          "result": "アウトバウンド下書き完了、送信は承認待ち"
+        },
+        "marketing": {
+          "label": "マーケティング",
+          "headline": "自走する SEO・GEO プログラム。",
+          "body": "検索と AI 回答の注目クエリを追跡し、順位が落ちたページをブリーフに沿って書き直し、効果測定と学習を毎週繰り返します。",
+          "prompt": "SEO・GEO ループを実行し、検索と AI 回答でのクエリを追跡して順位が下がったページを書き直してください。",
+          "result": "ループ完了、次回実行は月曜日",
+          "detail": "5ページを書き換え・2件が AI 回答で引用"
+        },
+        "finance": {
+          "label": "財務",
+          "headline": "単なる要約ではなく、帳簿の突合まで完了。",
+          "prompt": "6月分を銀行明細と突合し、不足している領収書を回収してください。",
+          "result": "月次締め完了、差異要因を説明済み",
+          "detail": "領収書9件を回収・添付・予算超過1部門"
+        },
+        "engineering": {
+          "label": "エンジニアリング",
+          "headline": "本番エラーを朝までに修正し、レビュー待ちに。",
+          "prompt": "本日のエラーを走査し、最重要の1件を修正して変更リクエストを作成してください。",
+          "result": "main 向けに変更リクエストを作成しました"
+        },
+        "support": {
+          "label": "サポート",
+          "headline": "すべてのチケットに応答し、機微な案件のみ確認待ちに。",
+          "body": "受信スレッドを振り分け、ドキュメントやコードベースで解決できるものを処理し、適切なチームへエスカレーションします。",
+          "prompt": "サポートキューをトリアージし、SLA 違反間近の案件を割り振ってください。",
+          "result": "キュー整理完了、エスカレーション割り当て済み",
+          "detail": "38件中31件解決・3件をコンテキスト付きでエスカレーション"
+        },
+        "cs": {
+          "label": "カスタマーサクセス",
+          "headline": "更新面談の前に解約リスクを検知。",
+          "body": "利用状況・サポート・請求シグナルで全アカウントをスコアリングし、リスク要因の特定と QBR・更新資料の下書きを作成します。",
+          "prompt": "全アカウントの解約リスクを算出し、最もリスクの高い5社への連絡文を作成してください。",
+          "result": "リスク一覧を #cs に投稿しました",
+          "detail": "41アカウントを評価・5社に次アクションを提示"
+        },
+        "people": {
+          "label": "人事",
+          "headline": "毎週安定して候補者パイプラインを構築。",
+          "prompt": "採用基準を満たすスタッフインフラエンジニアを探し、初回メッセージを下書きしてください。",
+          "result": "候補者をスコア評価しアプローチを作成"
+        },
+        "operations": {
+          "label": "オペレーション",
+          "headline": "定常業務をリマインドなしでスケジュール通りに完遂。",
+          "body": "新入社員や取引先のオンボーディング、スタンドアップ投稿、Slack からの各種依頼を連携ツール横断で処理します。",
+          "prompt": "新しいデザイナーのオンボーディング（アカウント、グループ、初週チェックリスト）を実施してください。",
+          "result": "アカウント準備完了、承認待ち",
+          "detail": "6アカウント・4グループ・チェックリスト登録済み"
+        },
+        "legal": {
+          "label": "法務",
+          "headline": "NDA のレビューを数日ではなく数分で完了。",
+          "body": "受領した契約書をプレイブックに照らして確認し、非標準条項の修正案とデータ開示請求の期限を管理します。最終署名は法務担当者が行います。",
+          "prompt": "この NDA を社内基準と照合し、非標準条項に修正案を付けてください。",
+          "result": "法務担当向けの修正案が完成",
+          "detail": "3条項を検出・要約を #legal に投稿"
+        },
+        "data": {
+          "label": "データ",
+          "headline": "月曜日の数値を月曜朝までに用意。",
+          "prompt": "月曜の成約率を取得し、先週との比較グラフを作成して #revenue に投稿してください。",
+          "result": "レポートを #revenue に投稿しました"
+        },
+        "product": {
+          "label": "プロダクト",
+          "headline": "顧客の声をリリース可能な変更へ直結。",
+          "prompt": "今週のフィードバックをテーマ別に分類し、最重要の1件を修正してください。",
+          "result": "テーマ分類完了、最優先の修正がレビュー中"
+        }
+      }
+    },
+    "trust": {
+      "title": "IT 部門の承認に必要なすべてを完備。",
+      "titleMuted": "チーム全員にエージェントを。統制は決して手放さない。",
+      "cells": {
+        "accessK": "アクセス制御",
+        "accessV": "人とエージェント双方に対する、ロールとグループによるリソース単位の権限管理。",
+        "guardrailsK": "ガードレール",
+        "guardrailsV": "ツールごとに許可・確認・ブロックを設定。指定箇所では必ず人の承認を待ちます。",
+        "auditK": "完全な監査証跡",
+        "auditV": "エージェントと人が行ったすべての操作が記録されます。",
+        "isolatedK": "隔離されたマシン",
+        "isolatedV": "各セッションが専用マシンで稼働。シークレットはワークスペースごとに暗号化され、認証情報はサーバー側に保持。",
+        "ssoK": "シングルサインオン",
+        "ssoV": "SAML 2.0 シングルサインオンおよび SCIM 2.0 ディレクトリ同期。",
+        "lockInK": "ロックインなし",
+        "lockInV": "自社キーで任意のモデルを、Kortix Cloud・VPC・オンプレミスのどこでも利用可能。"
+      },
+      "sealNote": "検証済み",
+      "soc2Title": "SOC 2 Type I 検証済み",
+      "soc2Subtitle": "GDPR 準拠で運用。オープンソースのためすべてのコードを確認できます。",
+      "cta": "Kortix のセキュリティ"
+    },
+    "faq": {
+      "title": "よく寄せられるご質問。",
+      "titleMuted": "率直にお答えします。",
+      "anythingElse": "その他のご質問は <link>チームまでお問い合わせ</link> ください。"
+    }
   }
 }

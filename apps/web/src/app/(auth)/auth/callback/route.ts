@@ -1,4 +1,5 @@
 import { desktopShellPath, isDesktopShell } from '@/lib/workspace-redirects';
+import { normalizeLocale } from '@/i18n/locale';
 import { accountHasAppAccess } from '@/lib/auth/account-access';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
@@ -87,6 +88,7 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
   const type = searchParams.get('type'); // signup, recovery, etc.
   const next = sanitizeAuthReturnUrl(searchParams.get('returnUrl') || searchParams.get('redirect'));
   const termsAccepted = searchParams.get('terms_accepted') === 'true';
+  const callbackLocale = normalizeLocale(searchParams.get('locale'));
   const desktop = searchParams.get('desktop') === 'true';
   const mobile = searchParams.get('mobile_callback') === '1' && Boolean(searchParams.get('state'));
   const runtimeEnv = getServerPublicEnv();
@@ -297,6 +299,19 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
             } catch (updateError) {
               console.warn('Failed to save terms acceptance:', updateError);
             }
+          }
+        }
+
+        if (callbackLocale && !data.user.user_metadata?.locale) {
+          try {
+            await supabase.auth.updateUser({
+              data: {
+                ...(data.user.user_metadata || {}),
+                locale: callbackLocale,
+              },
+            });
+          } catch (updateError) {
+            console.warn('Failed to save locale on auth callback:', updateError);
           }
         }
 

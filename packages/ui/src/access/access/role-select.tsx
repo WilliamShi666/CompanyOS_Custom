@@ -2,10 +2,25 @@
 
 import { HubLink } from '../../internal/account-hub/account-hub-location';
 import { hubTarget } from '../../internal/stores/account-panel-store';
-import { localizeUiCatalog } from '../../i18n/ui-catalog/localize-ui-catalog';
+import { localizeUiCatalog, translateUiCatalogText } from '../../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import type { UiTranslator } from '../../i18n';
 import { useTranslations } from '../../i18n';
+
+const ROLE_SELECT_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  ...REMAINING_UI_TRANSLATION_KEYS,
+  'Custom role': 'text5b58e07ead9f',
+  'No access': 'text9b1f0823459d',
+  'Choose a role': 'texta49c49b04c4d',
+};
+
+function translateRoleSelectText(text: string, tI18nComplete?: UiTranslator): string {
+  if (!tI18nComplete) return text;
+  const key = ROLE_SELECT_TRANSLATION_KEYS[text];
+  if (!key) return text;
+  if (typeof tI18nComplete.has === 'function' && !tI18nComplete.has(key as never)) return text;
+  return translateUiCatalogText(text, tI18nComplete, ROLE_SELECT_TRANSLATION_KEYS);
+}
 // RoleSelect — THE role picker for every access surface.
 //
 // One `Select` renders both halves of the role model: the built-in roles
@@ -121,9 +136,12 @@ export function builtinRoleDescriptor(
     scope === 'account'
       ? ACCOUNT_ROLE_DESCRIPTORS[role as AccountRole]
       : PROJECT_ROLE_DESCRIPTORS[role as OfferedProjectRole];
-  return descriptor && tI18nComplete
-    ? localizeUiCatalog(descriptor, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS)
-    : descriptor;
+  if (!descriptor || !tI18nComplete) return descriptor;
+  const localized = localizeUiCatalog(descriptor, tI18nComplete, ROLE_SELECT_TRANSLATION_KEYS);
+  return {
+    ...localized,
+    blurb: translateRoleSelectText(descriptor.blurb, tI18nComplete),
+  };
 }
 
 /** "Manager", "Owner" — the display name of a built-in role. */
@@ -207,7 +225,7 @@ export function roleValueLabel(
 ): string {
   if (value.kind === 'builtin') return builtinRoleLabel(scope, value.role, tI18nComplete);
   if (value.kind === 'custom') {
-    return roles?.find((r) => r.role_id === value.roleId)?.name ?? 'Custom role';
+    return roles?.find((r) => r.role_id === value.roleId)?.name ?? translateRoleSelectText('Custom role', tI18nComplete);
   }
   return '—';
 }
@@ -273,16 +291,18 @@ export function RoleSelect({
   onChange,
   disabled,
   allowNone = false,
-  noneLabel = 'No access',
+  noneLabel,
   rbacEnabled = true,
   canManageRoles = false,
   builtinRoles,
   id,
   className,
-  placeholder = 'Choose a role',
+  placeholder,
   size,
 }: RoleSelectProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const resolvedNoneLabel = noneLabel ?? translateRoleSelectText('No access', tI18nComplete);
+  const resolvedPlaceholder = placeholder ?? translateRoleSelectText('Choose a role', tI18nComplete);
   const rolesQuery = useAccountRoles(accountId, rbacEnabled);
   const builtins = useMemo(() => {
     const offered = builtinRoles ?? builtinRolesForScope(scope);
@@ -317,10 +337,10 @@ export function RoleSelect({
       disabled={disabled}
     >
       <SelectTrigger id={id} size={size} className={className}>
-        <SelectValue placeholder={placeholder} />
+        <SelectValue placeholder={resolvedPlaceholder} />
       </SelectTrigger>
       <SelectContent>
-        {allowNone ? <SelectItem value={NONE_VALUE}>{noneLabel}</SelectItem> : null}
+        {allowNone ? <SelectItem value={NONE_VALUE}>{resolvedNoneLabel}</SelectItem> : null}
         {builtins.map((role) => {
           const descriptor = builtinRoleDescriptor(scope, role, tI18nComplete);
           return (

@@ -6,6 +6,7 @@
  * leading-relaxed`, muted).
  */
 
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { CheckIcon } from '@/lib/icons';
@@ -18,6 +19,7 @@ import { TURN_SPACE, TURN_TYPE, useTurnPalette } from '../shared/styles';
 import type { ToolProps } from '../shared/types';
 
 export function TaskDoneTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const input = partInput(call);
   const result = (input.result as string) || '';
@@ -39,7 +41,7 @@ export function TaskDoneTool({ call, defaultOpen, forceOpen }: ToolProps) {
           <CheckIcon size={TURN_SPACE.statusIcon} color={palette.kortixGreen} />
         </View>
       }
-      trigger={{ title: 'Task done' }}
+      trigger={{ title: t('session.tool.taskDone', { defaultValue: 'Task done' }) }}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
     >

@@ -523,7 +523,7 @@ export function SandboxTabView({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
-      <div className="space-y-8">
+      <div className="space-y-8" data-settings-search-id="sandbox-templates">
         <SettingsTabHeader tab="sandbox" action={headerAction} />
         {providerSlot}
         {isLoading ? (

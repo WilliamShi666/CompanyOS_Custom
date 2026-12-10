@@ -26,6 +26,7 @@ import {
 import { ScrollView, View, type ScrollViewProps } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Clipboard from 'expo-clipboard';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { CaretRightIcon, CheckIcon, CopyIcon, type AppIcon } from '@/lib/icons';
@@ -128,6 +129,7 @@ export function useToolCardPad(): number {
 }
 
 export function ToolCopyButton({ text }: { text: string }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -147,7 +149,7 @@ export function ToolCopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="icon"
-      accessibilityLabel={copied ? 'Copied' : 'Copy output'}
+      accessibilityLabel={copied ? t('session.turn.copiedA11y', 'Copied') : t('session.tool.copyOutput', 'Copy output')}
       onPress={onPress}
       style={{ position: 'absolute', top: TURN_SPACE.copyInset, right: TURN_SPACE.copyInset, zIndex: 10 }}
     >

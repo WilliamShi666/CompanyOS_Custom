@@ -16,6 +16,15 @@ await mockGraph(['components/session/tool/shared/show-helpers.tsx'], ['@tanstack
   'components/session/tool/shared/navigation': { useToolNavigation: () => ({ openFile }) },
   '@/lib/files/hooks': { fileKeys: { all: ['files'] } },
   '@/lib/session/user-message': { webSpace: (n: number) => n * 4 },
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, opts?: string | Record<string, unknown>) => {
+        if (typeof opts === 'string') return opts;
+        const tpl = typeof opts?.defaultValue === 'string' ? opts.defaultValue : key;
+        return tpl.replace(/\{\{(\w+)\}\}/g, (_: string, name: string) => String(opts?.[name] ?? `{{${name}}}`));
+      },
+    }),
+  },
 });
 const { ShowFileActions } = await import('./show-helpers');
 

@@ -39,6 +39,7 @@ import {
 import { readJsonObject } from '../../shared/http-body';
 import { accountIdParam } from '../../shared/route-params';
 import { workspaceIdsForAccounts } from '../../shared/resolve-account';
+import { lookupUserLocale } from '../../shared/user-locale';
 import type { Context } from 'hono';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { resolveWorkspace, WorkspaceAmbiguousError, WORKSPACE_AMBIGUOUS_CODE } from '../../workspaces/surface';
@@ -215,9 +216,11 @@ accountsRouter.openapi(
     memberships = await loadMemberships();
   }
 
+  const callerLocale = await lookupUserLocale(userId);
   const displayNames = await resolveAccountDisplayNames(memberships, {
     userId,
     email: userEmail,
+    locale: callerLocale,
   });
   const workspaceIds = await workspaceIdsForAccounts(memberships.map((m) => m.accountId));
 
@@ -245,7 +248,7 @@ accountsRouter.openapi(
       account_id: m.accountId,
       workspace_id: workspaceIds.get(m.accountId) ?? null,
       slug: m.accountId.slice(0, 8),
-      name: displayNames.get(m.accountId) ?? accountDisplayName(m.name, userEmail),
+      name: displayNames.get(m.accountId) ?? accountDisplayName(m.name, userEmail, callerLocale),
       role: m.accountRole,
     })),
   });

@@ -21,6 +21,14 @@ const CaretRightIcon = 'CaretRightIcon';
 
 const fakes: Record<string, Record<string, unknown>> = {
   'react-native': { View: host('View'), Pressable: host('Pressable') },
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, opt?: string | { defaultValue?: string; [k: string]: unknown }) =>
+        typeof opt === 'string'
+          ? opt
+          : (opt?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k) => String(opt?.[k] ?? '')),
+    }),
+  },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
   '@/components/kortix/sheet-parts': { SheetScrollView: Empty },
   '@/components/kortix/SheetInput': { SheetTextInput: Empty },

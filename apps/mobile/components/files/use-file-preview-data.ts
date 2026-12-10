@@ -14,6 +14,7 @@
  *   larger copy in JS
  */
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -42,6 +43,7 @@ export function useFilePreviewData(
   sandboxUrl: string | undefined,
   { enabled = true }: FilePreviewDataOptions = {}
 ) {
+  const { t } = useTranslation();
   const [blobUrl, setBlobUrl] = useState<string | undefined>();
 
   const previewType = file ? getFilePreviewType(file.name) : FilePreviewType.OTHER;
@@ -144,7 +146,7 @@ export function useFilePreviewData(
           if (cancelled) return;
           log.error('[FilePreview] blob conversion failed:', error);
           setBlobUrl(undefined);
-          setConvertError(error instanceof Error ? error : new Error('The file could not be read.'));
+          setConvertError(error instanceof Error ? error : new Error(t('files.couldNotRead', 'The file could not be read.')));
         },
       );
     } else {
@@ -153,7 +155,7 @@ export function useFilePreviewData(
     return () => {
       cancelled = true;
     };
-  }, [blob, file?.path, blobTooLarge]);
+  }, [blob, file?.path, blobTooLarge, t]);
 
   const readError = blobError || convertError;
 

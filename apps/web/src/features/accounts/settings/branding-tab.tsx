@@ -121,7 +121,7 @@ export function BrandingTab({ accountId, canManage }: { accountId: string; canMa
 
   return (
     <div className="space-y-10">
-      <section className="space-y-3">
+      <section className="space-y-3" data-settings-search-id="branding-name">
         <SettingsSubsectionHeader
           title={tI18nComplete.raw('textbfa93eb4d4fe')}
           description={tI18nComplete.raw('texte10dac2ace09')}
@@ -137,7 +137,7 @@ export function BrandingTab({ accountId, canManage }: { accountId: string; canMa
         />
       </section>
 
-      <section className="space-y-3">
+      <section className="space-y-3" data-settings-search-id="branding-marks">
         <SettingsSubsectionHeader
           title={tI18nComplete.raw('text65479e3e408a')}
           description={tI18nComplete.raw('text8cc5134a8213')}

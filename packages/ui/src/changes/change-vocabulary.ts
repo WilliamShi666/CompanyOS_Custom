@@ -13,7 +13,23 @@
 
 import { stripTrailingSlashes } from '@kortix/sdk';
 import type { StatusTone } from '../primitives/status';
+import { translateUiCatalogText } from '../i18n/ui-catalog/localize-ui-catalog';
+import { REMAINING_UI_TRANSLATION_KEYS } from '../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import type { UiTranslator } from '../i18n';
+
+const CHANGE_VOCABULARY_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
+  ...REMAINING_UI_TRANSLATION_KEYS,
+  Stacked: 'textc2fed746cc0e',
+  'Side by side': 'texta3d7b387c34d',
+};
+
+function translateVocabularyText(text: string, tI18nComplete?: UiTranslator): string {
+  if (!tI18nComplete) return text;
+  const key = CHANGE_VOCABULARY_TRANSLATION_KEYS[text];
+  if (!key) return text;
+  if (typeof tI18nComplete.has === 'function' && !tI18nComplete.has(key as never)) return text;
+  return translateUiCatalogText(text, tI18nComplete, CHANGE_VOCABULARY_TRANSLATION_KEYS);
+}
 
 // ---------------------------------------------------------------------------
 // what happened to a file
@@ -42,8 +58,12 @@ export const CHANGE_KIND: Record<ChangeKind, ChangeKindMeta> = {
  * by definition, so "Edited" is the honest fallback — and it keeps an unknown
  * status from rendering a blank cell or a raw git word.
  */
-export function changeKind(status: string | null | undefined): ChangeKindMeta {
-  return CHANGE_KIND[status as ChangeKind] ?? CHANGE_KIND.modified;
+export function changeKind(
+  status: string | null | undefined,
+  tI18nComplete?: UiTranslator,
+): ChangeKindMeta {
+  const meta = CHANGE_KIND[status as ChangeKind] ?? CHANGE_KIND.modified;
+  return tI18nComplete ? { ...meta, label: translateVocabularyText(meta.label, tI18nComplete) } : meta;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +164,10 @@ export function totalChanges(entries: ChangeEntry[]): ChangeTotals {
 }
 
 /** `1 file` / `12 files`. The word "changed" is redundant in a changes list. */
-export function fileCount(n: number): string {
+export function fileCount(n: number, tI18nComplete?: UiTranslator): string {
+  if (tI18nComplete && typeof tI18nComplete.has === 'function' && tI18nComplete.has('texte60f4a210767' as never)) {
+    return tI18nComplete('texte60f4a210767' as never, { count: n } as never);
+  }
   return `${n} file${n === 1 ? '' : 's'}`;
 }
 
@@ -162,6 +185,10 @@ export const DIFF_LAYOUT_LABEL: Record<DiffLayout, string> = {
   unified: 'Stacked',
   split: 'Side by side',
 };
+
+export function diffLayoutLabel(layout: DiffLayout, tI18nComplete?: UiTranslator): string {
+  return translateVocabularyText(DIFF_LAYOUT_LABEL[layout], tI18nComplete);
+}
 
 /**
  * The width a diff needs before squashing it does more harm than scrolling it.
@@ -194,6 +221,14 @@ export const PROPOSED_CHANGE_STATE: Record<ProposedChangeStatus, ProposedChangeS
   merged: { label: 'Applied', tone: 'success' },
   closed: { label: 'Dismissed', tone: 'neutral' },
 };
+
+export function proposedChangeState(
+  status: ProposedChangeStatus,
+  tI18nComplete?: UiTranslator,
+): ProposedChangeStateMeta {
+  const meta = PROPOSED_CHANGE_STATE[status];
+  return tI18nComplete ? { ...meta, label: translateVocabularyText(meta.label, tI18nComplete) } : meta;
+}
 
 /**
  * The one thing that happened to this proposal, and when — `Applied 2 hours

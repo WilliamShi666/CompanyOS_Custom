@@ -112,14 +112,14 @@
   </head>
   <body>
     <form id="form" autocomplete="off">
-      <h1>Sign in to <span id="host"></span></h1>
+      <h1><span id="heading-prefix">Sign in to </span><span id="host"></span></h1>
       <p class="sub" id="realm"></p>
       <label>
-        Username
+        <span id="user-label">Username</span>
         <input id="user" type="text" name="username" autocapitalize="off" spellcheck="false" />
       </label>
       <label>
-        Password
+        <span id="pass-label">Password</span>
         <input id="pass" type="password" name="password" />
       </label>
       <label class="remember">
@@ -138,17 +138,28 @@
       // and realm come from the network and must never be parsed as HTML.
       const api = window.kortixBasicAuth;
       const $ = (id) => document.getElementById(id);
+      const format = (tpl, vars = {}) => tpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
       api.onInit((init) => {
+        const s = init.strings || {};
+        if (init.locale) document.documentElement.lang = init.locale === 'zh' ? 'zh-CN' : 'en';
+        if (s['basicAuth.title']) document.title = s['basicAuth.title'];
+        if (s['basicAuth.headingPrefix']) $('heading-prefix').textContent = s['basicAuth.headingPrefix'];
+        if (s['basicAuth.username']) $('user-label').textContent = s['basicAuth.username'];
+        if (s['basicAuth.password']) $('pass-label').textContent = s['basicAuth.password'];
+        if (s['basicAuth.cancel']) $('cancel').textContent = s['basicAuth.cancel'];
+        if (s['basicAuth.submit']) $('submit').textContent = s['basicAuth.submit'];
         $('host').textContent = init.host;
         $('realm').textContent = init.realm
-          ? `The site says: "${init.realm}"`
-          : 'This site requires a username and password.';
+          ? format(s['basicAuth.realmPrefix'] || 'The site says: "{realm}"', { realm: init.realm })
+          : (s['basicAuth.realmFallback'] || 'This site requires a username and password.');
         $('user').value = init.user || '';
         $('error').textContent = init.error || '';
         if (!init.canRemember) {
           $('remember').checked = false;
           $('remember').disabled = true;
-          $('remember-label').textContent = 'Remember (unavailable: no OS keychain)';
+          $('remember-label').textContent = s['basicAuth.rememberUnavailable'] || 'Remember (unavailable: no OS keychain)';
+        } else if (s['basicAuth.remember']) {
+          $('remember-label').textContent = s['basicAuth.remember'];
         }
         ($('user').value ? $('pass') : $('user')).focus();
       });

@@ -16,6 +16,7 @@
  * 44pt.
  */
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Icon } from '@/components/ui/icon';
@@ -34,12 +35,20 @@ interface SubAgentHeaderChipProps {
 }
 
 export function SubAgentHeaderChip({ relation, onPress }: SubAgentHeaderChipProps) {
+  const { t } = useTranslation();
   if (!relation) return null;
 
   const isChild = relation.type === 'child';
   const accessibilityLabel = isChild
-    ? `Sub-agent of ${relation.parentTitle}`
-    : `${relation.count} sub-agent${relation.count === 1 ? '' : 's'}`;
+    ? t('session.subAgents.childLabel', {
+        defaultValue: 'Sub-agent of {{parentTitle}}',
+        parentTitle: relation.parentTitle,
+      })
+    : t('session.subAgents.countLabel', {
+        count: relation.count,
+        defaultValue_one: '{{count}} sub-agent',
+        defaultValue_other: '{{count}} sub-agents',
+      });
 
   return (
     <PressableSurface
@@ -47,7 +56,11 @@ export function SubAgentHeaderChip({ relation, onPress }: SubAgentHeaderChipProp
       hitSlop={CHIP_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint={isChild ? 'Opens the parent session' : 'Lists the sub-agent sessions'}
+      accessibilityHint={
+        isChild
+          ? t('session.subAgents.opensParentHint', 'Opens the parent session')
+          : t('session.subAgents.listsHint', 'Lists the sub-agent sessions')
+      }
       className="rounded-full bg-background"
       style={({ pressed }) => ({
         height: CHIP_SIZE,

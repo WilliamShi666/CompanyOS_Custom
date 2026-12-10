@@ -246,7 +246,7 @@ describe('bilingual search, aliases, and china-ecosystem section', () => {
     const sections = await cat.sections();
     const cn = sections.sections.find((s) => s.key === 'china-ecosystem');
     expect(cn).toBeDefined();
-    expect(cn?.label).toBe('中国生态 (China Ecosystem)');
+    expect(cn?.label).toBe('China Ecosystem');
     expect(cn?.total).toBe(1);
   });
 });

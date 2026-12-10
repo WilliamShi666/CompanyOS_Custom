@@ -5,6 +5,7 @@
  * and Deny / Approve. Nothing renders while none waits.
  */
 
+import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import { peerHandleLabel } from '@kortix/shared';
 import { heldMessages, type PeerMessage } from '@kortix/sdk';
@@ -26,10 +27,14 @@ export interface HeldMessageCardProps {
 }
 
 export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMessageCardProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const from = peerHandleLabel(message.from_handle);
   const name = from.replace(/^@/, '');
-  const verb = message.type === 'shutdown_request' ? 'asks this agent to stop' : 'wants to send this agent a message';
+  const verb =
+    message.type === 'shutdown_request'
+      ? t('session.held.asksToStop', 'asks this agent to stop')
+      : t('session.held.wantsToSend', 'wants to send this agent a message');
   // A decision, so a card (web `HeldMessageCard`): the face in its own column, who and what,
   // the message, and the two answers on the name's left edge.
   return (
@@ -56,13 +61,28 @@ export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMes
         </ScrollView>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(2) }}>
           <Text numberOfLines={1} style={[TURN_TYPE.xs, { flex: 1, color: palette.mutedForeground }]}>
-            Needs your approval · expires after 5 minutes
+            {t('session.held.expiresFiveMin', 'Needs your approval · expires after 5 minutes')}
           </Text>
-          <Button variant="secondary" size="sm" disabled={pending !== null} onPress={onDeny} accessibilityLabel={`Deny the message from ${from}`}>
-            <Text>Deny</Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={pending !== null}
+            onPress={onDeny}
+            accessibilityLabel={t('session.held.denyA11y', {
+              from,
+              defaultValue: 'Deny the message from {{from}}',
+            })}>
+            <Text>{t('session.held.deny', 'Deny')}</Text>
           </Button>
-          <Button size="sm" disabled={pending !== null} onPress={onApprove} accessibilityLabel={`Approve the message from ${from}`}>
-            <Text>Approve</Text>
+          <Button
+            size="sm"
+            disabled={pending !== null}
+            onPress={onApprove}
+            accessibilityLabel={t('session.held.approveA11y', {
+              from,
+              defaultValue: 'Approve the message from {{from}}',
+            })}>
+            <Text>{t('session.held.approve', 'Approve')}</Text>
           </Button>
         </View>
       </View>
@@ -83,6 +103,7 @@ export function HeldMessages({
   sessionId: string | null | undefined;
   live?: boolean;
 }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const { data, approve, deny } = usePeerMessages(projectId, sessionId, 'in', { live });
   const held = heldMessages(data);
@@ -92,14 +113,14 @@ export function HeldMessages({
   const fail = (message: string) => (error: unknown) =>
     toast.error(message, { description: error instanceof Error ? error.message : undefined });
   return (
-    <View testID="held-messages" accessibilityLabel="Messages waiting for you" style={{ gap: webSpace(1.5), marginTop: webSpace(4) }}>
+    <View testID="held-messages" accessibilityLabel={t('session.held.waitingForYou', 'Messages waiting for you')} style={{ gap: webSpace(1.5), marginTop: webSpace(4) }}>
       {held.map((message) => (
         <HeldMessageCard
           key={message.id}
           message={message}
           pending={pendingFor(message.id)}
-          onApprove={() => approve.mutate(message.id, { onError: fail('Could not deliver the message') })}
-          onDeny={() => deny.mutate(message.id, { onError: fail('Could not deny the message') })}
+          onApprove={() => approve.mutate(message.id, { onError: fail(t('session.held.couldNotDeliver', 'Could not deliver the message')) })}
+          onDeny={() => deny.mutate(message.id, { onError: fail(t('session.held.couldNotDeny', 'Could not deny the message')) })}
         />
       ))}
     </View>

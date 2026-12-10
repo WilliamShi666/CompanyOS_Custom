@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,7 @@ interface PermissionPromptCardProps {
 }
 
 export function PermissionPromptCard({ permission, onReply }: PermissionPromptCardProps) {
+  const { t } = useTranslation();
   const [replying, setReplying] = useState(false);
 
   const reply = useCallback(
@@ -47,7 +49,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
     [replying, permission.id, onReply],
   );
 
-  const title = permissionPromptTitle(permission.permission, permission.metadata);
+  const title = permissionPromptTitle(permission.permission, permission.metadata, t);
   const detail = permissionPromptDetail(permission.patterns, permission.metadata);
 
   return (
@@ -55,7 +57,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
       <View className="flex-row items-center gap-1.5">
         <Icon as={ShieldWarningIcon} size={14} className="text-kortix-orange" />
         <Text variant="small" className="text-kortix-orange">
-          Permission needed
+          {t('session.permission.needed', 'Permission needed')}
         </Text>
       </View>
       <Text variant="small" className="leading-5">
@@ -77,7 +79,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
             disabled={replying}
             onPress={() => reply('reject')}
           >
-            <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>Deny</Text>
+            <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>{t('session.permission.deny', 'Deny')}</Text>
           </Button>
         </View>
         <View className="flex-1">
@@ -89,7 +91,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
             onPress={() => reply('once')}
           >
             <Text className={NEEDS_INPUT_PRIMARY_LABEL} maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>
-              Allow once
+              {t('session.permission.allowOnce', 'Allow once')}
             </Text>
           </Button>
         </View>
@@ -102,7 +104,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
           onPress={() => reply('always')}
         >
           <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm} className="text-muted-foreground">
-            Always allow
+            {t('session.permission.alwaysAllow', 'Always allow')}
           </Text>
         </Button>
       </View>

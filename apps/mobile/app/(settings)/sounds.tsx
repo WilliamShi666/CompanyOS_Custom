@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import {
   WarningCircleIcon as AlertCircle,
   BellIcon as Bell,
@@ -19,19 +20,20 @@ import { haptics } from '@/lib/haptics';
 import { previewSound } from '@/lib/sounds';
 import { useSoundStore, type SoundEvent, type SoundPack } from '@/stores/sound-store';
 
-const PACKS: { id: SoundPack; label: string; icon: typeof Volume2 }[] = [
-  { id: 'off', label: 'Off', icon: CircleOff },
-  { id: 'kortix', label: 'Default', icon: Volume2 },
+const PACKS: { id: SoundPack; labelKey: string; defaultLabel: string; icon: typeof Volume2 }[] = [
+  { id: 'off', labelKey: 'sounds.off', defaultLabel: 'Off', icon: CircleOff },
+  { id: 'kortix', labelKey: 'sounds.default', defaultLabel: 'Default', icon: Volume2 },
 ];
 
-const EVENTS: { id: SoundEvent; label: string; icon: typeof Volume2 }[] = [
-  { id: 'completion', label: 'Task completion', icon: Zap },
-  { id: 'error', label: 'Error', icon: AlertCircle },
-  { id: 'notification', label: 'Notification', icon: Bell },
-  { id: 'send', label: 'Message sent', icon: Send },
+const EVENTS: { id: SoundEvent; labelKey: string; defaultLabel: string; icon: typeof Volume2 }[] = [
+  { id: 'completion', labelKey: 'sounds.completion', defaultLabel: 'Task completion', icon: Zap },
+  { id: 'error', labelKey: 'sounds.error', defaultLabel: 'Error', icon: AlertCircle },
+  { id: 'notification', labelKey: 'sounds.notification', defaultLabel: 'Notification', icon: Bell },
+  { id: 'send', labelKey: 'sounds.send', defaultLabel: 'Message sent', icon: Send },
 ];
 
 export default function SoundsScreen() {
+  const { t } = useTranslation();
   const preferences = useSoundStore((s) => s.preferences);
   const setPack = useSoundStore((s) => s.setPack);
   const setEventEnabled = useSoundStore((s) => s.setEventEnabled);
@@ -75,12 +77,12 @@ export default function SoundsScreen() {
 
   return (
     <SettingsPage>
-      <SettingsGroup title="Sound pack">
+      <SettingsGroup title={t('sounds.soundPack', 'Sound pack')}>
         {PACKS.map((pack) => (
           <SettingsRow
             key={pack.id}
             icon={pack.icon}
-            label={pack.label}
+            label={t(pack.labelKey, pack.defaultLabel)}
             onPress={() => handlePackSelect(pack.id)}
             checked={preferences.pack === pack.id}
             right={null}
@@ -89,37 +91,43 @@ export default function SoundsScreen() {
       </SettingsGroup>
 
       {!isOff && (
-        <SettingsGroup title="Sound events">
-          {EVENTS.map((event) => (
-            <SettingsRow
-              key={event.id}
-              icon={event.icon}
-              label={event.label}
-              right={
-                <View className="flex-row items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="rounded-full"
-                    accessibilityLabel={`Preview ${event.label} sound`}
-                    onPress={() => handlePreview(event.id)}>
-                    <Icon as={Play} size={16} className="text-muted-foreground" />
-                  </Button>
-                  <Switch
-                    checked={preferences.events[event.id] !== false}
-                    onCheckedChange={(v) => handleEventToggle(event.id, v)}
-                  />
-                </View>
-              }
-            />
-          ))}
+        <SettingsGroup title={t('sounds.soundEvents', 'Sound events')}>
+          {EVENTS.map((event) => {
+            const eventLabel = t(event.labelKey, event.defaultLabel);
+            return (
+              <SettingsRow
+                key={event.id}
+                icon={event.icon}
+                label={eventLabel}
+                right={
+                  <View className="flex-row items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="rounded-full"
+                      accessibilityLabel={t('sounds.previewSound', {
+                        defaultValue: 'Preview {{label}} sound',
+                        label: eventLabel,
+                      })}
+                      onPress={() => handlePreview(event.id)}>
+                      <Icon as={Play} size={16} className="text-muted-foreground" />
+                    </Button>
+                    <Switch
+                      checked={preferences.events[event.id] !== false}
+                      onCheckedChange={(v) => handleEventToggle(event.id, v)}
+                    />
+                  </View>
+                }
+              />
+            );
+          })}
         </SettingsGroup>
       )}
 
-      <SettingsGroup title="Feedback">
+      <SettingsGroup title={t('sounds.feedback', 'Feedback')}>
         <SettingsRow
           icon={Vibrate}
-          label="Haptic feedback"
+          label={t('sounds.haptics', 'Haptic feedback')}
           right={
             <Switch checked={preferences.hapticsEnabled} onCheckedChange={handleHapticsToggle} />
           }

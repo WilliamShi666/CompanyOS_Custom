@@ -8,6 +8,7 @@ import type { EmojiSelection } from './emoji-picker';
 import type { GlyphSelection } from './glyph-picker';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 
 /**
  * Icons and Emojis side by side, one popover. Icons is the default tab.
@@ -66,7 +67,7 @@ export function ProjectIconPicker({
   defaultColor = 'grey',
   selectedGlyph,
   onRemove,
-  removeLabel = 'Remove icon',
+  removeLabel,
   className,
 }: {
   onEmojiSelect: (emoji: EmojiSelection) => void;
@@ -82,6 +83,8 @@ export function ProjectIconPicker({
   removeLabel?: string;
   className?: string;
 }) {
+  const strings = useUiStrings();
+  const resolvedRemoveLabel = removeLabel ?? strings.iconPickerRemove;
   const [color, setColor] = useState(defaultColor);
   const changeColor = (next: string) => {
     setColor(next);
@@ -95,17 +98,17 @@ export function ProjectIconPicker({
       <div className="relative">
         <TabsList type="underline" className="h-10 w-full justify-start gap-5 px-4">
           <TabsTrigger value="icon" className="flex-none px-0 text-sm font-medium">
-            Icons
+            {strings.iconPickerIconsTab}
           </TabsTrigger>
           <TabsTrigger value="emoji" className="flex-none px-0 text-sm font-medium">
-            Emojis
+            {strings.iconPickerEmojisTab}
           </TabsTrigger>
         </TabsList>
         {onRemove ? (
           <button
             type="button"
-            aria-label={removeLabel}
-            title={removeLabel}
+            aria-label={resolvedRemoveLabel}
+            title={resolvedRemoveLabel}
             onClick={onRemove}
             className={cn(
               'text-muted-foreground hover:text-foreground hover:bg-foreground/6 absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md',

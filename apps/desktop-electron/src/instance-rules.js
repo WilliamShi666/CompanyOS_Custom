@@ -5,6 +5,8 @@
 // reads, and how the default option is labelled. Files live in
 // instance-store.js.
 
+const { createTranslator } = require('./i18n');
+
 const PROBE_TIMEOUT_MS = 8_000;
 
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$|\.localhost$/;
@@ -17,9 +19,10 @@ const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$|\.localhost$/;
  * @param {unknown} raw
  * @returns {{ ok: true, url: string } | { ok: false, error: string }}
  */
-function normalizeInstanceUrl(raw) {
+function normalizeInstanceUrl(raw, locale = 'en') {
+  const t = createTranslator(locale);
   const input = typeof raw === 'string' ? raw.trim() : '';
-  if (!input) return { ok: false, error: 'Enter the URL of your Kortix instance.' };
+  if (!input) return { ok: false, error: t('instance.urlEmpty') };
 
   // `localhost:3000` parses as the scheme `localhost:`. A host:port prefix is a
   // bare host, not a scheme.
@@ -37,15 +40,15 @@ function normalizeInstanceUrl(raw) {
   try {
     url = new URL(candidate);
   } catch {
-    return { ok: false, error: 'This is not a valid URL.' };
+    return { ok: false, error: t('instance.urlInvalid') };
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    return { ok: false, error: 'The URL must start with http:// or https://.' };
+    return { ok: false, error: t('instance.urlScheme') };
   }
   if (url.username || url.password) {
-    return { ok: false, error: 'Remove the username and password from the URL.' };
+    return { ok: false, error: t('instance.urlCredentials') };
   }
-  if (!url.hostname) return { ok: false, error: 'This is not a valid URL.' };
+  if (!url.hostname) return { ok: false, error: t('instance.urlInvalid') };
 
   url.search = '';
   url.hash = '';
@@ -55,15 +58,16 @@ function normalizeInstanceUrl(raw) {
 }
 
 /** Label for the "use the default" option. */
-function describeDefaultInstance(defaultUrl) {
+function describeDefaultInstance(defaultUrl, locale = 'en') {
+  const t = createTranslator(locale);
   let parsed;
   try {
     parsed = new URL(defaultUrl);
   } catch {
-    return { title: 'Default', host: String(defaultUrl) };
+    return { title: t('instance.defaultNeutral'), host: String(defaultUrl) };
   }
   const isCloud = parsed.hostname === 'kortix.com' || parsed.hostname.endsWith('.kortix.com');
-  return { title: isCloud ? 'Kortix Cloud' : 'Default', host: parsed.host };
+  return { title: isCloud ? t('instance.defaultCloud') : t('instance.defaultNeutral'), host: parsed.host };
 }
 
 function hostOf(url) {
@@ -79,31 +83,32 @@ function hostOf(url) {
  * description (`ERR_NAME_NOT_RESOLVED`) or a net.fetch message
  * (`net::ERR_NAME_NOT_RESOLVED`).
  */
-function explainNetError(host, raw) {
+function explainNetError(host, raw, locale = 'en') {
+  const t = createTranslator(locale);
   const code = /ERR_[A-Z0-9_]+/.exec(String(raw || ''))?.[0];
-  if (!code) return `${host} did not load.`;
-  if (code.startsWith('ERR_CERT_')) return `The security certificate of ${host} is not trusted.`;
+  if (!code) return t('instance.net.generic', { host });
+  if (code.startsWith('ERR_CERT_')) return t('instance.net.cert', { host });
   switch (code) {
     case 'ERR_NAME_NOT_RESOLVED':
     case 'ERR_NAME_RESOLUTION_FAILED':
-      return `${host} could not be found. Check the address.`;
+      return t('instance.net.notFound', { host });
     case 'ERR_CONNECTION_REFUSED':
-      return `${host} refused the connection.`;
+      return t('instance.net.refused', { host });
     case 'ERR_INTERNET_DISCONNECTED':
-      return 'This computer is offline.';
+      return t('instance.net.offline');
     case 'ERR_CONNECTION_TIMED_OUT':
     case 'ERR_TIMED_OUT':
-      return `${host} took too long to respond.`;
+      return t('instance.net.timedOut', { host });
     case 'ERR_ADDRESS_UNREACHABLE':
-      return `${host} cannot be reached from this network.`;
+      return t('instance.net.unreachable', { host });
     case 'ERR_CONNECTION_RESET':
     case 'ERR_CONNECTION_CLOSED':
-      return `${host} closed the connection.`;
+      return t('instance.net.closed', { host });
     case 'ERR_SSL_PROTOCOL_ERROR':
     case 'ERR_SSL_VERSION_OR_CIPHER_MISMATCH':
-      return `${host} does not accept a secure connection. Try http:// instead.`;
+      return t('instance.net.ssl', { host });
     default:
-      return `${host} did not load (${code}).`;
+      return t('instance.net.withCode', { host, code });
   }
 }
 
@@ -113,10 +118,11 @@ function explainNetError(host, raw) {
  * Only a network failure or a timeout is "unreachable".
  *
  * @param {string} url normalized instance URL
- * @param {{ fetch: (url: string, init: object) => Promise<{ status: number }>, timeoutMs?: number }} deps
+ * @param {{ fetch: (url: string, init: object) => Promise<{ status: number }>, timeoutMs?: number, locale?: 'en' | 'zh' }} deps
  * @returns {Promise<{ ok: true, status: number } | { ok: false, error: string }>}
  */
-async function probeInstance(url, { fetch, timeoutMs = PROBE_TIMEOUT_MS }) {
+async function probeInstance(url, { fetch, timeoutMs = PROBE_TIMEOUT_MS, locale = 'en' }) {
+  const t = createTranslator(locale);
   const host = hostOf(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -130,9 +136,9 @@ async function probeInstance(url, { fetch, timeoutMs = PROBE_TIMEOUT_MS }) {
     return { ok: true, status: res.status };
   } catch (e) {
     if (controller.signal.aborted) {
-      return { ok: false, error: `${host} did not respond within ${Math.max(1, Math.ceil(timeoutMs / 1000))} s.` };
+      return { ok: false, error: t('instance.probeTimeout', { host, seconds: Math.max(1, Math.ceil(timeoutMs / 1000)) }) };
     }
-    return { ok: false, error: explainNetError(host, e && e.message) };
+    return { ok: false, error: explainNetError(host, e && e.message, locale) };
   } finally {
     clearTimeout(timer);
   }
@@ -143,15 +149,15 @@ async function probeInstance(url, { fetch, timeoutMs = PROBE_TIMEOUT_MS }) {
  *
  * @param {{ kind: 'default' | 'custom', url?: string, force?: boolean }} submission
  *   `force` skips the reachability check ("Continue Anyway").
- * @param {{ fetch: (url: string, init: object) => Promise<{ status: number }> }} deps
+ * @param {{ fetch: (url: string, init: object) => Promise<{ status: number }>, locale?: 'en' | 'zh' }} deps
  * @returns {Promise<{ ok: true, choice: InstanceChoice } | { ok: false, error: string, unreachable?: true }>}
  */
-async function checkInstanceChoice({ kind, url, force }, { fetch }) {
+async function checkInstanceChoice({ kind, url, force }, { fetch, locale = 'en' }) {
   if (kind !== 'custom') return { ok: true, choice: { kind: 'default' } };
-  const normalized = normalizeInstanceUrl(url);
+  const normalized = normalizeInstanceUrl(url, locale);
   if (!normalized.ok) return normalized;
   if (!force) {
-    const probe = await probeInstance(normalized.url, { fetch });
+    const probe = await probeInstance(normalized.url, { fetch, locale });
     if (!probe.ok) return { ok: false, error: probe.error, unreachable: true };
   }
   return { ok: true, choice: { kind: 'custom', url: normalized.url } };

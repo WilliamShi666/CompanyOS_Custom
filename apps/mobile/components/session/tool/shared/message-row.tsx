@@ -12,6 +12,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { ArrowUpRightIcon } from '@/lib/icons';
@@ -35,10 +36,12 @@ export function AgentRowBody({ children }: { children: ReactNode }) {
 }
 
 /** "Open ↗" on an open agent row: the agent's own session. */
-export function OpenAgentAction({ onPress, label = 'Open' }: { onPress: () => void; label?: string }) {
+export function OpenAgentAction({ onPress, label }: { onPress: () => void; label?: string }) {
+  const { t } = useTranslation();
+  const openLabel = t('session.tool.open', 'Open');
   return (
-    <Button variant="ghost" size="sm" className="self-start" accessibilityLabel={label} onPress={onPress}>
-      <Text>Open</Text>
+    <Button variant="ghost" size="sm" className="self-start" accessibilityLabel={label ?? openLabel} onPress={onPress}>
+      <Text>{openLabel}</Text>
       <Icon as={ArrowUpRightIcon} className="text-muted-foreground" size={14} />
     </Button>
   );
@@ -49,6 +52,7 @@ export function OpenAgentAction({ onPress, label = 'Open' }: { onPress: () => vo
  * and the platform's raw text behind "Details".
  */
 export function AgentFailure({ sentence, raw, toolName }: { sentence: string; raw?: string | null; toolName: string }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const [open, setOpen] = useState(false);
   const detail = raw?.trim();
@@ -57,7 +61,7 @@ export function AgentFailure({ sentence, raw, toolName }: { sentence: string; ra
       <Text style={[TURN_TYPE.sm, { color: palette.foreground }]}>{sentence}</Text>
       {detail ? (
         <Button variant="ghost" size="sm" className="self-start" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
-          <Text>Details</Text>
+          <Text>{t('session.tool.details', 'Details')}</Text>
         </Button>
       ) : null}
       {detail && open ? <ToolError error={detail} toolName={toolName} /> : null}

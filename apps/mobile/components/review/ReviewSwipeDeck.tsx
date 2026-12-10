@@ -15,6 +15,7 @@
  * call. Unmounting the deck sends what waits.
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -118,6 +119,7 @@ export function ReviewSwipeDeck({
   bottomInset,
   onShowDone,
 }: ReviewSwipeDeckProps) {
+  const { t } = useTranslation();
   const toast = useToast();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -193,24 +195,31 @@ export function ReviewSwipeDeck({
         );
       }, UNDO_MS);
       setStaged((prev) => new Map(prev).set(item.id, { item, verdict, text, timer }));
-      toast.info(`${reviewVerdictLabel(item.kind, verdict)}: ${item.title}`, {
-        duration: UNDO_MS,
-        action: {
-          label: 'Undo',
-          kind: 'undo',
-          onPress: () => {
-            const entry = stagedRef.current.get(item.id);
-            if (!entry) return;
-            clearTimeout(entry.timer);
-            unstage(item.id);
-            // The card comes back on top.
-            setSkipped((prev) => prev.filter((id) => id !== item.id));
-            haptics.tap();
+      toast.info(
+        t('review.deck.verdictToast', {
+          verdict: reviewVerdictLabel(item.kind, verdict, t),
+          title: item.title,
+          defaultValue: '{{verdict}}: {{title}}',
+        }),
+        {
+          duration: UNDO_MS,
+          action: {
+            label: t('review.deck.undo', 'Undo'),
+            kind: 'undo',
+            onPress: () => {
+              const entry = stagedRef.current.get(item.id);
+              if (!entry) return;
+              clearTimeout(entry.timer);
+              unstage(item.id);
+              // The card comes back on top.
+              setSkipped((prev) => prev.filter((id) => id !== item.id));
+              haptics.tap();
+            },
           },
         },
-      });
+      );
     },
-    [progress, toast, unstage],
+    [progress, t, toast, unstage],
   );
 
   /** Registers the verdict of a card that starts to leave. False while one already flies. */
@@ -257,12 +266,12 @@ export function ReviewSwipeDeck({
   if (!top) {
     return (
       <View className="flex-1 items-center justify-center gap-1 px-6" style={{ paddingBottom: bottomInset }}>
-        <Text className="font-roobert-medium text-lg text-foreground">You are all caught up</Text>
-        <Text variant="muted">Nothing needs you right now</Text>
+        <Text className="font-roobert-medium text-lg text-foreground">{t('review.deck.allCaughtUp', 'You are all caught up')}</Text>
+        <Text variant="muted">{t('review.deck.nothingNeedsYou', 'Nothing needs you right now')}</Text>
         {/* Not while a verdict waits for Undo: switching lists would send it. */}
         {onShowDone && staged.size === 0 ? (
           <Button variant="secondary" size="sm" className="mt-4 rounded-full" onPress={onShowDone}>
-            <Text>Show done</Text>
+            <Text>{t('review.deck.showDoneShort', 'Show done')}</Text>
           </Button>
         ) : null}
       </View>
@@ -282,8 +291,8 @@ export function ReviewSwipeDeck({
           ref={cardRef}
           projectId={projectId}
           item={top}
-          yesLabel={yes ? reviewVerdictLabel(top.kind, yes) : null}
-          noLabel={no ? reviewVerdictLabel(top.kind, no) : null}
+          yesLabel={yes ? reviewVerdictLabel(top.kind, yes, t) : null}
+          noLabel={no ? reviewVerdictLabel(top.kind, no, t) : null}
           sendsBack={no === 'changes'}
           onSendBack={() => onSendBack(top)}
           canAnswer={allows(top, 'answer')}
@@ -308,11 +317,11 @@ export function ReviewSwipeDeck({
           pointerEvents="box-none"
           className="absolute inset-x-0 flex-row items-center justify-center gap-5"
           style={{ bottom: ACTIONS_BOTTOM, height: ACTIONS_HEIGHT }}>
-          <RoundAction label="Skip" small disabled={deck.length < 2} onPress={skip}>
+          <RoundAction label={t('review.deck.skip', 'Skip')} small disabled={deck.length < 2} onPress={skip}>
             <Icon as={ArrowCounterClockwiseIcon} size={18} className="text-foreground" />
           </RoundAction>
           <RoundAction
-            label={no === 'changes' ? 'Send back' : no ? reviewVerdictLabel(top.kind, no) : 'No'}
+            label={no === 'changes' ? t('review.deck.sendBack', 'Send back') : no ? reviewVerdictLabel(top.kind, no, t) : t('review.deck.noShort', 'No')}
             disabled={!no}
             onPress={() => {
               // Sending back needs the words: the sheet asks what should change.
@@ -330,7 +339,7 @@ export function ReviewSwipeDeck({
             )}
           </RoundAction>
           <RoundAction
-            label={yes ? reviewVerdictLabel(top.kind, yes) : 'Yes'}
+            label={yes ? reviewVerdictLabel(top.kind, yes, t) : t('review.deck.yesShort', 'Yes')}
             disabled={!yes}
             onPress={() => {
               if (accept(top, 'right')) cardRef.current?.fling('right', () => swiped(top));
@@ -338,7 +347,7 @@ export function ReviewSwipeDeck({
             <Icon as={CheckIcon} size={26} color={accent.green} />
           </RoundAction>
           <RoundAction
-            label="Open details"
+            label={t('review.deck.openDetails', 'Open details')}
             small
             onPress={() => {
               haptics.tap();
@@ -432,6 +441,7 @@ const SwipeCard = React.forwardRef<
   { projectId, item, yesLabel, noLabel, sendsBack, onSendBack, canAnswer, progress, onAccepted, onSwiped, onAnswer, onOpen },
   ref,
 ) {
+  const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -597,7 +607,7 @@ const SwipeCard = React.forwardRef<
               size="icon"
               className="rounded-full"
               onPress={onOpen}
-              accessibilityLabel="Open details">
+              accessibilityLabel={t('review.deck.openDetails', 'Open details')}>
               <Icon as={ArrowsOutSimpleIcon} size={18} className="text-foreground" />
             </Button>
           </GlassButtons>
@@ -639,6 +649,7 @@ function CardContent({
   onAnswer: (text: string | undefined) => void;
   onOpen: () => void;
 }) {
+  const { t } = useTranslation();
   const accent = THEME.accent[isDark ? 'dark' : 'light'];
   const tone = reviewItemTone(item.kind, item.status);
   const tint = tone === 'muted' ? THEME[isDark ? 'dark' : 'light'].mutedForeground : accent[tone];
@@ -647,12 +658,12 @@ function CardContent({
   const diffQuery = useChangeRequestDiff(projectId, crId);
   const previewQuery = useChangeRequestMergePreview(projectId, crId, true);
   const rows = React.useMemo(
-    () => reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }),
-    [item, diffQuery.data, previewQuery.data],
+    () => reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data, t }),
+    [item, diffQuery.data, previewQuery.data, t],
   );
   const kind =
-    reviewKindLabel(item.kind) + (item.kind === 'change' && item.detail.number != null ? ` #${item.detail.number}` : '');
-  const meta = [item.agent, formatReviewAge(item.createdAt)].filter(Boolean).join(' · ');
+    reviewKindLabel(item.kind, t) + (item.kind === 'change' && item.detail.number != null ? ` #${item.detail.number}` : '');
+  const meta = [item.agent, formatReviewAge(item.createdAt, Date.now(), t)].filter(Boolean).join(' · ');
 
   return (
     <View className="gap-6 pt-5">
@@ -682,7 +693,7 @@ function CardContent({
             <View className="flex-row items-center gap-1.5 pt-1">
               <Icon as={WarningIcon} size={16} color={accent.orange} />
               <Text variant="muted" className="text-[13px]">
-                High risk
+                {t('review.deck.highRisk', 'High risk')}
               </Text>
             </View>
           ) : null}

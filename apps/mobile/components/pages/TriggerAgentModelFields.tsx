@@ -13,6 +13,7 @@
  * `/llm-catalog` (thousands): see `useProjectModelCatalogForTrigger`.
  */
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -68,13 +69,14 @@ export function AgentPickerField({
   /** @deprecated The field reads the theme itself. Ignored. */
   isDark?: boolean;
 }) {
+  const { t } = useTranslation();
   const contentInsets = useContentInsets();
   const { agents, isLoading } = useProjectAgentsForTrigger(projectId);
   const selected: Option = value ? { value, label: agentDisplayName(value) } : undefined;
 
   return (
     <View className={flush ? 'gap-2' : 'mt-5 gap-2'}>
-      <FieldTitle nativeID="trigger-agent">Agent</FieldTitle>
+      <FieldTitle nativeID="trigger-agent">{t('common.agent', 'Agent')}</FieldTitle>
       <Select
         value={selected}
         onValueChange={(option) => {
@@ -83,12 +85,19 @@ export function AgentPickerField({
           onChange(option.value);
         }}>
         <SelectTrigger aria-labelledby="trigger-agent" className={TRIGGER_CLASS} disabled={disabled || isLoading}>
-          <SelectValue placeholder={isLoading ? 'Loading agents…' : 'Default agent'} className="text-base" />
+          <SelectValue
+            placeholder={
+              isLoading
+                ? t('schedules.fields.loadingAgents', 'Loading agents…')
+                : t('schedules.fields.defaultAgent', 'Default agent')
+            }
+            className="text-base"
+          />
         </SelectTrigger>
         <SelectContent portalHost={OVERLAY_PORTAL_HOST} insets={contentInsets} className="w-64">
           {agents.length === 0 ? (
             <Text variant="muted" className="px-2 py-2">
-              No agents in this workspace
+              {t('schedules.fields.noAgentsInWorkspace', 'No agents in this workspace')}
             </Text>
           ) : (
             agents.map((agent) => (
@@ -121,17 +130,19 @@ export function ModelPickerField({
   /** @deprecated The field reads the theme itself. Ignored. */
   isDark?: boolean;
 }) {
+  const { t } = useTranslation();
   const contentInsets = useContentInsets();
   const { models, isLoading } = useProjectModelCatalogForTrigger(projectId);
 
+  const defaultModelLabel = t('schedules.fields.defaultModel', 'Default model');
   const current = value ? models.find((model) => model.modelID === value) : undefined;
   const selected: Option = value
     ? { value, label: current?.modelName ?? value }
-    : { value: DEFAULT_MODEL_VALUE, label: 'Default model' };
+    : { value: DEFAULT_MODEL_VALUE, label: defaultModelLabel };
 
   return (
     <View className={flush ? 'gap-2' : 'mt-5 gap-2'}>
-      <FieldTitle nativeID="trigger-model">Model</FieldTitle>
+      <FieldTitle nativeID="trigger-model">{t('common.model', 'Model')}</FieldTitle>
       <Select
         value={selected}
         onValueChange={(option) => {
@@ -140,10 +151,17 @@ export function ModelPickerField({
           onChange(option.value === DEFAULT_MODEL_VALUE ? null : option.value);
         }}>
         <SelectTrigger aria-labelledby="trigger-model" className={TRIGGER_CLASS} disabled={disabled || isLoading}>
-          <SelectValue placeholder={isLoading ? 'Loading models…' : 'Default model'} className="text-base" />
+          <SelectValue
+            placeholder={
+              isLoading
+                ? t('schedules.fields.loadingModels', 'Loading models…')
+                : defaultModelLabel
+            }
+            className="text-base"
+          />
         </SelectTrigger>
         <SelectContent portalHost={OVERLAY_PORTAL_HOST} insets={contentInsets} className="w-72">
-          <SelectItem value={DEFAULT_MODEL_VALUE} label="Default model" />
+          <SelectItem value={DEFAULT_MODEL_VALUE} label={defaultModelLabel} />
           {models.map((model) => (
             <SelectItem key={model.modelID} value={model.modelID} label={model.modelName} />
           ))}

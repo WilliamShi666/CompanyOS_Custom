@@ -1,6 +1,9 @@
 import { DEFAULT_API_URL, SERVERS, type AccessMode, type Status, type TabScope } from '../background/types';
 import { DEV_BUILD, markSegment, segmented } from './common';
 import { $, rpc, show } from './rpc';
+import { hydrateI18n, t } from '../lib/i18n';
+
+hydrateI18n();
 
 const CUSTOM = 'custom';
 const connect = $<HTMLButtonElement>('connect'), server = $<HTMLSelectElement>('server'), api = $<HTMLInputElement>('api');
@@ -10,7 +13,7 @@ const step = (id: string) => ['start', 'setup', 'done'].forEach((s) => ($(s).hid
 if (DEV_BUILD) {
   $('server-field').hidden = false;
   for (const s of SERVERS) server.add(new Option(s.web, s.api));
-  server.add(new Option('Another server…', CUSTOM));
+  server.add(new Option(t('welcomeAnotherServer'), CUSTOM));
 }
 const syncCustom = () => ($('custom-row').hidden = server.value !== CUSTOM);
 server.onchange = syncCustom;
@@ -24,11 +27,11 @@ if (back.has('code') || back.has('error')) {
   const url = location.href;
   history.replaceState(null, '', location.pathname);
   connect.disabled = true;
-  connect.textContent = 'Finishing sign-in…';
+  connect.textContent = t('welcomeFinishingBtn');
   rpc<Status>({ kortix: 'oauth-done', url }).then(setup, (e: Error) => {
     show($('err'), e.message);
     connect.disabled = false;
-    connect.textContent = 'Connect to Kortix';
+    connect.textContent = t('welcomeConnectBtn');
   });
 } else rpc<Status>({ kortix: 'status' }).then((s) => {
   if (DEV_BUILD) {
@@ -42,9 +45,9 @@ if (back.has('code') || back.has('error')) {
 
 connect.onclick = async () => {
   const apiUrl = pickedApi();
-  if (DEV_BUILD && !apiUrl) return show($('err'), 'Enter the API URL of your Kortix server.');
+  if (DEV_BUILD && !apiUrl) return show($('err'), t('welcomeErrEnterApiUrl'));
   connect.disabled = true;
-  connect.textContent = 'Waiting for sign-in…';
+  connect.textContent = t('welcomeConnectingBtn');
   show($('err'), '');
   try {
     // This tab goes to the Kortix sign-in page and comes back here when it is done.
@@ -52,15 +55,15 @@ connect.onclick = async () => {
   } catch (e) {
     show($('err'), (e as Error).message);
     connect.disabled = false;
-    connect.textContent = 'Connect to Kortix';
+    connect.textContent = t('welcomeConnectBtn');
   }
 };
 
 const HINTS = {
-  always: 'Sessions use this browser when a task needs it. You see every step and can stop it.',
-  ask: 'Each session asks here before it starts.',
-  all: 'Agents see every tab in every window, and work in a tab of their own.',
-  own: 'Your other tabs stay hidden. Agents only use tabs they open.',
+  always: t('welcomeHintAlways'),
+  ask: t('welcomeHintAsk'),
+  all: t('welcomeHintAll'),
+  own: t('welcomeHintOwn'),
 };
 let mode: AccessMode = 'always', scope: TabScope = 'all';
 const paint = () => {
@@ -69,8 +72,8 @@ const paint = () => {
   $('mode-hint').textContent = HINTS[mode as 'always' | 'ask'];
   $('scope-hint').textContent = HINTS[scope];
 };
-segmented($('mode'), 'Access', (v) => { mode = v as AccessMode; paint(); });
-segmented($('scope'), 'Tabs', (v) => { scope = v as TabScope; paint(); });
+segmented($('mode'), t('accessLabel'), (v) => { mode = v as AccessMode; paint(); });
+segmented($('scope'), t('tabsLabel'), (v) => { scope = v as TabScope; paint(); });
 
 let current: Status | undefined;
 function setup(s: Status) {
@@ -86,7 +89,7 @@ $('finish').onclick = async () => {
   const name = $<HTMLInputElement>('name').value.trim();
   try {
     await rpc({ kortix: 'patch', body: { ...(name ? { name } : {}), accessMode: mode, tabScope: scope } });
-    $('done-name').textContent = name || current?.chrome?.name || 'This browser';
+    $('done-name').textContent = name || current?.chrome?.name || t('defaultBrowserName');
     $<HTMLAnchorElement>('open').href = `${current?.webUrl ?? 'https://kortix.com'}/settings/chrome`;
     step('done');
   } catch (e) {

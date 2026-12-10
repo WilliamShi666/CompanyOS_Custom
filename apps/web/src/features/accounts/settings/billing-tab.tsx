@@ -244,6 +244,7 @@ export function BillingTab({
                   joins the description instead of a third line in a box. */}
           <SettingsRowGroup>
             <SettingsRow
+              data-settings-search-id="plan-portal"
               label={t('billingPortal')}
               description={
                 <>
@@ -277,6 +278,7 @@ export function BillingTab({
                 </Button>
               ) : hasActiveSubscription ? (
                 <Button
+                  data-settings-search-id="plan-cancel"
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-foreground"

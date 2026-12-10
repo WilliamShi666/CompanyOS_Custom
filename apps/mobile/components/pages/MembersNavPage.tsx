@@ -20,6 +20,7 @@
 import { PROJECT_ACTIONS } from '@kortix/sdk';
 import { useCan } from '@kortix/sdk/react';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,8 +63,14 @@ import type {
 } from '@/lib/projects/projects-client';
 import { haptics } from '@/lib/haptics';
 
+type TranslateFn = (key: string, options?: any) => string;
+
 const ROLES: ProjectRole[] = ['member', 'manager'];
 const ROLE_LABEL: Record<ProjectRole, string> = { member: 'Member', manager: 'Manager' };
+const ROLE_KEY: Record<ProjectRole, string> = {
+  member: 'members.roles.member',
+  manager: 'members.roles.manager',
+};
 
 interface PageTabLike {
   id: string;
@@ -83,12 +90,17 @@ type Confirm = (request: ConfirmRequest) => void;
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
 const userLabel = (m: Pick<ProjectAccessMember, 'email' | 'user_id'>) => m.email || m.user_id;
-const roleLabel = (role: string) => ROLE_LABEL[role as ProjectRole] ?? role;
+const roleLabel = (role: string, t?: TranslateFn) => {
+  const key = ROLE_KEY[role as ProjectRole];
+  const fallback = ROLE_LABEL[role as ProjectRole] ?? role;
+  return t && key ? t(key, fallback) : fallback;
+};
 
-function formatDate(input: string | null | undefined) {
-  if (!input) return 'Never';
+function formatDate(input: string | null | undefined, t?: TranslateFn) {
+  const never = t ? t('common.never', 'Never') : 'Never';
+  if (!input) return never;
   const d = new Date(input);
-  if (Number.isNaN(d.getTime())) return 'Never';
+  if (Number.isNaN(d.getTime())) return never;
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
@@ -97,11 +109,17 @@ function accountRoleRank(role: string): number {
 }
 
 /** The role a member holds here, as a row's value. */
-function memberRoleLabel(m: ProjectAccessMember): string {
+function memberRoleLabel(m: ProjectAccessMember, t?: TranslateFn): string {
   // One role per workspace (owner > admin > manager > member): an owner or
   // admin reaches the workspace through that role, so it is the label.
-  if (m.has_implicit_access) return m.account_role === 'owner' ? 'Owner' : 'Admin';
-  return m.effective_project_role ? roleLabel(m.effective_project_role) : 'No access';
+  if (m.has_implicit_access) {
+    return m.account_role === 'owner'
+      ? (t ? t('members.roles.owner', 'Owner') : 'Owner')
+      : (t ? t('members.roles.admin', 'Admin') : 'Admin');
+  }
+  return m.effective_project_role
+    ? roleLabel(m.effective_project_role, t)
+    : (t ? t('common.noAccess', 'No access') : 'No access');
 }
 
 // ─── row leading slots ────────────────────────────────────────────────────────
@@ -142,12 +160,13 @@ function RolePicker({
   onChange: (role: ProjectRole) => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <SettingsGroup title={title}>
       {ROLES.map((r) => (
         <SettingsRow
           key={r}
-          label={ROLE_LABEL[r]}
+          label={t(ROLE_KEY[r], ROLE_LABEL[r])}
           checked={value === r}
           right={null}
           onPress={disabled ? undefined : () => { haptics.selection(); onChange(r); }}
@@ -174,8 +193,14 @@ function SheetBody({ children }: { children: React.ReactNode }) {
 /** The roles an invite can carry: one rung of the workspace ladder (Owner is a transfer). */
 const INVITE_ROLES: InviteRole[] = ['member', 'manager', 'admin'];
 const INVITE_ROLE_LABEL: Record<InviteRole, string> = { member: 'Member', manager: 'Manager', admin: 'Admin' };
+const INVITE_ROLE_KEY: Record<InviteRole, string> = {
+  member: 'members.roles.member',
+  manager: 'members.roles.manager',
+  admin: 'members.roles.admin',
+};
 
 function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const { t } = useTranslation();
   const toast = useToast();
   // `POST /v1/workspaces/:id/members {email, role}`: the server writes what
   // the role needs, as on web (design.md C3).
@@ -190,10 +215,17 @@ function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () =>
     invite.mutate({ email: email.trim(), role }, {
       onSuccess: (result) => {
         haptics.success();
-        toast.success(result.status === 'pending' ? `Invitation sent to ${result.email}` : 'Member added');
+        toast.success(
+          result.status === 'pending'
+            ? t('members.inviteSent', { email: result.email, defaultValue: 'Invitation sent to {{email}}' })
+            : t('members.memberAdded', 'Member added'),
+        );
         onClose();
       },
-      onError: (e: any) => toast.error('Unable to invite', { description: e?.message || 'Try again.' }),
+      onError: (e: any) =>
+        toast.error(t('members.unableToInvite', 'Unable to invite'), {
+          description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+        }),
     });
   };
 
@@ -205,11 +237,11 @@ function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () =>
         <SearchPill
           value={email}
           onChangeText={setEmail}
-          placeholder="Email"
+          placeholder={t('members.emailLabel', 'Email')}
           icon={Mail}
-          clearLabel="Clear email"
+          clearLabel={t('members.clearEmail', 'Clear email')}
           inputProps={{
-            accessibilityLabel: 'Email',
+            accessibilityLabel: t('members.emailLabel', 'Email'),
             autoFocus: true,
             keyboardType: 'email-address',
             textContentType: 'emailAddress',
@@ -219,11 +251,11 @@ function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () =>
           }}
         />
       </View>
-      <SettingsGroup title="Role">
+      <SettingsGroup title={t('members.roleTitle', 'Role')}>
         {INVITE_ROLES.map((r) => (
           <SettingsRow
             key={r}
-            label={INVITE_ROLE_LABEL[r]}
+            label={t(INVITE_ROLE_KEY[r], INVITE_ROLE_LABEL[r])}
             checked={role === r}
             right={null}
             onPress={invite.isPending ? undefined : () => { haptics.selection(); setRole(r); }}
@@ -231,7 +263,7 @@ function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () =>
         ))}
       </SettingsGroup>
       <Button size="lg" onPress={submit} disabled={!canSubmit} className="rounded-full">
-        <Text>{invite.isPending ? 'Inviting…' : 'Invite'}</Text>
+        <Text>{invite.isPending ? t('members.invitingEllipsis', 'Inviting…') : t('members.inviteButton', 'Invite')}</Text>
       </Button>
     </SheetBody>
   );
@@ -246,6 +278,7 @@ function PendingInviteSheet({
   invite: PendingProjectInvite;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const resend = useResendProjectInvite(projectId);
   const revoke = useRevokeProjectInvite(projectId);
@@ -254,38 +287,48 @@ function PendingInviteSheet({
   return (
     <SheetBody>
       <SettingsGroup>
-        <SettingsRow label="Role" value={roleLabel(invite.project_role)} />
+        <SettingsRow label={t('members.roleTitle', 'Role')} value={roleLabel(invite.project_role, t)} />
         <SettingsRow
-          label={invite.invite_expired ? 'Link expired' : 'Link expires'}
-          value={invite.invite_expired ? undefined : formatDate(invite.invite_expires_at)}
+          label={invite.invite_expired ? t('members.linkExpired', 'Link expired') : t('members.linkExpires', 'Link expires')}
+          value={invite.invite_expired ? undefined : formatDate(invite.invite_expires_at, t)}
         />
       </SettingsGroup>
       <SettingsGroup>
         <SettingsRow
           icon={RefreshCw}
-          label={resend.isPending ? 'Sending…' : 'Resend invitation'}
+          label={resend.isPending ? t('common.sendingEllipsis', 'Sending…') : t('members.resendInvitation', 'Resend invitation')}
           right={null}
           onPress={busy ? undefined : () => {
             haptics.tap();
             resend.mutate(invite.invite_id, {
               onSuccess: (res) => {
-                toast.success(res.email_sent ? 'Invitation sent' : 'Email is unavailable. Share the link yourself.');
+                toast.success(
+                  res.email_sent
+                    ? t('members.invitationSent', 'Invitation sent')
+                    : t('members.shareLinkYourself', 'Email is unavailable. Share the link yourself.'),
+                );
                 onClose();
               },
-              onError: (e: any) => toast.error('Unable to resend', { description: e?.message || 'Try again.' }),
+              onError: (e: any) =>
+                toast.error(t('members.unableToResend', 'Unable to resend'), {
+                  description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+                }),
             });
           }}
         />
         <SettingsRow
           icon={X}
-          label={revoke.isPending ? 'Revoking…' : 'Revoke invitation'}
+          label={revoke.isPending ? t('common.revokingEllipsis', 'Revoking…') : t('members.revokeInvitation', 'Revoke invitation')}
           destructive
           right={null}
           onPress={busy ? undefined : () => {
             haptics.medium();
             revoke.mutate(invite.invite_id, {
               onSuccess: onClose,
-              onError: (e: any) => toast.error('Unable to revoke', { description: e?.message || 'Try again.' }),
+              onError: (e: any) =>
+                toast.error(t('members.unableToRevoke', 'Unable to revoke'), {
+                  description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+                }),
             });
           }}
         />
@@ -305,6 +348,7 @@ function MemberSheet({
   onClose: () => void;
   confirm: Confirm;
 }) {
+  const { t } = useTranslation();
   const toast = useToast();
   const update = useUpdateProjectAccess(projectId);
   const revoke = useRevokeProjectAccess(projectId);
@@ -315,31 +359,40 @@ function MemberSheet({
     if (role === member.project_role) { onClose(); return; }
     update.mutate({ userId: member.user_id, role }, {
       onSuccess: done,
-      onError: (e: any) => toast.error('Unable to change the role', { description: e?.message || 'Try again.' }),
+      onError: (e: any) =>
+        toast.error(t('members.unableToChangeRole', 'Unable to change the role'), {
+          description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+        }),
     });
   };
   const doRevoke = () =>
     confirm({
-      title: 'Revoke access',
-      description: `${userLabel(member)} loses direct access to this workspace.`,
-      confirmLabel: 'Revoke',
+      title: t('members.revokeAccessTitle', 'Revoke access'),
+      description: t('members.revokeAccessDescription', {
+        name: userLabel(member),
+        defaultValue: '{{name}} loses direct access to this workspace.',
+      }),
+      confirmLabel: t('members.revokeConfirm', 'Revoke'),
       destructive: true,
       onConfirm: () => {
         haptics.medium();
         revoke.mutate(member.user_id, {
           onSuccess: done,
-          onError: (e: any) => toast.error('Unable to revoke access', { description: e?.message || 'Try again.' }),
+          onError: (e: any) =>
+            toast.error(t('members.unableToRevokeAccess', 'Unable to revoke access'), {
+              description: e?.message || t('schedules.sheet.tryAgainPeriod', 'Try again.'),
+            }),
         });
       },
     });
 
   return (
     <SheetBody>
-      <RolePicker title="Workspace role" value={member.project_role ?? 'member'} onChange={changeRole} disabled={busy} />
+      <RolePicker title={t('members.workspaceRoleTitle', 'Workspace role')} value={member.project_role ?? 'member'} onChange={changeRole} disabled={busy} />
       <SettingsGroup>
         <SettingsRow
           icon={Trash2}
-          label={revoke.isPending ? 'Revoking…' : 'Revoke access'}
+          label={revoke.isPending ? t('common.revokingEllipsis', 'Revoking…') : t('members.revokeAccessTitle', 'Revoke access')}
           destructive
           right={null}
           onPress={busy ? undefined : doRevoke}
@@ -363,6 +416,7 @@ export function MembersNavPage({
   onBack,
   onOpenDrawer,
 }: MembersNavPageProps) {
+  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
@@ -391,7 +445,7 @@ export function MembersNavPage({
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
 
   const sheetTitle =
-    sheet?.kind === 'invite' ? 'Invite member'
+    sheet?.kind === 'invite' ? t('members.inviteMember', 'Invite member')
     : sheet?.kind === 'pending' ? sheet.invite.email
     : sheet?.kind === 'member' ? userLabel(sheet.member)
     : undefined;
@@ -399,37 +453,37 @@ export function MembersNavPage({
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
       <PageHeader
-        title={page.label}
+        title={t('pages.members', page.label)}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         onAdd={canManage ? () => open({ kind: 'invite' }) : undefined}
-        addLabel="Invite member"
+        addLabel={t('members.inviteMember', 'Invite member')}
       />
 
       <PageContent>
         <PageList
           isLoading={accessQuery.isLoading}
-          errorMessage={accessQuery.isError && members.length === 0 ? ((accessQuery.error as Error)?.message || 'Unable to load members') : null}
+          errorMessage={accessQuery.isError && members.length === 0 ? ((accessQuery.error as Error)?.message || t('members.loadFailed', 'Unable to load members')) : null}
           onRetry={() => void accessQuery.refetch()}
           onRefresh={() => Promise.all([accessQuery.refetch(), canManage ? invitesQuery.refetch() : null])}>
           <View className="gap-6 px-4 pt-1">
             {pending.length > 0 ? (
-              <SettingsGroup title="Pending invites">
+              <SettingsGroup title={t('members.pendingInvites', 'Pending invites')}>
                 {pending.map((inv) => (
                   <SettingsRow
                     key={inv.invite_id}
                     leading={<LeadingIcon icon={Mail} />}
                     label={inv.email}
-                    value={inv.invite_expired ? 'Expired' : roleLabel(inv.project_role)}
+                    value={inv.invite_expired ? t('members.expired', 'Expired') : roleLabel(inv.project_role, t)}
                     onPress={() => open({ kind: 'pending', invite: inv })}
                   />
                 ))}
               </SettingsGroup>
             ) : null}
 
-            <SettingsGroup title="People">
+            <SettingsGroup title={t('members.people', 'People')}>
               {canManage ? (
-                <SettingsRow leading={<LeadingIcon icon={UserPlus} />} label="Invite member" onPress={() => open({ kind: 'invite' })} />
+                <SettingsRow leading={<LeadingIcon icon={UserPlus} />} label={t('members.inviteMember', 'Invite member')} onPress={() => open({ kind: 'invite' })} />
               ) : null}
               {members.map((m) => {
                 // Only a direct project grant is editable here.
@@ -439,7 +493,7 @@ export function MembersNavPage({
                     key={m.user_id}
                     leading={<Avatar email={m.email} />}
                     label={userLabel(m)}
-                    value={memberRoleLabel(m)}
+                    value={memberRoleLabel(m, t)}
                     right={tappable ? undefined : NO_CHEVRON}
                     onPress={tappable ? () => open({ kind: 'member', member: m }) : undefined}
                   />

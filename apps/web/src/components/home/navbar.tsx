@@ -1,6 +1,12 @@
 'use client';
 
-import { MEGA_MENUS, type MegaMenu, MegaMenuPanel } from '@/components/home/product-menu';
+import {
+  getLocalizedMegaMenus,
+  MEGA_MENUS,
+  type MegaMenu,
+  MegaMenuPanel,
+} from '@/components/home/product-menu';
+import { LanguageSwitcher } from '@/components/language-switcher';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
 import { useRequestDemo } from '@/features/contact/request-demo-provider';
@@ -97,6 +103,7 @@ const firstLink = (panel: HTMLElement | null | undefined) =>
 export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tPublicNav = useTranslations('publicNav');
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -142,7 +149,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
     setProjectsHref((prev) => (prev === next ? prev : next));
   });
 
-  const menus = localizeUiCatalog(MEGA_MENUS, tI18nComplete, SITE_CONFIG_TRANSLATION_KEYS).map(
+  const menus = getLocalizedMegaMenus(tPublicNav).map(
     (menu) => ({
       ...menu,
       groups: menu.groups.map((group) => ({
@@ -579,6 +586,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   <span className="tabular-nums">{formattedStars}</span>
                 )}
               </Link>
+              <LanguageSwitcher className="hidden lg:inline-block" />
               {user ? (
                 <MarketingButton asChild className="hit-area-y-3">
                   <Link href={projectsHref} prefetch>
@@ -740,37 +748,42 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
           <div
             className={cn(
               MARKETING_CONTAINER,
-              'grid shrink-0 grid-cols-2 gap-2 border-t pt-4 pb-6',
+              'flex shrink-0 flex-col gap-3 border-t pt-4 pb-6',
             )}
           >
-            {user ? (
-              <MarketingButton size="md" asChild className="col-span-2">
-                <Link href={projectsHref} prefetch onClick={handleDrawerNavClick(projectsHref)}>
-                  {projectsLabel}
-                  {isPending(projectsHref) && <Loading variant="spokes" />}
-                </Link>
-              </MarketingButton>
-            ) : (
-              <>
-                <MarketingButton size="md" variant="secondary" asChild>
-                  <Link href={CTA_LINK} onClick={handleDrawerNavClick(CTA_LINK)}>
-                    {signInLabel}
-                    {isPending(CTA_LINK) && <Loading variant="spokes" />}
+            <div className="flex items-center justify-between">
+              <LanguageSwitcher align="start" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {user ? (
+                <MarketingButton size="md" asChild className="col-span-2">
+                  <Link href={projectsHref} prefetch onClick={handleDrawerNavClick(projectsHref)}>
+                    {projectsLabel}
+                    {isPending(projectsHref) && <Loading variant="spokes" />}
                   </Link>
                 </MarketingButton>
-                <MarketingButton size="md" asChild>
-                  <Link
-                    href={GET_STARTED_LINK}
-                    onClick={(e) => {
-                      trackCtaSignup();
-                      handleDrawerNavClick(GET_STARTED_LINK)(e);
-                    }}
-                  >
-                    {getStartedLabel}
-                  </Link>
-                </MarketingButton>
-              </>
-            )}
+              ) : (
+                <>
+                  <MarketingButton size="md" variant="secondary" asChild>
+                    <Link href={CTA_LINK} onClick={handleDrawerNavClick(CTA_LINK)}>
+                      {signInLabel}
+                      {isPending(CTA_LINK) && <Loading variant="spokes" />}
+                    </Link>
+                  </MarketingButton>
+                  <MarketingButton size="md" asChild>
+                    <Link
+                      href={GET_STARTED_LINK}
+                      onClick={(e) => {
+                        trackCtaSignup();
+                        handleDrawerNavClick(GET_STARTED_LINK)(e);
+                      }}
+                    >
+                      {getStartedLabel}
+                    </Link>
+                  </MarketingButton>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -13,6 +13,7 @@
  */
 import * as React from 'react';
 import { Keyboard, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { SheetTextInput } from '@/components/kortix/SheetInput';
@@ -39,6 +40,7 @@ interface SessionRenameFormProps {
 }
 
 export function SessionRenameForm({ projectId, session, onDone }: SessionRenameFormProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const toast = useToast();
   const currentName = session.custom_name ?? '';
@@ -67,7 +69,7 @@ export function SessionRenameForm({ projectId, session, onDone }: SessionRenameF
     onError: (_error, _name, context) => {
       context?.undo();
       haptics.warning();
-      toast.error('Unable to rename the session. Try again.');
+      toast.error(t('session.rename.failed', 'Unable to rename the session. Try again.'));
     },
     // The server stays the source: refetch after either answer. Not awaited:
     // the mutation would stay pending ("Saving…") until the refetch lands.
@@ -92,15 +94,15 @@ export function SessionRenameForm({ projectId, session, onDone }: SessionRenameF
       <SheetTextInput
         value={value}
         onChangeText={setValue}
-        placeholder={session.name || 'Session name'}
-        accessibilityLabel="Session name"
+        placeholder={session.name || t('session.rename.placeholder', 'Session name')}
+        accessibilityLabel={t('session.rename.placeholder', 'Session name')}
         autoFocus
         maxLength={MAX_NAME_LENGTH}
         returnKeyType="done"
         onSubmitEditing={handleSave}
       />
       <Button size="lg" className="rounded-full" disabled={rename.isPending} onPress={handleSave}>
-        <Text>{rename.isPending ? 'Saving…' : 'Save'}</Text>
+        <Text>{rename.isPending ? t('session.rename.saving', 'Saving…') : t('session.rename.save', 'Save')}</Text>
       </Button>
     </View>
   );

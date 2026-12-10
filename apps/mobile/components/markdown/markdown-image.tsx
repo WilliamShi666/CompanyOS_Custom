@@ -15,6 +15,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Image } from 'expo-image';
+import { useTranslation } from 'react-i18next';
 import {
   Pressable,
   View,
@@ -172,17 +173,18 @@ function RemoteImage({
   fixedHeight?: number;
   look?: MarkdownImageLook;
 }) {
+  const { t } = useTranslation();
   const { confirm, dialog } = useConfirmDialog();
   const host = describeMarkdownImage(uri, '').label;
   const ask = useCallback(
     () =>
       confirm({
-        title: 'Open image in browser?',
-        description: `This opens ${host} outside the app.`,
-        confirmLabel: 'Open',
+        title: t('markdown.openImageBrowser', 'Open image in browser?'),
+        description: t('markdown.opensOutsideApp', { defaultValue: 'This opens {{host}} outside the app.', host }),
+        confirmLabel: t('common.open', 'Open'),
         onConfirm: () => openExternalLink(uri),
       }),
-    [confirm, host, uri],
+    [confirm, host, t, uri],
   );
   return (
     <>
@@ -212,6 +214,7 @@ function SandboxImage({
   fixedHeight?: number;
   look?: MarkdownImageLook;
 }) {
+  const { t } = useTranslation();
   const image = useSandboxImage(path, true);
   // A failed file hands its failure to the caller, as a failed remote image does (FramedImage). Once per
   // failure: the caller's handler is a new function on every render.
@@ -238,11 +241,12 @@ function SandboxImage({
     );
   }
   if (image.phase === 'tap-to-load') {
-    if (look?.compact) return <CompactImageButton label="Load image" role="button" onPress={image.loadAnyway} />;
+    const loadLabel = t('markdown.loadImage', 'Load image');
+    if (look?.compact) return <CompactImageButton label={loadLabel} role="button" onPress={image.loadAnyway} />;
     return (
       <Button variant="secondary" size="sm" className="my-1 self-start rounded-full" onPress={image.loadAnyway}>
         <Icon as={ImageIcon} size={16} />
-        <Text>Load image</Text>
+        <Text>{loadLabel}</Text>
       </Button>
     );
   }
@@ -290,6 +294,7 @@ function FramedImage({
   onError?: () => void;
   onPress?: () => void;
 }) {
+  const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const [aspect, setAspect] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -305,8 +310,8 @@ function FramedImage({
           onPress={onPress}
           disabled={!onPress}
           accessibilityRole="imagebutton"
-          accessibilityLabel={alt || 'Image'}
-          accessibilityHint="Opens the image"
+          accessibilityLabel={alt || t('markdown.image', 'Image')}
+          accessibilityHint={t('markdown.opensImage', 'Opens the image')}
           style={{ width: '100%', height: '100%' }}>
           <Image
             source={{ uri, headers }}

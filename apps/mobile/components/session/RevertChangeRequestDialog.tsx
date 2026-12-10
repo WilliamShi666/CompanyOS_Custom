@@ -9,6 +9,7 @@
  * requests, so the row then reads "Reverted in commit …".
  */
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ChangeRequest } from '@kortix/sdk';
 
 import { PendingConfirmDialog } from '@/components/kortix/pending-confirm-dialog';
@@ -23,6 +24,7 @@ interface RevertChangeRequestDialogProps {
 }
 
 export function RevertChangeRequestDialog({ projectId, cr, onClose }: RevertChangeRequestDialogProps) {
+  const { t } = useTranslation();
   const toast = useToast();
   const revert = useRevertChangeRequest(projectId);
   const [error, setError] = React.useState<string | null>(null);
@@ -35,10 +37,16 @@ export function RevertChangeRequestDialog({ projectId, cr, onClose }: RevertChan
     setError(null);
     revert.mutate(cr.cr_id, {
       onSuccess: () => {
-        toast.success(`Change request #${cr.number} reverted`);
+        toast.success(
+          t('session.revertCr.revertedToast', {
+            number: cr.number,
+            defaultValue: 'Change request #{{number}} reverted',
+          }),
+        );
         onClose();
       },
-      onError: (err: Error) => setError(err.message || 'Could not revert the change request.'),
+      onError: (err: Error) =>
+        setError(err.message || t('session.revertCr.failed', 'Could not revert the change request.')),
     });
   };
 
@@ -49,13 +57,29 @@ export function RevertChangeRequestDialog({ projectId, cr, onClose }: RevertChan
         if (!open) onClose();
       }}
       pending={revert.isPending}
-      title={cr ? `Revert change request #${cr.number}?` : ''}
+      title={
+        cr
+          ? t('session.revertCr.title', {
+              number: cr.number,
+              defaultValue: 'Revert change request #{{number}}?',
+            })
+          : ''
+      }
       description={
         error ??
-        (cr ? `A new commit on ${cr.base_ref} takes back what this change request merged. Later commits stay.` : '')
+        (cr
+          ? t('session.revertCr.description', {
+              baseRef: cr.base_ref,
+              defaultValue: 'A new commit on {{baseRef}} takes back what this change request merged. Later commits stay.',
+            })
+          : '')
       }
       descriptionError={!!error}
-      confirmLabel={revert.isPending ? 'Reverting…' : 'Revert'}
+      confirmLabel={
+        revert.isPending
+          ? t('session.revertCr.reverting', 'Reverting…')
+          : t('session.revertCr.revert', 'Revert')
+      }
       onConfirm={onConfirm}
     />
   );

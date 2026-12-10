@@ -430,7 +430,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       </Button>
     ) : disabledByPolicy ? (
       <Badge variant="muted" size="xs" data-testid="managed-plaza-disabled">
-        Disabled by workspace policy
+        {t('disabledByPolicy' as never)}
       </Badge>
     ) : canWrite ? (
       <InstallButton

@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { getRequestConfig } from 'next-intl/server';
 import { locale as rootLocale } from 'next/root-params';
-import { defaultLocale } from './config';
+import { getDefaultLocale } from './config';
 import { normalizeLocale } from './locale';
 import { loadMessages } from './messages';
 
@@ -44,6 +44,6 @@ export default getRequestConfig(async (params) => {
   }
   // Do NOT destructure `requestLocale`: it is a getter that reads headers(),
   // and touching it opts every page into dynamic rendering.
-  const locale = normalizeLocale(await params.requestLocale) ?? defaultLocale;
+  const locale = normalizeLocale(await params.requestLocale) ?? getDefaultLocale();
   return { locale, messages: await loadMessages(locale) };
 });

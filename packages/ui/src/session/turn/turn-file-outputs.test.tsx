@@ -1,9 +1,18 @@
 import type { SessionLogBlock, ToolPart } from '@kortix/sdk';
 import { toolCallBlock } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { deriveTurnFileOutputs, MAX_VISIBLE_TURN_FILES, TurnFileOutputs } from './turn-file-outputs';
+
+const extraEn = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../apps/web/translations/en.json'),
+    'utf8',
+  ),
+) as Record<string, unknown>;
 
 function tool(
   id: string,
@@ -23,7 +32,7 @@ function tool(
 
 const renderBar = (blocks: SessionLogBlock[]) =>
   renderToStaticMarkup(
-    <IntlTestProvider locale="en" onError={() => {}}>
+    <IntlTestProvider locale="en" messages={extraEn as never} onError={() => {}}>
       <TurnFileOutputs blocks={blocks} />
     </IntlTestProvider>,
   );

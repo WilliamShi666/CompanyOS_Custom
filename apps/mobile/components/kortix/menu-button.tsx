@@ -23,6 +23,7 @@
  * keeps its size (40pt + 10pt hit slop).
  */
 
+import { useTranslation } from 'react-i18next';
 import { MenuIcon } from '@/components/icons/menu-icon';
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
@@ -31,6 +32,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 
 export function MenuButton({ onPress }: { onPress?: () => void }) {
+  const { t } = useTranslation();
   const glassy = LIQUID_GLASS_AVAILABLE;
   return (
     <GlassButtons>
@@ -39,7 +41,7 @@ export function MenuButton({ onPress }: { onPress?: () => void }) {
         size={HEADER_BUTTON_SIZE}
         className={glassy ? 'rounded-full' : '-ml-2.5 rounded-full bg-background'}
         onPress={onPress}
-        accessibilityLabel="Open menu"
+        accessibilityLabel={t('common.openMenu', 'Open menu')}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <Icon as={MenuIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
       </Button>

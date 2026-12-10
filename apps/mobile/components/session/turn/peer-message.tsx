@@ -8,14 +8,15 @@
 
 import { peerHandleLabel, type PeerMessagePromptInfo } from '@kortix/shared';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { peerMessagePreview } from '@kortix/sdk';
 import { AgentRow } from '@/components/session/tool/shared/message-row';
 
-const KIND_WORD: Record<PeerMessagePromptInfo['kind'], string> = {
-  message: 'Message',
-  idle_notice: 'Finished',
-  shutdown_request: 'Asks to stop',
-  shutdown_response: 'Stop answer',
+const KIND_KEY: Record<PeerMessagePromptInfo['kind'], { key: string; fallback: string }> = {
+  message: { key: 'session.turn.peerMessage', fallback: 'Message' },
+  idle_notice: { key: 'session.turn.noticeFinished', fallback: 'Finished' },
+  shutdown_request: { key: 'session.turn.peerAsksStop', fallback: 'Asks to stop' },
+  shutdown_response: { key: 'session.turn.peerStopAnswer', fallback: 'Stop answer' },
 };
 
 /** An idle notice's text without the line that repeats the state word, and its answer without its label (web `idleNoticeBody`). */
@@ -30,9 +31,11 @@ function idleBody(text: string): string {
 }
 
 export function PeerMessage({ info }: { info: PeerMessagePromptInfo }) {
+  const { t } = useTranslation();
   const idle = info.kind === 'idle_notice';
   const preview = peerMessagePreview(info);
   const text = info.text.trim();
+  const kindCopy = KIND_KEY[info.kind];
   return (
     <View testID="peer-message" className="px-4">
       <AgentRow
@@ -40,7 +43,7 @@ export function PeerMessage({ info }: { info: PeerMessagePromptInfo }) {
         handle={info.from}
         title={peerHandleLabel(info.from).replace(/^@/, '')}
         subtitle={idle ? preview || null : info.summary?.trim() || null}
-        state={KIND_WORD[info.kind]}
+        state={t(kindCopy.key, kindCopy.fallback)}
         glyph={idle ? 'done' : undefined}
         text={idle ? idleBody(text) : text}
         defaultOpen={!idle}

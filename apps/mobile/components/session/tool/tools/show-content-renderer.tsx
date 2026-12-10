@@ -31,6 +31,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Image } from 'expo-image';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
@@ -177,12 +178,13 @@ function LoadError({ message }: { message: string }) {
  * text-muted-foreground/50`. Tap opens the file full screen.
  */
 function FileCard({ title, fileName, path }: { title?: string; fileName: string; path: string }) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { enabled, openFile } = useToolNavigation();
   return (
     <PressableSurface
       accessibilityRole="button"
-      accessibilityLabel={`Open ${title || fileName}`}
+      accessibilityLabel={t('session.tool.openNamed', { name: title || fileName, defaultValue: `Open ${title || fileName}` })}
       disabled={!enabled || !path}
       onPress={() => openFile(path)}
       style={({ pressed }) => [
@@ -372,6 +374,7 @@ export function ShowContentRenderer({
   onStatusChange,
   toolbarActions,
 }: ShowContentProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const { colorScheme } = useColorScheme();
   const { enabled: navigationEnabled, openFile, openExternal } = useToolNavigation();
@@ -443,7 +446,7 @@ export function ShowContentRenderer({
         return framed(
           <PressableSurface
             accessibilityRole="imagebutton"
-            accessibilityLabel={title || fileName || 'Image'}
+            accessibilityLabel={title || fileName || t('session.tool.image', { defaultValue: 'Image' })}
             disabled={!navigationEnabled}
             onPress={() => openExternal(directUri)}
             style={({ pressed }) => ({ opacity: pressed ? PRESSED_OPACITY : 1 })}
@@ -459,12 +462,21 @@ export function ShowContentRenderer({
         );
       }
       if (!sharedSource && image.phase === 'probing') return <RendererFallback height={mediaHeight} />;
-      if (!sharedSource && image.phase === 'error') return <LoadError message="Failed to load image" />;
+      if (!sharedSource && image.phase === 'error') {
+        return <LoadError message={t('session.tool.failedToLoadImage', { defaultValue: 'Failed to load image' })} />;
+      }
       if (!sharedSource && image.phase === 'tap-to-load') {
         return framed(
           <View style={{ height: mediaHeight, alignItems: 'center', justifyContent: 'center' }}>
             <Button variant="secondary" size="sm" onPress={image.loadAnyway}>
-              <Text>{image.sizeBytes !== null ? `Tap to load (${formatMegabytes(image.sizeBytes)})` : 'Tap to load'}</Text>
+              <Text>
+                {image.sizeBytes !== null
+                  ? t('session.tool.tapToLoadSize', {
+                      size: formatMegabytes(image.sizeBytes),
+                      defaultValue: `Tap to load (${formatMegabytes(image.sizeBytes)})`,
+                    })
+                  : t('session.tool.tapToLoad', { defaultValue: 'Tap to load' })}
+              </Text>
             </Button>
           </View>,
         );
@@ -500,7 +512,7 @@ export function ShowContentRenderer({
       return framed(
         <PressableSurface
           accessibilityRole="button"
-          accessibilityLabel={`Open video ${name}`}
+          accessibilityLabel={t('session.tool.openVideoA11y', { name, defaultValue: `Open video ${name}` })}
           disabled={!navigationEnabled}
           onPress={() => (path ? openFile(path) : openExternal(safeExternalUrl ?? undefined))}
           style={({ pressed }) => ({
@@ -551,16 +563,16 @@ export function ShowContentRenderer({
             </Text>
           ) : null}
           <Button variant="secondary" size="sm" disabled={!navigationEnabled} onPress={() => openFile(path)}>
-            <Text>Open</Text>
+            <Text>{t('session.tool.open', { defaultValue: 'Open' })}</Text>
           </Button>
         </View>
       );
     case 'pdf':
-      return <FileCard title={title || 'PDF Document'} fileName={fileName} path={path} />;
+      return <FileCard title={title || t('session.tool.pdfDoc', { defaultValue: 'PDF Document' })} fileName={fileName} path={path} />;
     case 'docx':
-      return <FileCard title={title || 'Word Document'} fileName={fileName} path={path} />;
+      return <FileCard title={title || t('session.tool.wordDoc', { defaultValue: 'Word Document' })} fileName={fileName} path={path} />;
     case 'pptx':
-      return <FileCard title={title || 'PowerPoint Presentation'} fileName={fileName} path={path} />;
+      return <FileCard title={title || t('session.tool.pptxDoc', { defaultValue: 'PowerPoint Presentation' })} fileName={fileName} path={path} />;
     case 'xlsx':
       return <FileCard title={title} fileName={fileName} path={path} />;
     case 'csv':
@@ -625,7 +637,14 @@ export function ShowContentRenderer({
         </TextScroll>
       );
     case 'html':
-      return <HtmlPreview html={content} title={title || 'HTML Preview'} aspectRatio={parseShowAspectRatio(aspectRatio)} fill={fill} />;
+      return (
+        <HtmlPreview
+          html={content}
+          title={title || t('session.tool.htmlPreview', { defaultValue: 'HTML Preview' })}
+          aspectRatio={parseShowAspectRatio(aspectRatio)}
+          fill={fill}
+        />
+      );
     case 'error':
       return (
         <View style={[{ paddingHorizontal: TEXT_PAD, paddingVertical: webSpace(4) }, fill && { flex: 1, justifyContent: 'center' }]}>

@@ -21,6 +21,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Animated from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -220,6 +221,7 @@ function ActivitySheetImpl({
   dismissRequested,
   onDismiss,
 }: ActivitySheetProps) {
+  const { t } = useTranslation();
   const ref = useRef<BottomSheetModal>(null);
   // A Connect tapped inside this sheet: held until the sheet has dismissed.
   const pendingConnectRef = useRef<ConnectorHandoffRequest | null>(null);
@@ -302,7 +304,7 @@ function ActivitySheetImpl({
           </Animated.View>
         ) : (
           <Animated.View key="list" entering={returning ? POP_IN : undefined} style={{ flex: 1 }}>
-            <ActivitySheetHeader title="Activity" onClose={close} />
+            <ActivitySheetHeader title={t('session.turn.activityTitle', 'Activity')} onClose={close} />
             <SheetScrollView contentContainerStyle={contentStyle}>
               {entries.map((entry, index) => (
                 // Parallel calls run together: only the last running entry sweeps.

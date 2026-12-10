@@ -92,7 +92,8 @@ function CaseStudyCard({ item, className }: { item: CaseStudy; className?: strin
 /** Every case study as a two-column grid: the /case-studies page. */
 export function CaseStudyGrid() {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
-  const { caseStudies } = localizeContent(tMarketing);
+  const tHome = useTranslations('homeLanding');
+  const { caseStudies } = localizeContent(tMarketing, tHome);
   const items = caseStudies.items.filter((item) => !item.hidden);
 
   return (
@@ -119,7 +120,8 @@ export function CaseStudies({
   allLink?: boolean;
 }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
-  const { caseStudies } = localizeContent(tMarketing);
+  const tHome = useTranslations('homeLanding');
+  const { caseStudies } = localizeContent(tMarketing, tHome);
   const items = caseStudies.items.filter((item) => !item.hidden);
 
   const row = useRef<HTMLUListElement>(null);

@@ -14,15 +14,24 @@ export function secretUndecryptable(s: ListedSecret | null): boolean {
   return false;
 }
 
+type TranslateFn = (key: string, defaultValue: string) => string;
+
 /** The state line of one secrets row. */
-export function secretStatusText(s: ListedSecret | null): string {
-  if (!s) return 'Not set';
+export function secretStatusText(s: ListedSecret | null, t?: TranslateFn): string {
+  const tr = (key: string, fallback: string) => (t ? t(key, fallback) : fallback);
+  if (!s) return tr('secrets.status.notSet', 'Not set');
   if (s.effective_source === 'mine') {
-    return secretUndecryptable(s) ? 'Your own value cannot be decrypted' : 'Using your own value';
+    return secretUndecryptable(s)
+      ? tr('secrets.status.mineUndecryptable', 'Your own value cannot be decrypted')
+      : tr('secrets.status.usingMine', 'Using your own value');
   }
   if (s.effective_source === 'shared') {
-    return secretUndecryptable(s) ? 'Shared value cannot be decrypted' : 'Using the shared value';
+    return secretUndecryptable(s)
+      ? tr('secrets.status.sharedUndecryptable', 'Shared value cannot be decrypted')
+      : tr('secrets.status.usingShared', 'Using the shared value');
   }
-  if (s.configured && !s.usable_by_me) return 'Shared exists, not shared with you';
-  return 'Not set';
+  if (s.configured && !s.usable_by_me) {
+    return tr('secrets.status.sharedNotWithYou', 'Shared exists, not shared with you');
+  }
+  return tr('secrets.status.notSet', 'Not set');
 }

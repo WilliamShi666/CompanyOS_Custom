@@ -11,6 +11,7 @@
  */
 
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -94,6 +95,7 @@ interface MentionSuggestionsProps {
 }
 
 export function MentionSuggestions({ items, selectedIndex, isLoading, onSelect }: MentionSuggestionsProps) {
+  const { t } = useTranslation();
   if (items.length === 0 && !isLoading) return null;
 
   // Canonical kind order; `selectedIndex` counts rows in this visual order.
@@ -118,7 +120,7 @@ export function MentionSuggestions({ items, selectedIndex, isLoading, onSelect }
       {searchingFiles ? (
         <View className="flex-row items-center gap-2 px-3 py-2.5">
           <KortixLoader customSize={16} />
-          <Text variant="muted">Searching files</Text>
+          <Text variant="muted">{t('session.mentions.searchingFiles', 'Searching files')}</Text>
         </View>
       ) : null}
     </SuggestionCard>

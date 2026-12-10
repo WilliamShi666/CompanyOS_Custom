@@ -7,6 +7,7 @@
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/text';
 import { PlugIcon } from '@/lib/icons';
 import { disclosureKey } from '@/lib/session/disclosure-store';
@@ -26,6 +27,7 @@ import { FONT_MEDIUM, TURN_SPACE, TURN_TYPE, useTurnPalette } from '../shared/st
 import type { ToolProps } from '../shared/types';
 
 export function ConnectorSetupTool({ call, defaultOpen, forceOpen }: ToolProps) {
+  const { t } = useTranslation();
   const palette = useTurnPalette();
   const output = partOutput(call);
   const data = useMemo(() => parseConnectorSetupOutput(output || ''), [output]);
@@ -65,7 +67,7 @@ export function ConnectorSetupTool({ call, defaultOpen, forceOpen }: ToolProps) 
         <ToolOutputFallback output={output} toolName="connector_setup" />
       ) : (
         <ToolResultCard>
-          <ToolEmptyState message="Setting up connectors..." />
+          <ToolEmptyState message={t('session.tool.settingUpConnectors', 'Setting up connectors...')} />
         </ToolResultCard>
       )}
     </BasicTool>

@@ -120,6 +120,15 @@ await mockGraph(
           React.createElement('text', null, `${title}|${subtitle}|${onPress ? 'open' : 'closed'}`),
         ),
     },
+    'react-i18next': {
+      useTranslation: () => ({
+        t: (key: string, opts?: string | Record<string, unknown>) => {
+          if (typeof opts === 'string') return opts;
+          const tpl = typeof opts?.defaultValue === 'string' ? opts.defaultValue : key;
+          return tpl.replace(/\{\{(\w+)\}\}/g, (_: string, name: string) => String(opts?.[name] ?? `{{${name}}}`));
+        },
+      }),
+    },
   },
 );
 

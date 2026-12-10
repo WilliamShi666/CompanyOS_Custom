@@ -53,10 +53,10 @@ describe('WeCom template_card builders', () => {
 
     expect(card.card_type).toBe('button_interaction');
     expect(card.task_id).toBe('ka_exec_55');
-    expect(card.source).toEqual({ desc: 'RISK: HIGH', desc_color: 3 });
+    expect(card.source).toEqual({ desc: '风险等级：高', desc_color: 3 });
     expect(card.button_list).toEqual([
-      { text: 'Allow', style: 1, key: 'ka:allow:exec_55' },
-      { text: 'Deny', style: 3, key: 'ka:deny:exec_55' },
+      { text: '允许', style: 1, key: 'ka:allow:exec_55' },
+      { text: '拒绝', style: 3, key: 'ka:deny:exec_55' },
     ]);
     expect(card.card_action).toEqual({
       type: 1,
@@ -64,8 +64,31 @@ describe('WeCom template_card builders', () => {
     });
 
     const hList = card.horizontal_content_list as Array<Record<string, unknown>>;
-    expect(hList).toContainEqual({ keyname: 'secret', value: 'hidden credential' });
+    expect(hList).toContainEqual({ keyname: 'secret', value: '已隐藏凭据' });
     expect(hList).toContainEqual({
+      keyname: '网页审核',
+      value: '在 Kortix 中打开',
+      type: 1,
+      url: 'https://app.kortix.com/approvals/exec_55',
+    });
+
+    const enCard = buildWeComApprovalCard({
+      executionId: 'exec_55',
+      actionPath: 'wecom.send_broadcast',
+      risk: 'high',
+      argsPreview: { target: '@all', secret: '[redacted]' },
+      approvalContext: 'Broadcast quarterly update',
+      approvalUrl: 'https://app.kortix.com/approvals/exec_55',
+      locale: 'en',
+    });
+    expect(enCard.source).toEqual({ desc: 'RISK: HIGH', desc_color: 3 });
+    expect(enCard.button_list).toEqual([
+      { text: 'Allow', style: 1, key: 'ka:allow:exec_55' },
+      { text: 'Deny', style: 3, key: 'ka:deny:exec_55' },
+    ]);
+    const enList = enCard.horizontal_content_list as Array<Record<string, unknown>>;
+    expect(enList).toContainEqual({ keyname: 'secret', value: 'hidden credential' });
+    expect(enList).toContainEqual({
       keyname: 'Web Review',
       value: 'Open in Kortix',
       type: 1,
@@ -79,7 +102,7 @@ describe('WeCom template_card builders', () => {
       approvable: false,
       approvalUrl: 'javascript:alert(1)',
     });
-    expect(denyOnly.button_list).toEqual([{ text: 'Deny', style: 3, key: 'ka:deny:exec_56' }]);
+    expect(denyOnly.button_list).toEqual([{ text: '拒绝', style: 3, key: 'ka:deny:exec_56' }]);
     expect(denyOnly.card_action).toBeUndefined();
   });
 
@@ -90,13 +113,24 @@ describe('WeCom template_card builders', () => {
       decidedBy: 'Alice',
       note: 'Verified',
     });
-    expect(settled.button).toEqual({ replace_name: 'Approved · Alice' });
+    expect(settled.button).toEqual({ replace_name: '已批准 · Alice' });
     expect(settled.status).toBe('approved');
-    expect(settled.summary).toContain('Approved');
+    expect(settled.summary).toContain('已批准');
     expect(settled.summary).toContain('Alice');
 
     const denied = buildWeComApprovalOutcomeUpdate({ status: 'denied' });
-    expect(denied.button).toEqual({ replace_name: 'Denied' });
+    expect(denied.button).toEqual({ replace_name: '已拒绝' });
+
+    const settledEn = buildWeComApprovalOutcomeUpdate({
+      actionPath: 'wecom.send_broadcast',
+      status: 'approved',
+      decidedBy: 'Alice',
+      locale: 'en',
+    });
+    expect(settledEn.button).toEqual({ replace_name: 'Approved · Alice' });
+    expect(buildWeComApprovalOutcomeUpdate({ status: 'denied', locale: 'en' }).button).toEqual({
+      replace_name: 'Denied',
+    });
   });
 
   test('buildWeComQuestionCard wires kq: buttons and enforces WeCom 6-button limit', () => {
@@ -123,13 +157,28 @@ describe('WeCom template_card builders', () => {
 
     expect(card.card_type).toBe('button_interaction');
     expect(card.task_id).toBe('kq_task_1');
-    expect((card.main_title as Record<string, unknown>).title).toBe('Question 2 of 3 · Region');
+    expect((card.main_title as Record<string, unknown>).title).toBe('第 2 题（共 3 题） · Region');
 
     const buttons = card.button_list as Array<{ text: string; key: string; style: number }>;
     // 2 nav buttons + 4 option slots = 6 max
     expect(buttons).toHaveLength(6);
     expect(buttons[0]).toEqual({ text: '✓ CN-East', style: 1, key: 'kq:r:east' });
-    expect(buttons[4]).toEqual({ text: 'Back', style: 2, key: 'kq:r:back' });
-    expect(buttons[5]).toEqual({ text: 'Done', style: 1, key: 'kq:r:done' });
+    expect(buttons[4]).toEqual({ text: '上一页', style: 2, key: 'kq:r:back' });
+    expect(buttons[5]).toEqual({ text: '完成', style: 1, key: 'kq:r:done' });
+
+    const enCard = buildWeComQuestionCard({
+      taskId: 'kq_task_1',
+      title: 'Region',
+      question: 'Select deployment regions',
+      step: { at: 2, count: 3 },
+      back: 'kq:r:back',
+      done: 'kq:r:done',
+      locale: 'en',
+    });
+    expect((enCard.main_title as Record<string, unknown>).title).toBe('Question 2 of 3 · Region');
+    expect(enCard.button_list).toEqual([
+      { text: 'Back', style: 2, key: 'kq:r:back' },
+      { text: 'Done', style: 1, key: 'kq:r:done' },
+    ]);
   });
 });

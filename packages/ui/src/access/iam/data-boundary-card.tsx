@@ -187,6 +187,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
     <section className="space-y-5">
       <div className={BOX} data-testid="data-boundary-box">
         <SettingsRow
+          data-settings-search-id="general-data-boundary"
           label={t.raw('label')}
           description={
             status && !canChange ? (

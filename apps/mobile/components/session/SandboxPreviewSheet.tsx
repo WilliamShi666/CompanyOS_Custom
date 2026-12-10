@@ -17,6 +17,7 @@
  */
 
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -34,6 +35,7 @@ import { useTone } from '@/lib/utils/tone';
 import { useToolPreviewStore } from '@/stores/tool-preview-store';
 
 export function SandboxPreviewSheet() {
+  const { t } = useTranslation();
   const url = useToolPreviewStore((s) => s.url);
   const label = useToolPreviewStore((s) => s.label);
   const closePreview = useToolPreviewStore((s) => s.closePreview);
@@ -57,7 +59,7 @@ export function SandboxPreviewSheet() {
   return (
     <KortixBottomSheetModal
       ref={modalRef}
-      title={label || 'Preview'}
+      title={label || t('session.sandbox.preview', 'Preview')}
       snapPoints={['100%']}
       enableDynamicSizing={false}
       topInset={insets.top}
@@ -79,6 +81,7 @@ function PreviewPage({ url, pageBackground, loading }: {
   pageBackground: string;
   loading: React.ReactElement;
 }) {
+  const { t } = useTranslation();
   const trusted = isTrustedProxyUrl(url, API_URL);
   const [credential, setCredential] = React.useState<
     { status: 'loading' } | { status: 'error' } | { status: 'ready'; headers: Record<string, string> }
@@ -102,15 +105,15 @@ function PreviewPage({ url, pageBackground, loading }: {
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-background px-8">
         <Text variant="muted" className="text-center" accessibilityLiveRegion="polite">
-          Unable to load preview credentials. Try again.
+          {t('session.sandbox.unableToLoadCredentials', 'Unable to load preview credentials. Try again.')}
         </Text>
         <Button variant="secondary" size="sm" className="rounded-full"
-          accessibilityLabel="Retry preview credentials"
+          accessibilityLabel={t('session.sandbox.retryCredentialsA11y', 'Retry preview credentials')}
           onPress={() => {
             setCredential({ status: 'loading' });
             setAttempt((value) => value + 1);
           }}>
-          <Text>Retry</Text>
+          <Text>{t('common.retry', 'Retry')}</Text>
         </Button>
       </View>
     );
