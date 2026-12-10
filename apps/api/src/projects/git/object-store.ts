@@ -115,20 +115,33 @@ export async function missingObjects(repoPath: string, oids: readonly string[]):
   const wanted = [...new Set(oids.filter((oid) => OID.test(oid)))];
   if (wanted.length === 0) return [];
   // Timed as git, like every other git process of a request (Server-Timing).
-  const { stdout } = await timeStage('git', () => runWithInput(
-    'git',
-    ['cat-file', '--batch-check=%(objectname)'],
-    repoPath,
-    `${wanted.join('\n')}\n`,
-    childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
-    60_000,
-  ));
-  const missing: string[] = [];
-  for (const line of stdout.split('\n')) {
-    const [oid, state] = line.trim().split(' ');
-    if (oid && state === 'missing') missing.push(oid);
+  try {
+    const { stdout } = await timeStage('git', () => runWithInput(
+      'git',
+      ['cat-file', '--batch-check=%(objectname)'],
+      repoPath,
+      `${wanted.join('\n')}\n`,
+      childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
+      60_000,
+    ));
+    const missing: string[] = [];
+    for (const line of stdout.split('\n')) {
+      const [oid, state] = line.trim().split(' ');
+      if (oid && state === 'missing') missing.push(oid);
+    }
+    return missing;
+  } catch (error) {
+    if (!isPromisorLazyFetchError(error)) throw error;
+    const wantedSet = new Set(wanted);
+    const present = new Set<string>();
+    await timeStage('git', () =>
+      scanLocalObjects(repoPath, '%(objectname)', (line) => {
+        const oid = line.trim();
+        if (wantedSet.has(oid)) present.add(oid);
+      }),
+    );
+    return wanted.filter((oid) => !present.has(oid));
   }
-  return missing;
 }
 
 /** The size in bytes of each blob of `oids` the store holds; a missing object or one that is no blob is absent. Never fetches. */
@@ -136,19 +149,93 @@ export async function blobSizes(repoPath: string, oids: readonly string[]): Prom
   const wanted = [...new Set(oids.filter((oid) => OID.test(oid)))];
   const sizes = new Map<string, number>();
   if (wanted.length === 0) return sizes;
-  const { stdout } = await timeStage('git', () => runWithInput(
-    'git',
-    ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'],
-    repoPath,
-    `${wanted.join('\n')}\n`,
-    childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
-    60_000,
-  ));
-  for (const line of stdout.split('\n')) {
-    const [oid, type, size] = line.trim().split(' ');
-    if (oid && type === 'blob' && size !== undefined && /^\d+$/.test(size)) sizes.set(oid, Number(size));
+  try {
+    const { stdout } = await timeStage('git', () => runWithInput(
+      'git',
+      ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'],
+      repoPath,
+      `${wanted.join('\n')}\n`,
+      childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
+      60_000,
+    ));
+    for (const line of stdout.split('\n')) {
+      const [oid, type, size] = line.trim().split(' ');
+      if (oid && type === 'blob' && size !== undefined && /^\d+$/.test(size)) sizes.set(oid, Number(size));
+    }
+    return sizes;
+  } catch (error) {
+    if (!isPromisorLazyFetchError(error)) throw error;
+    const wantedSet = new Set(wanted);
+    await timeStage('git', () =>
+      scanLocalObjects(repoPath, '%(objectname) %(objecttype) %(objectsize)', (line) => {
+        const [oid, type, size] = line.trim().split(' ');
+        if (oid && wantedSet.has(oid) && type === 'blob' && size !== undefined && /^\d+$/.test(size)) {
+          sizes.set(oid, Number(size));
+        }
+      }),
+    );
+    return sizes;
   }
-  return sizes;
+}
+
+/**
+ * Git < 2.45 exits 128 on `cat-file --batch-check` for a missing promisor
+ * object when `GIT_NO_LAZY_FETCH=1` is set instead of printing `<oid> missing`.
+ */
+function isPromisorLazyFetchError(error: unknown): boolean {
+  return error instanceof Error && /lazy fetching disabled|from promisor remote/i.test(error.message);
+}
+
+/**
+ * Stream locally-present objects via `--batch-all-objects --unordered` without
+ * triggering a promisor fetch. Used when `--batch-check` on stdin fails with a
+ * disabled lazy-fetch error on a promisor store.
+ */
+function scanLocalObjects(
+  repoPath: string,
+  format: string,
+  onLine: (line: string) => void,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const args = ['cat-file', `--batch-check=${format}`, '--unordered', '--batch-all-objects'];
+  traceGitCall(args, repoPath);
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, {
+      cwd: repoPath,
+      env: childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let remainder = '';
+    let err = '';
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.stdout.on('data', (chunk: Buffer) => {
+      const text = remainder + chunk.toString('utf8');
+      let start = 0;
+      for (let nl = text.indexOf('\n'); nl !== -1; nl = text.indexOf('\n', start)) {
+        onLine(text.slice(start, nl));
+        start = nl + 1;
+      }
+      remainder = text.slice(start);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (err.length < 4_096) err += chunk.toString();
+    });
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      if (remainder.length > 0) onLine(remainder);
+      if (code === 0) resolve();
+      else if (timedOut) reject(new Error(`git ${args[0]} timed out after ${timeoutMs}ms`));
+      else reject(new Error(`git ${args[0]} exited ${code}: ${err.trim().slice(0, 300)}`));
+    });
+  });
 }
 
 /**
@@ -177,6 +264,8 @@ interface FetchObjectsOptions {
   /** The fetch is stopped once the received pack passes this many bytes. */
   maxBytes: number;
   timeoutMs?: number;
+  /** Pass `--filter=blob:none` so wanted trees arrive without blobs. Default true; false on a full store so a fetch never turns it into a promisor repo. */
+  filterBlobs?: boolean;
 }
 
 /**
@@ -210,7 +299,7 @@ export async function fetchObjects(
 async function fetchMissing(
   repoPath: string,
   oids: string[],
-  { env, maxBytes, timeoutMs = 120_000 }: FetchObjectsOptions,
+  { env, maxBytes, timeoutMs = 120_000, filterBlobs = true }: FetchObjectsOptions,
 ): Promise<{ receivedBytes: number }> {
   const packDir = join(repoPath, 'objects', 'pack');
   const before = new Set(await readdir(packDir).catch(() => [] as string[]));
@@ -218,7 +307,9 @@ async function fetchMissing(
     '-c', 'fetch.negotiationAlgorithm=noop',
     '-c', 'fetch.unpackLimit=1',
     '-c', 'transfer.unpackLimit=1',
-    'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin',
+    'fetch', '--quiet', '--no-tags', '--no-write-fetch-head',
+    ...(filterBlobs ? ['--filter=blob:none'] : []),
+    '--stdin', 'origin',
   ];
   traceGitCall(args, repoPath);
   const child = spawn('git', args, {

@@ -908,13 +908,14 @@ export async function ensureStoreObjects(
   if (!project || oids.length === 0) return 0;
   const missing = await missingObjects(repoPath, oids);
   if (missing.length === 0) return 0;
-  const access = await ensureMirrorAccess(project);
+  const [access, filterBlobs] = await Promise.all([ensureMirrorAccess(project), isPartialStore(repoPath)]);
   try {
     const { receivedBytes } = await timeStage('git', () =>
       fetchObjects(repoPath, missing, {
         env: gitAuthEnv(access.token, hostFromRepoUrl(access.repoUrl), access.headers),
         maxBytes: options.maxBytes ?? DEFAULT_OBJECT_FETCH_MAX_BYTES,
         timeoutMs: options.timeoutMs,
+        filterBlobs,
       }),
     );
     return receivedBytes;

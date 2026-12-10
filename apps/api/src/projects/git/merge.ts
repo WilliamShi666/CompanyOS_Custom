@@ -218,7 +218,7 @@ async function computeDiffByRange(
   // read both versions of every changed file: fetch them in one request,
   // bounded by DIFF_BLOB_FETCH_MAX_BYTES. Over the bound the review lists the
   // files without renames, counts or patch (`patch_truncated`).
-  await ensureCommitTrees(repoPath, [headSha, ...(mergeBase ? [mergeBase] : [])]);
+  await ensureCommitTrees(repoPath, [headSha, mergeBase ?? baseSha]);
   const withContent = await ensureDiffBlobs(repoPath, ['diff'], [range]);
   const renames = withContent ? '-M' : '--no-renames';
 
